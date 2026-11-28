@@ -1,8 +1,8 @@
 # IMD PICKS · Beyond the Odds
 
-You select the games. The Swarm does the thinking. Pick 1 to 14 upcoming UFC, NHL, NFL, NBA, MLB, tennis and football events. For **1 IMD** per analysis, the IMD Swarm estimates its own probabilities and sets them against the bookmaker's. Every analysis, report and result stays public.
+You select the games. The Swarm does the thinking. Pick 1 to 14 upcoming UFC, NHL, NFL, NBA, MLB, tennis and football events. For **1 IMD plus Ethereum gas**, the IMD Swarm forms its own probabilities and tests them against the bookmaker's. Every analysis and result stays public on Ethereum.
 
-The site is for **https://imdpicksai.imd.site/**. It continues the earlier IMD PICKS build and keeps its payment, wallet, swap and duplicate-payment logic, with a new design and nine pages. Earlier research history is kept: orders saved in a browser (`imd-picks:orders`) still open, and the on-chain record still recognises the old job-body format.
+This is the existing IMD PICKS site, upgraded in place. Payment, wallet, swap, duplicate-payment, report retrieval and settlement logic from the earlier rounds is kept. Orders saved under `imd-picks:orders` still open, and on-chain bodies in both older formats still parse. The current domain, **imd-picks-you-select-the-ga-e617.imd.site**, is preserved: `canonical`, `og:url` and `og:image` point at it. The `imdpicksai.imd.site` alias is not configured, because hosting and naming are done by the IMD publisher after this job, not from this repository.
 
 ## Install, preview, rebuild
 
@@ -15,38 +15,146 @@ npm run build     # tsc --noEmit, then vite build into ../dist
 npm run preview   # serves the built export
 ```
 
-`dist/` is the committed static export. Vite uses `base: "./"`, so every asset URL is relative (fonts and photos are bundled locally), and the export works at an IPFS gateway subpath or an ENS name. Publishing is done by the IMD publisher from the committed `dist/`; nothing was published from here.
+`dist/` is the committed static export. Vite uses `base: "./"`, so every asset URL is relative. Fonts and photos are bundled locally, and the export works at an IPFS gateway subpath or an ENS name. Nothing was published from here.
 
-Pages use hash routing:
+## Pages (hash routing)
 
 | Page | Route |
 |---|---|
 | Home | `#/` |
 | Sports | `#/sports` |
 | My Picks | `#/picks` |
-| Swarm Research | `#/research` |
-| One analysis, public and shareable | `#/r/<requestId>/<block>` |
-| Your own analysis | `#/research/<selectionId>` |
-| My Dashboard | `#/dashboard` |
+| My Research (dashboard) | `#/mine` (old `#/dashboard` and `#/history` redirect) |
 | Track Record | `#/record` |
 | Swap | `#/swap` |
-| Token Economy | `#/economy` |
-| How It Works (tutorial and responsible gambling) | `#/how` |
+| How It Works (tutorial, payment terms, responsible gambling) | `#/how` |
+| All public analyses | `#/research` (linked from My Research and Home) |
+| One analysis, shareable | `#/r/<requestId>/<block>` and `#/research/<selectionId>` |
+| Restricted internal accounting | `#/admin`, rendered only for the developer wallet |
 
-The old `#/history` and `#/safe` links redirect.
+The public Token Economy page is removed. `#/economy` now lands on Home.
+
+## What this upgrade added
+
+- **Design.**
+  - Desktop width goes from 1200 to 1360px.
+  - The full header nav now starts at 1280px.
+  - Cards are larger: a 320px minimum and a lift on hover.
+  - The desktop hero gains a live "Next up" column.
+  - Closed events read "Closed".
+  - See `DESIGN.md`.
+- **Navigation.** The seven requested pages, plus an **EN/FR** toggle (`i18n.ts`). The choice persists, sets `<html lang>`, and defaults from the browser language.
+  - French covers navigation, Home, Sports filters and cards, the selection panel, My Research headings, the tutorial step names and the footer.
+  - Long-form research text, checkout messages, Track Record and the report view stay in English.
+- **Sports.**
+  - Compare opens a matchup panel under each card: logos, records, a bookmaker no-vig bar, spread, total, margin, venue, local time and the research deadline.
+  - Favourite teams and athletes (star) feed a Favorites filter.
+  - A League select appears for multi-league sports.
+  - A plain statement of the 3-hour research deadline.
+  - The selection saves automatically, and Clear all empties it.
+- **Payments shown to customers.**
+  - The selection panel, checkout, receipts, dashboard and footer show **1 IMD plus gas**, with steps labelled as approval and payment 1–3 of 3.
+  - The revenue split appears only on the restricted `#/admin`.
+  - The required disclosure (three public transfers, part of each payment burned, refund limits) is under How It Works › Payment terms and disclosures.
+  - The on-chain mechanics are unchanged: 0.50 IMD to the Swarm through the Intake, 0.25 IMD to the developer, 0.25 IMD burned, each bound to its request id.
+- **Swarm brief** (`orders.ts`).
+  - The brief now asks for independent specialists, a statistical model, both sides argued, a critical reviewer and a **mandatory final consensus**, with depth scaled to the budget.
+  - It lists the full set of contextual factors and the UFC evaluation dimensions, with no automatic favouring of veterans or prospects, plus calibration without hindsight.
+  - It asks for the most probable winner separately from value, and an `insufficient-evidence` verdict.
+  - New `report.json` fields: `likelyWinner`, `strongest`, `weakest`, `followUp`.
+  - The duplicate key is unchanged for analyses without a question.
+- **Follow-up questions.** These are not free.
+  - A question typed in the selection panel goes into that analysis's brief at no extra cost.
+  - From a finished report, "Ask a follow-up" reloads the events that are still open, together with your question. That is a **new 1 IMD analysis**, and the cost is stated before checkout.
+  - A question becomes part of the duplicate key, so a follow-up on an already-researched selection is not mistaken for a duplicate.
+- **Report delivery.**
+  - My Research recovers every analysis the connected wallet paid for from Intake logs. This works after a cleared browser, on another device and after a wallet reconnect, and re-checks every 2 minutes.
+  - The research page shows elapsed time, a longer-than-usual note after 6 hours and an overdue note after 48 hours.
+  - A failed report download offers Retry without a new payment.
+  - The checkout's Ethereum price check is bounded at 25 seconds.
+  - Browser notifications fire when a watched or paid report finishes; the user opts in.
+- **Report view.**
+  - Download the report (.md), the predictions (.json), or a 1200×630 PNG share card.
+  - Strongest and weakest selection.
+  - The most probable winner per event, and an "Insufficient evidence" badge.
+  - Parlay legs can be removed and both parlay probabilities recalculate.
+- **How It Works.** An **interactive tutorial** that reads the wallet, network, ETH and IMD balances and the selection live, then shows the next action: install, connect, switch, add ETH, swap for IMD, select, request.
 
 ## Source map (`web/src`)
 
 | File | What it does |
 |---|---|
-| `games.tsx` | ESPN schedules for 11 leagues in 7 sports. Parses records, team logos and the bookmaker line ESPN publishes (DraftKings moneylines, spread, total). Bookmaker no-vig probabilities. The 14-event selection, saved selections, sport/date/search filters, event cards and selection panel. |
-| `orders.ts` | The deterministic Swarm job body, which is also the duplicate key. It holds the full research brief: specialists, model, both sides, critic, the UFC newcomer/veteran/prospect distinction and a report.json schema. Also receipt verification. |
-| `checkout.tsx` | Payment: live Intake price check (budget sufficiency), duplicate guard, exact approval, `Intake.request`, then the developer and burn transfers, each verified from its receipt. |
-| `swarm.ts` | Report download with hash check against the on-chain `resultHash`, through several IPFS gateways. When the hashed file is a delivery manifest, each file it lists is downloaded and checked against the hash the manifest declares. Correlation-adjusted parlay (Gaussian copula, fixed seed). On-chain scans of IMD PICKS analyses, and of developer/burn legs bound to a request by the request id in their calldata. Automatic settlement against ESPN finals: game summaries for team sports, the scoreboard of the scheduled day for tennis matches and UFC fights. |
-| `markdown.tsx` | A small Markdown reader for the Swarm's report.md (headings, lists, tables, quotes, code, links). It builds React elements only, never HTML strings. |
-| `pages.tsx` | Swarm Research, the research view (progress, probabilities, edge, confidence, uncertainty, arguments, upset risk, sources, parlay, weak selections, no-pick), Track Record, Token Economy, My Dashboard, How It Works. |
-| `charts.tsx` | SVG bar, calibration, line and Swarm-vs-bookmaker charts. Each has a stated empty state, never sample data. |
-| `wallet.tsx`, `swap.tsx` | EIP-6963 MetaMask/Rabby on Ethereum Mainnet. KyberSwap swaps between ETH, IMD, USDC, USDT (and WETH). Kept from the previous build. |
+| `main.tsx` | Shell, navigation, language toggle, Home (hero with Next up), My Picks, routing, dock, footer. |
+| `i18n.ts` | English and French strings, keyed by the English text, so a missing entry falls back to English. |
+| `prefs.ts` | Favourites, the follow-up question, and report-ready notifications, all in localStorage. |
+| `games.tsx` | ESPN schedules for 11 leagues in 7 sports, odds parsing, no-vig, the 14-event selection, filters, event card, matchup, selection panel. |
+| `orders.ts` | Job body (the Swarm brief), duplicate key (with optional question), receipt verification, reconciliation. |
+| `checkout.tsx` | Payment: bounded live Intake price check, duplicate guard, exact approval, `Intake.request`, then the two remaining transfers, each verified from its receipt. |
+| `swarm.ts` | On-chain scans, report download and hash verification over several IPFS gateways, parlay correlation model, ESPN settlement. |
+| `pages.tsx` | Research list and view, Waiting, FollowUp, downloads and share card, Track Record, restricted Admin, My Research, Notifications, How It Works with Tutorial, responsible gambling. |
+| `charts.tsx`, `markdown.tsx`, `wallet.tsx`, `swap.tsx` | Charts, the Markdown reader, EIP-6963 MetaMask/Rabby on Ethereum Mainnet, KyberSwap swaps (ETH, IMD, USDC, USDT). |
+
+## Validation of this upgrade (2026-11-28)
+
+Commands, from the repository root. The full record is in `artifacts/validation.md`.
+
+- `cd web && npm run typecheck`: **pass**.
+- `npm run build`: **pass**. Vite warns that the main chunk is 596 kB (190 kB gzip), mostly viem.
+- **Unit tests** (`test/scratch/unit.ts`, bundled with esbuild, run in Node): **26 passed, 0 failed.** For 1, 5 and 14 events:
+  - the duplicate key recomputed from the on-chain body equals checkout's key
+  - the key is order-independent, and a moved line is the same analysis
+  - bodies stay under 16 KiB, with or without a 280-character question
+  - a question changes the key and parses back from the body
+  - the older body format still parses, and the brief carries the consensus, UFC and insufficient-evidence instructions
+
+  The tests found a real defect: a question cut at 280 characters could end in a space, so the key recomputed from the chain would differ. Fixed in `prefs.ts` (`cleanQuestion` trims after slicing) and retested.
+- **Browser interaction tests** (`test/scratch/e2e.mjs`: Playwright Chromium against the built `dist/`; live ESPN passed through Node, Ethereum RPC forced to HTTP 503): **54 passed, 0 failed.**
+  - Home h1, and Select events within the 390 first screen.
+  - Navigation is exactly the seven pages, and `#/economy` lands on Home.
+  - FR toggle: the h1, `lang=fr`, French nav, and the choice survives reload.
+  - 156 researchable live events.
+  - Select, the dock, Compare, local time and deadline, and the favourite star feeding the Favorites filter.
+  - 14 selected, the 15th refused with a message, and the selection persists through reload.
+  - For **1 and 5 events at 390 and 14 events at 1440**:
+    - the panel shows 1 IMD plus gas and no split
+    - the follow-up question persists through reload
+    - checkout is titled for n and lists the question at no extra cost, with no split
+    - without a wallet, the only action is Connect, and Escape closes checkout
+  - No horizontal overflow on Sports, My Picks, How, My Research, Track Record, Swap, Admin and Research at 390.
+  - `#/admin` is restricted without the developer wallet.
+  - The tutorial has 7 steps with one current, and the disclosures and age rule are present.
+  - No page errors.
+
+  The run found that Swap overflowed at 390 (page 479px wide). Fixed by `main.wrap{grid-template-columns:minmax(0,1fr)}` and `min-width:0` on the swap card's children, then remeasured at 390px.
+- **Design probe** (`node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste`, Playwright 1.64 outside the repository): **16/16 pass** on the final export.
+  - 5 type sizes per width.
+  - Contrast passes for all measured text (22 boxes over images were not measured).
+  - 58 prose words on the 390 first screen.
+  - 390, 1440 and live-data Sports screenshots were viewed.
+
+### Not performed, and integration blockers
+
+- **No real-money transaction was sent.** There was no funded wallet or browser extension on this machine.
+  - The end-to-end tests stop at checkout without a wallet.
+  - Not exercised in a live browser this round: payment confirmation, duplicate-payment prevention on chain, wallet reconnection with a paid order, and refunds.
+  - What covers them: the earlier rounds' mocked-RPC replays (recorded below), the unit tests above for the duplicate key, and source that is unchanged except for labels.
+- **Refunds** cannot be automatic. Once a job is open, the Intake has forwarded its share and the burn is irreversible. Automatic refunds would need an escrow contract the requester deploys. None exists, and nothing was deployed.
+- **Result settlement** is automatic for winner and moneyline markets only. The only delivered live report has no structured predictions, so the Track Record has no verified results yet, and it says so.
+- **Licensed sports data, injury and lineup feeds.** Schedules, logos, records and odds come from ESPN's public site API, usually one DraftKings line. No licensed feed or key was provided, so injury and lineup notifications are not offered. Athlete photos appear only where ESPN supplies them.
+- **Notifications** work only while a tab is open. There is no push server in a static export.
+- **Private admin.** A static site cannot hold secrets. `#/admin` is restricted to the developer wallet in the interface, and its figures are public chain data.
+- **Not verified:**
+  - French copy beyond the listed surfaces
+  - screen-reader session, forced colours, and native 200% zoom
+  - physical-device tests (mobile checkout was emulated at 390px)
+  - WalletConnect and Coinbase Smart Wallet (not wired)
+- **Alias** `imdpicksai.imd.site` was not configured, because naming is the publisher's step.
+
+---
+
+## Earlier rounds (historical record)
+
+The sections below describe the previous rounds as they were delivered. References there to the Token Economy page and the visible split describe the earlier interface, which this upgrade replaced.
 
 ## Verified contracts (Ethereum Mainnet, chain id 1)
 
@@ -62,7 +170,7 @@ Verified by the previous job with on-chain reads. The checkout re-verifies decim
 
 Nothing was deployed on chain by this job.
 
-## How payment works
+## How payment works (internal; customers see 1 IMD plus gas)
 
 1 IMD per analysis of up to 14 events, split three ways:
 

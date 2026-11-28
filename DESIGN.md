@@ -1,91 +1,91 @@
 # IMD PICKS design system (as implemented)
 
-Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the components in `web/src/*.tsx`. The direction is midnight navy, calm and cinematic. Mint is the only accent, real sports photography sits under dark scrims, and there is no casino styling.
+Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the components in `web/src/*.tsx`. The direction is midnight navy, calm and cinematic. Mint is the only accent. Real sports photography sits under dark scrims. There is no casino styling.
 
 ## Tokens
 
-- **Surfaces:**
-  - `--bg` #080E19 (midnight navy page)
-  - `--card` #111C2C (cards, panels, sheets)
-  - `--card-2` #172538 (rows inside panels, secondary buttons)
-- **Lines:** `--line` #24354D (dividers, bar tracks), `--line-2` #34496A (input and ghost-button borders)
+- **Surfaces:** `--bg` #080E19 (page), `--card` #111C2C (cards, panels, sheets), `--card-2` #172538 (rows inside panels, matchup sides, the current tutorial step)
+- **Lines:** `--line` #24354D (dividers, bar tracks), `--line-2` #34496A (input, ghost-button, Compare, star and language borders; draw segment of the matchup bar)
 - **Text:** `--text` #FFFFFF, `--muted` #A9B6CA
-- **Accent:**
-  - `--mint` #40E5AC for primary actions, links, league labels and charts
-  - `--mint-ink` #03140D, text on mint
-  - `--mint-soft` #40E5AC1F, selected tints and badges
-- **Status:** `--bad` #FF8A80 (errors, losses, weak selections), `--warn` #F2C14E (researching), `--book` #7C8DA8 (bookmaker bars, kept neutral beside the Swarm's mint)
-- **Radius:** `--r` 16px (cards, hero, tiles, sheets), `--r-s` 10px (buttons, inputs, notes)
+- **Accent:** `--mint` #40E5AC (primary actions, links, league labels, the first competitor's segment in the matchup bar), `--mint-ink` #03140D (text on mint and on `--book`), `--mint-soft` #40E5AC1F (selected tint)
+- **Status:** `--bad` #FF8A80 (errors, losses, weak selections), `--warn` #F2C14E (researching, favourite stars), `--book` #7C8DA8 (bookmaker bars and the second competitor's matchup segment)
+- **Radius:** `--r` 16px (cards, hero, tiles, sheets), `--r-s` 10px (buttons, inputs, notes, rows)
 - **Spacing:** `--s1`–`--s8` = 4, 8, 12, 16, 24, 32, 48, 72px
-- **Width:** `--wrap` 1200px, with 16px inline padding
+- **Width:** `--wrap` 1360px (was 1200px), 16px inline padding. `main` is a one-column grid `minmax(0,1fr)` so no child can widen the page.
 - **Motion:** `--ease` cubic-bezier(.2,.7,.2,1)
-  - Colour and border transitions at 150ms.
-  - Meter and bar widths animate over 250–400ms.
-  - The hero photo drifts slowly (24s, alternating).
-  - Skeleton shimmer and the active payment step pulse.
-  - All animation and transition is removed under `prefers-reduced-motion: reduce`.
+  - Colour and border transitions at 150ms. Event cards lift 2px on hover (200ms, hover-capable pointers only).
+  - The matchup panel and the hero "Next up" panel fade up (`rise`, 250ms and 500ms).
+  - Meters and bars animate width over 250–400ms. The hero photo drifts slowly (24s, alternating). Skeleton shimmer, and a pulse on the active payment step.
+  - Under `prefers-reduced-motion: reduce`, every animation and transition is removed.
 
 ## Typography
 
 - **Faces:** both are bundled locally as variable woff2 files (`web/src/fonts`).
-  - Space Grotesk 600 for headings, the logo wordmark, the hero line, stat values and totals.
-  - Inter 400/600 for everything else.
+  - Space Grotesk 600: headings, the logo wordmark, the hero line, stat values, totals.
+  - Inter 400/600: everything else.
 - **Scale (six sizes):**
-  - `--t-xs` 13px, fine print, chips, badges
-  - `--t-s` 15px, body
-  - `--t-m` 17px, h3, logo
-  - `--t-l` 22px, h2, hero line, stat values, swap amounts
-  - `--t-xl` 28px, page titles
-  - `--t-2xl` 40px, rising to 56px from 900px, for the hero h1 only
+  - `--t-xs` 13px: fine print, chips, badges, the language toggle, Compare, the matchup bar
+  - `--t-s` 15px: body
+  - `--t-m` 17px: h3, logo
+  - `--t-l` 22px: h2, hero line, stat values
+  - `--t-xl` 28px: page titles
+  - `--t-2xl` 40px, 56px from 900px: hero h1 only
+
+  The probe counted 5 sizes in use at 390 and at 1440.
 - **Rules:**
-  - Headings use line-height 1.15, -0.01em tracking and `text-wrap: balance`. The hero h1 runs at -0.03em.
-  - Paragraphs use `text-wrap: pretty`.
-  - Numbers use `.num` (tabular figures).
-  - No uppercase transforms or tracked small caps.
+  - Headings: line-height 1.15, -0.01em tracking, `text-wrap: balance`. The hero h1 uses -0.03em.
+  - Paragraphs: `text-wrap: pretty`.
+  - Numbers: `.num`, tabular figures.
+  - No uppercase transforms and no tracked small caps.
 
 ## Components
 
-- **Logo (`Mark` in `main.tsx`, `public/favicon.svg`):** a rounded navy square holding a mint probability curve that rises past a white point (the moment beyond the odds), over a faint baseline. The wordmark is "IMD" in white and "PICKS" in mint.
-- **Header (`.top`):** sticky and blurred. It holds the logo, the full nav from 1440px (it needs about 1250px with Connect and more with a connected account), a Picks count link (hidden under 640px) and the account control (Connect, Switch to Ethereum, or balance and address with a menu).
-- **Section nav (`.mnav`):** under 1440px, a horizontally scrolling row of all nine pages that fades at the right edge. `aria-current` marks the page.
-- **Hero (`.hero`):** a photo with a vertical and horizontal navy scrim. It holds the h1 "Beyond the Odds.", the mint secondary slogan, one plain line, and the primary "Select events" button (plus "Research n for 1 IMD" when a selection exists).
-- **Event card (`.game`):**
-  - League label in mint and the local start time.
-  - Two competitor rows: logo or an initial badge, name with ellipsis, record, and bookmaker no-vig percentage.
-  - A footer with the provider, spread and draw probability, and Add / Added.
-  - Selected state: mint border plus a mint tint, through `aria-pressed`. Disabled within 3 hours of start.
-- **Filters:** sport chips with live counts (pressed state is solid mint), a Date select (Any day, Today, Tomorrow, Next 7 days, Later), and a search field.
-- **Selection panel (`.slip`):** a count of n/14 with a meter, the event list with × remove, "One analysis 1 IMD", the split line, the primary action, and a save-by-name form.
-- **Dock (`.dock`):** a fixed bottom bar under 1100px on every page, Sports and My Picks included, whenever a selection exists. It shows "n selected · review" (a link to My Picks) or, on My Picks, "n selected · save" (scrolls to the panel), and "Research for 1 IMD".
-- **Selection panel on My Picks (`.aside.always`):** with a selection, the full panel (list, price, Research, Save) also renders under 1100px, below the picked events.
-- **Read failure (`ReadFailed`):** a red `.note.err` with Retry, used whenever a chain read fails. Totals then read "Unknown", never 0.
-- **Sheets:** `useDialog` moves focus into the sheet, traps Tab and Shift+Tab, makes the rest of the page `inert`, and returns focus to the trigger on close. Escape closes only the top sheet.
-- **Cards and notes:** `.card` (no borders or shadows), `.note` (`.err`, `.ok`), `.callout` (red-tinted failure card), `dl.facts` label/value rows with dividers.
-- **Badges:** `.badge` `s1` delivered/won (mint), `s2` researching (gold), `s3` failed/lost (red), `s4` neutral. Inside `.pick-head`, the badge wraps (`white-space:normal`, `overflow-wrap:anywhere`, max-width 100%), so a long player name and market stay whole at 320px.
-- **Progress (`.stages`):** pip steps (pending, active pulse, done mint) for payment and research progress, with tx links.
-- **Charts (`charts.tsx`):**
-  - `Bars`, the horizontal mint bars.
-  - `Calibration`, an SVG scatter with a dashed diagonal.
-  - `Line`, the cumulative ROI with a dashed zero line.
-  - `Compare`, Swarm (mint) against bookmaker (slate) probability bars.
-  - Empty states: a ruled panel with a sentence.
-- **Stats (`.stats`/`.stat`):** an auto-fill grid of value-over-label cards.
-- **Report reader (`Markdown` in `markdown.tsx`, `.md` in `styles.css`):** renders a verified report.md. Paragraphs, lists and quotes are capped at 72ch. Headings map one level down (`#` to h2) at `--t-l`/`--t-m`. Tables sit in `.md-table`, a bordered box that scrolls horizontally on its own (keyboard-focusable, `role="region"`), with 13px cells, muted header labels and `--line` row rules. Inline code and code blocks use `--card-2`. Quotes have a 2px mint start border. Above it, the manifest's files list in a `.ledger`, each marked "hash verified", "hash does not match, not shown" or "not downloaded".
-- **Home Verified performance (`HomePerformance` in `pages.tsx`):** a `.card` with `dl.facts` rows for Wins, Losses and Single-pick accuracy, from the same `summarize` the Track Record uses. With nothing settled, it shows one muted sentence instead ("No verified results yet…"). Paid and delivered counts sit as `dl.facts` under the Recent research list.
-- **Unattributed transfers (Token Economy):** a separate `.history` list below the attributed ledger. Each row shows the amount and the reason it is not counted, for example "no request id in the transaction".
-- **Sport tiles (`.tile`):** a 16:10 photo with a bottom scrim and the sport name. The photo zooms 5% on hover where hover exists.
-- **Sheets (`.sheet`):** centered dialogs with a shadow and no border. They become bottom sheets under 640px.
-- **Buttons (`.btn`):** at least 44px tall (`.small` is 36px).
-  - Variants: `.primary` (mint), `.ghost` (outlined), `.block`.
-  - Focus: a 2px mint outline at a 2px offset.
-  - Disabled: 45% opacity.
+- **Logo** (`Mark` in `main.tsx`, `public/favicon.svg`): an original mark. A rounded navy square holds a mint probability curve rising past a white point (the moment beyond the odds). Wordmark: "IMD" in white, "PICKS" in mint.
+- **Header** (`.top`): sticky and blurred. It holds:
+  - the logo
+  - from 1280px, the six-link nav: Sports, My Picks, My Research, Track Record, Swap, How It Works
+  - the **FR/EN language toggle** (`.lang`, 44×44, `lang` attribute set on the button)
+  - the Picks count, hidden under 640px
+  - the account control
+- **Section nav** (`.mnav`): under 1280px, a horizontally scrolling row of all seven pages that fades at the right edge. `aria-current` marks the page.
+- **Hero** (`.hero`): a photo under a navy scrim. It holds the h1 "Beyond the Odds.", the mint secondary slogan, one plain line and **Select events**. From 1100px a second column, **Next up** (`.hero-side`), lists the next three events with time and bookmaker no-vig split, each linking to Sports.
+- **Event card** (`.game`): a container with three parts.
+  1. `.game-hit` button (`aria-pressed`): league, local time, two competitor rows (logo or initial, name, a star when favourited, record, no-vig %), and a footer with the line and Add / Added / Closed.
+  2. **Compare** (`.game-more`, `aria-expanded`): a 44px outline button.
+  3. **Matchup** (`.matchup`), shown under the card when open. It has two side tiles (44px logo, name, record, favourite star), a segmented bookmaker bar (`role="img"` with a full text label), and a facts list: provider, spread, total, margin, venue, local time, research closes.
+
+  States: selected is a mint border plus mint tint (`.on`). Inside 3 hours of the start the card is `.off`: opacity .55, not selectable, reading "Closed", though Compare still works.
+- **Filters:** sport chips with live counts plus a **Favorites** chip. A League select appears when the sport has more than one league (football, tennis, or All). Also a Date select and search. Under the hint line, a fixed sentence explains the 3-hour research deadline.
+- **Selection panel** (`.slip`):
+  - n/14 with a meter, and the list with × remove
+  - "Saved automatically in this browser" and Clear all
+  - an optional follow-up question (`textarea`, 280 characters, saved in the browser), with its cost explained once text is entered
+  - "One analysis 1 IMD · plus Ethereum gas"
+  - the primary action and save-by-name
+
+  The internal split is not shown anywhere in the customer interface.
+- **Dock** (`.dock`): under 1100px, a fixed bottom bar whenever a selection exists.
+- **Checkout** (`.sheet`):
+  - the live Intake price check, bounded at 25s
+  - "Complete analysis of n events 1 IMD", a "follow-up question included" row, and estimated gas
+  - four neutral steps (approval, then payments 1–3 of 3)
+  - the age confirmation and the pay button
+  - a link to the payment terms
+- **Research view:**
+  - a progress list, and a **Waiting** note with elapsed time. Past 6 hours it adds a longer-than-usual note; past 48 hours, an overdue note on `--bad`.
+  - the report card, with Download report, Download predictions (JSON) and Download share card (a 1200×630 PNG drawn on canvas in the brand colours), strongest and weakest selection, and the answer to the follow-up
+  - pick cards showing the most probable winner and an "Insufficient evidence" verdict
+  - a parlay card whose legs are checkboxes, so removing a leg recalculates both parlay probabilities
+  - the follow-up card
+- **My Research** (`#/mine`): balances, saved selections, orders in this browser, analyses recovered from Ethereum logs (refreshed every 2 minutes), transactions, and a Notifications card.
+- **Interactive tutorial** (`.tut`): seven steps, each read live from the wallet, balances and selection. The current step has a `--card-2` background, `aria-current="step"` and one action button. Done steps show a mint pip.
+- **Admin** (`#/admin`): the former Token Economy accounting. It renders only when the developer wallet is connected; anyone else sees "Restricted".
+- **Charts** (`charts.tsx`): SVG bars, calibration, line and Swarm-vs-bookmaker. Each has a stated empty state and never shows sample data.
 
 ## Responsive behaviour
 
-- Mobile first. Grids use `auto-fill` with `minmax(min(100%, Npx), 1fr)`, so nothing overflows at 320px (the probe confirmed 320, 390 and 1440).
-- **Under 640px:** sheets become bottom sheets, the account button drops the address, the Picks link hides (the dock and nav cover it), and cards use 16px padding.
-- **From 640px:** cards use 24px padding, and the research arguments split into two columns.
-- **From 900px:** the hero grows to 460px tall with 48px padding, and the h1 grows to 56px.
-- **From 1100px:** Sports and My Picks become content plus a 340px sticky selection panel (top 128px under the section nav, 84px from 1440px), and the dock hides.
-- **From 1440px:** the header shows the full nav and the scrolling section nav hides. At 1100 to 1439px the section nav stays, so Connect never leaves the viewport.
-- Safe-area insets pad the dock and the bottom sheets.
+- **320–639px:** one column. Header shows the logo, FR/EN and Connect. The section nav scrolls. Event cards are full width. The dock carries the main action. Matchup side tiles stay two-up.
+- **640–1099px:** the Picks count appears. The grid fills with cards of at least 320px.
+- **1100px and up:** the selection panel becomes a sticky 340px sidebar, the dock disappears, and the hero gains the Next up column.
+- **1280px and up:** the full header nav replaces the section nav.
+- **Layout bounds:** content tops out at 1360px. The probe measured no horizontal scroll at 320, 390 and 1440. The interaction test measured none on every page at 390 and on My Picks at 1440.

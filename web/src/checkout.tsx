@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatEther, type Hash } from "viem";
 import { BURN, BURN_SHARE, CHAIN_ID, DEVELOPER, DEV_SHARE, IMD, INTAKE, JOB_ACTION, PRICE, SWARM_SHARE, erc20Abi, errText, etherscan, intakeAbi, publicClient, short } from "./config";
 import { liveSlip, useSlip, clearSlip } from "./games";
+import { setQuestion, useQuestion } from "./prefs";
 import { discardUnseen, findOnchainDuplicate, getOrder, imdMoved, jobBody, nonceOf, reconcileOrder, requestReceiptOk, requestedIn, saveOrder, type Order, type StepId } from "./orders";
 import { fmt, useDialog, useWallet } from "./wallet";
 
@@ -9,15 +10,16 @@ type Check = { ok: boolean; note: string; price?: bigint };
 /** Reads the Intake's live price for job.open in IMD: 0.50 IMD must cover it, or payment stays closed. */
 export async function verifySwarmBudget(): Promise<Check> {
   try {
-    const [price, dec, sym] = await Promise.all([
+    // Bounded: if Ethereum cannot be read within 25 s, payment stays closed and the dialog says so instead of spinning.
+    const [price, dec, sym] = await Promise.race([Promise.all([
       publicClient.readContract({ address: INTAKE, abi: intakeAbi, functionName: "priceOf", args: [JOB_ACTION, IMD] }),
       publicClient.readContract({ address: IMD, abi: erc20Abi, functionName: "decimals" }),
       publicClient.readContract({ address: IMD, abi: erc20Abi, functionName: "symbol" }),
-    ]);
+    ]), new Promise<never>((_, no) => setTimeout(() => no(new Error("Ethereum did not answer within 25 seconds. Close and reopen checkout to try again; nothing was charged.")), 25_000))]);
     if (dec !== 18 || sym !== "IMD") return { ok: false, note: "The IMD token did not verify (decimals or symbol changed). Payment is paused." };
     if (price === 0n) return { ok: false, note: "The Intake is not selling Swarm jobs for IMD right now. Payment is paused." };
-    if (price > SWARM_SHARE) return { ok: false, price, note: `The Intake now charges ${formatEther(price)} IMD per job, more than the 0.50 IMD Swarm share. Payment is paused.` };
-    return { ok: true, price, note: `Verified on Ethereum: the Intake sells one Swarm job for ${formatEther(price)} IMD, so the 0.50 IMD share funds it.` };
+    if (price > SWARM_SHARE) return { ok: false, price, note: `The Swarm Intake now charges more per job (${formatEther(price)} IMD) than this analysis can fund, so payment is paused and nothing can be charged.` };
+    return { ok: true, price, note: "Verified on Ethereum just now: the Swarm Intake accepts this job at its current price, so payment is open." };
   } catch (e) { return { ok: false, note: `The Swarm price could not be read: ${errText(e)}` }; }
 }
 
@@ -25,9 +27,9 @@ const PENDING = "An earlier transaction from this payment is still waiting for i
 const UNKNOWN = "Ethereum could not be read to verify an earlier transaction from this payment, so its hash is kept and nothing was sent. Retry the check in a minute.";
 const UNSEEN = "Ethereum does not know an earlier transaction from this payment yet, and nothing proves it was dropped, so its hash is kept and nothing was sent. If your wallet still shows it pending, wait. Only if you cancelled or rejected it in your wallet, discard it below.";
 type Unverified = { step: StepId; state: "unknown" | "unseen" }[];
-const NAME: Record<StepId, string> = { swarm: "Swarm request", dev: "developer transfer", burn: "burn transfer" };
+const NAME: Record<StepId, string> = { swarm: "Swarm request", dev: "second payment transfer", burn: "third payment transfer" };
 type Step = "approve" | "swarm" | "dev" | "burn";
-const LABEL: Record<Step, string> = { approve: "Approve exactly 0.50 IMD for the Swarm Intake", swarm: "Pay 0.50 IMD and open the Swarm job", dev: "Send 0.25 IMD to the developer", burn: "Burn 0.25 IMD" };
+const LABEL: Record<Step, string> = { approve: "Allow the Swarm Intake to take its part of the payment, nothing more", swarm: "Open the Swarm research job (payment 1 of 3)", dev: "Complete payment (2 of 3)", burn: "Complete payment (3 of 3)" };
 
 export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (slipId: string) => void }) {
   const slip = liveSlip(useSlip());
@@ -43,7 +45,8 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
   const lock = useRef(false);
   const box = useRef<HTMLDivElement>(null);
   useDialog(box);
-  const job = jobBody(slip);
+  const question = useQuestion();
+  const job = jobBody(slip, question);
 
   useEffect(() => { verifySwarmBudget().then(setCheck); publicClient.getGasPrice().then(setGas).catch(() => {}); }, []);
   useEffect(() => {
@@ -138,7 +141,7 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
         if (r.status !== "success" || imdMoved(r, address, to) !== amt) { save({ [field]: undefined }); throw new Error(`The ${step === "dev" ? "developer" : "burn"} transfer did not verify.`); }
         save({ [ok]: true });
       }
-      refresh(); clearSlip();
+      refresh(); clearSlip(); setQuestion("");
       onPaid(o.slipId);
     } catch (e) { setMsg(errText(e)); }
     finally { setBusy(null); lock.current = false; }
@@ -147,13 +150,12 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
   return (
     <div className="sheet-bg" onClick={() => !busy && onClose()}>
       <div ref={box} tabIndex={-1} className="sheet wide" role="dialog" aria-modal="true" aria-labelledby="co-h" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-head"><h2 id="co-h">Pay 1 IMD for {slip.length} game{slip.length === 1 ? "" : "s"}</h2><button className="x" aria-label="Close" onClick={onClose} disabled={!!busy}>×</button></div>
+        <div className="sheet-head"><h2 id="co-h">Pay 1 IMD for {slip.length} event{slip.length === 1 ? "" : "s"}</h2><button className="x" aria-label="Close" onClick={onClose} disabled={!!busy}>×</button></div>
         <p className={`note${check ? (check.ok ? " ok" : " err") : ""}`} role="status">{check?.note ?? "Verifying the Swarm price on Ethereum…"}</p>
         <dl className="facts">
-          <div><dt>Swarm job (IdentityMD Intake)</dt><dd className="num">0.50 IMD</dd></div>
-          <div><dt>Developer {short(DEVELOPER)}</dt><dd className="num">0.25 IMD</dd></div>
-          <div><dt>Burned to {short(BURN)}</dt><dd className="num">0.25 IMD</dd></div>
-          <div><dt>Network fee, estimated</dt><dd className="num">{gas ? `${Number(formatEther(gas * gasUnits)).toFixed(5)} ETH` : "…"}</dd></div>
+          <div><dt>Complete analysis of {slip.length} event{slip.length === 1 ? "" : "s"}</dt><dd className="num">1 IMD</dd></div>
+          {job.question && <div><dt>Follow-up question included</dt><dd>no extra cost</dd></div>}
+          <div><dt>Ethereum gas, estimated, paid to the network</dt><dd className="num">{gas ? `${Number(formatEther(gas * gasUnits)).toFixed(5)} ETH` : "…"}</dd></div>
         </dl>
         <ol className="stages">
           {steps.map((s) => {
@@ -173,7 +175,7 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
           </>}
         {msg && <p className="note err" role="alert">{msg}</p>}
         {!busy && unseen.map((s) => <button key={s} className="btn ghost small" onClick={() => discard(s)}>I cancelled the {NAME[s]} in my wallet: discard its hash</button>)}
-        <p className="fine">Each step asks your wallet once. The approval is for exactly 0.50 IMD, never unlimited. The developer and burn transfers are sent only after the Swarm job is open on-chain. If the Swarm request fails, nothing else is charged.</p>
+        <p className="fine">Your wallet asks you to confirm each transfer; together they total exactly 1 IMD plus gas. The approval covers only the Swarm job, never an unlimited amount. The rest of the payment is sent only after the Swarm job is open on Ethereum, so if the request fails nothing else is charged. The same selection is never charged twice from one wallet. <a href="#/how" onClick={onClose}>Payment terms and disclosures</a></p>
       </div>
     </div>
   );

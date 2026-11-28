@@ -1,7 +1,8 @@
 import { TransactionNotFoundError, TransactionReceiptNotFoundError, hexToString, keccak256, parseEventLogs, toHex, type Address, type Hash, type TransactionReceipt } from "viem";
 import { BURN, BURN_SHARE, DEVELOPER, DEV_SHARE, IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, SWARM_SHARE, erc20Abi, intakeAbi, publicClient } from "./config";
 import type { Game } from "./games";
-import { eventsOf, scanChunks } from "./swarm";
+import { eventsOf, objectiveOf, scanChunks } from "./swarm";
+import { cleanQuestion } from "./prefs";
 
 /** One paid slip. Saved per wallet so a reload resumes instead of charging twice. */
 export type Order = {
@@ -37,11 +38,18 @@ export const selectionId = (keys: string[]) => keccak256(toHex(`imd-picks-select
 export function selectionIdOfBody(body: string) {
   const ev = eventsOf(body);
   if (!ev.length) return null;
-  return selectionId(ev.map((e) => (e.path && e.espnId ? eventKey(e.path, e.espnId, e.start) : `${e.league}|${e.label}@${e.start}`)));
+  const q = questionOf(body);
+  return selectionId([...ev.map((e) => (e.path && e.espnId ? eventKey(e.path, e.espnId, e.start) : `${e.league}|${e.label}@${e.start}`)), ...questionKey(q)]);
 }
+const Q_PREFIX = "Follow-up question from the customer: ";
+/** The follow-up question carried by a job body, if any. */
+export const questionOf = (body: string) => new RegExp(`(?:^|\\n)${Q_PREFIX}(.+)`).exec(objectiveOf(body))?.[1]?.trim() ?? "";
+/** A follow-up question makes a different analysis, so it joins the duplicate key; without one the key is unchanged. */
+const questionKey = (q: string) => (q ? [`question:${keccak256(toHex(q))}`] : []);
 
 /** The job body sent to the Swarm: the JSON the IMD Intake's door takes for job.open. It carries the current line; the selection id does not. */
-export function jobBody(games: Game[]) {
+export function jobBody(games: Game[], question = "") {
+  const q = cleanQuestion(question);
   const sorted = [...games].sort((a, b) => (a.key < b.key ? -1 : 1));
   const lines = sorted.map((g, i) => {
     const o = g.odds;
@@ -49,14 +57,17 @@ export function jobBody(games: Game[]) {
     return `${i + 1}. [${g.league.name}] ${g.label} | starts ${new Date(g.start).toISOString()} | espn ${g.league.path} ${g.espnId}${book}`;
   });
   const objective = [
-    `IMD PICKS slip of ${sorted.length} event${sorted.length > 1 ? "s" : ""}. Research each event independently before it starts. Estimate your own probabilities; do not copy bookmaker odds.`,
-    "Use specialist agents per sport, a statistical model, an advocate for each side and a critical reviewer. Weigh statistics, injuries and health, opponent quality, competition level, experience, tactics, fatigue, motivation, coaching, travel, weather, news and expert opinion. Explain why favourites lose and underdogs win here. For UFC separate undefeated regional newcomers from proven veterans and exceptional prospects.",
-    "Pick nothing when there is no edge. Never guarantee a result. Cite every source with URL and access time.",
-    'Deliver report.md and report.json: {generatedAt, agents:{count, roles}, games:[{espnId, league, label, start, verdict:"pick"|"no-pick", pick:{market, selection, side:"home"|"away"|"draw"|null}, probability, bookmakerProbability, edge, confidence, uncertainty, supporting[], opposing[], upsetRisk, sources:[{url, title, accessedAt}]}], parlay:{legs, probability, correlationNote, weakest}}.',
+    `IMD PICKS slip of ${sorted.length} event${sorted.length > 1 ? "s" : ""}. Research each event independently before it starts and reach your own evidence-based conclusion. Estimate your own probabilities; never copy or anchor on bookmaker odds, and never follow a single statistic blindly.`,
+    "Use independent specialist agents per sport, a statistical model, an advocate for each side, a critical reviewer who attacks the leading view, and a mandatory final consensus that states where the agents disagreed. Scale the depth of research to the budget of this job and say what was not checked.",
+    "Investigate playing styles, momentum, recent performances, injuries and health, opponent quality, competition level, experience, tactics, fatigue, recovery and schedule density, coaching, motivation, travel, weather, news and overlooked contextual factors.",
+    "UFC: evaluate striking, wrestling, grappling, cardio, durability, fight IQ, defensive weaknesses, stylistic compatibility and each fighter's paths to victory. Veterans sometimes beat undefeated prospects and exceptional newcomers can dominate veterans; never favour either automatically. Apply equally careful contextual reasoning to every sport.",
+    "Calibrate: compare your probabilities with how similar past calls resolved, without hindsight. For each event name the most probable winner when the evidence permits, separately from statistical value against the bookmaker. Say \"insufficient evidence\" instead of inventing certainty. Pick nothing when there is no edge. Never guarantee a result. Cite every source with URL and access time.",
+    'Deliver report.md and report.json: {generatedAt, agents:{count, roles}, games:[{espnId, league, label, start, verdict:"pick"|"no-pick"|"insufficient-evidence", likelyWinner, pick:{market, selection, side:"home"|"away"|"draw"|null}, probability, bookmakerProbability, edge, confidence, uncertainty, supporting[], opposing[], upsetRisk, sources:[{url, title, accessedAt}]}], strongest, weakest, parlay:{legs, probability, correlationNote, weakest}, followUp}.',
+    ...(q ? [`${Q_PREFIX}${q}`, "Answer the follow-up question in report.md and in report.json as followUp."] : []),
     "Events:", ...lines,
   ].join("\n");
   const body = JSON.stringify({ skill: "research-report", objective });
-  return { body, slipId: selectionId(sorted.map((g) => eventKey(g.league.path, g.espnId, g.start))), legacyId: keccak256(toHex(body)), games: sorted.map((g) => ({ key: g.key, label: g.label, league: g.league.name, start: g.start })) };
+  return { body, slipId: selectionId([...sorted.map((g) => eventKey(g.league.path, g.espnId, g.start)), ...questionKey(q)]), question: q, legacyId: keccak256(toHex(body)), games: sorted.map((g) => ({ key: g.key, label: g.label, league: g.league.name, start: g.start })) };
 }
 
 /** Exact IMD moved from `from` to `to` in this receipt, read from the token's own Transfer logs. */

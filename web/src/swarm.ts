@@ -8,9 +8,9 @@ export type ReportGame = {
   espnId?: string; league?: string; label?: string; start?: string; verdict?: string;
   pick?: { market?: string; selection?: string; side?: string | null } | null;
   probability?: number; bookmakerProbability?: number; edge?: number; confidence?: number | string; uncertainty?: number | string;
-  supporting?: string[]; opposing?: string[]; upsetRisk?: string | number; sources?: (Source | string)[];
+  supporting?: string[]; opposing?: string[]; upsetRisk?: string | number; sources?: (Source | string)[]; likelyWinner?: string;
 };
-export type Report = { generatedAt?: string; agents?: { count?: number; roles?: string[] }; games?: ReportGame[]; parlay?: { probability?: number; correlationNote?: string; weakest?: string } };
+export type Report = { generatedAt?: string; agents?: { count?: number; roles?: string[] }; games?: ReportGame[]; parlay?: { probability?: number; correlationNote?: string; weakest?: string }; strongest?: string; weakest?: string; followUp?: string };
 /** One file a delivery manifest lists, and whether its bytes match the hash the (verified) manifest declares. */
 export type Artifact = { name: string; url: string; mediaType?: string; bytes?: number; ok: boolean | null; err?: string };
 /**

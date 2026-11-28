@@ -8,7 +8,7 @@
   --font-body:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-display:"Space Grotesk","Inter",system-ui,sans-serif;
   --t-xs:13px;--t-s:15px;--t-m:17px;--t-l:22px;--t-xl:28px;--t-2xl:40px;
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;--s8:72px;
-  --r:16px;--r-s:10px;--ease:cubic-bezier(.2,.7,.2,1);--wrap:1200px;
+  --r:16px;--r-s:10px;--ease:cubic-bezier(.2,.7,.2,1);--wrap:1360px;
   color-scheme:dark
 }
 @media (min-width:900px){:root{--t-2xl:56px}}
@@ -28,7 +28,7 @@ p{margin:0;text-wrap:pretty}
 .skip{position:absolute;left:var(--s3);top:-60px;z-index:50;background:var(--mint);color:var(--mint-ink);padding:var(--s2) var(--s4);border-radius:var(--r-s)}
 .skip:focus{top:var(--s3)}
 .wrap{max-width:var(--wrap);margin-inline:auto;padding-inline:var(--s4)}
-main.wrap{padding-block:var(--s5) var(--s7);display:grid;gap:var(--s6);outline:none}
+main.wrap{padding-block:var(--s5) var(--s7);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s6);outline:none}
 .stack{display:grid;gap:var(--s4);align-content:start}
 
 /* header */
@@ -43,8 +43,8 @@ main.wrap{padding-block:var(--s5) var(--s7);display:grid;gap:var(--s6);outline:n
 .nav a[aria-current=page],.mnav a[aria-current=page]{color:var(--text);background:var(--card)}
 .mnav{display:flex;gap:var(--s1);overflow-x:auto;padding:0 var(--s3) var(--s2);background:#080E19E6;position:sticky;top:60px;z-index:19;scrollbar-width:none;mask-image:linear-gradient(90deg,#000 88%,transparent)}
 .mnav::-webkit-scrollbar{display:none}
-/* The full nav needs about 1250px with Connect and 1380px with a connected account, so it starts at 1440. */
-@media (min-width:1440px){.nav{display:flex}.mnav{display:none}.top{padding-inline:var(--s5)}.aside{top:84px}}
+/* Six links plus language, Picks and the account control need about 1240px (French labels included), so the full nav starts at 1280. */
+@media (min-width:1280px){.nav{display:flex}.mnav{display:none}.top{padding-inline:var(--s5)}.aside{top:84px}}
 .pill-n{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--mint);color:var(--mint-ink);font-size:var(--t-xs);font-weight:600}
 
 /* buttons */
@@ -80,6 +80,12 @@ main.wrap{padding-block:var(--s5) var(--s7);display:grid;gap:var(--s6);outline:n
 .cta{display:flex;flex-wrap:wrap;gap:var(--s3);margin-top:var(--s2)}
 @keyframes drift{from{transform:scale(1.02)}to{transform:scale(1.08) translateX(-1.5%)}}
 @media (min-width:900px){.hero{min-height:460px}.hero-copy{padding:var(--s7)}}
+.hero-side{display:none}
+@media (min-width:1100px){.hero{grid-template-columns:minmax(0,1fr) 380px;align-items:end}.hero-side{display:grid;gap:var(--s3);margin:var(--s7) var(--s7) var(--s7) 0;padding:var(--s4);border-radius:var(--r);background:#111C2CE6;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);animation:rise .5s var(--ease)}}
+.hs-list{list-style:none;margin:0;padding:0;display:grid;gap:var(--s2)}
+.hs-row{display:grid;gap:2px;padding:var(--s2) var(--s3);border-radius:var(--r-s);background:var(--card-2);color:var(--text);text-decoration:none;transition:background-color .15s var(--ease)}
+@media (hover:hover){.hs-row:hover{background:var(--line);color:var(--text)}}
+.hs-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 .page-h{font-size:var(--t-xl)}
@@ -100,14 +106,36 @@ select,input{font:inherit;color:var(--text);background:var(--card);border:1px so
 select:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:1px}
 .search{flex:1 1 220px;display:flex}.search input{flex:1}
 .hint{color:var(--muted);font-size:var(--t-xs);min-height:1.4em}
-.grid{list-style:none;margin:0;padding:0;display:grid;gap:var(--s3);grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+.grid{list-style:none;margin:0;padding:0;display:grid;gap:var(--s3);grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))}
 .grid>li{min-width:0}
 .day{grid-column:1/-1;padding-top:var(--s3)}
 .day h3{color:var(--muted);font-family:var(--font-body);font-size:var(--t-s);font-weight:600}
-.game{width:100%;text-align:start;display:grid;gap:var(--s3);padding:var(--s4);border-radius:var(--r);border:1px solid transparent;background:var(--card);color:var(--text);font:inherit;cursor:pointer;transition:border-color .15s var(--ease),background-color .15s var(--ease)}
-@media (hover:hover){.game:hover:not(:disabled){border-color:var(--line-2)}}
-.game[aria-pressed=true]{border-color:var(--mint);background:linear-gradient(var(--mint-soft),var(--mint-soft)),var(--card)}
-.game:disabled{opacity:.55;cursor:not-allowed}
+.game{position:relative;display:grid;border-radius:var(--r);border:1px solid transparent;background:var(--card);color:var(--text);transition:border-color .15s var(--ease),background-color .15s var(--ease),transform .2s var(--ease)}
+.game-hit{width:100%;text-align:start;display:grid;gap:var(--s3);padding:var(--s4) var(--s4) var(--s3);background:none;border:0;color:inherit;font:inherit;cursor:pointer;border-radius:var(--r) var(--r) 0 0}
+@media (hover:hover){.game:hover:not(.off){border-color:var(--line-2);transform:translateY(-2px)}}
+.game.on{border-color:var(--mint);background:linear-gradient(var(--mint-soft),var(--mint-soft)),var(--card)}
+.game.off{opacity:.55}.game.off .game-hit{cursor:not-allowed}
+.game-more{justify-self:start;margin:0 var(--s4) var(--s3);min-height:44px;padding:0 var(--s3);border-radius:var(--r-s);border:1px solid var(--line-2);background:none;color:var(--text);font:600 var(--t-xs)/1 var(--font-body);cursor:pointer;transition:border-color .15s var(--ease),color .15s var(--ease)}
+@media (hover:hover){.game-more:hover{border-color:var(--mint);color:var(--mint)}}
+.game-more[aria-expanded=true]{border-color:var(--mint)}
+.fav-dot{display:inline-flex;vertical-align:-3px;margin-inline-start:var(--s1);color:var(--warn)}
+.icon-btn{width:44px;height:44px;display:inline-grid;place-items:center;border-radius:var(--r-s);border:1px solid var(--line-2);background:none;color:var(--muted);cursor:pointer;transition:color .15s var(--ease),border-color .15s var(--ease)}
+.icon-btn.on{color:var(--warn);border-color:var(--warn)}
+@media (hover:hover){.icon-btn:hover{color:var(--text)}}
+.matchup{display:grid;gap:var(--s3);padding:0 var(--s4) var(--s4);animation:rise .25s var(--ease)}
+@keyframes rise{from{opacity:0;transform:translateY(-4px)}}
+.mu-sides{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)}
+.mu-side{display:grid;justify-items:center;text-align:center;gap:var(--s1);padding:var(--s3);border-radius:var(--r-s);background:var(--card-2);min-width:0}
+.mu-side img{width:44px;height:44px;object-fit:contain}.mu-side .mono-badge{width:44px;height:44px}
+.mu-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mu-bar{display:flex;height:28px;border-radius:var(--r-s);overflow:hidden;font-size:var(--t-xs);font-weight:600}
+.mu-bar span{display:grid;place-items:center;min-width:44px;flex-basis:0}
+.mu-a{background:var(--mint);color:var(--mint-ink)}.mu-d{background:var(--line-2);color:var(--text)}.mu-b{background:var(--book);color:var(--mint-ink)}
+.mu-facts{grid-template-columns:1fr}
+.slip-tools{display:flex;justify-content:space-between;align-items:center;gap:var(--s2)}
+.slip-tools button{min-height:44px;padding-inline:var(--s2)}
+.q-field{display:grid;gap:var(--s1)}
+.q-field textarea{width:100%;resize:vertical;min-height:64px;padding:var(--s2) var(--s3);border-radius:var(--r-s);border:1px solid var(--line-2);background:var(--bg);color:var(--text);font:inherit}
 .game.skeleton{min-height:150px;background:linear-gradient(90deg,var(--card),var(--card-2),var(--card));background-size:200% 100%;animation:shimmer 1.4s linear infinite}
 @keyframes shimmer{to{background-position:-200% 0}}
 .game-meta{display:flex;justify-content:space-between;gap:var(--s2);color:var(--muted);font-size:var(--t-xs)}
@@ -121,7 +149,7 @@ select:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-o
 .prob{color:var(--text)}
 .game-foot{display:flex;justify-content:space-between;align-items:center;gap:var(--s2);padding-top:var(--s2);border-top:1px solid var(--line)}
 .add{font-weight:600;color:var(--mint);white-space:nowrap}
-.game[aria-pressed=true] .add{color:var(--text)}
+.game.on .add{color:var(--text)}
 
 /* layout with selection panel */
 .layout{display:grid;gap:var(--s5);align-items:start}
@@ -238,7 +266,8 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 .check input{min-height:0;width:20px;height:20px;margin:0;accent-color:var(--mint);flex:none}
 
 /* swap */
-.swap-wrap{max-width:520px}
+.swap-wrap{max-width:520px;min-width:0}
+.swap>*,.swap .field>*{min-width:0}.swap .fine{overflow-wrap:anywhere}
 .swap{gap:var(--s3)}
 .card-head{display:flex;justify-content:space-between;align-items:center;gap:var(--s3)}
 .field{display:grid;gap:var(--s2)}
@@ -263,3 +292,20 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 .md code{padding:0 4px}.md-code{margin:0;padding:var(--s3);overflow-x:auto;white-space:pre}
 .md blockquote{padding-inline-start:var(--s3);border-inline-start:2px solid var(--mint);color:var(--muted)}
 .md hr{border:0;border-top:1px solid var(--line);width:100%}
+
+/* upgrade: language toggle, tutorial, parlay legs, action rows */
+.lang{min-width:44px;min-height:44px;border-radius:var(--r-s);border:1px solid var(--line-2);background:none;color:var(--text);font:600 var(--t-xs)/1 var(--font-body);cursor:pointer;transition:border-color .15s var(--ease)}
+@media (hover:hover){.lang:hover{border-color:var(--mint)}}
+.wrap-row{display:flex;flex-wrap:wrap;gap:var(--s2)}
+.legs{border:0;margin:0;padding:0;display:grid;gap:var(--s1)}
+.legs .check{min-height:44px}
+.tut{list-style:none;margin:0;padding:0;display:grid;gap:var(--s3)}
+.tut-step{display:grid;grid-template-columns:20px 1fr;gap:var(--s3);align-items:start;padding:var(--s3);border-radius:var(--r-s)}
+.tut-step .pip{margin-top:4px}
+.tut-step.now{background:var(--card-2)}
+.tut-step.done h3{color:var(--muted)}
+.stack.tight{gap:var(--s2)}
+.tut-step .btn{justify-self:start}
+.tut-step .pip{width:12px;height:12px;border-radius:50%;border:2px solid var(--line-2)}
+.tut-step.done .pip{background:var(--mint);border-color:var(--mint)}
+.tut-step.now .pip{border-color:var(--mint)}

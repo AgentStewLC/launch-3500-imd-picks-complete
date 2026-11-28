@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { MAX_GAMES } from "./config";
+import { useT } from "./i18n";
+import { QUESTION_MAX, setQuestion, toggleFavorite, useFavorites, useQuestion } from "./prefs";
 
 export type League = { id: number; sport: string; name: string; path: string; teams: boolean };
 export const LEAGUES: League[] = [
@@ -155,72 +157,131 @@ const inDay = (g: Game, f: string) => {
   const t = new Date(g.start).getTime();
   return f === "any" || (f === "today" && t < dayStart(1)) || (f === "tomorrow" && t >= dayStart(1) && t < dayStart(2)) || (f === "week" && t < dayStart(7)) || (f === "later" && t >= dayStart(7));
 };
+/** When research closes for an event: three hours before its start. */
+export const closesAt = (g: { start: string }) => new Date(new Date(g.start).getTime() - TOO_SOON).toISOString();
+const sideProb = (g: Game, c: Competitor) => { const nv = noVig(g.odds); return nv && c.side ? (c.side === "home" ? nv.home : nv.away) : undefined; };
 
-export function Logo({ c }: { c: Competitor }) {
-  return c.logo ? <img src={c.logo} alt="" width={28} height={28} loading="lazy" referrerPolicy="no-referrer" /> : <span className="mono-badge" aria-hidden="true">{c.name.slice(0, 1)}</span>;
+export function Logo({ c, size = 28 }: { c: Competitor; size?: number }) {
+  return c.logo ? <img src={c.logo} alt="" width={size} height={size} loading="lazy" referrerPolicy="no-referrer" /> : <span className="mono-badge" aria-hidden="true">{c.name.slice(0, 1)}</span>;
+}
+const Star = ({ on }: { on: boolean }) => (
+  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" fill={on ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg>
+);
+export function FavButton({ name }: { name: string }) {
+  const t = useT();
+  const on = useFavorites().includes(name);
+  return <button className={`icon-btn${on ? " on" : ""}`} aria-pressed={on} aria-label={t(on ? "Remove {x} from favorites" : "Add {x} to favorites", { x: name })} onClick={() => toggleFavorite(name)}><Star on={on} /></button>;
 }
 
-/** One event row: competitors, records, bookmaker line and the add control. */
+/** Side-by-side matchup: records, the bookmaker's no-vig split, the line, venue, local time and the research deadline. */
+export function Matchup({ g }: { g: Game }) {
+  const t = useT();
+  const nv = noVig(g.odds);
+  const [a, b] = g.competitors;
+  return (
+    <div className="matchup">
+      <div className="mu-sides">{g.competitors.map((c) => (
+        <div key={c.name} className="mu-side"><Logo c={c} size={44} /><span className="strong mu-name">{c.name}</span><span className="fine">{c.record ? `${t("Record")} ${c.record}` : " "}</span><FavButton name={c.name} /></div>
+      ))}</div>
+      {nv && a && b && (
+        <div className="mu-bar" role="img" aria-label={`${t("Bookmaker no-vig")}: ${a.name} ${pct(sideProb(g, a), 1)}, ${b.name} ${pct(sideProb(g, b), 1)}${nv.draw !== undefined ? `, ${t("Draw")} ${pct(nv.draw, 1)}` : ""}`}>
+          <span className="mu-a" style={{ flexGrow: sideProb(g, a) ?? 0 }}>{pct(sideProb(g, a))}</span>
+          {nv.draw !== undefined && <span className="mu-d" style={{ flexGrow: nv.draw }}>{pct(nv.draw)}</span>}
+          <span className="mu-b" style={{ flexGrow: sideProb(g, b) ?? 0 }}>{pct(sideProb(g, b))}</span>
+        </div>
+      )}
+      <dl className="facts mu-facts">
+        <div><dt>{t("Bookmaker no-vig")}</dt><dd>{g.odds ? g.odds.provider : t("No bookmaker line yet")}</dd></div>
+        {g.odds?.details && <div><dt>{t("Spread")}</dt><dd className="num">{g.odds.details}</dd></div>}
+        {g.odds?.overUnder !== undefined && <div><dt>{t("Total")}</dt><dd className="num">{g.odds.overUnder}</dd></div>}
+        {nv && <div><dt>{t("Bookmaker margin")}</dt><dd className="num">{pct(nv.margin, 1)}</dd></div>}
+        {g.venue && <div><dt>{t("Venue")}</dt><dd>{g.venue}</dd></div>}
+        <div><dt>{t("Local time")}</dt><dd><time dateTime={g.start}>{timeFmt(g.start)}</time></dd></div>
+        <div><dt>{t("Research closes")}</dt><dd><time dateTime={closesAt(g)}>{timeFmt(closesAt(g))}</time></dd></div>
+      </dl>
+    </div>
+  );
+}
+
+/** One event: the card body toggles the selection; Compare opens the matchup underneath. */
 export function GameCard({ g, on, onPick }: { g: Game; on: boolean; onPick: (g: Game) => void }) {
+  const t = useT();
+  const favs = useFavorites();
+  const [open, setOpen] = useState(false);
   const nv = noVig(g.odds);
   const soon = tooSoon(g);
+  const id = `mu-${g.key.replace(/[^a-z0-9]/gi, "")}`;
   return (
-    <button className="game" aria-pressed={on} onClick={() => onPick(g)} disabled={soon && !on}>
-      <span className="game-meta"><span className="league">{g.league.name}</span><time dateTime={g.start}>{timeFmt(g.start)}</time></span>
-      <span className="teams">{g.competitors.map((c) => (
-        <span key={c.name} className="team"><Logo c={c} /><span className="tname">{c.name}</span>
-          <span className="tside num">{c.record ? c.record : ""}{nv && c.side ? <span className="prob"> {pct(c.side === "home" ? nv.home : nv.away)}</span> : null}</span></span>
-      ))}</span>
-      <span className="game-foot">
-        <span className="fine">{soon ? "Starts too soon to research" : g.odds ? `${g.odds.provider}${g.odds.details ? ` · ${g.odds.details}` : ""}${nv?.draw ? ` · draw ${pct(nv.draw)}` : ""}` : "No bookmaker line yet"}</span>
-        <span className="add">{on ? "Added" : "Add"}</span>
-      </span>
-    </button>
+    <div className={`game${on ? " on" : ""}${soon && !on ? " off" : ""}`}>
+      <button className="game-hit" aria-pressed={on} onClick={() => onPick(g)} disabled={soon && !on}>
+        <span className="game-meta"><span className="league">{g.league.name}</span><time dateTime={g.start}>{timeFmt(g.start)}</time></span>
+        <span className="teams">{g.competitors.map((c) => (
+          <span key={c.name} className="team"><Logo c={c} /><span className="tname">{c.name}{favs.includes(c.name) && <span className="fav-dot"><Star on /><span className="sr">{t("Favorite team")}</span></span>}</span>
+            <span className="tside num">{c.record ? c.record : ""}{nv && c.side ? <span className="prob"> {pct(c.side === "home" ? nv.home : nv.away)}</span> : null}</span></span>
+        ))}</span>
+        <span className="game-foot">
+          <span className="fine">{soon ? t("Starts too soon to research") : g.odds ? `${g.odds.provider}${g.odds.details ? ` · ${g.odds.details}` : ""}${nv?.draw ? ` · draw ${pct(nv.draw)}` : ""}` : t("No bookmaker line yet")}</span>
+          <span className="add">{on ? t("Added") : soon ? t("Closed") : t("Add")}</span>
+        </span>
+      </button>
+      <button className="game-more" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{open ? t("Hide") : t("Compare")}</button>
+      {open && <div id={id}><Matchup g={g} /></div>}
+    </div>
   );
 }
 
 export function GamesList({ limit, compact }: { limit?: number; compact?: boolean }) {
+  const t = useT();
   const { data, err } = useSchedule();
   const all = data?.events ?? null;
+  const favs = useFavorites();
   const [sport, setSport] = useState("All");
+  const [league, setLeague] = useState("all");
   const [day, setDay] = useState("any");
   const [q, setQ] = useState("");
   const [hint, setHint] = useState<string | null>(null);
   const s = useSlip();
   const picked = useMemo(() => new Set(s.map((g) => g.key)), [s]);
+  const leagues = LEAGUES.filter((l) => sport === "All" || l.sport === sport);
   const shown = useMemo(() => {
-    const t = q.trim().toLowerCase();
-    return (all ?? []).filter((g) => (sport === "All" || g.league.sport === sport) && inDay(g, day) && (!t || `${g.label} ${g.title} ${g.league.name}`.toLowerCase().includes(t))).slice(0, limit ?? 160);
-  }, [all, sport, q, day, limit]);
+    const x = q.trim().toLowerCase();
+    return (all ?? []).filter((g) => (sport === "All" || sport === "Favorites" || g.league.sport === sport) && (sport !== "Favorites" || g.competitors.some((c) => favs.includes(c.name)))
+      && (league === "all" || g.league.name === league) && inDay(g, day) && (!x || `${g.label} ${g.title} ${g.league.name}`.toLowerCase().includes(x))).slice(0, limit ?? 160);
+  }, [all, sport, league, q, day, limit, favs]);
   const counts = useMemo(() => Object.fromEntries(SPORTS.map((x) => [x, (all ?? []).filter((g) => g.league.sport === x).length])), [all]);
+  const favCount = (all ?? []).filter((g) => g.competitors.some((c) => favs.includes(c.name))).length;
   const onPick = (g: Game) => {
     const r = toggle(g);
-    setHint(r === "full" ? `You can select at most ${MAX_GAMES} events. Remove one to add this.` : r === "too-soon" ? "This event starts in under 3 hours, too soon for the Swarm to research it." : r === "added" ? `Added ${g.label}.` : `Removed ${g.label}.`);
+    setHint(r === "full" ? t("You can select at most {n} events. Remove one to add this.", { n: MAX_GAMES }) : r === "too-soon" ? t("This event starts in under 3 hours, too soon for the Swarm to research it.") : r === "added" ? t("Added {x}.", { x: g.label }) : t("Removed {x}.", { x: g.label }));
   };
   let dayHead = "";
   return (
     <section aria-labelledby="games-h" className="games">
-      <h2 id="games-h" className={compact ? "" : "sr"}>Upcoming events</h2>
+      <h2 id="games-h" className={compact ? "" : "sr"}>{t("Upcoming events")}</h2>
       {!compact && (
         <div className="filters">
           <div className="chips" role="group" aria-label="Filter by sport">
-            {["All", ...SPORTS].map((x) => (
-              <button key={x} className="chip" aria-pressed={sport === x} onClick={() => setSport(x)}>{x}{all && x !== "All" ? <span className="count num">{counts[x]}</span> : null}</button>
+            {["All", ...SPORTS, "Favorites"].map((x) => (
+              <button key={x} className="chip" aria-pressed={sport === x} onClick={() => { setSport(x); setLeague("all"); }}>{t(x)}{all && x !== "All" ? <span className="count num">{x === "Favorites" ? favCount : counts[x]}</span> : null}</button>
             ))}
           </div>
           <div className="filter-row">
-            <label className="field-inline"><span>Date</span>
-              <select value={day} onChange={(e) => setDay(e.target.value)}>{DAYS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
-            <label className="search"><span className="sr">Search teams, fighters or players</span>
-              <input type="search" placeholder="Search teams, fighters, players" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+            {sport !== "Favorites" && leagues.length > 1 && <label className="field-inline"><span>{t("League")}</span>
+              <select value={league} onChange={(e) => setLeague(e.target.value)}><option value="all">{t("All leagues")}</option>{leagues.map((l) => <option key={l.id} value={l.name}>{l.name}</option>)}</select></label>}
+            <label className="field-inline"><span>{t("Date")}</span>
+              <select value={day} onChange={(e) => setDay(e.target.value)}>{DAYS.map((d) => <option key={d.id} value={d.id}>{t(d.label)}</option>)}</select></label>
+            <label className="search"><span className="sr">{t("Search teams, fighters or players")}</span>
+              <input type="search" placeholder={t("Search teams, fighters, players")} value={q} onChange={(e) => setQ(e.target.value)} /></label>
           </div>
         </div>
       )}
-      <p className="hint" role="status">{hint ?? `Tap an event to add it. Select 1 to ${MAX_GAMES} events from any sports.`}</p>
+      <p className="hint" role="status">{hint ?? t("Tap an event to add it. Select 1 to {n} events from any sports.", { n: MAX_GAMES })}</p>
+      {!compact && <p className="fine">{t("Research closes 3 hours before the start, so the Swarm has time to work. Events inside that window are greyed out.")}</p>}
       {err && <p className="note err">Schedules could not load from ESPN: {err}</p>}
       {!all && !err && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}
       {data && data.failed.length > 0 && <p className="fine">ESPN did not answer for: {data.failed.join(", ")}.</p>}
-      {all && shown.length === 0 && <p className="muted pad">No upcoming {sport === "All" ? "" : `${sport} `}events{q ? " match that search" : " in this window"}. Team sports list the next 7 days, UFC and tennis the next 30.</p>}
+      {all && sport === "Favorites" && favs.length === 0 && <p className="muted pad">{t("No favorites yet. Tap the star beside a team or athlete in a matchup.")}</p>}
+      {all && shown.length === 0 && !(sport === "Favorites" && favs.length === 0) && <p className="muted pad">No upcoming {sport === "All" ? "" : `${sport} `}events{q ? " match that search" : " in this window"}. Team sports list the next 7 days, UFC and tennis the next 30.</p>}
       <ul className="grid">
         {shown.flatMap((g) => {
           const d = dayFmt(g.start);
@@ -232,32 +293,40 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
   );
 }
 
-/** The selection panel: what is selected, how many remain, and the one action. */
+/** The selection panel: what is selected, how many remain, the follow-up question and the one action. */
 export function Slip({ onCheckout }: { onCheckout: () => void }) {
+  const t = useT();
   const s = useSlip();
   const ok = liveSlip(s);
+  const question = useQuestion();
   const [name, setName] = useState("");
   const [savedMsg, setSavedMsg] = useState("");
   return (
     <div className="slip">
-      <div className="slip-head"><h2>Your selection</h2><span className="slip-count num">{s.length} of {MAX_GAMES}</span></div>
+      <div className="slip-head"><h2>{t("Your selection")}</h2><span className="slip-count num">{t("{n} of {m}", { n: s.length, m: MAX_GAMES })}</span></div>
       <div className="meter" aria-hidden="true"><span style={{ width: `${(s.length / MAX_GAMES) * 100}%` }} /></div>
-      {s.length === 0 ? <p className="muted">Add 1 to {MAX_GAMES} upcoming events from any sports. The Swarm chooses the markets and may recommend no pick.</p> : (
-        <ul className="slip-list">{s.map((g) => (
-          <li key={g.key} className={`slip-game${ok.includes(g) ? "" : " stale"}`}>
-            <span><span className="league">{g.league.name}</span><span className="block">{g.label}</span><span className="fine">{ok.includes(g) ? timeFmt(g.start) : "Starts too soon, will be left out"}</span></span>
-            <button className="x" aria-label={`Remove ${g.label}`} onClick={() => removeKey(g.key)}>×</button>
-          </li>))}
-        </ul>
+      {s.length === 0 ? <p className="muted">{t("Add 1 to {n} upcoming events from any sports. The Swarm chooses the markets and may recommend no pick.", { n: MAX_GAMES })}</p> : (
+        <>
+          <ul className="slip-list">{s.map((g) => (
+            <li key={g.key} className={`slip-game${ok.includes(g) ? "" : " stale"}`}>
+              <span><span className="league">{g.league.name}</span><span className="block">{g.label}</span><span className="fine">{ok.includes(g) ? timeFmt(g.start) : t("Starts too soon, will be left out")}</span></span>
+              <button className="x" aria-label={t("Remove {x}", { x: g.label })} onClick={() => removeKey(g.key)}>×</button>
+            </li>))}
+          </ul>
+          <div className="slip-tools"><span className="fine">{t("Saved automatically in this browser.")}</span><button className="linkish plain fine" onClick={clearSlip}>{t("Clear all")}</button></div>
+          <label className="q-field"><span className="fine strong">{t("Follow-up question for the Swarm (optional)")}</span>
+            <textarea rows={2} maxLength={QUESTION_MAX} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="e.g. How much does the back-to-back schedule matter?" /></label>
+          {question.trim() && <p className="fine">{t("Included in the next analysis of this selection. It is part of the same 1 IMD analysis; asking about a selection already researched starts a new analysis at 1 IMD.")}</p>}
+        </>
       )}
-      <div className="price"><span>One analysis</span><span className="total num">1 IMD</span></div>
-      <p className="fine">0.50 funds Swarm research · 0.25 developer · 0.25 burned</p>
-      <button className="btn primary block" disabled={ok.length === 0} onClick={onCheckout}>{ok.length ? `Research ${ok.length} event${ok.length > 1 ? "s" : ""} for 1 IMD` : "Add an event to continue"}</button>
+      <div className="price"><span>{t("One analysis")}</span><span className="total num">1 IMD</span></div>
+      <p className="fine">{t("plus Ethereum gas")}</p>
+      <button className="btn primary block" disabled={ok.length === 0} onClick={onCheckout}>{ok.length ? (ok.length === 1 ? t("Research 1 event for 1 IMD") : t("Research {n} events for 1 IMD", { n: ok.length })) : t("Add an event to continue")}</button>
       {s.length > 0 && (
-        <form className="save-row" onSubmit={(e) => { e.preventDefault(); saveSelection(name.trim()); setName(""); setSavedMsg("Saved to My Dashboard."); }}>
-          <label className="sr" htmlFor="save-name">Name this selection</label>
-          <input id="save-name" placeholder="Name this selection" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
-          <button className="btn ghost small" type="submit">Save</button>
+        <form className="save-row" onSubmit={(e) => { e.preventDefault(); saveSelection(name.trim()); setName(""); setSavedMsg(t("Saved to My Research.")); }}>
+          <label className="sr" htmlFor="save-name">{t("Name this selection")}</label>
+          <input id="save-name" placeholder={t("Name this selection")} value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
+          <button className="btn ghost small" type="submit">{t("Save")}</button>
           <span className="fine" role="status">{savedMsg}</span>
         </form>
       )}
