@@ -22,7 +22,14 @@ export type SportRow = { sport: string; n: number; meanP: number; hitRate: numbe
 export type Backtest =
   | { ok: false; reason: string; snapshots: number; settled: number; need: { train: number; holdout: number } }
   | { ok: true; frozen: Frozen; holdout: { n: number; from: number; to: number }; coverage: { settled: number; used: number; pending: number };
-      brierRaw: number; brierCal: number; logLossRaw: number; logLossCal: number; accuracy: number; bySport: SportRow[] };
+      brierRaw: number; brierCal: number; logLossRaw: number; logLossCal: number; accuracy: number; bySport: SportRow[];
+      /** The bookmaker's implied probability on the same holdout picks that recorded one: the baseline to beat. */
+      book: { n: number; brierSwarm: number; brierBook: number; logLossSwarm: number; logLossBook: number } | null;
+      /** Promotion gate: the recalibrated version is adopted only when it beats the stated probabilities out of sample on both scores. */
+      promotion: Promotion };
+export type Promotion = { candidate: string; incumbent: string; promote: boolean; reason: string };
+/** One evaluation in the auditable learning history. Appended, never edited. */
+export type LearningEntry = { at: number; holdout: number; cutoff: number; brierRaw: number; brierCal: number; logLossRaw: number; logLossCal: number; brierBook: number | null; promote: boolean; reason: string };
 
 const SNAP = "imd-picks:snapshots:v1";
 const FROZEN = "imd-picks:backtest:v1";
@@ -97,7 +104,19 @@ export function evaluate(snaps: Snapshot[], frozen: Frozen | null): Backtest {
   const raw = hold.map((s) => ({ p: s.p, hit: s.result === "won", sport: s.sport }));
   const cal = raw.map((x) => ({ ...x, p: recal(x.p, frozen.a, frozen.b) }));
   const sports = [...new Set(raw.map((x) => x.sport))].sort();
+  const withBook = hold.filter((s) => s.book !== undefined && s.book > 0 && s.book < 1);
+  const book = withBook.length >= MIN_HOLDOUT ? (() => {
+    const sw = withBook.map((s) => ({ p: s.p, hit: s.result === "won" })), bk = withBook.map((s) => ({ p: s.book!, hit: s.result === "won" }));
+    return { n: withBook.length, brierSwarm: brierOf(sw), brierBook: brierOf(bk), logLossSwarm: logLossOf(sw), logLossBook: logLossOf(bk) };
+  })() : null;
+  const bc = brierOf(cal), br = brierOf(raw), lc = logLossOf(cal), lr = logLossOf(raw);
+  const promote = bc < br && lc < lr;
+  const promotion: Promotion = {
+    candidate: `recalibrated a=${frozen.a.toFixed(3)} b=${frozen.b.toFixed(3)}`, incumbent: "stated probabilities", promote,
+    reason: promote ? "Recalibration lowers both the holdout Brier score and log loss" : "Recalibration does not lower both holdout scores, so the stated probabilities stay",
+  };
   return {
+    book, promotion,
     ok: true, frozen, holdout: { n: hold.length, from: hold[0].recordedAt, to: hold[hold.length - 1].recordedAt },
     coverage: { settled: settled.length, used: frozen.trainN + hold.length, pending },
     brierRaw: brierOf(raw), brierCal: brierOf(cal), logLossRaw: logLossOf(raw), logLossCal: logLossOf(cal),
@@ -108,6 +127,17 @@ export function evaluate(snaps: Snapshot[], frozen: Frozen | null): Backtest {
     }),
   };
 }
+const HISTORY = "imd-picks:learning:v1";
+export const loadHistory = (): LearningEntry[] => read<LearningEntry[]>(HISTORY, []);
+/** Appends an evaluation to the learning history when the holdout has grown since the last entry. Entries are never edited. */
+export function recordLearning(b: Backtest, now = Date.now(), stored = loadHistory()): LearningEntry[] {
+  if (!b.ok) return stored;
+  const last = stored[stored.length - 1];
+  if (last && last.holdout === b.holdout.n && last.cutoff === b.frozen.cutoff) return stored;
+  const next = [...stored, { at: now, holdout: b.holdout.n, cutoff: b.frozen.cutoff, brierRaw: b.brierRaw, brierCal: b.brierCal, logLossRaw: b.logLossRaw, logLossCal: b.logLossCal, brierBook: b.book?.brierBook ?? null, promote: b.promotion.promote, reason: b.promotion.reason }];
+  write(HISTORY, next);
+  return next;
+}
 export const loadFrozen = () => read<Frozen | null>(FROZEN, null);
 /** Stores new snapshots, freezes the cutoff the first time it can, and evaluates. */
 export function runBacktest(incoming: Snapshot[], now = Date.now()): Backtest {
@@ -115,7 +145,9 @@ export function runBacktest(incoming: Snapshot[], now = Date.now()): Backtest {
   saveSnapshots(snaps);
   let fr = loadFrozen();
   if (!fr) { fr = freeze(snaps, now); if (fr) write(FROZEN, fr); }
-  return evaluate(snaps, fr);
+  const out = evaluate(snaps, fr);
+  recordLearning(out, now);
+  return out;
 }
 
 /* ---------- Feedback carried into later briefs ---------- */

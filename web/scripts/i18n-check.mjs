@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
 
 const SRC = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../src");
 // Declarations whose string values reach t() through a variable (t(LABEL[s]), t(n.label), t(verifyNote(f)) …).
-const INDIRECT = new Set(["NAV", "DAYS", "LABEL", "DISCARD", "STATUS", "RESULT", "SPORTS", "verifyNote", "lineLabels", "errText"]);
+const INDIRECT = new Set(["NAV", "DAYS", "LABEL", "LABELS", "FAILED", "paymentRows", "CHECKS", "DISCARD", "STATUS", "RESULT", "SPORTS", "verifyNote", "lineLabels", "errText"]);
 // Object properties whose string values are passed to t() (tutorial steps, backtest reasons, labels, swarm `why`).
 const PROPS = new Set(["label", "k", "body", "reason", "why", "l", "market"]);
 const keys = new Map();

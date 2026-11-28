@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { backtestLine, runBacktest, type Backtest, type Snapshot } from "./backtest";
 import { formatUnits, verifyMessage, type Address, type Hash, type Hex } from "viem";
-import { BURN, DEVELOPER, IMD, INTAKE, PAID_RESEARCH_OPEN, TOKENS, erc20Abi, errText, etherscan, publicClient, short } from "./config";
+import { BURN, DEVELOPER, IMD, INTAKE, OPERATORS, PAID_RESEARCH_OPEN, TOKENS, WALLET_2, legsFor, erc20Abi, errText, etherscan, publicClient, short } from "./config";
 import { dateFmt, deleteSaved, loadSaved, pct, stampFmt, useSaved, useSlip, timeFmt } from "./games";
-import { ordersOf, reconcileOrder, saveOrder, type Order } from "./orders";
+import { anySent, fullyPaid, hasOpenHash, ordersOf, reconcileOrder, saveOrder, txField, type Order } from "./orders";
 import { Bars, Calibration, Compare, Line } from "./charts";
 import { Markdown } from "./markdown";
+import { toV2, type Event as EventV2, type Market as MarketV2 } from "./predict";
 import { STATUS, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, eventsOf, fetchReport, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
 import { fmt, useAnnounced, useWallet } from "./wallet";
 import { tr, useT } from "./i18n";
@@ -69,7 +70,7 @@ function OrderList({ list }: { list: Order[] }) {
     <ul className="history">{list.map((o) => (
       <li key={o.slipId} className="hist-row card">
         <a className="hist-main" href={`#/research/${o.slipId}`}><span>{t(o.games.length === 1 ? "1 event" : "{n} events", { n: o.games.length })} · {stampFmt(o.createdAt)}</span><span className="fine">{o.games.map((g) => g.label).join(" · ")}</span></a>
-        <span className={`badge ${o.requestOk && o.devOk && o.burnOk ? "s1" : "s4"}`}>{t(o.requestOk && o.devOk && o.burnOk ? "Paid 1 IMD" : o.requestTx || o.devTx || o.burnTx ? "Payment unfinished" : "Not paid")}</span>
+        <span className={`badge ${fullyPaid(o) ? "s1" : "s4"}`}>{t(fullyPaid(o) ? "Paid 1 IMD" : anySent(o) ? "Payment unfinished" : "Not paid")}</span>
       </li>))}
     </ul>
   );
@@ -93,9 +94,17 @@ export function MyResearch({ slipId }: { slipId: string }) {
   );
 }
 
+/** The transactions of one order with customer-facing labels: four payments under split version 2, three under version 1. */
+function paymentRows(o: Order, brief = false): [string, string | undefined][] {
+  const n = legsFor(o).length + 1;
+  const rows: [string, string | undefined][] = [[brief ? "Approval" : "Approval for the Swarm job", o.approveTx], [n === 4 ? (brief ? "Payment 1 of 4" : "Payment 1 of 4, opens the Swarm job") : (brief ? "Payment 1 of 3" : "Payment 1 of 3, opens the Swarm job"), o.requestTx]];
+  const names = n === 4 ? ["Payment 2 of 4", "Payment 3 of 4", "Payment 4 of 4"] : ["Payment 2 of 3", "Payment 3 of 3"];
+  legsFor(o).forEach((l, i) => rows.push([names[i], o[txField(l.step)]]));
+  return rows;
+}
 function Receipt({ o }: { o: Order }) {
   const t = useT();
-  const legs: [string, string | undefined][] = [["Approval for the Swarm job", o.approveTx], ["Payment 1 of 3, opens the Swarm job", o.requestTx], ["Payment 2 of 3", o.devTx], ["Payment 3 of 3", o.burnTx]];
+  const legs: [string, string | undefined][] = paymentRows(o);
   return (
     <div className="card">
       <h2>{t("Payment receipt")}</h2>
@@ -256,7 +265,7 @@ const verifyNote = (f: Fetched) => {
   return "Verified: the report's bytes match the hash the Swarm wrote on Ethereum.";
 };
 
-function ReportView({ f, events, title, requestId }: { f: Fetched; events: ReturnType<typeof eventsOf>; title: string; requestId: string }) {
+export function ReportView({ f, events, title, requestId }: { f: Fetched; events: ReturnType<typeof eventsOf>; title: string; requestId: string }) {
   const t = useT();
   const games = attachEvents((f.json?.games ?? []).map(normGame), events);
   const all = games.map((g, i) => ({ i, g })).filter(({ g }) => g.verdict !== "no-pick" && g.verdict !== "insufficient-evidence" && g.pick && g.probability !== undefined).map(({ i, g }) => ({
@@ -266,25 +275,36 @@ function ReportView({ f, events, title, requestId }: { f: Fetched; events: Retur
   const legs = all.filter((l) => !off.includes(l.i));
   const pr = legs.length > 1 ? parlay(legs) : null;
   const weak = legs.filter((l) => l.p < 0.55 || (l.g.edge !== undefined && l.g.edge < 0)).map((l) => l.g.label);
-  const byP = [...all].sort((a, b) => b.p - a.p);
+  // Schema 2: every outcome of every market, recomputed and checked. The original predictions are kept inside it verbatim.
+  const v2 = useMemo(() => toV2(f.json?.v2 ?? f.json ?? { games: [] }, { origin: f.json?.v2 ? "swarm-v2" : f.json?.recoveredFrom ? "recovered-summary-table" : "swarm-json", requestId, uri: f.url, verified: f.jsonOk, events }), [f, events, requestId]);
+  const errs = v2.validation.filter((x) => x.level === "error"), warns = v2.validation.filter((x) => x.level === "warning");
+  const sm = v2.summary;
   const cardRows = games.map((g) => ({ label: g.label ?? "", pick: g.verdict === "insufficient-evidence" ? t("Insufficient evidence") : g.pick && g.verdict !== "no-pick" ? `${g.pick.selection ?? ""} ${pct(g.probability)}` : t("No pick") }));
   return (
     <>
       <div className="card">
         <h2>{t("Swarm report")}</h2>
         <p className={f.json && !f.jsonOk ? "note err" : "fine"}>{t(verifyNote(f))} <a href={f.url} target="_blank" rel="noreferrer">{t("Open the original")}</a>{f.siblingUrl && <> · <a href={f.siblingUrl} target="_blank" rel="noreferrer">report.json</a></>}</p>
+        {f.json && !v2.agents.reported && <p className="fine">{t("Agent participation is not stated in this report.")}</p>}
         {f.json?.agents?.count !== undefined && <p>{t("The Swarm reports {n} agents took part", { n: f.json.agents.count })}{f.json.agents.roles?.length ? `: ${f.json.agents.roles.join(", ")}` : ""}.</p>}
         {f.json?.generatedAt && <p className="fine">{t("Generated {d}", { d: stampFmt(f.json.generatedAt) })}</p>}
         <div className="row-actions wrap-row">
           {f.text && (f.hashOk === true || f.textOk) && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.md`, f.text!, "text/markdown")}>{t("Download report")}</button>}
           {f.json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.json`, JSON.stringify(f.json, null, 2), "application/json")}>{t("Download predictions (JSON)")}</button>}
+          {f.json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.v2.json`, JSON.stringify(v2, null, 2), "application/json")}>{t("Download structured report (schema 2)")}</button>}
           {f.jsonOk && games.length > 0 && <button className="btn ghost small" onClick={() => shareCard(title, cardRows, requestId)}>{t("Download share card")}</button>}
         </div>
         {f.json?.followUp && <div className="note"><p className="strong">{t("Answer to the follow-up question")}</p><p>{f.json.followUp}</p></div>}
-        {byP.length > 1 && <dl className="facts"><div><dt>{t("Strongest selection")}</dt><dd>{f.json?.strongest ?? `${byP[0].g.label} · ${pct(byP[0].p)}`}</dd></div><div><dt>{t("Weakest selection")}</dt><dd>{f.json?.weakest ?? `${byP[byP.length - 1].g.label} · ${pct(byP[byP.length - 1].p)}`}</dd></div></dl>}
+        {(sm.highestProbability || sm.bestValue) && <dl className="facts">
+          {sm.highestProbability && <div><dt>{t("Highest-probability call")}</dt><dd>{sm.highestProbability.label} · <span className="strong">{sm.highestProbability.selection}</span> · <span className="num">{pct(sm.highestProbability.probability)}</span></dd></div>}
+          {sm.leastCertain && <div><dt>{t("Least certain call")}</dt><dd>{sm.leastCertain.label} · {sm.leastCertain.selection} · <span className="num">{pct(sm.leastCertain.probability)}</span></dd></div>}
+          {sm.bestValue && <div><dt>{t("Best estimated value")}</dt><dd>{sm.bestValue.label} · {sm.bestValue.selection} · <span className="num">{sm.bestValue.ev >= 0 ? "+" : ""}{(sm.bestValue.ev * 100).toFixed(1)}%</span></dd></div>}
+        </dl>}
+        {f.json && <details className="checks"><summary>{t("Calculation checks: {e} errors, {w} warnings", { e: errs.length, w: warns.length })}</summary>
+          <ul className="dots">{v2.validation.map((x, i) => <li key={i} className={x.level === "error" ? "bad-t" : ""}>{t(CHECKS[x.code] ?? x.code)} · <span className="fine">{x.where}</span></li>)}</ul></details>}
         {!!f.artifacts?.length && <ul className="ledger">{f.artifacts.map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noreferrer">{x.name}</a><span className="fine">{x.ok === true ? t("hash verified") : x.ok === false ? t("hash does not match, not shown") : x.err ? t("not downloaded: {e}", { e: x.err }) : t("not checked")}{x.bytes ? ` · ${t("{n} bytes", { n: x.bytes.toLocaleString() })}` : ""}</span></li>)}</ul>}
       </div>
-      {games.length > 0 && <ul className="pick-list">{games.map((g, i) => <PickCard key={i} g={g} sent={events.find((e) => e.espnId === g.espnId)} />)}</ul>}
+      {games.length > 0 && <ul className="pick-list">{games.map((g, i) => <PickCard key={i} g={g} e={v2.events[i]} sent={events.find((e) => e.espnId === g.espnId)} />)}</ul>}
       {all.length > 1 && (
         <div className="card">
           <h2>{t("Parlay of {n} picks", { n: legs.length })}</h2>
@@ -309,7 +329,7 @@ function ReportView({ f, events, title, requestId }: { f: Fetched; events: Retur
   );
 }
 
-function PickCard({ g, sent }: { g: ReturnType<typeof normGame>; sent?: { path?: string; start: string } }) {
+function PickCard({ g, e, sent }: { g: ReturnType<typeof normGame>; e?: EventV2; sent?: { path?: string; start: string } }) {
   const t = useT();
   const s = useAsync(() => settle(g, sent?.path, sent?.start), [g.espnId]);
   const insufficient = g.verdict === "insufficient-evidence";
@@ -319,7 +339,7 @@ function PickCard({ g, sent }: { g: ReturnType<typeof normGame>; sent?: { path?:
       <div className="pick-head"><span><span className="league">{g.league}</span><span className="block strong">{g.label}</span></span>
         <span className={`badge ${nopick ? "s4" : "s1"}`}>{insufficient ? t("Insufficient evidence") : nopick ? t("No pick") : `${g.pick?.selection ?? ""}${g.pick?.market ? ` · ${g.pick.market}` : ""}`}</span></div>
       {!nopick && <Compare swarm={g.probability} book={g.bookmakerProbability} />}
-      {!!g.markets?.length && <Markets list={g.markets} />}
+      {e && e.markets.length > 0 ? <MarketTable e={e} /> : !!g.markets?.length && <Markets list={g.markets} />}
       <dl className="facts">
         {g.likelyWinner && <div><dt>{t("Most probable winner")}</dt><dd className="strong">{g.likelyWinner}{g.winnerProbability !== undefined ? ` · ${pct(g.winnerProbability)}` : ""}</dd></div>}
         {g.dataQuality !== undefined && <div><dt>{t("Data quality")}</dt><dd>{t(String(g.dataQuality))}</dd></div>}
@@ -364,6 +384,46 @@ function Markets({ list }: { list: NormMarket[] }) {
         })}</tbody>
       </table>
       <p className="fine">{t("Value is the expected return per unit at the recorded price. The highest probability and the best value are often different selections.")}</p>
+    </div>
+  );
+}
+/** Labels of the schema-2 calculation checks (predict.ts validate). */
+const CHECKS: Record<string, string> = {
+  "probability-range": "Probability outside 0–100%", "odds-range": "Price not above 1.00", interval: "Probability outside its own interval",
+  "ev-mismatch": "Stated EV differs from the recomputed EV", "recommended-without-value": "Recommended without positive EV",
+  "probability-sum": "Outcomes do not sum to 100%", "incomplete-market": "Incomplete market: no highest-probability label",
+  "pick-without-market": "Pick not among the listed outcomes", "likely-winner": "Most probable winner contradicts the probabilities",
+};
+const evText = (x: number | null) => (x === null ? "–" : `${x >= 0 ? "+" : ""}${(x * 100).toFixed(1)}%`);
+/** Schema 2 market comparison: every outcome with its probability, price, break-even, no-vig, EV and edge, grouped by market. */
+function MarketTable({ e }: { e: EventV2 }) {
+  const t = useT();
+  const incomplete = e.markets.some((m) => !m.complete);
+  return (
+    <div className="mkt-wrap" role="region" aria-label={t("Markets the Swarm evaluated")} tabIndex={0}>
+      <table className="mkt">
+        <caption className="sr">{t("Markets the Swarm evaluated")}</caption>
+        <thead><tr><th scope="col">{t("Market")}</th><th scope="col">{t("Selection")}</th><th scope="col" className="num">{t("Swarm probability")}</th><th scope="col" className="num">{t("Price")}</th><th scope="col" className="num">{t("Break-even")}</th><th scope="col" className="num">{t("No-vig")}</th><th scope="col" className="num">{t("Value")}</th><th scope="col" className="num">{t("Edge")}</th></tr></thead>
+        {e.markets.map((m: MarketV2) => (
+          <tbody key={m.id}>{m.outcomes.map((o, i) => (
+            <tr key={o.id} className={`${o.id === m.highestProbability ? "best-p" : ""}${o.id === m.bestValue ? " best-v" : ""}`}>
+              {i === 0 && <th scope="rowgroup" rowSpan={m.outcomes.length} className="mkt-name">{m.label}{m.line !== null ? ` ${m.line}` : ""}<span className="fine block">{t(m.settlement.automatic ? "settles automatically" : "settled manually")}</span></th>}
+              <td>{o.label}{o.line !== null && m.line === null ? ` ${o.line > 0 ? "+" : ""}${o.line}` : ""}
+                {o.id === m.highestProbability && <span className="tag">{t("Highest probability")}</span>}
+                {o.id === m.bestValue && <span className="tag">{t("Best value")}</span>}
+                {o.recommended && <span className="tag">{t("Recommended")}</span>}</td>
+              <td className="num">{o.probability === null ? "–" : pct(o.probability, 1)}{o.interval ? <span className="fine block">{pct(o.interval[0])}–{pct(o.interval[1])}</span> : null}</td>
+              <td className="num">{o.odds.decimal === null ? "–" : o.odds.decimal.toFixed(2)}{o.odds.sportsbook ? <span className="fine block">{o.odds.sportsbook}</span> : null}</td>
+              <td className="num">{o.breakEven === null ? "–" : pct(o.breakEven, 1)}</td>
+              <td className="num">{o.noVig === null ? "–" : pct(o.noVig, 1)}</td>
+              <td className="num">{evText(o.ev ?? o.statedEv)}</td>
+              <td className="num">{o.edge === null ? "–" : t("{x} pts", { x: (o.edge * 100).toFixed(1) })}</td>
+            </tr>
+          ))}</tbody>
+        ))}
+      </table>
+      {incomplete && <p className="fine">{t("Not every outcome of this market has a probability, so no highest-probability label is given.")}</p>}
+      <p className="fine">{t("Value is the expected return per unit at the recorded price. Break-even is 1 ÷ price. No-vig removes the bookmaker margin and needs a price for every outcome. Edge is the Swarm probability minus no-vig, or minus break-even when not every outcome is priced. A dash means the report does not give it.")}</p>
     </div>
   );
 }
@@ -622,6 +682,9 @@ function BacktestCard({ b }: { b: Backtest }) {
           <div><dt>{t("Coverage")}</dt><dd>{t("{u} of {s} settled snapshots used, {p} awaiting results", { u: b.coverage.used, s: b.coverage.settled, p: b.coverage.pending })}</dd></div>
           <div><dt>{t("Holdout Brier, as stated / recalibrated")}</dt><dd className="num">{b.brierRaw.toFixed(3)} / {b.brierCal.toFixed(3)}</dd></div>
           <div><dt>{t("Holdout accuracy")}</dt><dd className="num">{pct(b.accuracy, 1)}</dd></div>
+          <div><dt>{t("Holdout log loss, as stated / recalibrated")}</dt><dd className="num">{b.logLossRaw.toFixed(3)} / {b.logLossCal.toFixed(3)}</dd></div>
+          <div><dt>{t("Bookmaker baseline Brier, same picks")}</dt><dd className="num">{b.book ? `${b.book.brierSwarm.toFixed(3)} / ${b.book.brierBook.toFixed(3)}` : t("unavailable")}</dd></div>
+          <div><dt>{t("Promotion decision")}</dt><dd>{t(b.promotion.promote ? "Recalibrated version promoted" : "Stated probabilities kept")} · <span className="fine">{t(b.promotion.reason)}</span></dd></div>
         </dl>
         <div className="mkt-wrap"><table className="mkt"><caption className="fine">{t("Calibration by sport, holdout only")}</caption>
           <thead><tr><th scope="col">{t("Sport")}</th><th scope="col">{t("Picks")}</th><th scope="col">{t("Mean stated probability")}</th><th scope="col">{t("Hit rate")}</th><th scope="col">Brier</th></tr></thead>
@@ -637,13 +700,15 @@ const Stat = ({ k, v }: { k: string; v: string }) => <div className="stat card">
 /* ================= Admin (restricted) ================= */
 /** Internal accounting, shown only to the developer wallet. The figures are public chain data; the page is simply not part of the customer interface. */
 /** One-time sign-in text: names the operator address, this site's origin, the time and a random nonce. */
-export const adminMessage = (origin: string, issued: string, nonce: string) =>
-  `IMD PICKS admin sign-in\nAddress: ${DEVELOPER}\nOrigin: ${origin}\nIssued: ${issued}\nNonce: ${nonce}\n\nSigning proves you control the operator key. It sends no transaction and costs nothing.`;
+export const adminMessage = (origin: string, issued: string, nonce: string, operator: string = DEVELOPER) =>
+  `IMD PICKS admin sign-in\nAddress: ${operator}\nOrigin: ${origin}\nIssued: ${issued}\nNonce: ${nonce}\n\nSigning proves you control the operator key. It sends no transaction and costs nothing.`;
 /** True only when `signature` over `message` was made by the developer key (EOA by ecrecover, or a contract wallet by ERC-1271). */
-export async function adminSignatureOk(message: string, signature: Hex) {
-  try { if (await verifyMessage({ address: DEVELOPER, message, signature })) return true; } catch { /* not a plain ECDSA signature */ }
-  try { return await publicClient.verifyMessage({ address: DEVELOPER, message, signature }); } catch { return false; }
+export async function adminSignatureOk(message: string, signature: Hex, operator: Address = DEVELOPER) {
+  if (!OPERATORS.some((a) => a.toLowerCase() === operator.toLowerCase())) return false;
+  try { if (await verifyMessage({ address: operator, message, signature })) return true; } catch { /* not a plain ECDSA signature */ }
+  try { return await publicClient.verifyMessage({ address: operator, message, signature }); } catch { return false; }
 }
+const operatorOf = (a: string) => OPERATORS.find((x) => x.toLowerCase() === a.toLowerCase());
 
 /**
  * Internal accounting, shown only after the developer key signs a one-time message in this session. The address a
@@ -658,16 +723,17 @@ export function Admin() {
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { setErr(null); if (proven && proven !== address) setProven(null); }, [address]); // eslint-disable-line
   if (!address) return <div className="card empty"><h1 className="page-h">{t("Restricted")}</h1><p>{t("Connect the operator wallet to open internal accounting.")}</p><button className="btn primary" onClick={() => openSheet(true)}>{t("Connect wallet")}</button></div>;
-  if (address.toLowerCase() !== DEVELOPER.toLowerCase()) return <div className="card empty"><h1 className="page-h">{t("Restricted")}</h1><p>{t("This page is for the IMD PICKS operator wallet only.")}</p><a className="btn primary" href="#/">{t("Home")}</a></div>;
+  const op = operatorOf(address);
+  if (!op) return <div className="card empty"><h1 className="page-h">{t("Restricted")}</h1><p>{t("This page is for the IMD PICKS operator wallet only.")}</p><a className="btn primary" href="#/">{t("Home")}</a></div>;
   if (proven !== address) {
     const signIn = async () => {
       if (!client) return;
       setBusy(true); setErr(null);
       try {
         const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-        const message = adminMessage(location.origin, new Date().toISOString(), nonce);
+        const message = adminMessage(location.origin, new Date().toISOString(), nonce, op);
         const signature = await client.signMessage({ account: address, message });
-        if (await adminSignatureOk(message, signature)) setProven(address);
+        if (await adminSignatureOk(message, signature, op)) setProven(address);
         else setErr(t("The signature did not come from the operator key. Access stays closed."));
       } catch (e) { setErr(t(errText(e))); }
       finally { setBusy(false); }
@@ -691,36 +757,39 @@ function Economy() {
   const loose: LegTx[] = d.data?.legs.unattributed ?? [];
   const swarm = rows.reduce((s, r) => s + r.amount, 0n);
   const dev = legs.filter((l) => l.to === "developer").reduce((s, l) => s + l.value, 0n);
+  const dev2 = legs.filter((l) => l.to === "developer2").reduce((s, l) => s + l.value, 0n);
+  const LEGNAME: Record<string, string> = { developer: "Wallet 1", developer2: "Wallet 2", burn: "Burned" };
   const burn = legs.filter((l) => l.to === "burn").reduce((s, l) => s + l.value, 0n);
   return (
     <>
       <h1 className="page-h">Admin · internal accounting</h1>
-      <p className="muted lede-s">Each analysis costs 1 IMD: 0.50 funds Swarm research, 0.25 goes to the developer and 0.25 is burned. These totals are read from Ethereum, for every IMD PICKS payment since the Intake was deployed.</p>
+      <p className="muted lede-s">Each analysis costs 1 IMD: 0.50 funds Swarm research, 0.25 is burned, and the developer reward of 0.25 is split exactly 50/50, 0.125 to wallet 1 and 0.125 to wallet 2, by the checkout itself with no withdrawal step. Analyses paid before wallet 2 was added sent 0.25 to wallet 1. These totals are read from Ethereum, for every IMD PICKS payment since the Intake was deployed.</p>
       {d.loading && <p className="muted" role="status">Reading IMD transfers on Ethereum…</p>}
       {d.err && <ReadFailed what="The IMD PICKS payment ledger" err={d.err} retry={d.retry} />}
       <div className="stats">
         <Stat k="Analyses paid" v={v(String(rows.length))} />
         <Stat k="Completed by the Swarm" v={v(String(rows.filter((r) => r.outcome?.status === 0).length))} />
         <Stat k="IMD to Swarm research" v={v(imd(swarm))} />
-        <Stat k="IMD to the developer, bound to a request" v={v(imd(dev))} />
+        <Stat k="IMD to wallet 1, bound to a request" v={v(imd(dev))} />
+        <Stat k="IMD to wallet 2, bound to a request" v={v(imd(dev2))} />
         <Stat k="IMD burned by IMD PICKS, bound to a request" v={v(imd(burn))} />
         <Stat k="All IMD ever at the burn address" v={d.data ? imd(d.data.dead) : v("")} />
       </div>
-      <div className="card"><h2>Where 1 IMD goes</h2><Bars data={[{ label: "Swarm research", value: 50, note: "0.50 IMD" }, { label: "Developer", value: 25, note: "0.25 IMD" }, { label: "Burned", value: 25, note: "0.25 IMD" }]} max={50} empty="" label="Split of one payment" /></div>
+      <div className="card"><h2>Where 1 IMD goes</h2><Bars data={[{ label: "Swarm research", value: 50, note: "0.50 IMD" }, { label: "Burned", value: 25, note: "0.25 IMD" }, { label: "Wallet 1", value: 12.5, note: "0.125 IMD" }, { label: "Wallet 2", value: 12.5, note: "0.125 IMD" }]} max={50} empty="" label="Split of one payment" /></div>
       <section className="stack">
         <h2>Transfers</h2>
         {d.data && rows.length === 0 && <p className="muted">No IMD PICKS payments yet.</p>}
         <ul className="history">
           {rows.map((r) => <li key={r.tx} className="hist-row card"><span className="hist-main"><span>Swarm research · {imd(r.amount)} IMD</span><span className="fine">block {r.block.toString()} · from {short(r.payer)}</span></span><Tx h={r.tx} /></li>)}
-          {legs.map((l) => <li key={l.tx + l.to} className="hist-row card"><span className="hist-main"><span>{l.to === "burn" ? "Burned" : "Developer"} · {imd(l.value)} IMD</span><span className="fine">block {l.block.toString()} · from {short(l.from)} · for request {short(l.requestId!)}</span></span><Tx h={l.tx} /></li>)}
+          {legs.map((l) => <li key={l.tx + l.to} className="hist-row card"><span className="hist-main"><span>{LEGNAME[l.to]} · {imd(l.value)} IMD</span><span className="fine">block {l.block.toString()} · from {short(l.from)} · for request {short(l.requestId!)}</span></span><Tx h={l.tx} /></li>)}
         </ul>
-        <p className="fine">Swarm payments are the Intake's own Requested events. A developer or burn transfer is counted only when its transaction names the request it pays for: checkout appends the request id to the transfer's calldata.</p>
+        <p className="fine">Swarm payments are the Intake's own Requested events. A wallet 1, wallet 2 or burn transfer is counted only when its transaction names the request it pays for: checkout appends the request id to the transfer's calldata.</p>
       </section>
       {loose.length > 0 && (
         <section className="stack">
           <h2>Unattributed transfers</h2>
-          <p className="muted">IMD sent by IMD PICKS payers to the developer or burn address that the chain does not bind to an IMD PICKS request, including legs paid before checkout added the request id. They are left out of every total above.</p>
-          <ul className="history">{loose.map((l) => <li key={l.tx + l.to} className="hist-row card"><span className="hist-main"><span>{l.to === "burn" ? "To the burn address" : "To the developer"} · {imd(l.value)} IMD</span><span className="fine">block {l.block.toString()} · from {short(l.from)} · {l.why}</span></span><Tx h={l.tx} /></li>)}</ul>
+          <p className="muted">IMD sent by IMD PICKS payers to wallet 1, wallet 2 or the burn address that the chain does not bind to an IMD PICKS request, including legs paid before checkout added the request id. They are left out of every total above.</p>
+          <ul className="history">{loose.map((l) => <li key={l.tx + l.to} className="hist-row card"><span className="hist-main"><span>{l.to === "burn" ? "To the burn address" : `To ${LEGNAME[l.to].toLowerCase()}`} · {imd(l.value)} IMD</span><span className="fine">block {l.block.toString()} · from {short(l.from)} · {l.why}</span></span><Tx h={l.tx} /></li>)}</ul>
         </section>
       )}
       <div className="card">
@@ -728,7 +797,8 @@ function Economy() {
         <dl className="facts">
           <div><dt>IMD token, 18 decimals</dt><dd><a href={etherscan("token", IMD)} target="_blank" rel="noreferrer">{IMD}</a></dd></div>
           <div><dt>IdentityMD Intake v2</dt><dd><a href={etherscan("address", INTAKE)} target="_blank" rel="noreferrer">{INTAKE}</a></dd></div>
-          <div><dt>Developer wallet</dt><dd><a href={etherscan("address", DEVELOPER)} target="_blank" rel="noreferrer">{DEVELOPER}</a></dd></div>
+          <div><dt>Wallet 1 (12.5%)</dt><dd><a href={etherscan("address", DEVELOPER)} target="_blank" rel="noreferrer">{DEVELOPER}</a></dd></div>
+          <div><dt>Wallet 2 (12.5%)</dt><dd><a href={etherscan("address", WALLET_2)} target="_blank" rel="noreferrer">{WALLET_2}</a></dd></div>
           <div><dt>Burn address</dt><dd><a href={etherscan("address", BURN)} target="_blank" rel="noreferrer">{BURN}</a></dd></div>
         </dl>
         <p className="fine">The IMD token has no burn function, and a transfer to the zero address reverts. Sending to the dead address, which no key controls, is the only permanent burn open to a holder.</p>
@@ -752,13 +822,13 @@ export function Dashboard() {
   const [ver, setVer] = useState(0);
   useEffect(() => {
     if (!address) return;
-    const open = ordersOf(address).filter((o) => (o.requestTx && !o.requestOk) || (o.devTx && !o.devOk) || (o.burnTx && !o.burnOk));
+    const open = ordersOf(address).filter(hasOpenHash);
     Promise.all(open.map((o) => reconcileOrder(o).then(({ order }) => saveOrder(order)).catch(() => {}))).then(() => open.length && setVer((x) => x + 1));
   }, [address]);
   const orders = address ? ordersOf(address) : [];
   void ver;
   const spent = orders.reduce((s, o) => s + (o.requestOk ? 50n : 0n) + (o.devOk ? 25n : 0n) + (o.burnOk ? 25n : 0n), 0n);
-  const txs = orders.flatMap((o) => ([["Approval", o.approveTx], ["Payment 1 of 3", o.requestTx], ["Payment 2 of 3", o.devTx], ["Payment 3 of 3", o.burnTx]] as const).filter(([, h]) => h).map(([l, h]) => ({ l, h: h!, at: o.createdAt })));
+  const txs = orders.flatMap((o) => paymentRows(o, true).filter(([, h]) => h).map(([l, h]) => ({ l, h: h!, at: o.createdAt })));
   return (
     <>
       <h1 className="page-h">{t("My Research")}</h1>

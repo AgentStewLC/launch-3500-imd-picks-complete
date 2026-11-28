@@ -9,11 +9,14 @@ import { TH } from "./th";
 import { PCM } from "./pcm";
 
 export { UI_KEYS };
-export { FR_UI } from "./fr";
+import { FR_UI as FR_BASE } from "./fr";
+import { V5 } from "./v5";
+/** French: the earlier catalogue wins where both have an entry, so existing wording is unchanged. */
+export const FR_UI: Record<string, string> = { ...V5.fr, ...FR_BASE };
 /** League codes are the same in every language; they still get an entry so the coverage check sees them handled. */
 export const SAME: Record<string, string> = Object.fromEntries(["UFC", "NHL", "NFL", "NBA", "MLB"].map((k) => [k, k]));
 export const UI_ROWS: Record<string, readonly string[]> = { es: ES, pt: PT, it: IT, ru: RU, ja: JA, zh: ZH, th: TH, pcm: PCM };
 /** A row shorter than UI_KEYS leaves the tail without entries (English fallback), which the coverage check reports. */
 export const UI_DICTS: Record<string, Record<string, string>> = Object.fromEntries(
-  Object.entries(UI_ROWS).map(([l, row]) => [l, { ...SAME, ...Object.fromEntries(UI_KEYS.flatMap((k, i) => (row[i] === undefined ? [] : [[k, row[i]]]))) }]),
+  Object.entries(UI_ROWS).map(([l, row]) => [l, { ...SAME, ...V5[l], ...Object.fromEntries(UI_KEYS.flatMap((k, i) => (row[i] === undefined ? [] : [[k, row[i]]]))) }]),
 );

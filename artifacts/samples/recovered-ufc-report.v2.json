@@ -1,0 +1,1761 @@
+{
+  "schema": "imd-picks.prediction/2.0.0",
+  "converter": "imd-picks-converter/2.0.0",
+  "briefVersion": null,
+  "modelVersion": null,
+  "origin": "recovered-summary-table",
+  "generatedAt": null,
+  "convertedAt": "2026-11-28T17:47:52.859Z",
+  "source": {
+    "requestId": "0x8d807277a9e0548416d5f6c18b45cf1bb603404ca747f9e777cee130a29fba2c",
+    "resultHash": null,
+    "uri": null,
+    "verified": true
+  },
+  "agents": {
+    "reported": false,
+    "count": null,
+    "roles": []
+  },
+  "events": [
+    {
+      "eventId": "espn:mma/ufc:401933595",
+      "espnId": "401933595",
+      "league": "UFC",
+      "sport": "ufc",
+      "label": "Israel Adesanya vs Shara Magomedov",
+      "start": "2026-12-05T18:00:00.000Z",
+      "participants": [
+        {
+          "id": "espn:mma/ufc:401933595#israel-adesanya",
+          "name": "Israel Adesanya",
+          "role": "side-a"
+        },
+        {
+          "id": "espn:mma/ufc:401933595#shara-magomedov",
+          "name": "Shara Magomedov",
+          "role": "side-b"
+        }
+      ],
+      "likelyWinner": {
+        "participantId": "espn:mma/ufc:401933595#israel-adesanya",
+        "name": "Israel Adesanya",
+        "probability": 0.6
+      },
+      "markets": [
+        {
+          "id": "espn:mma/ufc:401933595/moneyline-moneyline",
+          "type": "moneyline",
+          "label": "Moneyline",
+          "line": null,
+          "outcomes": [
+            {
+              "id": "espn:mma/ufc:401933595/moneyline-moneyline:israel-adesanya",
+              "label": "Israel Adesanya",
+              "participantId": "espn:mma/ufc:401933595#israel-adesanya",
+              "line": null,
+              "probability": 0.6,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": null,
+                "american": null,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": null,
+              "noVig": null,
+              "ev": null,
+              "edge": null,
+              "edgeBasis": null,
+              "statedEv": null,
+              "recommended": false
+            },
+            {
+              "id": "espn:mma/ufc:401933595/moneyline-moneyline:shara-magomedov",
+              "label": "Shara Magomedov",
+              "participantId": "espn:mma/ufc:401933595#shara-magomedov",
+              "line": null,
+              "probability": 0.4,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": 2.5,
+                "american": 150,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": 0.4,
+              "noVig": null,
+              "ev": 0,
+              "edge": 0,
+              "edgeBasis": "break-even",
+              "statedEv": 0,
+              "recommended": false
+            }
+          ],
+          "complete": true,
+          "probabilitySum": 1,
+          "overround": null,
+          "highestProbability": "espn:mma/ufc:401933595/moneyline-moneyline:israel-adesanya",
+          "bestValue": null,
+          "recommended": null,
+          "settlement": {
+            "rule": "Winner of the event as ESPN records it at the final. A draw or no contest voids a two-way moneyline.",
+            "automatic": true
+          }
+        }
+      ],
+      "verdict": "no-pick",
+      "confidence": null,
+      "uncertainty": null,
+      "evidenceQuality": null,
+      "supporting": [],
+      "opposing": [],
+      "risks": [],
+      "sources": [],
+      "original": {
+        "label": "Israel Adesanya vs Shara Magomedov",
+        "verdict": "no-pick",
+        "likelyWinner": "Israel Adesanya",
+        "winnerProbability": 0.6,
+        "pick": null,
+        "markets": [
+          {
+            "market": "Moneyline",
+            "selection": "Israel Adesanya",
+            "probability": 0.6,
+            "recommended": false
+          },
+          {
+            "market": "Moneyline",
+            "selection": "Shara Magomedov",
+            "odds": 2.5,
+            "probability": 0.4,
+            "bookmakerProbability": 0.4,
+            "value": 0,
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "eventId": "espn:mma/ufc:401933596",
+      "espnId": "401933596",
+      "league": "UFC",
+      "sport": "ufc",
+      "label": "Yaroslav Amosov vs Ian Machado Garry",
+      "start": "2026-12-05T18:00:00.000Z",
+      "participants": [
+        {
+          "id": "espn:mma/ufc:401933596#yaroslav-amosov",
+          "name": "Yaroslav Amosov",
+          "role": "side-a"
+        },
+        {
+          "id": "espn:mma/ufc:401933596#ian-machado-garry",
+          "name": "Ian Machado Garry",
+          "role": "side-b"
+        }
+      ],
+      "likelyWinner": {
+        "participantId": "espn:mma/ufc:401933596#ian-machado-garry",
+        "name": "Ian Machado Garry",
+        "probability": 0.59
+      },
+      "markets": [
+        {
+          "id": "espn:mma/ufc:401933596/moneyline-moneyline",
+          "type": "moneyline",
+          "label": "Moneyline",
+          "line": null,
+          "outcomes": [
+            {
+              "id": "espn:mma/ufc:401933596/moneyline-moneyline:yaroslav-amosov",
+              "label": "Yaroslav Amosov",
+              "participantId": "espn:mma/ufc:401933596#yaroslav-amosov",
+              "line": null,
+              "probability": 0.41,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": 2.6,
+                "american": 160,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": 0.3846153846153846,
+              "noVig": null,
+              "ev": 0.06600000000000006,
+              "edge": 0.025384615384615394,
+              "edgeBasis": "break-even",
+              "statedEv": 0.066,
+              "recommended": true
+            },
+            {
+              "id": "espn:mma/ufc:401933596/moneyline-moneyline:ian-machado-garry",
+              "label": "Ian Machado Garry",
+              "participantId": "espn:mma/ufc:401933596#ian-machado-garry",
+              "line": null,
+              "probability": 0.59,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": null,
+                "american": null,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": null,
+              "noVig": null,
+              "ev": null,
+              "edge": null,
+              "edgeBasis": null,
+              "statedEv": null,
+              "recommended": false
+            }
+          ],
+          "complete": true,
+          "probabilitySum": 1,
+          "overround": null,
+          "highestProbability": "espn:mma/ufc:401933596/moneyline-moneyline:ian-machado-garry",
+          "bestValue": "espn:mma/ufc:401933596/moneyline-moneyline:yaroslav-amosov",
+          "recommended": "espn:mma/ufc:401933596/moneyline-moneyline:yaroslav-amosov",
+          "settlement": {
+            "rule": "Winner of the event as ESPN records it at the final. A draw or no contest voids a two-way moneyline.",
+            "automatic": true
+          }
+        }
+      ],
+      "verdict": "pick",
+      "confidence": null,
+      "uncertainty": null,
+      "evidenceQuality": null,
+      "supporting": [],
+      "opposing": [],
+      "risks": [],
+      "sources": [],
+      "original": {
+        "label": "Yaroslav Amosov vs Ian Machado Garry",
+        "verdict": "pick",
+        "likelyWinner": "Ian Machado Garry",
+        "winnerProbability": 0.59,
+        "pick": {
+          "market": "moneyline",
+          "selection": "Yaroslav Amosov",
+          "side": null
+        },
+        "probability": 0.41,
+        "bookmakerProbability": 0.3846153846153846,
+        "edge": 0.025384615384615394,
+        "markets": [
+          {
+            "market": "Moneyline",
+            "selection": "Yaroslav Amosov",
+            "odds": 2.6,
+            "probability": 0.41,
+            "bookmakerProbability": 0.3846153846153846,
+            "value": 0.066,
+            "recommended": true
+          },
+          {
+            "market": "Moneyline",
+            "selection": "Ian Machado Garry",
+            "probability": 0.59,
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "eventId": "espn:mma/ufc:401933597",
+      "espnId": "401933597",
+      "league": "UFC",
+      "sport": "ufc",
+      "label": "Serghei Spivac vs Mario Pinto",
+      "start": "2026-12-05T18:00:00.000Z",
+      "participants": [
+        {
+          "id": "espn:mma/ufc:401933597#serghei-spivac",
+          "name": "Serghei Spivac",
+          "role": "side-a"
+        },
+        {
+          "id": "espn:mma/ufc:401933597#mario-pinto",
+          "name": "Mario Pinto",
+          "role": "side-b"
+        }
+      ],
+      "likelyWinner": {
+        "participantId": "espn:mma/ufc:401933597#mario-pinto",
+        "name": "Mario Pinto",
+        "probability": 0.73
+      },
+      "markets": [
+        {
+          "id": "espn:mma/ufc:401933597/moneyline-moneyline",
+          "type": "moneyline",
+          "label": "Moneyline",
+          "line": null,
+          "outcomes": [
+            {
+              "id": "espn:mma/ufc:401933597/moneyline-moneyline:serghei-spivac",
+              "label": "Serghei Spivac",
+              "participantId": "espn:mma/ufc:401933597#serghei-spivac",
+              "line": null,
+              "probability": 0.27,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": 3.8,
+                "american": 280,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": 0.2631578947368421,
+              "noVig": null,
+              "ev": 0.026000000000000023,
+              "edge": 0.006842105263157927,
+              "edgeBasis": "break-even",
+              "statedEv": 0.026000000000000002,
+              "recommended": false
+            },
+            {
+              "id": "espn:mma/ufc:401933597/moneyline-moneyline:mario-pinto",
+              "label": "Mario Pinto",
+              "participantId": "espn:mma/ufc:401933597#mario-pinto",
+              "line": null,
+              "probability": 0.73,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": null,
+                "american": null,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": null,
+              "noVig": null,
+              "ev": null,
+              "edge": null,
+              "edgeBasis": null,
+              "statedEv": null,
+              "recommended": false
+            }
+          ],
+          "complete": true,
+          "probabilitySum": 1,
+          "overround": null,
+          "highestProbability": "espn:mma/ufc:401933597/moneyline-moneyline:mario-pinto",
+          "bestValue": "espn:mma/ufc:401933597/moneyline-moneyline:serghei-spivac",
+          "recommended": null,
+          "settlement": {
+            "rule": "Winner of the event as ESPN records it at the final. A draw or no contest voids a two-way moneyline.",
+            "automatic": true
+          }
+        }
+      ],
+      "verdict": "no-pick",
+      "confidence": null,
+      "uncertainty": null,
+      "evidenceQuality": null,
+      "supporting": [],
+      "opposing": [],
+      "risks": [],
+      "sources": [],
+      "original": {
+        "label": "Serghei Spivac vs Mario Pinto",
+        "verdict": "no-pick",
+        "likelyWinner": "Mario Pinto",
+        "winnerProbability": 0.73,
+        "pick": null,
+        "markets": [
+          {
+            "market": "Moneyline",
+            "selection": "Serghei Spivac",
+            "odds": 3.8,
+            "probability": 0.27,
+            "bookmakerProbability": 0.2631578947368421,
+            "value": 0.026000000000000002,
+            "recommended": false
+          },
+          {
+            "market": "Moneyline",
+            "selection": "Mario Pinto",
+            "probability": 0.73,
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "eventId": "espn:mma/ufc:401933598",
+      "espnId": "401933598",
+      "league": "UFC",
+      "sport": "ufc",
+      "label": "Levan Chokheli vs Islam Dulatov",
+      "start": "2026-12-05T18:00:00.000Z",
+      "participants": [
+        {
+          "id": "espn:mma/ufc:401933598#levan-chokheli",
+          "name": "Levan Chokheli",
+          "role": "side-a"
+        },
+        {
+          "id": "espn:mma/ufc:401933598#islam-dulatov",
+          "name": "Islam Dulatov",
+          "role": "side-b"
+        }
+      ],
+      "likelyWinner": {
+        "participantId": "espn:mma/ufc:401933598#islam-dulatov",
+        "name": "Islam Dulatov",
+        "probability": 0.58
+      },
+      "markets": [
+        {
+          "id": "espn:mma/ufc:401933598/moneyline-moneyline",
+          "type": "moneyline",
+          "label": "Moneyline",
+          "line": null,
+          "outcomes": [
+            {
+              "id": "espn:mma/ufc:401933598/moneyline-moneyline:levan-chokheli",
+              "label": "Levan Chokheli",
+              "participantId": "espn:mma/ufc:401933598#levan-chokheli",
+              "line": null,
+              "probability": 0.42,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": 2.54,
+                "american": 154,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": 0.39370078740157477,
+              "noVig": null,
+              "ev": 0.06679999999999997,
+              "edge": 0.026299212598425215,
+              "edgeBasis": "break-even",
+              "statedEv": 0.0668,
+              "recommended": true
+            },
+            {
+              "id": "espn:mma/ufc:401933598/moneyline-moneyline:islam-dulatov",
+              "label": "Islam Dulatov",
+              "participantId": "espn:mma/ufc:401933598#islam-dulatov",
+              "line": null,
+              "probability": 0.58,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": null,
+                "american": null,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": null,
+              "noVig": null,
+              "ev": null,
+              "edge": null,
+              "edgeBasis": null,
+              "statedEv": null,
+              "recommended": false
+            }
+          ],
+          "complete": true,
+          "probabilitySum": 1,
+          "overround": null,
+          "highestProbability": "espn:mma/ufc:401933598/moneyline-moneyline:islam-dulatov",
+          "bestValue": "espn:mma/ufc:401933598/moneyline-moneyline:levan-chokheli",
+          "recommended": "espn:mma/ufc:401933598/moneyline-moneyline:levan-chokheli",
+          "settlement": {
+            "rule": "Winner of the event as ESPN records it at the final. A draw or no contest voids a two-way moneyline.",
+            "automatic": true
+          }
+        }
+      ],
+      "verdict": "pick",
+      "confidence": null,
+      "uncertainty": null,
+      "evidenceQuality": null,
+      "supporting": [],
+      "opposing": [],
+      "risks": [],
+      "sources": [],
+      "original": {
+        "label": "Levan Chokheli vs Islam Dulatov",
+        "verdict": "pick",
+        "likelyWinner": "Islam Dulatov",
+        "winnerProbability": 0.58,
+        "pick": {
+          "market": "moneyline",
+          "selection": "Levan Chokheli",
+          "side": null
+        },
+        "probability": 0.42,
+        "bookmakerProbability": 0.39370078740157477,
+        "edge": 0.026299212598425215,
+        "markets": [
+          {
+            "market": "Moneyline",
+            "selection": "Levan Chokheli",
+            "odds": 2.54,
+            "probability": 0.42,
+            "bookmakerProbability": 0.39370078740157477,
+            "value": 0.0668,
+            "recommended": true
+          },
+          {
+            "market": "Moneyline",
+            "selection": "Islam Dulatov",
+            "probability": 0.58,
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "eventId": "espn:mma/ufc:401933599",
+      "espnId": "401933599",
+      "league": "UFC",
+      "sport": "ufc",
+      "label": "Mairon Santos vs Akbar Abdullaev",
+      "start": "2026-12-05T18:00:00.000Z",
+      "participants": [
+        {
+          "id": "espn:mma/ufc:401933599#mairon-santos",
+          "name": "Mairon Santos",
+          "role": "side-a"
+        },
+        {
+          "id": "espn:mma/ufc:401933599#akbar-abdullaev",
+          "name": "Akbar Abdullaev",
+          "role": "side-b"
+        }
+      ],
+      "likelyWinner": {
+        "participantId": "espn:mma/ufc:401933599#akbar-abdullaev",
+        "name": "Akbar Abdullaev",
+        "probability": 0.71
+      },
+      "markets": [
+        {
+          "id": "espn:mma/ufc:401933599/moneyline-moneyline",
+          "type": "moneyline",
+          "label": "Moneyline",
+          "line": null,
+          "outcomes": [
+            {
+              "id": "espn:mma/ufc:401933599/moneyline-moneyline:mairon-santos",
+              "label": "Mairon Santos",
+              "participantId": "espn:mma/ufc:401933599#mairon-santos",
+              "line": null,
+              "probability": 0.29,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": 3.6,
+                "american": 260,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": 0.2777777777777778,
+              "noVig": null,
+              "ev": 0.04400000000000004,
+              "edge": 0.01222222222222219,
+              "edgeBasis": "break-even",
+              "statedEv": 0.044000000000000004,
+              "recommended": false
+            },
+            {
+              "id": "espn:mma/ufc:401933599/moneyline-moneyline:akbar-abdullaev",
+              "label": "Akbar Abdullaev",
+              "participantId": "espn:mma/ufc:401933599#akbar-abdullaev",
+              "line": null,
+              "probability": 0.71,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": null,
+                "american": null,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": null,
+              "noVig": null,
+              "ev": null,
+              "edge": null,
+              "edgeBasis": null,
+              "statedEv": null,
+              "recommended": false
+            }
+          ],
+          "complete": true,
+          "probabilitySum": 1,
+          "overround": null,
+          "highestProbability": "espn:mma/ufc:401933599/moneyline-moneyline:akbar-abdullaev",
+          "bestValue": "espn:mma/ufc:401933599/moneyline-moneyline:mairon-santos",
+          "recommended": null,
+          "settlement": {
+            "rule": "Winner of the event as ESPN records it at the final. A draw or no contest voids a two-way moneyline.",
+            "automatic": true
+          }
+        }
+      ],
+      "verdict": "no-pick",
+      "confidence": null,
+      "uncertainty": null,
+      "evidenceQuality": null,
+      "supporting": [],
+      "opposing": [],
+      "risks": [],
+      "sources": [],
+      "original": {
+        "label": "Mairon Santos vs Akbar Abdullaev",
+        "verdict": "no-pick",
+        "likelyWinner": "Akbar Abdullaev",
+        "winnerProbability": 0.71,
+        "pick": null,
+        "markets": [
+          {
+            "market": "Moneyline",
+            "selection": "Mairon Santos",
+            "odds": 3.6,
+            "probability": 0.29,
+            "bookmakerProbability": 0.2777777777777778,
+            "value": 0.044000000000000004,
+            "recommended": false
+          },
+          {
+            "market": "Moneyline",
+            "selection": "Akbar Abdullaev",
+            "probability": 0.71,
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "eventId": "espn:mma/ufc:401933600",
+      "espnId": "401933600",
+      "league": "UFC",
+      "sport": "ufc",
+      "label": "Ion Cutelaba vs Magomed Tuchalov",
+      "start": "2026-12-05T18:00:00.000Z",
+      "participants": [
+        {
+          "id": "espn:mma/ufc:401933600#ion-cutelaba",
+          "name": "Ion Cutelaba",
+          "role": "side-a"
+        },
+        {
+          "id": "espn:mma/ufc:401933600#magomed-tuchalov",
+          "name": "Magomed Tuchalov",
+          "role": "side-b"
+        }
+      ],
+      "likelyWinner": {
+        "participantId": "espn:mma/ufc:401933600#magomed-tuchalov",
+        "name": "Magomed Tuchalov",
+        "probability": 0.63
+      },
+      "markets": [
+        {
+          "id": "espn:mma/ufc:401933600/moneyline-moneyline",
+          "type": "moneyline",
+          "label": "Moneyline",
+          "line": null,
+          "outcomes": [
+            {
+              "id": "espn:mma/ufc:401933600/moneyline-moneyline:ion-cutelaba",
+              "label": "Ion Cutelaba",
+              "participantId": "espn:mma/ufc:401933600#ion-cutelaba",
+              "line": null,
+              "probability": 0.37,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": null,
+                "american": null,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": null,
+              "noVig": null,
+              "ev": null,
+              "edge": null,
+              "edgeBasis": null,
+              "statedEv": null,
+              "recommended": false
+            },
+            {
+              "id": "espn:mma/ufc:401933600/moneyline-moneyline:magomed-tuchalov",
+              "label": "Magomed Tuchalov",
+              "participantId": "espn:mma/ufc:401933600#magomed-tuchalov",
+              "line": null,
+              "probability": 0.63,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": 1.588,
+                "american": -170,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": 0.6297229219143576,
+              "noVig": null,
+              "ev": 0.00043999999999999595,
+              "edge": 0.00027707808564236824,
+              "edgeBasis": "break-even",
+              "statedEv": 0.0006,
+              "recommended": false
+            }
+          ],
+          "complete": true,
+          "probabilitySum": 1,
+          "overround": null,
+          "highestProbability": "espn:mma/ufc:401933600/moneyline-moneyline:magomed-tuchalov",
+          "bestValue": "espn:mma/ufc:401933600/moneyline-moneyline:magomed-tuchalov",
+          "recommended": null,
+          "settlement": {
+            "rule": "Winner of the event as ESPN records it at the final. A draw or no contest voids a two-way moneyline.",
+            "automatic": true
+          }
+        }
+      ],
+      "verdict": "no-pick",
+      "confidence": null,
+      "uncertainty": null,
+      "evidenceQuality": null,
+      "supporting": [],
+      "opposing": [],
+      "risks": [],
+      "sources": [],
+      "original": {
+        "label": "Ion Cutelaba vs Magomed Tuchalov",
+        "verdict": "no-pick",
+        "likelyWinner": "Magomed Tuchalov",
+        "winnerProbability": 0.63,
+        "pick": null,
+        "markets": [
+          {
+            "market": "Moneyline",
+            "selection": "Ion Cutelaba",
+            "probability": 0.37,
+            "recommended": false
+          },
+          {
+            "market": "Moneyline",
+            "selection": "Magomed Tuchalov",
+            "odds": 1.588,
+            "probability": 0.63,
+            "bookmakerProbability": 0.6297229219143576,
+            "value": 0.0006,
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "eventId": "espn:mma/ufc:401933601",
+      "espnId": "401933601",
+      "league": "UFC",
+      "sport": "ufc",
+      "label": "Bruno Silva vs Jafel Filho",
+      "start": "2026-12-05T15:00:00.000Z",
+      "participants": [
+        {
+          "id": "espn:mma/ufc:401933601#bruno-silva",
+          "name": "Bruno Silva",
+          "role": "side-a"
+        },
+        {
+          "id": "espn:mma/ufc:401933601#jafel-filho",
+          "name": "Jafel Filho",
+          "role": "side-b"
+        }
+      ],
+      "likelyWinner": {
+        "participantId": "espn:mma/ufc:401933601#jafel-filho",
+        "name": "Jafel Filho",
+        "probability": 0.57
+      },
+      "markets": [
+        {
+          "id": "espn:mma/ufc:401933601/moneyline-moneyline",
+          "type": "moneyline",
+          "label": "Moneyline",
+          "line": null,
+          "outcomes": [
+            {
+              "id": "espn:mma/ufc:401933601/moneyline-moneyline:bruno-silva",
+              "label": "Bruno Silva",
+              "participantId": "espn:mma/ufc:401933601#bruno-silva",
+              "line": null,
+              "probability": 0.43,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": null,
+                "american": null,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": null,
+              "noVig": null,
+              "ev": null,
+              "edge": null,
+              "edgeBasis": null,
+              "statedEv": null,
+              "recommended": false
+            },
+            {
+              "id": "espn:mma/ufc:401933601/moneyline-moneyline:jafel-filho",
+              "label": "Jafel Filho",
+              "participantId": "espn:mma/ufc:401933601#jafel-filho",
+              "line": null,
+              "probability": 0.57,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": 1.769,
+                "american": -130,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": 0.5652911249293386,
+              "noVig": null,
+              "ev": 0.008329999999999949,
+              "edge": 0.004708875070661311,
+              "edgeBasis": "break-even",
+              "statedEv": 0.0085,
+              "recommended": false
+            }
+          ],
+          "complete": true,
+          "probabilitySum": 1,
+          "overround": null,
+          "highestProbability": "espn:mma/ufc:401933601/moneyline-moneyline:jafel-filho",
+          "bestValue": "espn:mma/ufc:401933601/moneyline-moneyline:jafel-filho",
+          "recommended": null,
+          "settlement": {
+            "rule": "Winner of the event as ESPN records it at the final. A draw or no contest voids a two-way moneyline.",
+            "automatic": true
+          }
+        }
+      ],
+      "verdict": "no-pick",
+      "confidence": null,
+      "uncertainty": null,
+      "evidenceQuality": null,
+      "supporting": [],
+      "opposing": [],
+      "risks": [],
+      "sources": [],
+      "original": {
+        "label": "Bruno Silva vs Jafel Filho",
+        "verdict": "no-pick",
+        "likelyWinner": "Jafel Filho",
+        "winnerProbability": 0.57,
+        "pick": null,
+        "markets": [
+          {
+            "market": "Moneyline",
+            "selection": "Bruno Silva",
+            "probability": 0.43,
+            "recommended": false
+          },
+          {
+            "market": "Moneyline",
+            "selection": "Jafel Filho",
+            "odds": 1.769,
+            "probability": 0.57,
+            "bookmakerProbability": 0.5652911249293386,
+            "value": 0.0085,
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "eventId": "espn:mma/ufc:401933602",
+      "espnId": "401933602",
+      "league": "UFC",
+      "sport": "ufc",
+      "label": "Uran Satybaldiev vs Ivan Gnizditskiy",
+      "start": "2026-12-05T15:00:00.000Z",
+      "participants": [
+        {
+          "id": "espn:mma/ufc:401933602#uran-satybaldiev",
+          "name": "Uran Satybaldiev",
+          "role": "side-a"
+        },
+        {
+          "id": "espn:mma/ufc:401933602#ivan-gnizditskiy",
+          "name": "Ivan Gnizditskiy",
+          "role": "side-b"
+        }
+      ],
+      "likelyWinner": {
+        "participantId": "espn:mma/ufc:401933602#uran-satybaldiev",
+        "name": "Uran Satybaldiev",
+        "probability": 0.54
+      },
+      "markets": [
+        {
+          "id": "espn:mma/ufc:401933602/moneyline-moneyline",
+          "type": "moneyline",
+          "label": "Moneyline",
+          "line": null,
+          "outcomes": [
+            {
+              "id": "espn:mma/ufc:401933602/moneyline-moneyline:uran-satybaldiev",
+              "label": "Uran Satybaldiev",
+              "participantId": "espn:mma/ufc:401933602#uran-satybaldiev",
+              "line": null,
+              "probability": 0.54,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": 1.8,
+                "american": -125,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": 0.5555555555555556,
+              "noVig": null,
+              "ev": -0.027999999999999914,
+              "edge": -0.015555555555555545,
+              "edgeBasis": "break-even",
+              "statedEv": -0.027999999999999997,
+              "recommended": false
+            },
+            {
+              "id": "espn:mma/ufc:401933602/moneyline-moneyline:ivan-gnizditskiy",
+              "label": "Ivan Gnizditskiy",
+              "participantId": "espn:mma/ufc:401933602#ivan-gnizditskiy",
+              "line": null,
+              "probability": 0.46,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": null,
+                "american": null,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": null,
+              "noVig": null,
+              "ev": null,
+              "edge": null,
+              "edgeBasis": null,
+              "statedEv": null,
+              "recommended": false
+            }
+          ],
+          "complete": true,
+          "probabilitySum": 1,
+          "overround": null,
+          "highestProbability": "espn:mma/ufc:401933602/moneyline-moneyline:uran-satybaldiev",
+          "bestValue": null,
+          "recommended": null,
+          "settlement": {
+            "rule": "Winner of the event as ESPN records it at the final. A draw or no contest voids a two-way moneyline.",
+            "automatic": true
+          }
+        }
+      ],
+      "verdict": "no-pick",
+      "confidence": null,
+      "uncertainty": null,
+      "evidenceQuality": null,
+      "supporting": [],
+      "opposing": [],
+      "risks": [],
+      "sources": [],
+      "original": {
+        "label": "Uran Satybaldiev vs Ivan Gnizditskiy",
+        "verdict": "no-pick",
+        "likelyWinner": "Uran Satybaldiev",
+        "winnerProbability": 0.54,
+        "pick": null,
+        "markets": [
+          {
+            "market": "Moneyline",
+            "selection": "Uran Satybaldiev",
+            "odds": 1.8,
+            "probability": 0.54,
+            "bookmakerProbability": 0.5555555555555556,
+            "value": -0.027999999999999997,
+            "recommended": false
+          },
+          {
+            "market": "Moneyline",
+            "selection": "Ivan Gnizditskiy",
+            "probability": 0.46,
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "eventId": "espn:mma/ufc:401933603",
+      "espnId": "401933603",
+      "league": "UFC",
+      "sport": "ufc",
+      "label": "JunYong Park vs Marco Tulio",
+      "start": "2026-12-05T15:00:00.000Z",
+      "participants": [
+        {
+          "id": "espn:mma/ufc:401933603#junyong-park",
+          "name": "JunYong Park",
+          "role": "side-a"
+        },
+        {
+          "id": "espn:mma/ufc:401933603#marco-tulio",
+          "name": "Marco Tulio",
+          "role": "side-b"
+        }
+      ],
+      "likelyWinner": {
+        "participantId": "espn:mma/ufc:401933603#marco-tulio",
+        "name": "Marco Tulio",
+        "probability": 0.59
+      },
+      "markets": [
+        {
+          "id": "espn:mma/ufc:401933603/moneyline-moneyline",
+          "type": "moneyline",
+          "label": "Moneyline",
+          "line": null,
+          "outcomes": [
+            {
+              "id": "espn:mma/ufc:401933603/moneyline-moneyline:junyong-park",
+              "label": "JunYong Park",
+              "participantId": "espn:mma/ufc:401933603#junyong-park",
+              "line": null,
+              "probability": 0.41,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": 2.625,
+                "american": 163,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": 0.38095238095238093,
+              "noVig": null,
+              "ev": 0.07624999999999993,
+              "edge": 0.029047619047619044,
+              "edgeBasis": "break-even",
+              "statedEv": 0.0762,
+              "recommended": true
+            },
+            {
+              "id": "espn:mma/ufc:401933603/moneyline-moneyline:marco-tulio",
+              "label": "Marco Tulio",
+              "participantId": "espn:mma/ufc:401933603#marco-tulio",
+              "line": null,
+              "probability": 0.59,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": null,
+                "american": null,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": null,
+              "noVig": null,
+              "ev": null,
+              "edge": null,
+              "edgeBasis": null,
+              "statedEv": null,
+              "recommended": false
+            }
+          ],
+          "complete": true,
+          "probabilitySum": 1,
+          "overround": null,
+          "highestProbability": "espn:mma/ufc:401933603/moneyline-moneyline:marco-tulio",
+          "bestValue": "espn:mma/ufc:401933603/moneyline-moneyline:junyong-park",
+          "recommended": "espn:mma/ufc:401933603/moneyline-moneyline:junyong-park",
+          "settlement": {
+            "rule": "Winner of the event as ESPN records it at the final. A draw or no contest voids a two-way moneyline.",
+            "automatic": true
+          }
+        }
+      ],
+      "verdict": "pick",
+      "confidence": null,
+      "uncertainty": null,
+      "evidenceQuality": null,
+      "supporting": [],
+      "opposing": [],
+      "risks": [],
+      "sources": [],
+      "original": {
+        "label": "JunYong Park vs Marco Tulio",
+        "verdict": "pick",
+        "likelyWinner": "Marco Tulio",
+        "winnerProbability": 0.59,
+        "pick": {
+          "market": "moneyline",
+          "selection": "JunYong Park",
+          "side": null
+        },
+        "probability": 0.41,
+        "bookmakerProbability": 0.38095238095238093,
+        "edge": 0.029047619047619044,
+        "markets": [
+          {
+            "market": "Moneyline",
+            "selection": "JunYong Park",
+            "odds": 2.625,
+            "probability": 0.41,
+            "bookmakerProbability": 0.38095238095238093,
+            "value": 0.0762,
+            "recommended": true
+          },
+          {
+            "market": "Moneyline",
+            "selection": "Marco Tulio",
+            "probability": 0.59,
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "eventId": "espn:mma/ufc:401933604",
+      "espnId": "401933604",
+      "league": "UFC",
+      "sport": "ufc",
+      "label": "Mehemmedeli Osmanli vs Pavel Andrusca",
+      "start": "2026-12-05T15:00:00.000Z",
+      "participants": [
+        {
+          "id": "espn:mma/ufc:401933604#mehemmedeli-osmanli",
+          "name": "Mehemmedeli Osmanli",
+          "role": "side-a"
+        },
+        {
+          "id": "espn:mma/ufc:401933604#pavel-andrusca",
+          "name": "Pavel Andrusca",
+          "role": "side-b"
+        }
+      ],
+      "likelyWinner": {
+        "participantId": "espn:mma/ufc:401933604#pavel-andrusca",
+        "name": "Pavel Andrusca",
+        "probability": 0.57
+      },
+      "markets": [
+        {
+          "id": "espn:mma/ufc:401933604/moneyline-moneyline",
+          "type": "moneyline",
+          "label": "Moneyline",
+          "line": null,
+          "outcomes": [
+            {
+              "id": "espn:mma/ufc:401933604/moneyline-moneyline:mehemmedeli-osmanli",
+              "label": "Mehemmedeli Osmanli",
+              "participantId": "espn:mma/ufc:401933604#mehemmedeli-osmanli",
+              "line": null,
+              "probability": 0.43,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": null,
+                "american": null,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": null,
+              "noVig": null,
+              "ev": null,
+              "edge": null,
+              "edgeBasis": null,
+              "statedEv": null,
+              "recommended": false
+            },
+            {
+              "id": "espn:mma/ufc:401933604/moneyline-moneyline:pavel-andrusca",
+              "label": "Pavel Andrusca",
+              "participantId": "espn:mma/ufc:401933604#pavel-andrusca",
+              "line": null,
+              "probability": 0.57,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": 1.8,
+                "american": -125,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": 0.5555555555555556,
+              "noVig": null,
+              "ev": 0.026000000000000023,
+              "edge": 0.014444444444444371,
+              "edgeBasis": "break-even",
+              "statedEv": 0.026000000000000002,
+              "recommended": false
+            }
+          ],
+          "complete": true,
+          "probabilitySum": 1,
+          "overround": null,
+          "highestProbability": "espn:mma/ufc:401933604/moneyline-moneyline:pavel-andrusca",
+          "bestValue": "espn:mma/ufc:401933604/moneyline-moneyline:pavel-andrusca",
+          "recommended": null,
+          "settlement": {
+            "rule": "Winner of the event as ESPN records it at the final. A draw or no contest voids a two-way moneyline.",
+            "automatic": true
+          }
+        }
+      ],
+      "verdict": "no-pick",
+      "confidence": null,
+      "uncertainty": null,
+      "evidenceQuality": null,
+      "supporting": [],
+      "opposing": [],
+      "risks": [],
+      "sources": [],
+      "original": {
+        "label": "Mehemmedeli Osmanli vs Pavel Andrusca",
+        "verdict": "no-pick",
+        "likelyWinner": "Pavel Andrusca",
+        "winnerProbability": 0.57,
+        "pick": null,
+        "markets": [
+          {
+            "market": "Moneyline",
+            "selection": "Mehemmedeli Osmanli",
+            "probability": 0.43,
+            "recommended": false
+          },
+          {
+            "market": "Moneyline",
+            "selection": "Pavel Andrusca",
+            "odds": 1.8,
+            "probability": 0.57,
+            "bookmakerProbability": 0.5555555555555556,
+            "value": 0.026000000000000002,
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "eventId": "espn:mma/ufc:401933605",
+      "espnId": "401933605",
+      "league": "UFC",
+      "sport": "ufc",
+      "label": "Matthieu Letho Duclos vs Modestino Rodrigues",
+      "start": "2026-12-05T15:00:00.000Z",
+      "participants": [
+        {
+          "id": "espn:mma/ufc:401933605#matthieu-letho-duclos",
+          "name": "Matthieu Letho Duclos",
+          "role": "side-a"
+        },
+        {
+          "id": "espn:mma/ufc:401933605#modestino-rodrigues",
+          "name": "Modestino Rodrigues",
+          "role": "side-b"
+        }
+      ],
+      "likelyWinner": {
+        "participantId": "espn:mma/ufc:401933605#matthieu-letho-duclos",
+        "name": "Matthieu Letho Duclos",
+        "probability": 0.56
+      },
+      "markets": [
+        {
+          "id": "espn:mma/ufc:401933605/moneyline-moneyline",
+          "type": "moneyline",
+          "label": "Moneyline",
+          "line": null,
+          "outcomes": [
+            {
+              "id": "espn:mma/ufc:401933605/moneyline-moneyline:matthieu-letho-duclos",
+              "label": "Matthieu Letho Duclos",
+              "participantId": "espn:mma/ufc:401933605#matthieu-letho-duclos",
+              "line": null,
+              "probability": 0.56,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": null,
+                "american": null,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": null,
+              "noVig": null,
+              "ev": null,
+              "edge": null,
+              "edgeBasis": null,
+              "statedEv": null,
+              "recommended": false
+            },
+            {
+              "id": "espn:mma/ufc:401933605/moneyline-moneyline:modestino-rodrigues",
+              "label": "Modestino Rodrigues",
+              "participantId": "espn:mma/ufc:401933605#modestino-rodrigues",
+              "line": null,
+              "probability": 0.44,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": 2.3,
+                "american": 130,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": 0.4347826086956522,
+              "noVig": null,
+              "ev": 0.01200000000000001,
+              "edge": 0.005217391304347785,
+              "edgeBasis": "break-even",
+              "statedEv": 0.012,
+              "recommended": false
+            }
+          ],
+          "complete": true,
+          "probabilitySum": 1,
+          "overround": null,
+          "highestProbability": "espn:mma/ufc:401933605/moneyline-moneyline:matthieu-letho-duclos",
+          "bestValue": "espn:mma/ufc:401933605/moneyline-moneyline:modestino-rodrigues",
+          "recommended": null,
+          "settlement": {
+            "rule": "Winner of the event as ESPN records it at the final. A draw or no contest voids a two-way moneyline.",
+            "automatic": true
+          }
+        }
+      ],
+      "verdict": "no-pick",
+      "confidence": null,
+      "uncertainty": null,
+      "evidenceQuality": null,
+      "supporting": [],
+      "opposing": [],
+      "risks": [],
+      "sources": [],
+      "original": {
+        "label": "Matthieu Letho Duclos vs Modestino Rodrigues",
+        "verdict": "no-pick",
+        "likelyWinner": "Matthieu Letho Duclos",
+        "winnerProbability": 0.56,
+        "pick": null,
+        "markets": [
+          {
+            "market": "Moneyline",
+            "selection": "Matthieu Letho Duclos",
+            "probability": 0.56,
+            "recommended": false
+          },
+          {
+            "market": "Moneyline",
+            "selection": "Modestino Rodrigues",
+            "odds": 2.3,
+            "probability": 0.44,
+            "bookmakerProbability": 0.4347826086956522,
+            "value": 0.012,
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "eventId": "espn:mma/ufc:401933606",
+      "espnId": "401933606",
+      "league": "UFC",
+      "sport": "ufc",
+      "label": "Abdul Hussein vs Hecher Sosa",
+      "start": "2026-12-05T15:00:00.000Z",
+      "participants": [
+        {
+          "id": "espn:mma/ufc:401933606#abdul-hussein",
+          "name": "Abdul Hussein",
+          "role": "side-a"
+        },
+        {
+          "id": "espn:mma/ufc:401933606#hecher-sosa",
+          "name": "Hecher Sosa",
+          "role": "side-b"
+        }
+      ],
+      "likelyWinner": {
+        "participantId": "espn:mma/ufc:401933606#abdul-hussein",
+        "name": "Abdul Hussein",
+        "probability": 0.61
+      },
+      "markets": [
+        {
+          "id": "espn:mma/ufc:401933606/moneyline-moneyline",
+          "type": "moneyline",
+          "label": "Moneyline",
+          "line": null,
+          "outcomes": [
+            {
+              "id": "espn:mma/ufc:401933606/moneyline-moneyline:abdul-hussein",
+              "label": "Abdul Hussein",
+              "participantId": "espn:mma/ufc:401933606#abdul-hussein",
+              "line": null,
+              "probability": 0.61,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": 1.645,
+                "american": -155,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": 0.60790273556231,
+              "noVig": null,
+              "ev": 0.003449999999999953,
+              "edge": 0.002097264437689983,
+              "edgeBasis": "break-even",
+              "statedEv": 0.0034999999999999996,
+              "recommended": false
+            },
+            {
+              "id": "espn:mma/ufc:401933606/moneyline-moneyline:hecher-sosa",
+              "label": "Hecher Sosa",
+              "participantId": "espn:mma/ufc:401933606#hecher-sosa",
+              "line": null,
+              "probability": 0.39,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": null,
+                "american": null,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": null,
+              "noVig": null,
+              "ev": null,
+              "edge": null,
+              "edgeBasis": null,
+              "statedEv": null,
+              "recommended": false
+            }
+          ],
+          "complete": true,
+          "probabilitySum": 1,
+          "overround": null,
+          "highestProbability": "espn:mma/ufc:401933606/moneyline-moneyline:abdul-hussein",
+          "bestValue": "espn:mma/ufc:401933606/moneyline-moneyline:abdul-hussein",
+          "recommended": null,
+          "settlement": {
+            "rule": "Winner of the event as ESPN records it at the final. A draw or no contest voids a two-way moneyline.",
+            "automatic": true
+          }
+        }
+      ],
+      "verdict": "no-pick",
+      "confidence": null,
+      "uncertainty": null,
+      "evidenceQuality": null,
+      "supporting": [],
+      "opposing": [],
+      "risks": [],
+      "sources": [],
+      "original": {
+        "label": "Abdul Hussein vs Hecher Sosa",
+        "verdict": "no-pick",
+        "likelyWinner": "Abdul Hussein",
+        "winnerProbability": 0.61,
+        "pick": null,
+        "markets": [
+          {
+            "market": "Moneyline",
+            "selection": "Abdul Hussein",
+            "odds": 1.645,
+            "probability": 0.61,
+            "bookmakerProbability": 0.60790273556231,
+            "value": 0.0034999999999999996,
+            "recommended": false
+          },
+          {
+            "market": "Moneyline",
+            "selection": "Hecher Sosa",
+            "probability": 0.39,
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "eventId": "espn:mma/ufc:401936244",
+      "espnId": "401936244",
+      "league": "UFC",
+      "sport": "ufc",
+      "label": "Gabriel Santos vs Luke Riley",
+      "start": "2026-12-05T18:00:00.000Z",
+      "participants": [
+        {
+          "id": "espn:mma/ufc:401936244#gabriel-santos",
+          "name": "Gabriel Santos",
+          "role": "side-a"
+        },
+        {
+          "id": "espn:mma/ufc:401936244#luke-riley",
+          "name": "Luke Riley",
+          "role": "side-b"
+        }
+      ],
+      "likelyWinner": {
+        "participantId": "espn:mma/ufc:401936244#luke-riley",
+        "name": "Luke Riley",
+        "probability": 0.55
+      },
+      "markets": [
+        {
+          "id": "espn:mma/ufc:401936244/moneyline-moneyline",
+          "type": "moneyline",
+          "label": "Moneyline",
+          "line": null,
+          "outcomes": [
+            {
+              "id": "espn:mma/ufc:401936244/moneyline-moneyline:gabriel-santos",
+              "label": "Gabriel Santos",
+              "participantId": "espn:mma/ufc:401936244#gabriel-santos",
+              "line": null,
+              "probability": 0.45,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": 2.25,
+                "american": 125,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": 0.4444444444444444,
+              "noVig": null,
+              "ev": 0.012499999999999956,
+              "edge": 0.005555555555555591,
+              "edgeBasis": "break-even",
+              "statedEv": 0.0125,
+              "recommended": false
+            },
+            {
+              "id": "espn:mma/ufc:401936244/moneyline-moneyline:luke-riley",
+              "label": "Luke Riley",
+              "participantId": "espn:mma/ufc:401936244#luke-riley",
+              "line": null,
+              "probability": 0.55,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": null,
+                "american": null,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": null,
+              "noVig": null,
+              "ev": null,
+              "edge": null,
+              "edgeBasis": null,
+              "statedEv": null,
+              "recommended": false
+            }
+          ],
+          "complete": true,
+          "probabilitySum": 1,
+          "overround": null,
+          "highestProbability": "espn:mma/ufc:401936244/moneyline-moneyline:luke-riley",
+          "bestValue": "espn:mma/ufc:401936244/moneyline-moneyline:gabriel-santos",
+          "recommended": null,
+          "settlement": {
+            "rule": "Winner of the event as ESPN records it at the final. A draw or no contest voids a two-way moneyline.",
+            "automatic": true
+          }
+        }
+      ],
+      "verdict": "no-pick",
+      "confidence": null,
+      "uncertainty": null,
+      "evidenceQuality": null,
+      "supporting": [],
+      "opposing": [],
+      "risks": [],
+      "sources": [],
+      "original": {
+        "label": "Gabriel Santos vs Luke Riley",
+        "verdict": "no-pick",
+        "likelyWinner": "Luke Riley",
+        "winnerProbability": 0.55,
+        "pick": null,
+        "markets": [
+          {
+            "market": "Moneyline",
+            "selection": "Gabriel Santos",
+            "odds": 2.25,
+            "probability": 0.45,
+            "bookmakerProbability": 0.4444444444444444,
+            "value": 0.0125,
+            "recommended": false
+          },
+          {
+            "market": "Moneyline",
+            "selection": "Luke Riley",
+            "probability": 0.55,
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "eventId": "espn:mma/ufc:401936473",
+      "espnId": "401936473",
+      "league": "UFC",
+      "sport": "ufc",
+      "label": "Mateusz Rebecki vs Elves Brener",
+      "start": "2026-12-05T15:00:00.000Z",
+      "participants": [
+        {
+          "id": "espn:mma/ufc:401936473#mateusz-rebecki",
+          "name": "Mateusz Rebecki",
+          "role": "side-a"
+        },
+        {
+          "id": "espn:mma/ufc:401936473#elves-brener",
+          "name": "Elves Brener",
+          "role": "side-b"
+        }
+      ],
+      "likelyWinner": {
+        "participantId": "espn:mma/ufc:401936473#mateusz-rebecki",
+        "name": "Mateusz Rebecki",
+        "probability": 0.57
+      },
+      "markets": [
+        {
+          "id": "espn:mma/ufc:401936473/moneyline-moneyline",
+          "type": "moneyline",
+          "label": "Moneyline",
+          "line": null,
+          "outcomes": [
+            {
+              "id": "espn:mma/ufc:401936473/moneyline-moneyline:mateusz-rebecki",
+              "label": "Mateusz Rebecki",
+              "participantId": "espn:mma/ufc:401936473#mateusz-rebecki",
+              "line": null,
+              "probability": 0.57,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": 1.769,
+                "american": -130,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": 0.5652911249293386,
+              "noVig": null,
+              "ev": 0.008329999999999949,
+              "edge": 0.004708875070661311,
+              "edgeBasis": "break-even",
+              "statedEv": 0.0085,
+              "recommended": false
+            },
+            {
+              "id": "espn:mma/ufc:401936473/moneyline-moneyline:elves-brener",
+              "label": "Elves Brener",
+              "participantId": "espn:mma/ufc:401936473#elves-brener",
+              "line": null,
+              "probability": 0.43,
+              "probabilitySource": "stated",
+              "interval": null,
+              "odds": {
+                "decimal": null,
+                "american": null,
+                "sportsbook": null,
+                "observedAt": null
+              },
+              "breakEven": null,
+              "noVig": null,
+              "ev": null,
+              "edge": null,
+              "edgeBasis": null,
+              "statedEv": null,
+              "recommended": false
+            }
+          ],
+          "complete": true,
+          "probabilitySum": 1,
+          "overround": null,
+          "highestProbability": "espn:mma/ufc:401936473/moneyline-moneyline:mateusz-rebecki",
+          "bestValue": "espn:mma/ufc:401936473/moneyline-moneyline:mateusz-rebecki",
+          "recommended": null,
+          "settlement": {
+            "rule": "Winner of the event as ESPN records it at the final. A draw or no contest voids a two-way moneyline.",
+            "automatic": true
+          }
+        }
+      ],
+      "verdict": "no-pick",
+      "confidence": null,
+      "uncertainty": null,
+      "evidenceQuality": null,
+      "supporting": [],
+      "opposing": [],
+      "risks": [],
+      "sources": [],
+      "original": {
+        "label": "Mateusz Rebecki vs Elves Brener",
+        "verdict": "no-pick",
+        "likelyWinner": "Mateusz Rebecki",
+        "winnerProbability": 0.57,
+        "pick": null,
+        "markets": [
+          {
+            "market": "Moneyline",
+            "selection": "Mateusz Rebecki",
+            "odds": 1.769,
+            "probability": 0.57,
+            "bookmakerProbability": 0.5652911249293386,
+            "value": 0.0085,
+            "recommended": false
+          },
+          {
+            "market": "Moneyline",
+            "selection": "Elves Brener",
+            "probability": 0.43,
+            "recommended": false
+          }
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "highestProbability": {
+      "eventId": "espn:mma/ufc:401933597",
+      "label": "Serghei Spivac vs Mario Pinto",
+      "selection": "Mario Pinto",
+      "probability": 0.73
+    },
+    "leastCertain": {
+      "eventId": "espn:mma/ufc:401933602",
+      "label": "Uran Satybaldiev vs Ivan Gnizditskiy",
+      "selection": "Uran Satybaldiev",
+      "probability": 0.54
+    },
+    "bestValue": {
+      "eventId": "espn:mma/ufc:401933603",
+      "label": "JunYong Park vs Marco Tulio",
+      "selection": "JunYong Park",
+      "ev": 0.07624999999999993
+    },
+    "picks": 3,
+    "noPicks": 11,
+    "insufficient": 0
+  },
+  "validation": []
+}

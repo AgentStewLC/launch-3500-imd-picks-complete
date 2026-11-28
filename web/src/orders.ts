@@ -1,17 +1,20 @@
 import { TransactionNotFoundError, TransactionReceiptNotFoundError, hexToString, keccak256, parseEventLogs, toHex, type Address, type Hash, type TransactionReceipt } from "viem";
-import { BURN, BURN_SHARE, DEVELOPER, DEV_SHARE, IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, SWARM_SHARE, erc20Abi, intakeAbi, publicClient } from "./config";
+import { IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, LEGS_V2, SWARM_SHARE, erc20Abi, intakeAbi, legsFor, publicClient, type LegStep } from "./config";
 import type { Game } from "./games";
 import { eventsOf, legRequestId, objectiveOf, scanChunks } from "./swarm";
 import { cleanQuestion } from "./prefs";
+import { BRIEF_VERSION, SCHEMA } from "./predict";
 
 /** One paid slip. Saved per wallet so a reload resumes instead of charging twice. */
 export type Order = {
   slipId: Hash; payer: Address; games: { key: string; label: string; league: string; start: string }[]; createdAt: number;
-  approveTx?: Hash; requestTx?: Hash; requestId?: Hash; devTx?: Hash; burnTx?: Hash;
+  approveTx?: Hash; requestTx?: Hash; requestId?: Hash; devTx?: Hash; dev2Tx?: Hash; burnTx?: Hash;
   /** Set only after the transaction's receipt and its expected events verified on-chain. A bare hash is never proof of payment. */
-  requestOk?: boolean; devOk?: boolean; burnOk?: boolean;
+  requestOk?: boolean; devOk?: boolean; dev2Ok?: boolean; burnOk?: boolean;
   /** The nonce each sent transaction used, so a dropped or replaced one can be proven before its hash is forgotten. */
-  nonces?: { swarm?: number; dev?: number; burn?: number };
+  nonces?: { swarm?: number; dev?: number; dev2?: number; burn?: number };
+  /** Payment split version: 2 = 0.50 Swarm, 0.125 wallet 1, 0.125 wallet 2, 0.25 burn. Absent on orders saved before it. */
+  split?: number;
   /** Older orders were keyed by the hash of the whole job body. Kept so they still open. */
   legacyId?: Hash;
 };
@@ -25,6 +28,14 @@ export const getOrder = (slipId: string, payer: Address, legacyId?: string) => {
   const old = a[`${payer.toLowerCase()}:${legacyId}`];
   return old && !old.legacyId && old.slipId === legacyId ? old : undefined;
 };
+/** The tx and verified-flag fields of one leg. */
+export const txField = (s: LegStep) => `${s}Tx` as "devTx" | "dev2Tx" | "burnTx";
+export const okField = (s: LegStep) => `${s}Ok` as "devOk" | "dev2Ok" | "burnOk";
+/** True while any sent hash of this order is not yet proven on-chain. */
+export const hasOpenHash = (o: Order) => !!(o.requestTx && !o.requestOk) || legsFor(o).some((l) => !!o[txField(l.step)] && !o[okField(l.step)]);
+/** True when the Swarm request and every leg of the order's split verified. */
+export const fullyPaid = (o: Order) => !!o.requestOk && legsFor(o).every((l) => !!o[okField(l.step)]);
+export const anySent = (o: Order) => !!o.requestTx || legsFor(o).some((l) => !!o[txField(l.step)]);
 export const saveOrder = (o: Order) => { const a = all(); a[`${o.payer.toLowerCase()}:${o.slipId}`] = o; localStorage.setItem(KEY, JSON.stringify(a)); };
 
 /** One event's identity: league path, ESPN id and start time. Odds, labels and prompt wording are not part of it. */
@@ -64,10 +75,11 @@ export function jobBody(games: Game[], question = "", feedback = "") {
     "Investigate playing styles, momentum, recent performances, injuries and health, opponent quality, competition level, experience, tactics, fatigue, recovery and schedule density, coaching, motivation, travel, weather, news and overlooked contextual factors.",
     "UFC: evaluate striking, wrestling, grappling, cardio, durability, fight IQ, defensive weaknesses, stylistic compatibility and each fighter's paths to victory. Veterans sometimes beat undefeated prospects and exceptional newcomers can dominate veterans; never favour either automatically. Apply equally careful contextual reasoning to every sport.",
     "Sport-specific: NHL starting goalies, special teams, back-to-backs and travel; NFL quarterback health, offensive and defensive line matchups, weather and rest; NBA rest, back-to-backs, rotation minutes and pace; MLB starting pitchers, bullpen usage, park and weather; tennis surface, serve and return, fatigue from earlier rounds and retirements; football (soccer) expected lineups, rotation, xG trends, home advantage and fixture congestion.",
-    "Markets: do not stop at the winner. Independently evaluate the markets available for each event (moneyline or 1X2, spread or handicap, puck or run line, totals over/under, team totals, goalscorers, touchdown scorers, player statistics, UFC method of victory and rounds, tennis sets and games). For each, give your probability, the bookmaker's implied probability at the price you observed and the expected value. Name separately the selection with the highest probability and the one with the best value; they are often different. Compare risk, uncertainty and data quality, and flag correlated selections.",
+    "Markets: do not stop at the winner. Research every market with a reliable price: UFC winner, rounds, totals, KO/TKO, submission, decision, goes the distance; NHL winner, puck line, goals, scorers, assists, shots, saves; NBA winner, spread, totals, points, rebounds, assists, three-pointers; NFL winner, spread, totals, touchdowns, passing/rushing/receiving yards; MLB winner, run line, totals, hits, strikeouts, home runs; football winner, draw, goals, BTTS, scorers, assists, corners; tennis winner, sets, games, handicaps, aces, double faults. Skip a market rather than invent a price or statistic. For each, give your probability, the bookmaker's implied probability at the price you observed and the expected value. Name separately the selection with the highest probability and the one with the best value; they are often different. Compare risk, uncertainty and data quality, and flag correlated selections.",
     "Calibrate: compare your probabilities with how similar past calls resolved, without hindsight or information published after this request. For each event name the most probable winner when the evidence permits, separately from statistical value against the bookmaker. Say \"insufficient evidence\" instead of inventing certainty. Pick nothing when there is no edge. Never guarantee a result. Cite every source with URL and access time.",
     ...(feedback ? [`IMD PICKS verified record so far, settled before this request (use it to correct systematic bias, never to copy): ${feedback}`] : []),
-    'Deliver report.md and report.json: {generatedAt, agents:{count, roles}, games:[{espnId, league, label, start, verdict:"pick"|"no-pick"|"insufficient-evidence", likelyWinner, winnerProbability, pick:{market, selection, line, side:"home"|"away"|"draw"|null}, probability, bookmakerProbability, edge, confidence, uncertainty, dataQuality, supporting[], opposing[], upsetRisk, markets:[{market, selection, line, odds, probability, bookmakerProbability, value, confidence, uncertainty, dataQuality, correlation, recommended}], sources:[{url, title, accessedAt}]}], strongest, weakest, parlay:{legs, probability, correlationNote, weakest}, followUp}.',
+    "Report the agents that actually took part, by role; never state a count that did not run. Never favour favourites, underdogs, veterans or newcomers by default.",
+    `Deliver report.md and report.json in schema ${SCHEMA}: {schema:"${SCHEMA}", briefVersion:"${BRIEF_VERSION}", modelVersion, generatedAt, agents:{reported:true, count, roles[]}, events:[{eventId:"espn:<league path>:<espn id>", espnId, league, label, start, participants:[{id, name, role:"home"|"away"|"side-a"|"side-b"}], likelyWinner:{participantId, name, probability}, verdict:"pick"|"no-pick"|"insufficient-evidence", confidence, uncertainty, evidenceQuality, supporting[], opposing[], risks[], sources:[{url, title, accessedAt}], markets:[{id, type:"moneyline"|"1x2"|"spread"|"total"|"team-total"|"btts"|"method"|"round"|"distance"|"player"|"other", label, line, outcomes:[{id, label, participantId, line, probability, interval:[low, high], odds:{decimal, american, sportsbook, observedAt}, recommended}]}]}], parlay:{legs, probability, correlationNote}, followUp}. List EVERY outcome of each market (both fighters, home/draw/away, over and under) with your probability, so the outcomes of one market sum to 1; mark at most one recommended outcome per event and only with positive EV. The site recomputes break-even (1/decimal), no-vig, EV (p*decimal-1) and edge itself.`,
     ...(q ? [`${Q_PREFIX}${q}`, "Answer the follow-up question in report.md and in report.json as followUp."] : []),
     "Events:", ...lines,
   ].join("\n");
@@ -98,33 +110,36 @@ export async function findOnchainDuplicate(payer: Address, slipId: Hash, legacyI
   });
   if (!hit) return null;
   const requestId = (hit.args.requestId as Hash).toLowerCase() as Hash;
-  // Every 0.25 IMD developer or burn transfer from the payer after that request. Which request a leg pays for is read
+  // Every developer-wallet or burn transfer from the payer after that request. Which request a leg pays for is read
   // from its own transaction input (checkout appends the request id), never from its amount or position.
   const head = await publicClient.getBlockNumber();
-  const legs = (await scanChunks((fromBlock, toBlock) => publicClient.getLogs({ address: IMD, event: erc20Abi[6], args: { from: payer, to: [DEVELOPER, BURN] }, fromBlock, toBlock }), hit.blockNumber, head))
+  const legs = (await scanChunks((fromBlock, toBlock) => publicClient.getLogs({ address: IMD, event: erc20Abi[6], args: { from: payer, to: LEGS_V2.map((l) => l.to) }, fromBlock, toBlock }), hit.blockNumber, head))
     .filter((l) => l.blockNumber > hit.blockNumber || l.logIndex > hit.logIndex)
     .sort((a, b) => (a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : Number(a.blockNumber - b.blockNumber)));
   // A plain transfer with no request id (sent by an older checkout) is only a candidate inside this request's window,
   // before the payer's next request; even there it proves nothing, so it is reported for reconciliation, never attached.
   const next = logs.filter((l) => l.blockNumber > hit.blockNumber).reduce<bigint | null>((m, l) => (m === null || l.blockNumber < m ? l.blockNumber : m), null);
-  const out: Duplicate = { requestId: hit.args.requestId as Hash, tx: hit.transactionHash as Hash, legacy: { dev: [], burn: [] } };
-  for (const [step, dest, share, field] of [["dev", DEVELOPER, DEV_SHARE, "devTx"], ["burn", BURN, BURN_SHARE, "burnTx"]] as const) {
+  const out: Duplicate = { requestId: hit.args.requestId as Hash, tx: hit.transactionHash as Hash, legacy: { dev: [], dev2: [], burn: [] } };
+  // A request paid under split version 1 sent 0.25 IMD to wallet 1; one paid under version 2 sends 0.125 to each wallet.
+  for (const { step, to: dest, amount: share, tag } of [...LEGS_V2, ...legsFor({ devOk: true })].filter((x, i, a) => a.findIndex((y) => y.step === x.step && y.amount === x.amount) === i)) {
+    const field = txField(step);
+    if (out[field]) continue;
     const mine = legs.filter((l) => l.args.to?.toLowerCase() === dest.toLowerCase() && l.args.value === share);
     for (const l of mine) {
       const t = await publicClient.getTransaction({ hash: l.transactionHash });
-      const id = legRequestId(t.input, step === "dev" ? "developer" : "burn");
+      const id = legRequestId(t.input, tag);
       if (id === null) { if (next === null || l.blockNumber < next) out.legacy[step].push(l.transactionHash as Hash); continue; }
       if (id !== requestId || t.from.toLowerCase() !== payer.toLowerCase() || t.to?.toLowerCase() !== IMD.toLowerCase()) continue;
       // Bound by its calldata: the receipt must also show success and exactly the checkout amount moved.
       const r = await publicClient.getTransactionReceipt({ hash: l.transactionHash });
-      if (r.status === "success" && imdMoved(r, payer, dest) === share) { out[field] = l.transactionHash as Hash; break; }
+      if (r.status === "success" && imdMoved(r, payer, dest) === share) { out[field] = l.transactionHash as Hash; if (step === "dev" && share !== LEGS_V2[0].amount) out.split = 1; break; }
     }
   }
   return out;
 }
-export type Duplicate = { requestId: Hash; tx: Hash; devTx?: Hash; burnTx?: Hash; legacy: { dev: Hash[]; burn: Hash[] } };
+export type Duplicate = { requestId: Hash; tx: Hash; devTx?: Hash; dev2Tx?: Hash; burnTx?: Hash; split?: number; legacy: Record<LegStep, Hash[]> };
 /** Steps that have no request-bound leg but a same-amount transfer without a request id: they need reconciliation, not another transfer. */
-export const needsReconciliation = (d: Duplicate) => (["dev", "burn"] as const).filter((s) => !(s === "dev" ? d.devTx : d.burnTx) && d.legacy[s].length > 0);
+export const needsReconciliation = (d: Duplicate) => (["dev", "dev2", "burn"] as const).filter((s) => !d[txField(s)] && d.legacy[s].length > 0);
 
 export type TxState = "ok" | "pending" | "failed" | "dropped" | "unknown" | "unseen";
 /** True only for viem's "the node answered: no such transaction/receipt". An RPC error, timeout or HTTP 5xx is not that. */
@@ -177,7 +192,7 @@ export async function requestReceiptOk(r: TransactionReceipt, payer: Address) {
   return imdMoved(r, payer, INTAKE) + imdMoved(r, payer, payTo) >= SWARM_SHARE;
 }
 
-export type StepId = "swarm" | "dev" | "burn";
+export type StepId = "swarm" | LegStep;
 /**
  * Re-reads every hash an order holds and keeps only what the chain proves. Verified steps get their flag. A hash is
  * cleared only after a confirmed revert or a proven drop. Pending, unseen and unreadable hashes are all kept, and
@@ -187,11 +202,10 @@ export async function reconcileOrder(o: Order): Promise<{ order: Order; pending:
   const n: Order = { ...o, nonces: { ...o.nonces } };
   const pending: StepId[] = [];
   const unverified: { step: StepId; state: "unknown" | "unseen" }[] = [];
-  const steps = [
+  const steps: [StepId, "requestTx" | "devTx" | "dev2Tx" | "burnTx", "requestOk" | "devOk" | "dev2Ok" | "burnOk", (r: TransactionReceipt) => boolean | Promise<boolean>][] = [
     ["swarm", "requestTx", "requestOk", (r: TransactionReceipt) => requestReceiptOk(r, n.payer)],
-    ["dev", "devTx", "devOk", (r: TransactionReceipt) => imdMoved(r, n.payer, DEVELOPER) === DEV_SHARE],
-    ["burn", "burnTx", "burnOk", (r: TransactionReceipt) => imdMoved(r, n.payer, BURN) === BURN_SHARE],
-  ] as const;
+    ...legsFor(n).map((l) => [l.step, txField(l.step), okField(l.step), (r: TransactionReceipt) => imdMoved(r, n.payer, l.to) === l.amount] as [StepId, "devTx" | "dev2Tx" | "burnTx", "devOk" | "dev2Ok" | "burnOk", (r: TransactionReceipt) => boolean]),
+  ];
   for (const [step, tx, ok, check] of steps) {
     const h = n[tx];
     if (!h || n[ok]) continue;
@@ -208,7 +222,7 @@ export async function reconcileOrder(o: Order): Promise<{ order: Order; pending:
 /** The visitor says they cancelled a transaction the chain has never seen. Only then is an unproven hash forgotten. */
 export function discardUnseen(o: Order, step: StepId): Order {
   const n: Order = { ...o, nonces: { ...o.nonces } };
-  if (step === "swarm") { n.requestTx = undefined; n.requestId = undefined; } else if (step === "dev") n.devTx = undefined; else n.burnTx = undefined;
+  if (step === "swarm") { n.requestTx = undefined; n.requestId = undefined; } else n[txField(step)] = undefined;
   delete n.nonces![step];
   return n;
 }

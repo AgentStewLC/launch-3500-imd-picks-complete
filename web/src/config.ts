@@ -10,8 +10,13 @@ export const IMD_DECIMALS = 18; // verified on-chain: decimals() = 18, symbol() 
 export const CHAIN = mainnet; // Ethereum Mainnet, chain id 1
 export const CHAIN_ID = 1;
 
-/** Developer wallet: receives 0.25 IMD per slip. */
+/** Developer wallet 1: receives 0.125 IMD per analysis (12.5%). Also an operator key that signs into #/admin. */
 export const DEVELOPER: Address = "0x83027AD9d0D5374335086c539dADD1db983441B0";
+export const WALLET_1 = DEVELOPER;
+/** Developer wallet 2: receives 0.125 IMD per analysis (12.5%). The two developer rewards are split exactly 50/50. */
+export const WALLET_2: Address = "0xA02c46e76283677Ca4cB7cf152474477C0f40A88";
+/** The wallets whose signature opens the internal accounting page. */
+export const OPERATORS: readonly Address[] = [WALLET_1, WALLET_2];
 
 /**
  * Burn sink. The IMD token (OpenZeppelin v5 ERC-20 / LayerZero OFT) has no burn() or burnFrom(),
@@ -35,9 +40,42 @@ export const JOB_ACTION = stringToHex("job.open@job-1", { size: 32 });
 export const UNIT = 10n ** 18n;
 export const PRICE = UNIT; // 1 IMD per slip
 export const SWARM_SHARE = UNIT / 2n; // 0.50 IMD
-export const DEV_SHARE = UNIT / 4n; // 0.25 IMD
-export const BURN_SHARE = UNIT / 4n; // 0.25 IMD
+export const BURN_SHARE = UNIT / 4n; // 0.25 IMD, permanent burn
+export const W1_SHARE = UNIT / 8n; // 0.125 IMD to wallet 1
+export const W2_SHARE = UNIT / 8n; // 0.125 IMD to wallet 2
+/** Split version 1 (orders saved before this upgrade): 0.25 IMD to wallet 1 and 0.25 burned. Kept so older orders still verify. */
+export const DEV_SHARE_V1 = UNIT / 4n;
+
+export type LegStep = "dev" | "dev2" | "burn";
+export type LegTag = "developer" | "developer2" | "burn";
+export type PayLeg = { step: LegStep; tag: LegTag; to: Address; amount: bigint };
+/**
+ * The legs sent after the Swarm request confirms, in order. Recipients and amounts are compile-time constants: nothing
+ * at run time (URL, storage, wallet, report) can change them, and `checkSplit` proves the integer accounting at load.
+ */
+export const LEGS_V2: readonly PayLeg[] = Object.freeze([
+  { step: "dev", tag: "developer", to: WALLET_1, amount: W1_SHARE },
+  { step: "dev2", tag: "developer2", to: WALLET_2, amount: W2_SHARE },
+  { step: "burn", tag: "burn", to: BURN, amount: BURN_SHARE },
+] as PayLeg[]);
+export const LEGS_V1: readonly PayLeg[] = Object.freeze([
+  { step: "dev", tag: "developer", to: WALLET_1, amount: DEV_SHARE_V1 },
+  { step: "burn", tag: "burn", to: BURN, amount: BURN_SHARE },
+] as PayLeg[]);
+export const SPLIT_VERSION = 2;
+/** The legs an order pays: version 1 only for an order saved before this upgrade that had already sent its developer leg. */
+export const legsFor = (o?: { split?: number; devTx?: string; devOk?: boolean } | null): readonly PayLeg[] =>
+  o && o.split === undefined && (o.devTx || o.devOk) ? LEGS_V1 : LEGS_V2;
+/** Integer accounting: the Swarm share plus every leg is exactly 1 IMD, wallets are equal, recipients are fixed and distinct. */
+export function checkSplit(legs: readonly PayLeg[] = LEGS_V2) {
+  const sum = legs.reduce((s, l) => s + l.amount, SWARM_SHARE);
+  const w1 = legs.find((l) => l.step === "dev"), w2 = legs.find((l) => l.step === "dev2");
+  const distinct = new Set([INTAKE, ...legs.map((l) => l.to)].map((a) => a.toLowerCase())).size === legs.length + 1;
+  return sum === PRICE && distinct && legs.every((l) => l.amount > 0n) && w1?.to === WALLET_1
+    && (!w2 || (w1.amount === w2.amount && w2.to === WALLET_2 && w1.amount + w2.amount === PRICE / 4n));
+}
 export const MAX_GAMES = 14;
+if (!checkSplit(LEGS_V2) || !checkSplit(LEGS_V1)) throw new Error("IMD PICKS payment split does not add up to exactly 1 IMD");
 /**
  * Release gate for paid research. It stays false until 1-, 5- and 14-event runs are recorded in README.md
  * ("Release gate") through confirmed payment, Swarm delivery, report retrieval, recovery after a wallet reconnect,

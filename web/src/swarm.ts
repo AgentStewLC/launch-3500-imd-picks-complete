@@ -1,7 +1,8 @@
 import { hexToString, keccak256, sha256, type Address, type Hash } from "viem";
-import { BURN, BURN_SHARE, DEVELOPER, DEV_SHARE, IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, erc20Abi, intakeAbi, publicClient } from "./config";
+import { BURN, BURN_SHARE, DEV_SHARE_V1, IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, LEGS_V2, WALLET_1, WALLET_2, W1_SHARE, W2_SHARE, erc20Abi, intakeAbi, publicClient, type LegTag } from "./config";
 import { leagueByName, LEAGUES } from "./games";
 import { loadFeedback, saveFeedback } from "./backtest";
+import { legacyFromV2, type ReportV2 } from "./predict";
 
 /* ---------- Swarm report (report.json as the job brief asks for it; every field optional, nothing filled in) ---------- */
 export type Source = { url?: string; title?: string; accessedAt?: string };
@@ -19,7 +20,7 @@ export type MarketCall = {
   market?: string; selection?: string; line?: number | string; odds?: number | string; probability?: number; bookmakerProbability?: number;
   value?: number; confidence?: number | string; uncertainty?: number | string; dataQuality?: number | string; correlation?: string; recommended?: boolean;
 };
-export type Report = { generatedAt?: string; agents?: { count?: number; roles?: string[] }; games?: ReportGame[]; parlay?: { probability?: number; correlationNote?: string; weakest?: string }; strongest?: string; weakest?: string; followUp?: string };
+export type Report = { /** The Swarm's own schema-2 report, when it delivered one; the fields beside it are flattened from it. */ v2?: ReportV2; /** Set when the predictions were parsed from report.md's summary table. */ recoveredFrom?: "summary-table"; generatedAt?: string; agents?: { count?: number; roles?: string[] }; games?: ReportGame[]; parlay?: { probability?: number; correlationNote?: string; weakest?: string }; strongest?: string; weakest?: string; followUp?: string };
 /** One file a delivery manifest lists, and whether its bytes match the hash the (verified) manifest declares. */
 export type Artifact = { name: string; url: string; mediaType?: string; bytes?: number; ok: boolean | null; err?: string };
 /**
@@ -114,10 +115,14 @@ export function fromSummaryTable(md: string): Report | undefined {
         label, verdict: bet ? "pick" : "no-pick", likelyWinner: names[fav], winnerProbability: ps[fav],
         pick: bet && sideName ? { market: "moneyline", selection: sideName, side: null } : null,
         probability: bet ? p : undefined, bookmakerProbability: bet ? book : undefined, edge: bet && p !== undefined && book ? p - book : undefined,
-        markets: sideName ? [{ market: "Moneyline", selection: sideName, odds: dec > 1 ? dec : undefined, probability: p, bookmakerProbability: book, value: Number.isFinite(ev) ? ev : undefined, recommended: bet }] : undefined,
+        // Both sides of the bout with the table's own win estimates. The table prices only the side with the higher EV,
+        // so only that outcome carries odds, value and the Bet flag; the other side's price stays unknown.
+        markets: names.map((n, k) => k === si
+          ? { market: "Moneyline", selection: n, odds: dec > 1 ? dec : undefined, probability: ps[k], bookmakerProbability: book, value: Number.isFinite(ev) ? ev : undefined, recommended: bet }
+          : { market: "Moneyline", selection: n, probability: ps[k], recommended: false }),
       });
     }
-    if (games.length) return { games };
+    if (games.length) return { games, recoveredFrom: "summary-table" };
   }
   return undefined;
 }
@@ -131,7 +136,14 @@ export function attachEvents<G extends ReportGame>(games: G[], events: { label: 
     return e ? { ...g, espnId: e.espnId, league: g.league ?? e.league, start: g.start ?? e.start } : g;
   });
 }
-const asReport = (v: unknown): Report | undefined => (v && typeof v === "object" && !Array.isArray(v) && Array.isArray((v as Report).games) ? (v as Report) : undefined);
+const asReport = (v: unknown): Report | undefined => {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const x = v as ReportV2;
+  if (typeof x.schema === "string" && x.schema.startsWith("imd-picks.prediction/2") && Array.isArray(x.events)) {
+    try { return { ...legacyFromV2(x), v2: x }; } catch { return undefined; }
+  }
+  return Array.isArray((v as Report).games) ? (v as Report) : undefined;
+};
 const embedded = (text: string) => {
   for (const m of text.matchAll(/```json\s*\n([\s\S]*?)\n```/g)) { try { const j = asReport(JSON.parse(m[1])); if (j) return j; } catch { /* not this block */ } }
   return undefined;
@@ -325,7 +337,7 @@ export function scanAnalyses(): Promise<Analysis[]> {
 /** Forgets the session copy, so the next read goes to the chain again. */
 export const rescan = () => { scan = null; };
 
-export type LegTx = { to: "developer" | "burn"; from: Address; value: bigint; tx: Hash; block: bigint; requestId?: Hash; why?: string };
+export type LegTx = { to: LegTag; from: Address; value: bigint; tx: Hash; block: bigint; requestId?: Hash; why?: string };
 /**
  * The developer and burn transfers sent by IMD PICKS payers, read from the IMD token's own Transfer logs, split by
  * whether the chain itself binds them to one IMD PICKS request. Checkout sends each leg as
@@ -340,9 +352,9 @@ export type LegTx = { to: "developer" | "burn"; from: Address; value: bigint; tx
  * by one 32-byte word, the request id checkout appends. Anything else (a plain transfer, another function, another
  * recipient) names no request and returns null. Shared by checkout recovery and the site accounting.
  */
-export function legRequestId(input: string, to: "developer" | "burn"): Hash | null {
+export function legRequestId(input: string, to: LegTag): Hash | null {
   const x = input.toLowerCase();
-  const dest = (to === "developer" ? DEVELOPER : BURN).slice(2).toLowerCase().padStart(64, "0");
+  const dest = (to === "developer" ? WALLET_1 : to === "developer2" ? WALLET_2 : BURN).slice(2).toLowerCase().padStart(64, "0");
   return x.length === 202 && x.startsWith(`0xa9059cbb${dest}`) ? (`0x${x.slice(138)}` as Hash) : null;
 }
 export async function scanLegs(rows: Analysis[]): Promise<{ attributed: LegTx[]; unattributed: LegTx[] }> {
@@ -351,12 +363,10 @@ export async function scanLegs(rows: Analysis[]): Promise<{ attributed: LegTx[];
   const from = rows.reduce((m, r) => (r.block < m ? r.block : m), rows[0].block);
   const ev = erc20Abi[6];
   const head = await publicClient.getBlockNumber();
-  const [dev, burn] = await Promise.all([
-    chunks((fromBlock, toBlock) => publicClient.getLogs({ address: IMD, event: ev, args: { from: payers, to: DEVELOPER }, fromBlock, toBlock }), from, head),
-    chunks((fromBlock, toBlock) => publicClient.getLogs({ address: IMD, event: ev, args: { from: payers, to: BURN }, fromBlock, toBlock }), from, head),
-  ]);
-  const map = (to: LegTx["to"]) => (l: (typeof dev)[number]): LegTx => ({ to, from: l.args.from as Address, value: l.args.value ?? 0n, tx: l.transactionHash, block: l.blockNumber });
-  const legs = [...dev.map(map("developer")), ...burn.map(map("burn"))].sort((a, b) => Number(a.block - b.block));
+  const found = await Promise.all(LEGS_V2.map((leg) =>
+    chunks((fromBlock, toBlock) => publicClient.getLogs({ address: IMD, event: ev, args: { from: payers, to: leg.to }, fromBlock, toBlock }), from, head)));
+  const map = (to: LegTx["to"]) => (l: (typeof found)[number][number]): LegTx => ({ to, from: l.args.from as Address, value: l.args.value ?? 0n, tx: l.transactionHash, block: l.blockNumber });
+  const legs = found.flatMap((list, i) => list.map(map(LEGS_V2[i].tag))).sort((a, b) => Number(a.block - b.block));
   // Each leg's transaction input, read once per hash. A failed read rejects: totals are never guessed.
   const inputs = new Map<Hash, { input: string; to?: string | null; from: string }>();
   const hashes = [...new Set(legs.map((l) => l.tx))];
@@ -368,12 +378,13 @@ export async function scanLegs(rows: Analysis[]): Promise<{ attributed: LegTx[];
   const attributed: LegTx[] = [], unattributed: LegTx[] = [];
   for (const l of legs) {
     const t = inputs.get(l.tx)!;
-    const share = l.to === "developer" ? DEV_SHARE : BURN_SHARE;
+    // Wallet 1 took 0.25 IMD under split version 1 (before wallet 2 existed) and takes 0.125 under version 2.
+    const shares = l.to === "developer" ? [W1_SHARE, DEV_SHARE_V1] : l.to === "developer2" ? [W2_SHARE] : [BURN_SHARE];
     const id = legRequestId(t.input, l.to);
     const r = id ? byId.get(id) : undefined;
     const why = !id ? "no request id in the transaction" : !r ? "names no IMD PICKS request" : t.to?.toLowerCase() !== IMD.toLowerCase() ? "not a direct IMD transfer"
       : r.payer.toLowerCase() !== l.from.toLowerCase() || t.from.toLowerCase() !== l.from.toLowerCase() ? "not sent by that request's payer"
-      : l.value !== share ? "not the checkout amount" : l.block < r.block ? "sent before the request" : taken.has(`${id}:${l.to}`) ? "a second leg for the same request" : null;
+      : !shares.includes(l.value) ? "not the checkout amount" : l.block < r.block ? "sent before the request" : taken.has(`${id}:${l.to}`) ? "a second leg for the same request" : null;
     if (why) unattributed.push({ ...l, why });
     else { taken.add(`${id}:${l.to}`); attributed.push({ ...l, requestId: r!.requestId }); }
   }

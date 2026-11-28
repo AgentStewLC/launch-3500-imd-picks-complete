@@ -1,0 +1,16 @@
+PASS report renders 14 market tables (14)
+PASS exactly one Highest probability tag per event (14)
+PASS break-even and no-vig columns
+PASS corrected summary labels, old strongest/weakest gone
+PASS schema-2 download offered
+PASS calculation checks summary, 0 errors
+PASS agent participation not invented
+PASS both fighters listed per bout (28 outcome rows)
+PASS ja: new report strings translated
+PASS fr: new report strings translated
+PASS pcm: new report strings translated
+PASS th: new report strings translated
+PASS export carries the 4-payment checkout and wallet 2
+PASS index.html: title, favicon, description, og:title, og:image, relative assets
+
+14 passed, 0 failed

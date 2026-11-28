@@ -17,7 +17,53 @@ npm run preview   # serves the built export
 
 `dist/` is the committed static export. Vite uses `base: "./"`, so every asset URL is relative. Fonts and photos are bundled locally, and the export works at an IPFS gateway subpath or an ENS name. Nothing was published from here.
 
-## Global Intelligence & Production upgrade (2026-11-28)
+## Global Intelligence V5 (2026-11-28, this round)
+
+The same site, upgraded in place: same domain, design, routes, saved orders, on-chain history and the recovered report. Nothing was deployed, sent or signed.
+
+| Area | Change | Where |
+|---|---|---|
+| **Payment split** | 1 IMD per analysis of 1–14 events, plus gas: 0.50 IMD Swarm research (`Intake.request`), 0.25 IMD burned (dead address), **0.125 IMD to wallet 1** `0x83027AD9d0D5374335086c539dADD1db983441B0` and **0.125 IMD to wallet 2** `0xA02c46e76283677Ca4cB7cf152474477C0f40A88`. Recipients and amounts are frozen compile-time constants; `checkSplit` proves in integer wei that the parts sum to exactly 1 IMD, that the two wallets get equal amounts, and that the recipients are distinct. If the check fails, the site refuses to load and checkout stays closed. Each leg carries the request id in its calldata. Orders saved before this round that had already sent the old 0.25 IMD leg keep split v1, so they are never charged twice. | `web/src/config.ts:56`, `web/src/config.ts:70`, `web/src/checkout.tsx:161`, `web/src/orders.ts` |
+| **Checkout** | Four payments (Swarm, wallet 1, wallet 2, burn), each verified from its receipt before the next is sent. The reconciliation, duplicate refusal, pending, unseen and dropped handling is unchanged and now covers the wallet-2 leg. Customers see 1 IMD plus gas; the internal split appears only on `#/admin`. | `web/src/checkout.tsx` |
+| **Developer accounting** | `#/admin` opens for either wallet after a signed one-time message. It shows totals for wallet 1, wallet 2, the burn and Swarm research, each bound on chain to an IMD PICKS request; unattributed transfers are listed separately. | `web/src/pages.tsx:711`, `web/src/swarm.ts` (`scanLegs`) |
+| **Structured output, schema 2** | `imd-picks.prediction/2.0.0`: event and participant ids, every market outcome, probability with interval, odds (decimal and American, sportsbook, timestamp), break-even, no-vig, EV, edge with its basis, overround, completeness, highest-probability, best-value and recommended labels, settlement rule, verdict, confidence, evidence quality, arguments for and against, risks, sources, brief, model and converter versions, stated agent participation, and the original prediction verbatim. | `web/src/predict.ts` |
+| **Label fix (recovered UFC report)** | The recovered table gave each bout only the side with the higher EV, so that side, often the underdog, was tagged "Highest probability". Both fighters now keep their own win estimates; only the priced side carries odds and EV. The label goes to the higher probability, and only when the market is complete. "Strongest/weakest selection", which ranked value picks by their probability, is replaced by "Highest-probability call", "Least certain call" and "Best estimated value". | `web/src/swarm.ts:118`, `web/src/predict.ts:167`, `web/src/pages.tsx:299` |
+| **Validation and settlement** | Each report runs calculation checks: probability and odds ranges, interval, sum to 100%, stated vs recomputed EV, recommended without value, and most probable winner vs probabilities. Settlement rules: moneyline (a draw or no contest voids it), 1X2, spread and total with push, BTTS. Method, round, distance and props stay manual, never guessed. | `web/src/predict.ts:284`, `web/src/predict.ts:125` |
+| **Research brief v5** | Lists every market per sport from the request, asks for schema 2 with every outcome so each market sums to 1, at most one positive-EV recommendation, and the agents that actually ran. Bodies are 5.1, 5.7 and 7.1 KB for 1, 5 and 14 events. The duplicate key is unchanged. | `web/src/orders.ts:82` |
+| **Learning** | The chronological holdout adds a bookmaker baseline (Brier on the same picks), holdout log loss, and a promotion gate: the recalibrated version is adopted only if it lowers both Brier and log loss out of sample. Each evaluation is appended to an auditable history (`imd-picks:learning:v1`) that is never edited. | `web/src/backtest.ts:114` |
+| **Report UI** | Per-event market comparison table, a "Download structured report (schema 2)" button, a collapsible calculation-checks list, and "Agent participation is not stated in this report." when the report doesn't state it. 53 new strings are translated into all 9 non-English languages. | `web/src/pages.tsx:399`, `web/src/i18n-ui/v5.ts` |
+
+### Validation this round (actual results)
+
+- `cd web && npm run build` (runs `tsc --noEmit`, then `vite build`): **pass**. Only the existing chunk-size warning (viem).
+- `node web/scripts/i18n-check.mjs`: **pass**. 564 strings in 9 non-English languages, placeholders kept.
+- Unit tests (`test/scratch/unit.ts`, esbuild, then node): **49 passed, 0 failed** (`artifacts/unit-results.txt`). They cover:
+  - split arithmetic in wei, refusing a changed recipient or an unequal split, v1/v2 order compatibility, and the wallet-2 calldata binding
+  - odds conversion, no-vig, EV, break-even
+  - the recovered-table labels
+  - validation errors, incomplete-market label withholding, all settlement rules including pushes
+  - the schema-2 round trip
+  - the chronological freeze and leakage guard, bookmaker baseline, promotion gate, history append
+  - 1/5/14-event brief sizes and the duplicate key
+  - **live**: the one paid IMD PICKS analysis was read from Ethereum, its report hash verified, and it converted to 14 schema-2 events with 0 errors and 0 mislabeled highest-probability tags, 3 picks and 11 no-picks preserved. That output is the verified sample `artifacts/samples/recovered-ufc-report.v2.json`.
+- Render tests (`test/scratch/render.tsx`, the real `ReportView` server-rendered from that live sample): **14 passed, 0 failed** (`artifacts/render-results.txt`). They cover:
+  - 14 market tables with exactly one Highest-probability tag each
+  - the new columns and labels, and the schema-2 download
+  - Japanese, French, Pidgin and Thai strings
+  - the export carrying the 4-payment checkout and wallet 2
+  - `index.html` metadata and relative asset URLs
+- **Not run this round**: the design probe and the Playwright browser tests. Chromium could not start on this machine (`libatk-1.0.so.0` missing; no root to install it). Nothing was checked in a browser this round: no 390/1440 screenshots, real-browser overflow or contrast measurements, or click-through of checkout on mobile or desktop. The previous round's 16/16 probe and 35 browser checks covered the pages before this change. The new table scrolls inside the existing `.mkt-wrap`, and no new type sizes were added.
+
+### Blockers and what is still needed (precise)
+
+- **Paid research stays paused** (`PAID_RESEARCH_OPEN = false`). The brief allows payments only after successful end-to-end verification. That needs real 1-, 5- and 14-event payments from a funded wallet in a MetaMask or Rabby browser session, and neither exists here. No transaction was sent, so there is **no payment evidence for the new split**. The first live payment should be checked on `#/admin` and Etherscan: 0.5, 0.25, 0.125 and 0.125 IMD, all bound to one request id.
+- **Atomic payment** needs a router contract that pulls 1 IMD once and pays the Intake, burn and both wallets in one transaction. This job may not deploy contracts, so the payment stays sequential with idempotent, request-bound recovery.
+- **Refunds** cannot be automatic or secure without an escrow contract, which the requester would have to deploy; the burn is irreversible. **Server-side scheduled updates and push notifications** need backend infrastructure, which a static IPFS export cannot hold. Updates run in the open tab: the schedule refreshes on a timer, and settlement and backtests run on view.
+- **Licensed data**: there is no odds, injury, lineup or player-stat feed and no key. ESPN's public API is the only source, so prop markets settle manually.
+- Agent counts and roles are shown only when the Swarm's own report states them. The one delivered report does not.
+- The translations are the worker's own and were not reviewed by native speakers.
+
+## Global Intelligence & Production upgrade (2026-11-28, previous round)
 
 What this round changed (source in `web/src`):
 

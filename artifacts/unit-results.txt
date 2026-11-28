@@ -1,45 +1,51 @@
-PASS summary table of the delivered report gives 14 events
-PASS 3 Bet verdicts: Yaroslav Amosov, Levan Chokheli, JunYong Park
-PASS bout 2: value pick Amosov 41% at 2.600, most probable winner Garry 59% (probability and value kept apart)
-PASS bout 1: No bet, most probable Adesanya
-PASS 1 events: body 4151 B with 280-char question and feedback, under 16 KiB
-PASS 1 events: feedback does not change the duplicate key, and the key recomputes from the body
-PASS 1 events: every event parses back from the body (with line and total appended)
-PASS 1 events: brief carries multi-market, sport-specific and calibration-feedback instructions
-PASS 5 events: body 4766 B with 280-char question and feedback, under 16 KiB
-PASS 5 events: feedback does not change the duplicate key, and the key recomputes from the body
-PASS 5 events: every event parses back from the body (with line and total appended)
-PASS 5 events: brief carries multi-market, sport-specific and calibration-feedback instructions
-PASS 14 events: body 6162 B with 280-char question and feedback, under 16 KiB
-PASS 14 events: feedback does not change the duplicate key, and the key recomputes from the body
-PASS 14 events: every event parses back from the body (with line and total appended)
-PASS 14 events: brief carries multi-market, sport-specific and calibration-feedback instructions
-PASS no feedback line when no settled record exists
-PASS total over 221.5 with 225 wins
-PASS total under 221.5 with 225 loses
-PASS total push is void
-PASS spread -5.5 winning by 5 loses
-PASS spread +5.5 losing by 5 wins
-PASS UFC method stays manual
-PASS NBA details labelled Point spread
-PASS NHL -1.5 labelled Puck line
-PASS football -150 labelled Favourite's price, not Spread
-PASS UFC price and Total rounds
-PASS football Total goals
-PASS highest probability (A 70%) and best value (B, +20%) are told apart
-PASS table prediction attaches to its paid event by label
-PASS es: 84/84 strings aligned
-PASS pt: 84/84 strings aligned
-PASS it: 84/84 strings aligned
-PASS ru: 84/84 strings aligned
-PASS ja: 84/84 strings aligned
-PASS zh: 84/84 strings aligned
-PASS th: 84/84 strings aligned
-PASS pcm: 84/84 strings aligned
-PASS language detection and stored preference
-PASS ja lookup
-PASS pcm lookup and English fallback
-PASS live ESPN NFL summary: form for 2 teams, 10 injuries
-PASS live: on-chain report https://ipfs.filebase.io/ipfs/bafybeiaaw2f5teajjrv2wujukliokhbbxpjijm5jnruo7effhefiev6uqi/result.json hash true, report.md hash true, 14 structured predictions
+PASS split v2 sums to exactly 1 IMD in wei
+PASS wallet 1 = wallet 2 = 0.125 IMD, burn 0.25, swarm 0.5
+PASS recipients fixed and ordered
+PASS checkSplit v1 and v2
+PASS checkSplit refuses a changed recipient
+PASS checkSplit refuses an unequal split
+PASS legs are frozen
+PASS new order uses split v2
+PASS pre-upgrade order that sent its 0.25 leg stays v1
+PASS fullyPaid needs all four
+PASS open dev2 hash blocks
+PASS legRequestId binds wallet 2 leg
+PASS american +150 -> 2.5, -200 -> 1.5
+PASS no-vig of 1.91/1.91 is 50/50
+PASS no-vig null when a price is missing
+PASS EV p=0.55 @2.0 = +10%
+PASS recovered table: 2 events, both sides listed
+PASS schema id
+PASS highest probability is the 59% side, not the priced underdog (espn:mma/ufc:1/moneyline-moneyline:bravo-two)
+PASS best value is the underdog
+PASS recomputed EV 0.41*2.8-1 = +14.8%
+PASS break-even 1/2.8, no-vig null (one price)
+PASS summary: highest-probability call 70% Charlie Three, least certain 59%
+PASS no validation errors on recovered data ([])
+PASS original preserved verbatim
+PASS agents not invented
+PASS validation: bad sum and EV mismatch (ev-mismatch,probability-sum,incomplete-market)
+PASS validation: most probable winner contradicting the probabilities is an error
+PASS moneyline win/loss, draw voids
+PASS 1x2 draw wins on draw
+PASS total over/under/push
+PASS spread -1.5 / +1.5 / push
+PASS btts yes/no
+PASS method/props stay manual
+PASS one-outcome market: no highest-probability label
+PASS schema-2 Swarm report flattens for the Track Record
+PASS schema-2 no-vig computed when both priced
+PASS freeze fits only on data settled before the cutoff (cutoff 28d train 27)
+PASS holdout scored after cutoff only, bookmaker baseline present
+PASS promotion gate: overconfident 0.8 vs 67% hit -> recalibration promoted (0.240->0.222 true)
+PASS learning history appends once per holdout size
+PASS brief for 1 events under 16 KiB with schema (5118 bytes)
+PASS brief for 5 events under 16 KiB with schema (5731 bytes)
+PASS brief for 14 events under 16 KiB with schema (7140 bytes)
+PASS duplicate key independent of order and feedback
+PASS live: an IMD PICKS analysis with a delivered report on Ethereum (1 analyses)
+PASS live: hash-verified, 14 events in schema 2 (14 events, 0 errors, 0 warnings)
+PASS live: every highest-probability label matches the most probable winner (0 mislabeled)
+PASS live: picks/no-picks preserved (3/11) (3/11)
 
-43 passed, 0 failed
+49 passed, 0 failed

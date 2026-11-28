@@ -1,42 +1,45 @@
-# Validation record: Global Intelligence & Production upgrade (2026-11-28)
+# Validation record: Global Intelligence V5 (2026-11-28)
 
-The commands are run from the repository root. Raw outputs are next to this file: `unit-results.txt`, `e2e-results.txt` and `taste-results.txt`.
+Commands run from the repository root unless noted. Raw outputs are next to this file.
 
 | Check | Command | Result |
 |---|---|---|
 | Typecheck and production build | `cd web && npm run build` | pass (chunk-size warning only) |
-| Unit tests | esbuild bundle of `test/scratch/unit.ts`, then `node` | 43 passed, 0 failed |
-| Browser interaction | `node test/scratch/e2e.mjs dist` (Playwright Chromium, live network via Node) | 35 passed, 0 failed |
-| Design probe | `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` | 16/16 pass after one fix (320 header width) |
-| On-chain reads | `test/scratch/chain.mjs` (viem, read-only) | token 18 decimals, IMD; Intake price 0.5 IMD; 1 IMD PICKS request found and delivered |
+| Translation coverage | `node web/scripts/i18n-check.mjs` | pass: 564 strings × 9 languages |
+| Unit and live tests | esbuild `test/scratch/unit.ts`, then `node` | 49 passed, 0 failed (`unit-results.txt`) |
+| Render and export tests | esbuild `test/scratch/render.tsx`, then `node` | 14 passed, 0 failed (`render-results.txt`) |
+| Design probe | `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` | **did not run**: Chromium could not start (`libatk-1.0.so.0` missing) (`taste-results.txt`) |
+| Browser interaction (Playwright) | — | **not run**, same cause |
+| Transactions | — | none sent; no funded wallet or extension |
+
+Verified sample report: `samples/recovered-ufc-report.v2.json`. It is the live, hash-verified on-chain IMD PICKS report (request `0x8d80…ba2c`) converted to schema 2: 14 events, 3 picks, 11 no-picks, 0 calculation errors.
 
 ## Better Interface review (six domains), this round's changes
 
+Applied while building. Only the checks that work without a browser were possible; the rendered checks are listed as not performed below.
+
 - **Accessibility**
-  - The language select has a translated accessible name and per-option `lang`. `<html lang>` follows the choice (WCAG 3.1.1/3.1.2).
-  - Form pips carry text for screen readers and are not colour-only (the letter W/L/D is visible).
-  - The market table has a caption, `scope=col` headers and a focusable scroll region with a name.
-  - The load failure in the Matchup Center is `role="alert"` with a real Retry button, and loading is `role="status"`.
+  - The market table keeps its caption and column headers, and each market name is now a `th scope="rowgroup"` (web/src/pages.tsx:399).
+  - The scroll region is focusable and named.
+  - The calculation-checks `<details>` summary is at least 44px tall (web/src/styles.css:338).
+  - Labels are text tags, not colour only.
 - **Layout**
-  - The center grid uses `auto-fit` with `min(100%,220px)`, so it never forces overflow.
-  - The table scrolls inside `.mkt-wrap`.
-  - Finding: the header was 324px at 320 (`web/src/styles.css`, `.lang-sel`). Fixed with the narrow max-widths and re-measured at 320.
+  - Finding: the best-row highlight used `td:first-child`, which a row-group header breaks. Fixed with `td:first-of-type` (web/src/styles.css:333).
+  - The wide table scrolls inside `.mkt-wrap`, never the page.
 - **Writing**
-  - Absent data is stated, never filled: "No recent form published.", "No head-to-head published by ESPN.", "ESPN publishes no form… for individual UFC bouts".
-  - Expected lineups are named as not available.
-  - Line labels name the actual market. Finding: `games.tsx` labelled every ESPN `details` as "Spread", which is wrong for soccer, UFC and tennis moneylines. Fixed with `lineLabels` in `insight.ts`.
-- **Typography**
-  - No new sizes: the probe counts 5 at each width.
-  - Finding: `.tname` and `.mu-name` cut names with an ellipsis (`styles.css`). Changed to wrapping.
-- **Colors**
-  - The new pips use existing tokens. Mint pips use `--mint-ink` text, and L pips use dark text on `--bad`.
-  - The probe's contrast check passes for all measured text. 22 boxes over imagery were not measured by the probe.
+  - Finding: "Highest probability" was attached to the only listed side (the value side) of each recovered bout (web/src/swarm.ts:118). Fixed, and the label is now withheld on incomplete markets.
+  - Finding: "Strongest/Weakest selection" ranked value picks by probability. Replaced by three precise labels (web/src/pages.tsx:299).
+  - Finding: the receipt rows "Approval… / Payment n of 3" were never registered for translation, so they showed in English in 8 languages (web/src/pages.tsx:98). They are now detected and translated.
+  - Absent values are shown as a dash and explained.
+  - Agent participation is stated as not reported rather than guessed.
+- **Typography**: no new sizes or families; numbers use tabular numerals.
+- **Colors**: only existing tokens (`--mint`, `--mint-soft`, `--line`, `--muted`, `--bad`, `--text`).
 - **UI**
-  - Highest probability and best value are told apart by labelled tags, not by colour alone.
-  - The paid button stays disabled under a stated reason (release gate).
+  - Highest probability, best value and recommended are separate tags.
+  - Checkout shows four labelled steps.
+  - Payment stays disabled under its stated release-gate reason.
 
 ## Not performed
 
-- No transaction was sent: there is no funded wallet or browser extension.
-- The 390 screenshot from the probe was produced but not opened. The first screen was confirmed by measured element positions.
-- Not done: a screen-reader session, forced colours, physical devices, and native-speaker review of the translations.
+- The design probe and all rendered checks: screenshots at 320, 390 and 1440, measured contrast, overflow in a real browser, and keyboard and focus walk-through. Chromium could not start on this machine. The first screen is unchanged by this round: no Home or header source was changed.
+- Wallet prompts, live payments, wallet switching in an extension, screen readers, forced colours, physical devices, and native-speaker review of translations.

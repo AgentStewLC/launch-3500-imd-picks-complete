@@ -116,3 +116,12 @@ Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the compone
 - The Matchup Center columns stack under about 470px of card width, because each `auto-fit` track needs 220px.
 - The market table scrolls horizontally inside its card on narrow screens instead of widening the page. No horizontal overflow was measured at 390 on any page in any of the 9 non-English languages tested.
 - Type scale unchanged: the probe counts 5 sizes at 390 (13, 15, 17, 22, 40px) and 1440 (13, 15, 17, 22, 56px), two families (Space Grotesk, Inter) and two weights (400, 600).
+
+## Global Intelligence V5 additions (`web/src/styles.css`, `web/src/pages.tsx`)
+
+- **Market comparison table** (`MarketTable`, web/src/pages.tsx:399): reuses `.mkt` (font-size `--t-xs`, `--line` row borders, tabular numerals). There is one `<tbody>` per market, separated by a 2px `--line` border. The market name is a `th scope="rowgroup"` (`.mkt-name`: `--text`, weight 600, min-width 7.5rem, wraps anywhere), followed by "settles automatically/manually" in `.fine`. The selection column has min-width 8rem and wraps. The rows for highest probability and best value get a 3px inset `--mint` bar on the first data cell (web/src/styles.css:333). Labels use the existing `.tag` pill: `--mint-soft` background, `--mint` text. Numbers are right-aligned. A dash means the report gives no value.
+- **Calculation checks** (`details.checks`, web/src/styles.css:338): the summary is `--muted`, at least 44px tall for touch. Error rows use `.bad-t` (`--bad`).
+- **Report summary**: the existing `.facts` definition list now holds "Highest-probability call", "Least certain call" and "Best estimated value".
+- **Checkout**: the existing `.stages` list now shows four payment steps; no new styles.
+- No new colours, fonts or type sizes. The scale stays at the five tokens `--t-xs` to `--t-xl`.
+- **Responsive behaviour**: the 8-column table scrolls horizontally inside the focusable, labelled `.mkt-wrap` region on narrow screens, so the page itself never scrolls sideways. At desktop widths it fits the report card.
