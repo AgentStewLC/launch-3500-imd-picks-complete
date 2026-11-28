@@ -69,3 +69,30 @@ test("late refund amount follows the archived order's tier price; legacy flat or
   assert.equal(imd(escrowRefundOf(2n * 10n ** 18n)), "1");
   assert.equal(imd(escrowRefundOf(0n)), "0.5");
 });
+
+test("V9.2: the purchased events are read from the JSON body checkout's real jobBody() submits, and from legacy plain text", async () => {
+  // Bundle the unmodified web/src/orders.ts (extensionless imports) so the test uses the exact body checkout sends.
+  const { build } = await import("esbuild");
+  const fs = await import("node:fs"), os = await import("node:os"), path = await import("node:path"), url = await import("node:url");
+  const here = path.dirname(url.fileURLToPath(import.meta.url));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "imd-jobbody-"));
+  const out = path.join(dir, "orders.mjs");
+  await build({ entryPoints: [path.join(here, "../src/orders.ts")], bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "error" });
+  const { jobBody } = await import(url.pathToFileURL(out).href);
+  const g = (espnId, league, pathName, start) => ({ key: `${pathName}:${espnId}`, label: `Away ${espnId} at Home ${espnId}`, start: Date.parse(start), espnId, league: { name: league, path: pathName } });
+  const one = jobBody([g("7", "NHL", "hockey/nhl", "2026-12-01T14:00:00.000Z")]);
+  assert.equal(JSON.parse(one.body).skill, "research-report", "checkout sends the JSON envelope");
+  assert.ok(!one.body.includes("\n"), "its newlines are escaped, so a raw-text scan finds no event line");
+  assert.deepEqual(purchasedEventIds(one.body), ["7"]);
+  assert.deepEqual(completenessErrors([{ event: { id: "nhl:espn:7" } }], purchasedEventIds(one.body), 1), []);
+  const five = jobBody(["1", "2", "3", "4", "5"].map((x, i) => g(`40${x}`, i % 2 ? "NBA" : "UFC", i % 2 ? "basketball/nba" : "mma/ufc", "2026-12-02T01:00:00.000Z")));
+  const ids = purchasedEventIds(five.body);
+  assert.equal(ids.length, 5);
+  assert.deepEqual([...ids].sort(), ["401", "402", "403", "404", "405"]);
+  assert.ok(completenessErrors([{ event: { id: "nba:espn:401" } }], ids, 5).some((x) => /4 purchased events have no report/.test(x)), "a partial bundle stays incomplete");
+  // Legacy plain-text bodies keep parsing.
+  assert.deepEqual(purchasedEventIds("IMD PICKS slip of 1 event.\nEvents:\n1. [NHL] A at B | starts 2026-12-01T14:00:00.000Z | espn hockey/nhl 7"), ["7"]);
+  // A JSON body without a string objective is not mistaken for an event list.
+  assert.deepEqual(purchasedEventIds(JSON.stringify({ skill: "research-report" })), []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

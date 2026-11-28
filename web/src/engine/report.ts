@@ -127,10 +127,16 @@ export function parseBundle(v: unknown): Bundle | null {
 }
 /**
  * V9.1: the ESPN ids of the events a job body purchased, in body order ("1. [NHL] A at B | starts … | espn hockey/nhl 7").
- * The same line format jobBody() writes and eventsOf() reads.
+ * The same line format jobBody() writes and eventsOf() reads. V9.2: checkout submits the body as
+ * JSON.stringify({ skill, objective }), whose newlines are escaped, so the event lines are read from the parsed
+ * objective; a legacy plain-text body is read as it is. Call it only on a body whose hash has already been verified.
  */
+export function objectiveText(body: string): string {
+  try { const j = JSON.parse(body) as { objective?: unknown }; if (j && typeof j === "object" && typeof j.objective === "string") return j.objective; } catch { /* plain text */ }
+  return body;
+}
 export function purchasedEventIds(body: string): string[] {
-  return [...body.matchAll(/(?:^|\n)\d+\. \[[^\]\n]+\] [^\n]+? \| starts \S+ \| espn (\S+) (\S+)/g)].map((m) => m[2]);
+  return [...objectiveText(body).matchAll(/(?:^|\n)\d+\. \[[^\]\n]+\] [^\n]+? \| starts \S+ \| espn (\S+) (\S+)/g)].map((m) => m[2]);
 }
 /** The ESPN id inside a report event id "<sport>:espn:<espn id>"; undefined for any other shape. */
 export const espnIdOf = (eventId: unknown) => (typeof eventId === "string" ? /^[a-z0-9.-]+:espn:([^:\s]+)$/i.exec(eventId)?.[1] : undefined);

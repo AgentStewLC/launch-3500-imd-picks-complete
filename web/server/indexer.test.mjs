@@ -325,7 +325,9 @@ const v3 = (start, extra = {}) => ({ schema: "imd-picks.report/3", reportId: "r1
     mostLikely: "nba:espn:1", bestValue: null, confidence: "medium", evidenceQuality: "moderate", verdict: "probability-only", supporting: ["form"], opposing: ["travel"], risks: ["injury"] }],
   sources: [{ url: "https://site.api.espn.com/x", fetchedAt: "2027-01-15T07:00:00Z", kind: "schedule" }], agents: [{ role: "critic", model: "m", participated: true }], timing: "pre-event", disclaimer: "No guaranteed wins.", ...extra });
 /** A job body in jobBody()'s line format for these ESPN ids (all NBA, 12:00 UTC). */
-const bodyFor = (ids) => `IMD PICKS slip of ${ids.length} events.\n` + ids.map((x, i) => `${i + 1}. [NBA] Team ${x} at Home ${x} | starts 2027-01-15T12:00:00.000Z | espn basketball/nba ${x}`).join("\n");
+// V9.2: the exact envelope checkout's jobBody() submits (web/src/orders.ts): JSON {skill, objective}, newlines escaped.
+const objectiveFor = (ids) => `IMD PICKS slip of ${ids.length} events.\nEvents:\n` + ids.map((x, i) => `${i + 1}. [NBA] Team ${x} at Home ${x} | starts 2027-01-15T12:00:00.000Z | espn basketball/nba ${x}`).join("\n");
+const bodyFor = (ids) => JSON.stringify({ skill: "research-report", objective: objectiveFor(ids) });
 async function deliveredOrder(reportJson, o = {}, purchased = ["401"], body = bodyFor(purchased)) {
   const oid = id(0x71), req = id(0x31);
   const bytes = stringToBytes(JSON.stringify(reportJson));
@@ -334,7 +336,7 @@ async function deliveredOrder(reportJson, o = {}, purchased = ["401"], body = bo
   const bodyHash = keccak256(stringToHex(body));
   const orders = { [oid]: order({ status: STATUS.Delivered, requestId: req, events, reportedAt: 1_800_000_600, deliverBy: 1_800_003_600, resultHash: h, bodyHash, price: events >= 10 ? 2n * 10n ** 18n : events >= 5 ? 15n * 10n ** 17n : 10n ** 18n, ...o }) };
   const logs = [escrowLog("OrderPaid", { orderId: oid, payer: CUSTOMER, requestId: req, clientOrderId: id(3), events, bodyHash, deliverBy: 1_800_003_600 }, 5)];
-  const { pc } = chain({ head: 20n, logs, orders, completed: { [req]: { status: 0, resultHash: h, uri: "ipfs://bafyv3", delivered: true } }, requested: { [req]: bodyFor(purchased) } });
+  const { pc } = chain({ head: 20n, logs, orders, completed: { [req]: { status: 0, resultHash: h, uri: "ipfs://bafyv3", delivered: true } }, requested: { [req]: body } });
   const { w, writes } = keeperOn(pc, orders);
   const s = await pass({ ...ctxOf(pc, tmp(), fetcher({ bafyv3: bytes }).f), keeper: w }, { cursor: "0", seen: {}, orders: {} });
   return { s, writes, oid, orders };
@@ -374,6 +376,18 @@ test("V9.1 gate: duplicate and unrelated events are rejected; the exact purchase
   const full = await deliveredOrder(bundle([...ids].reverse()), {}, ids);
   assert.deepEqual(full.writes.map((x) => x[1]), ["verifyDelivery", "settle"]);
   assert.deepEqual(full.s.orders[full.oid].purchased, ids);
+});
+test("V9.2 gate: checkout's JSON body settles a complete bundle, rejects a partial one; legacy plain-text bodies still settle", async () => {
+  const ids = ["401", "402"];
+  const full = await deliveredOrder(bundle(ids), {}, ids);
+  assert.deepEqual(full.writes.map((x) => x[1]), ["verifyDelivery", "settle"]);
+  assert.deepEqual(full.s.orders[full.oid].purchased, ids);
+  const partial = await deliveredOrder(bundle(["401"]), {}, ids);
+  assert.deepEqual(partial.writes.map((x) => x[1]), ["rejectDelivery", "refund"]);
+  assert.ok(partial.s.orders[partial.oid].schemaErrors.some((e) => /1 purchased event has no report: espn 402/.test(e)), partial.s.orders[partial.oid].schemaErrors.join("; "));
+  const legacy = await deliveredOrder(bundle(ids), {}, ids, objectiveFor(ids));
+  assert.deepEqual(legacy.writes.map((x) => x[1]), ["verifyDelivery", "settle"]);
+  assert.deepEqual(legacy.s.orders[legacy.oid].purchased, ids);
 });
 test("V9.1 gate: an Intake body that does not match the committed bodyHash decides nothing and retries", async () => {
   const { s, writes, oid } = await deliveredOrder(bundle(["401"]), { bodyHash: id(9) });
