@@ -27,6 +27,12 @@ interface IIntake {
         uint256 amount
     ) external payable returns (bytes32 requestId);
     function complete(bytes32 requestId, uint8 status, bytes32 resultHash, string calldata uri, bytes calldata args) external;
+    /// @notice The Intake's own record of a request: who paid, where the callback goes, and whether
+    /// `complete` already ran for it (set before the callback is made).
+    function requests(bytes32 requestId)
+        external
+        view
+        returns (address payer, address callbackTarget, bytes4 callbackSelector, bool completed);
     function writer() external view returns (address);
     function payTo() external view returns (address);
     function callbackGas() external view returns (uint64);

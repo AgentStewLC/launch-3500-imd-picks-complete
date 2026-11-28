@@ -14,9 +14,11 @@
  *    DATA_DIR/reports/<requestId>/ with an index.json describing it. Storage is complete only when every hashed file is
  *    saved; missing files are retried later with back-off. Retrieval never costs the customer anything.
  * 4. Optional keeper (only when KEEPER_PRIVATE_KEY is set; the key pays gas only and has no power over funds):
- *    settles delivered orders and refunds timed-out ones. Both calls are permissionless and can only pay the fixed
- *    recipients or the payer.
- * 5. Optional read-only HTTP API (PORT): /health, /orders/<orderId>, /orders?payer=0x…, and the verified report archive:
+ *    settles delivered orders, refunds failed and timed-out ones (audit V-2: failed orders used to wait for the
+ *    customer), and, when RESERVE_ADDRESS names a deployed ImdPicksRefundReserve, tops refunded failed/timed-out
+ *    orders up to the full 1 IMD. Every call is permissionless and can only pay the fixed recipients or the payer.
+ * 5. Optional read-only HTTP API (PORT): /health (503 when the last good pass is older than HEALTH_STALE_MS, with
+ *    the counts a monitor alerts on: delivered-unsettled, refund-due, reports-pending, keeper errors), /orders/<orderId>, /orders?payer=0x…, and the verified report archive:
  *    /reports/<requestId> (index) and /reports/<requestId>/<artifact> (bytes; `result` is the on-chain URI's file, any
  *    other artifact is a manifest name or its file name). The website falls back to it (VITE_IMD_ARCHIVE_URL) when the
  *    original gateway or artifact host fails, and checks every byte against the same on-chain and manifest hashes.
@@ -31,6 +33,8 @@
  *   START_BLOCK      first block to scan (the escrow's deployment block)
  *   DATA_DIR         default ./imd-picks-data
  *   CONFIRMATIONS    default 3;  INTERVAL_MS default 30000;  PORT optional;  KEEPER_PRIVATE_KEY optional
+ *   RESERVE_ADDRESS  optional deployed ImdPicksRefundReserve (verified against ESCROW_ADDRESS at start)
+ *   HEALTH_STALE_MS  default 600000: /health answers 503 when no pass succeeded for this long
  *   --once           run a single pass and exit
  *   --accounting     print the escrow's lifetime accounting (operator console only) and exit
  */
@@ -40,6 +44,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { createPublicClient, createWalletClient, http as rpc, keccak256, sha256, type Hash, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { mainnet } from "viem/chains";
+import { reserveStatus, topUp, verifyReserve, TOP_UP } from "../src/engine/reserve.ts";
 import { EXPECTED, accounting, escrowEvents, getOrder, isBytes32, parseEscrow, phaseOf, refund, settle, swarmProgress, verifyEscrow, type EscrowOrder } from "../src/engine/sdk.ts";
 
 /** One stored report file: the on-chain URI's bytes, or a file a verified manifest lists. */
@@ -61,8 +66,10 @@ export type Rec = {
   current?: Hash;
   attempts: Record<string, Attempt>;
   history: { name: string; block: string; tx: Hash }[]; settledTx?: Hash; refundedTx?: Hash; updatedAt: string; lastError?: string;
+  /** Full-refund reserve top-up (only with RESERVE_ADDRESS): the tx, or why none is due ("refused", "already-topped-up"). */
+  toppedUpTx?: Hash; topUp?: string;
 };
-export type State = { cursor: string; seen: Record<string, true>; orders: Record<string, Rec>; ignored?: { requestId: string; selector: string; block: string; tx: string }[] };
+export type State = { cursor: string; seen: Record<string, true>; orders: Record<string, Rec>; ignored?: { requestId: string; selector: string; block: string; tx: string }[]; lastPassAt?: string; head?: string };
 
 export const GATEWAYS = ["https://ipfs.filebase.io", "https://gateway.pinata.cloud", "https://dweb.link", "https://ipfs.io"];
 /**
@@ -124,7 +131,7 @@ export async function fetchVerified(uri: string, expect: string | undefined, fet
   throw new Error(errs.join("; "));
 }
 
-export type Ctx = { pc: PublicClient; escrow: `0x${string}`; dataDir: string; confirmations: bigint; keeper?: ReturnType<typeof createWalletClient>; fetcher?: typeof fetch; log?: (m: string) => void };
+export type Ctx = { pc: PublicClient; escrow: `0x${string}`; reserve?: `0x${string}`; dataDir: string; confirmations: bigint; keeper?: ReturnType<typeof createWalletClient>; fetcher?: typeof fetch; log?: (m: string) => void };
 
 type ManifestFile = { name?: string; path?: string; url?: string; hash?: string; mediaType?: string; bytes?: number };
 /** The Swarm delivery manifest: `{ files: [{ name|path, url, hash?, mediaType?, bytes? }] }`, as the browser reads it (src/swarm.ts). */
@@ -225,13 +232,16 @@ export async function pass(ctx: Ctx, s: State): Promise<State> {
     s.cursor = to.toString();
     from = to + 1n;
   }
+  s.head = head.toString();
   const now = Date.now();
   for (const r of Object.values(s.orders)) {
     const final = r.status === "Settled" || r.status === "Refunded";
     const cur = r.current ? r.attempts[r.current] : undefined;
     // A request still owes work while its outcome is unknown, or it delivered and its report is not completely stored.
     const owes = !cur || cur.swarmStatus === undefined || (cur.swarmStatus === 0 && !cur.report?.complete);
-    if (!touched.has(r.orderId) && final && !owes) continue;
+    // A refunded order still owes its reserve top-up until it is paid or known ineligible (the reserve may refill later).
+    const owesTopUp = !!ctx.reserve && !!ctx.keeper && r.status === "Refunded" && !r.toppedUpTx && r.topUp !== "refused" && r.topUp !== "already-topped-up";
+    if (!touched.has(r.orderId) && final && !owes && !owesTopUp) continue;
     const o: EscrowOrder = await getOrder(ctx.pc, ctx.escrow, r.orderId);
     r.status = o.status; r.phase = phaseOf(o); r.updatedAt = new Date().toISOString();
     if (o.status === "None" || !isBytes32(o.requestId) || /^0x0{64}$/.test(o.requestId)) continue;
@@ -259,12 +269,22 @@ export async function pass(ctx: Ctx, s: State): Promise<State> {
     if (ctx.keeper) {
       try {
         if (o.status === "Delivered") { r.settledTx = await settle(ctx.pc, ctx.keeper as never, ctx.escrow, r.orderId); log(`settled ${r.orderId}`); }
-        else if (r.phase === "refund-available" && o.escrow > 0n) { r.refundedTx = await refund(ctx.pc, ctx.keeper as never, ctx.escrow, r.orderId); log(`refunded ${r.orderId}`); }
+        // Failed (the Swarm reported no result) or timed out: the escrowed 0.5 IMD goes back to the payer automatically.
+        else if ((o.status === "Failed" || r.phase === "refund-available") && o.escrow > 0n) { r.refundedTx = await refund(ctx.pc, ctx.keeper as never, ctx.escrow, r.orderId); log(`refunded ${r.orderId}`); }
         const n = await getOrder(ctx.pc, ctx.escrow, r.orderId); r.status = n.status; r.phase = phaseOf(n);
+        if (ctx.reserve && n.status === "Refunded" && !r.toppedUpTx) {
+          const t = await reserveStatus(ctx.pc, ctx.reserve, r.orderId);
+          r.topUp = t.why;
+          if (t.why === "eligible") {
+            if (t.available < TOP_UP) throw new Error(`reserve holds ${t.available} wei, below the 0.5 IMD top-up; will retry`);
+            r.toppedUpTx = await topUp(ctx.pc, ctx.keeper as never, ctx.reserve, r.orderId); r.topUp = "topped-up"; log(`topped up ${r.orderId}`);
+          }
+        }
         r.lastError = undefined;
       } catch (e) { r.lastError = `keeper: ${String((e as Error).message).slice(0, 200)}`; }
     }
   }
+  s.lastPassAt = new Date().toISOString();
   return s;
 }
 
@@ -294,7 +314,24 @@ export function archiveFile(dataDir: string, requestId: string, artifact: string
 }
 
 /** The read-only HTTP API. Exported for tests; `serve` listens with it. */
-export function handler(file: string, dataDir: string) {
+/** What a monitor alerts on. `stale` means no successful pass for `staleMs`; the other counts should drain to 0. */
+export function healthOf(s: State, staleMs: number, nowMs = Date.now()) {
+  const recs = Object.values(s.orders);
+  const last = s.lastPassAt ? Date.parse(s.lastPassAt) : NaN;
+  const stale = !Number.isFinite(last) || nowMs - last > staleMs;
+  const cur = (r: Rec) => (r.current ? r.attempts[r.current] : undefined);
+  return {
+    ok: !stale, stale, lastPassAt: s.lastPassAt ?? null, cursor: s.cursor, head: s.head ?? null, orders: recs.length,
+    researching: recs.filter((r) => r.status === "Submitted" && r.phase !== "refund-available").length,
+    deliveredUnsettled: recs.filter((r) => r.status === "Delivered").length,
+    refundDue: recs.filter((r) => r.status === "Failed" || r.phase === "refund-available").length,
+    reportsPending: recs.filter((r) => cur(r)?.swarmStatus === 0 && !cur(r)?.report?.complete).length,
+    keeperErrors: recs.filter((r) => r.lastError).length,
+    ignoredCallbacks: s.ignored?.length ?? 0,
+  };
+}
+
+export function handler(file: string, dataDir: string, staleMs = Number(process.env.HEALTH_STALE_MS ?? 600_000)) {
   return (req: IncomingMessage, res: ServerResponse) => {
     const u = new URL(req.url ?? "/", "http://x");
     const send = (code: number, body: unknown) => { res.writeHead(code, { "content-type": "application/json", "access-control-allow-origin": "*" }); res.end(JSON.stringify(body, (_, v) => (typeof v === "bigint" ? v.toString() : v))); };
@@ -318,7 +355,7 @@ export function handler(file: string, dataDir: string) {
     }
     let s: State;
     try { s = JSON.parse(fs.readFileSync(file, "utf8")); } catch { return send(503, { error: "no state yet" }); }
-    if (u.pathname === "/health") return send(200, { ok: true, cursor: s.cursor, orders: Object.keys(s.orders).length });
+    if (u.pathname === "/health") { const h = healthOf(s, staleMs); return send(h.ok ? 200 : 503, h); }
     const m = u.pathname.match(/^\/orders\/(0x[0-9a-fA-F]{64})$/);
     if (m) return s.orders[m[1]] ? send(200, s.orders[m[1]]) : send(404, { error: "unknown order" });
     if (u.pathname === "/orders") { const p = u.searchParams.get("payer")?.toLowerCase(); return send(200, Object.values(s.orders).filter((r) => !p || r.payer?.toLowerCase() === p)); }
@@ -335,6 +372,9 @@ async function main() {
   const pc = createPublicClient({ chain: mainnet, transport: rpc(process.env.RPC_URL ?? "https://ethereum-rpc.publicnode.com") }) as PublicClient;
   const bad = await verifyEscrow(pc, escrow);
   if (bad.length) { console.error(`Refusing escrow ${escrow}:\n- ${bad.join("\n- ")}`); process.exit(3); }
+  const reserve = process.env.RESERVE_ADDRESS ? parseEscrow(process.env.RESERVE_ADDRESS) : undefined;
+  if (process.env.RESERVE_ADDRESS && !reserve) { console.error("RESERVE_ADDRESS is not an address"); process.exit(2); }
+  if (reserve) { const rb = await verifyReserve(pc, reserve, escrow); if (rb.length) { console.error(`Refusing reserve ${reserve}:\n- ${rb.join("\n- ")}`); process.exit(3); } }
   if (process.argv.includes("--accounting")) {
     // Operator console only: the same totals the signed-in #/admin view reads. Never exposed over HTTP.
     console.log(JSON.stringify(await accounting(pc, escrow), (_, v) => (typeof v === "bigint" ? v.toString() : v), 1));
@@ -344,7 +384,7 @@ async function main() {
   const file = path.join(dataDir, "state.json");
   const key = process.env.KEEPER_PRIVATE_KEY as `0x${string}` | undefined;
   const keeper = key ? createWalletClient({ account: privateKeyToAccount(key), chain: mainnet, transport: rpc(process.env.RPC_URL ?? "https://ethereum-rpc.publicnode.com") }) : undefined;
-  const ctx: Ctx = { pc, escrow, dataDir, confirmations: BigInt(process.env.CONFIRMATIONS ?? 3), keeper, log: (m) => console.log(new Date().toISOString(), m) };
+  const ctx: Ctx = { pc, escrow, reserve: reserve ?? undefined, dataDir, confirmations: BigInt(process.env.CONFIRMATIONS ?? 3), keeper, log: (m) => console.log(new Date().toISOString(), m) };
   let s = loadState(file, BigInt(process.env.START_BLOCK ?? 0));
   saveState(file, s);
   if (process.env.PORT) serve(Number(process.env.PORT), file, dataDir);

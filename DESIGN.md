@@ -20,6 +20,7 @@ Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the compone
 
 ## Typography
 
+- **Font tokens:** `--font-body` "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif. `--font-display` "Space Grotesk", "Inter", system-ui, sans-serif.
 - **Faces:** both are bundled locally as variable woff2 files (`web/src/fonts`).
   - Space Grotesk 600: headings, the logo wordmark, the hero line, stat values, totals.
   - Inter 400/600: everything else.
@@ -139,10 +140,14 @@ No new tokens, colours, type sizes or families. Everything below reuses the exis
 - **Status view** (`EscrowStatus`, `web/src/escrow.tsx:26`). It reuses `ol.stages` / `.stage` / `.pip` with three stages: Payment of 1 IMD, Swarm research running, Report ready.
   - A done stage is mint, the active one pulses as before, and every stage carries a text label, so state never depends on colour alone.
   - Phase messages use `.note.ok` (running, ready) or `.note.err` with `role="alert"` (failed, timeout).
-  - Actions are `.btn.small.primary` ("Get 0.5 IMD back") and `.btn.small.ghost` ("Run again for free") inside `.row-actions.wrap-row`.
+  - The only action is `.btn.small.primary` "Get 0.5 IMD back" (`web/src/escrow.tsx:44-45`), shown for a failed or timed-out order. There is no re-run control: the contract has no `retry`, and an earlier draft's "Run again for free" ghost button was removed with it. `.btn.small.ghost` appears only as "Retry" for a failed order-history read (`web/src/escrow.tsx:190`).
   - The order id and Swarm task id appear in `.fine`.
 - **Admin ledger** (`EscrowLedger`) is internal and in English. It is a `.card.stack` with a reconciliation `.note`, a `dl.facts` of eight totals, and a `ul.history` of escrow events.
 - **`.sel-list`** (`web/src/styles.css:210`): a padded list with `gap: var(--s1)`, `max-height: 12rem`, scrolling inside itself, and `overflow-wrap: anywhere`. Fourteen long matchup names therefore never push the pay button off a 390px screen or overflow at 320px.
 - **`.load-fail.spaced`** (`web/src/styles.css:72`, used at `web/src/main.tsx:86`): `margin-bottom: var(--s7)` under the home page's "ESPN schedules could not be loaded" block. Without it, the retry button sat within 40px of the next section heading and read as a kicker label.
 
 Responsive behaviour: the escrow sheet inherits the existing sheet rules (full-width bottom sheet on phones, centred wide dialog on desktop). Buttons are `.block` (full width) with a minimum height of 44px, and the facts rows wrap with `overflow-wrap: anywhere`.
+
+## Final payment-engine audit round (2026-11-28)
+
+The interface is unchanged in this round: no token, colour, type size, family, component or breakpoint was added or changed. `npm run build` reproduces the committed `dist/` byte for byte. The values above were checked against `web/src/styles.css:1-12` (`:root`) and `web/src/escrow.tsx` after the last source change. One correction: the status view's actions are described as they are now (refund only, no re-run). The optional full-refund reserve (`contracts/src/ImdPicksRefundReserve.sol`) adds no UI. Its top-up is paid by the indexer's keeper, and the checkout copy keeps the disclosed 0.5 IMD refund until a reserve is deployed and funded.

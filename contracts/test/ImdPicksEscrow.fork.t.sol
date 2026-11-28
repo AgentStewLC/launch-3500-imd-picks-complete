@@ -3,6 +3,7 @@ pragma solidity 0.8.28;
 
 import {Base} from "./utils/Base.sol";
 import {ImdPicksEscrow} from "../src/ImdPicksEscrow.sol";
+import {ImdPicksRefundReserve} from "../src/ImdPicksRefundReserve.sol";
 import {IERC20Min, IIntake} from "../src/Interfaces.sol";
 
 /// @notice Runs the escrow against the real IMD token and the real Intake v2 on a local fork of
@@ -15,6 +16,7 @@ contract ImdPicksEscrowForkTest is Base {
     address internal constant W1 = 0x83027AD9d0D5374335086c539dADD1db983441B0;
     address internal constant W2 = 0xA02c46e76283677Ca4cB7cf152474477C0f40A88;
     address internal constant CUSTOMER = address(0xC0FFEE);
+    address internal constant INTAKE_OWNER = 0x047F606fD5b2BaA5f5C6c4aB8958E45CB6B054B7;
 
     ImdPicksEscrow internal esc;
     bool internal on;
@@ -108,5 +110,91 @@ contract ImdPicksEscrowForkTest is Base {
         assertTrue(!ok, "transfer to address(0) reverts, so the dead address is the burn");
         (ok,) = address(IMD).staticcall(abi.encodeWithSignature("DOMAIN_SEPARATOR()"));
         assertTrue(!ok, "no EIP-2612 permit: approval is a separate exact-amount transaction");
+    }
+
+    // ------------------------------------------------------------ audit round V (2026-11-28)
+
+    /// V-1 against the real Intake: completing request A with args that name an open request B
+    /// does not deliver B (the real Intake forwards status-0 args unchecked).
+    function test_fork_V1_resultArgsNamingAnotherRequest_ignored() public {
+        if (!on) return;
+        (bytes32 orderA, bytes32 reqA) = _pay("fork-v1-a");
+        (bytes32 orderB, bytes32 reqB) = _pay("fork-v1-b");
+        bytes32 h = keccak256("x");
+        vm.prank(writer);
+        INTAKE.complete(reqA, 0, h, "ipfs://x", abi.encode(reqB, h, "ipfs://x"));
+        assertEq(uint256(esc.getOrder(orderB).status), 1, "B still Submitted");
+        assertEq(uint256(esc.getOrder(orderA).status), 1, "A untouched");
+        vm.prank(writer);
+        INTAKE.complete(reqB, 0, h, "ipfs://b", abi.encode(reqB, h, "ipfs://b"));
+        assertEq(uint256(esc.getOrder(orderB).status), 2, "B delivered by its own completion");
+    }
+
+    /// Settlement failure mode: the Intake owner lowers the stipend so the callback starves. The
+    /// write still succeeds, the order stays Submitted and the timeout refund recovers the escrow.
+    function test_fork_starvedCallback_timeoutRefund() public {
+        if (!on) return;
+        (bytes32 orderId, bytes32 requestId) = _pay("fork-starve");
+        vm.prank(INTAKE_OWNER);
+        (bool ok,) = address(INTAKE).call(abi.encodeWithSignature("setCallbackGas(uint64)", uint64(5_000)));
+        assertTrue(ok, "owner can lower the stipend on the fork");
+        bytes32 h = keccak256("r");
+        vm.prank(writer);
+        INTAKE.complete(requestId, 0, h, "ipfs://r", abi.encode(requestId, h, "ipfs://r"));
+        assertEq(uint256(esc.getOrder(orderId).status), 1, "callback starved: still Submitted");
+        vm.expectRevert(ImdPicksEscrow.NotRefundable.selector);
+        esc.refund(orderId);
+        vm.warp(block.timestamp + 3 days + 1);
+        esc.refund(orderId);
+        assertEq(IMD.balanceOf(CUSTOMER), 25e17, "0.5 back after the timeout");
+    }
+
+    /// Full-refund option with the real token: the reserve tops a failed order up to the full 1 IMD.
+    function test_fork_refundReserve_fullRefund() public {
+        if (!on) return;
+        ImdPicksRefundReserve rr = new ImdPicksRefundReserve(address(esc));
+        vm.startPrank(treasury);
+        IMD.approve(address(rr), 1e18);
+        rr.fund(1e18);
+        vm.stopPrank();
+        (bytes32 orderId, bytes32 requestId) = _pay("fork-reserve");
+        vm.prank(writer);
+        INTAKE.complete(requestId, 2, bytes32(0), "", abi.encode(requestId, uint256(2), bytes32("no result"), uint16(3), uint16(1), bytes("")));
+        esc.refund(orderId);
+        uint256 g = gasleft();
+        rr.topUp(orderId);
+        emit log_named_uint("gas topUp (real IMD)", g - gasleft());
+        assertEq(IMD.balanceOf(CUSTOMER), 3e18, "customer whole: 1 IMD back");
+        assertEq(rr.available(), 5e17, "reserve -0.5");
+    }
+
+    /// Gas figures on the real token and Intake (cold storage, as a first customer would see).
+    function test_fork_gasFigures() public {
+        if (!on) return;
+        vm.startPrank(CUSTOMER);
+        uint256 g = gasleft();
+        IMD.approve(address(esc), 1e18);
+        emit log_named_uint("gas approve 1 IMD", g - gasleft());
+        bytes memory body = new bytes(7_100); // the 14-event brief is about 7.1 KB
+        for (uint256 i; i < body.length; i++) body[i] = "a";
+        g = gasleft();
+        (bytes32 orderId, bytes32 requestId) = esc.pay("fork-gas", 14, body);
+        emit log_named_uint("gas pay (14 events, 7.1 KB body; excl. calldata)", g - gasleft());
+        vm.stopPrank();
+        bytes32 h = keccak256("r");
+        vm.prank(writer);
+        g = gasleft();
+        INTAKE.complete(requestId, 0, h, "ipfs://bafyreport", abi.encode(requestId, h, "ipfs://bafyreport"));
+        emit log_named_uint("gas Intake.complete incl. onResult (paid by the Swarm writer)", g - gasleft());
+        g = gasleft();
+        esc.settle(orderId);
+        emit log_named_uint("gas settle (keeper)", g - gasleft());
+        (bytes32 o2, bytes32 r2) = _pay("fork-gas-2");
+        vm.prank(writer);
+        INTAKE.complete(r2, 2, bytes32(0), "", abi.encode(r2, uint256(2), bytes32("x"), uint16(0), uint16(0), bytes("")));
+        g = gasleft();
+        esc.refund(o2);
+        emit log_named_uint("gas refund (keeper or customer)", g - gasleft());
+        emit log_named_uint("escrow runtime bytes", address(esc).code.length);
     }
 }

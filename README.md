@@ -20,12 +20,44 @@ Payment engine (optional, needs Foundry; nothing is deployed):
 ```bash
 cd contracts && ./test.sh                                                # unit, fuzz, invariant tests; refreshes abi/
 cd contracts && FORK_URL=https://ethereum-rpc.publicnode.com ./test.sh   # plus the local mainnet-fork tests
+cd contracts && ./deploy.sh dry                                          # deployment simulation on a fork (no key, no broadcast)
+cd web && node --test server/indexer.test.mjs                            # indexer, keeper and archive tests
 cd web && node scripts/gen-abi.mjs && npx tsc --noEmit -p server         # TS ABI and indexer typecheck
 ```
 
 `dist/` is the committed static export. Vite uses `base: "./"`, so every asset URL is relative. Fonts and photos are bundled locally, and the export works at an IPFS gateway subpath or an ENS name. Nothing was published from here.
 
-## Payment engine source & security (2026-11-28, this round)
+## Payment engine final audit (2026-11-28, this round)
+
+The V6 payment engine was audited and finalized as source. **Nothing was deployed, signed or sent. The website is unchanged:** `npm run build` reproduces the committed `dist/` byte for byte, and paid research stays paused (`PAID_RESEARCH_OPEN = false`, `ESCROW = null`).
+
+- **Contract fix V-1** (`contracts/src/ImdPicksEscrow.sol`). The real Intake forwards status-0 callback args unchecked. `onResult`/`onFailure` now act only for a request the Intake records as opened by this escrow and already completed (`_completedByIntake`). The ABI is unchanged.
+- **Keeper fix V-2** (`web/server/indexer.ts`). Orders the Swarm reports Failed are now refunded automatically, not only timed-out ones.
+- **Full-refund option** (`contracts/src/ImdPicksRefundReserve.sol`, `web/src/engine/reserve.ts`). An optional, separately funded reserve with no owner and no withdraw. It tops refunded failed or timed-out orders up to the full 1 IMD, once, paid only to the payer. It never uses escrow, burn or developer funds.
+- **Monitoring:** `/health` answers 503 when stale and reports the backlog counts a monitor alerts on.
+- **Deployment:** `contracts/deploy.sh dry|broadcast`. `Deploy.s.sol` pre-checks the chain, decimals, Intake price and stipend, deploys, then reads every constant back.
+- **Documents:**
+  - final security report: `docs/SECURITY_AUDIT.md`, round V (copy: `artifacts/final-security-report.md`)
+  - deployment, environment variables, hosting, archive, monitoring, recovery and the **production activation checklist**: `docs/OPERATIONS.md` (copy: `artifacts/production-activation-checklist.md`)
+
+### Commands run in this round, and results
+
+| Check | Command | Result |
+|---|---|---|
+| Foundry, all suites | `FORK_URL=<mainnet rpc> contracts/test.sh` (forge 1.9.0, solc 0.8.28 official binary via `FOUNDRY_SOLC`) | **61/61 pass**: 41 escrow unit and fuzz tests (1000 runs), 11 reserve tests, 5 invariants (128×60, 7,680 calls, 0 reverts), 8 mainnet-fork tests on the real IMD and Intake (`docs/validation/contracts-test-results.txt`) |
+| Deployment dry run | `DEPLOY_REFUND_RESERVE=1 contracts/deploy.sh dry` (fork, no key) | pre-checks pass, constants read back, 3,113,735 gas estimated (`docs/validation/deploy-dry-run.txt`) |
+| Indexer and keeper | `cd web && node --test server/indexer.test.mjs` | **11/11 pass**, including 3 new: V-2 auto-refund, reserve top-up once (refusals never, empty reserve retried), stale health (`docs/validation/indexer-test-results.txt`) |
+| Typecheck | `cd web && npx tsc --noEmit && npx tsc --noEmit -p server` | clean |
+| Production build | `cd web && npm run build` | pass (the existing chunk-size warning only). The output is identical to the committed `dist/` |
+| Translations | `node web/scripts/i18n-check.mjs` | 607 strings × 9 languages pass |
+| Design probe | `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` | **Did not run on this machine.** Playwright installed in `$TMPDIR`, but the Chromium headless shell cannot start: the system lacks libnss3, libnspr4, libatk and the X11 libraries, and there is no root to install them. The export is byte-identical to the one the previous round probed at **16/16** (`docs/validation/taste-results.txt`), but this round made no rendered observation or new screenshot. |
+
+**Limitations:**
+- No browser session and no screenshot was made this round.
+- No wallet, live payment or deployed escrow exists, so the live end-to-end path (payment → Swarm → report → settle) is not verified. It is the release gate in `docs/OPERATIONS.md` §9.
+- The audit is the worker's own, not an external one.
+
+## Payment engine source & security (2026-11-28, previous round)
 
 Source for a conditional-escrow payment engine. **Nothing was deployed, signed or sent.** The live site is unchanged for customers: `ESCROW` is `null` in this export, so the existing checkout stays in place, and paid research stays paused (`PAID_RESEARCH_OPEN = false`).
 

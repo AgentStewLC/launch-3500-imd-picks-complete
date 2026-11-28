@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.28;
+
+import {IERC20Min} from "./Interfaces.sol";
+import {ImdPicksEscrow} from "./ImdPicksEscrow.sol";
+
+/// @title IMD PICKS full-refund reserve (optional, separately funded)
+/// @notice The escrow can only return the 0.500 IMD it holds: the other 0.500 IMD is forwarded to the
+/// Swarm treasury by the Intake when the job opens, and no contract can take it back. This reserve is
+/// the separately funded way to make a customer whole. Anyone may fund it with IMD; for every escrow
+/// order that ended in a refund because the Swarm FAILED (Intake status 2) or sent nothing within the
+/// escrow's timeout, `topUp` pays the order's payer the missing 0.500 IMD, once, from this reserve.
+///
+/// - It never touches the escrow, the burn share, the developer shares or another order's funds: it
+///   spends only IMD sent to this contract.
+/// - It pays only the payer recorded in the escrow, at most once per order, exactly 0.500 IMD, so the
+///   customer's total refund is exactly the 1 IMD paid, never more.
+/// - Refusals (Intake status 1, the plane declined the ask before any work) are not topped up: a caller
+///   could otherwise pay with a deliberately invalid body and move reserve IMD to the Swarm treasury for
+///   the price of gas. The customer still receives the escrowed 0.500 IMD.
+/// - There is no owner, no admin, no withdraw, no sweep and no setter. IMD sent here can only ever leave
+///   as a top-up to a refunded payer. Fund it in amounts you accept never to recover.
+/// - When the reserve holds less than 0.500 IMD, `topUp` reverts and the order stays eligible until the
+///   reserve is funded again.
+contract ImdPicksRefundReserve {
+    IERC20Min public constant IMD = IERC20Min(0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7);
+    uint256 public constant TOP_UP = 5e17; // 0.500 IMD: the Swarm half that the escrow cannot return
+
+    /// @notice The escrow whose refunded orders this reserve tops up (set once, at deployment).
+    ImdPicksEscrow public immutable ESCROW;
+
+    mapping(bytes32 orderId => bool) public toppedUp;
+    uint256 public totalFunded; // IMD received through fund(); direct transfers count as reserve too
+    uint256 public totalToppedUp;
+    uint256 public ordersToppedUp;
+
+    uint256 private _lock = 1;
+
+    enum Ineligible {
+        None, // eligible
+        NotRefunded, // the order is not (yet) refunded by the escrow
+        Refused, // Intake status 1: no top-up by design
+        AlreadyToppedUp
+    }
+
+    event ReserveFunded(address indexed from, uint256 amount);
+    event RefundToppedUp(bytes32 indexed orderId, address indexed payer, uint256 amount);
+
+    error Reentrancy();
+    error NotEscrow();
+    error NotEligible(Ineligible why);
+    error ReserveTooLow(uint256 available);
+    error ZeroAmount();
+    error TokenTransferMismatch(uint256 expected, uint256 actual);
+    error TokenCallFailed();
+
+    modifier nonReentrant() {
+        if (_lock != 1) revert Reentrancy();
+        _lock = 2;
+        _;
+        _lock = 1;
+    }
+
+    /// @param escrow The ImdPicksEscrow deployed in the same authorized deployment. Its constants are
+    /// read back here, and a contract with any other token or split is refused.
+    constructor(address escrow) {
+        if (escrow.code.length == 0) revert NotEscrow();
+        ImdPicksEscrow e = ImdPicksEscrow(escrow);
+        if (
+            address(e.IMD()) != address(IMD) || e.PRICE() != 1e18 || e.SWARM_SHARE() != TOP_UP
+                || e.ESCROW_SHARE() != TOP_UP
+        ) revert NotEscrow();
+        ESCROW = e;
+    }
+
+    /// @notice IMD this reserve can pay out now.
+    function available() public view returns (uint256) {
+        return IMD.balanceOf(address(this));
+    }
+
+    /// @notice Whether `topUp(orderId)` is allowed by the order's state (the reserve balance aside).
+    function eligibility(bytes32 orderId) public view returns (Ineligible why, address payer) {
+        ImdPicksEscrow.Order memory o = ESCROW.getOrder(orderId);
+        if (toppedUp[orderId]) return (Ineligible.AlreadyToppedUp, o.payer);
+        if (o.status != ImdPicksEscrow.Status.Refunded) return (Ineligible.NotRefunded, o.payer);
+        if (o.failStatus == 1) return (Ineligible.Refused, o.payer);
+        return (Ineligible.None, o.payer);
+    }
+
+    /// @notice Adds `amount` IMD to the reserve (approve this contract first). Not withdrawable.
+    function fund(uint256 amount) external nonReentrant {
+        if (amount == 0) revert ZeroAmount();
+        uint256 before = IMD.balanceOf(address(this));
+        _call(abi.encodeCall(IERC20Min.transferFrom, (msg.sender, address(this), amount)));
+        uint256 got = IMD.balanceOf(address(this)) - before;
+        if (got != amount) revert TokenTransferMismatch(amount, got);
+        totalFunded += amount;
+        emit ReserveFunded(msg.sender, amount);
+    }
+
+    /// @notice Pays the payer of a failed or timed-out, refunded order the other 0.500 IMD. Anyone
+    /// may call it (the indexer's keeper does); the IMD only ever goes to the order's payer.
+    function topUp(bytes32 orderId) external nonReentrant {
+        (Ineligible why, address payer) = eligibility(orderId);
+        if (why != Ineligible.None) revert NotEligible(why);
+        uint256 bal = IMD.balanceOf(address(this));
+        if (bal < TOP_UP) revert ReserveTooLow(bal);
+        toppedUp[orderId] = true;
+        totalToppedUp += TOP_UP;
+        ordersToppedUp += 1;
+        uint256 before = IMD.balanceOf(payer);
+        _call(abi.encodeCall(IERC20Min.transfer, (payer, TOP_UP)));
+        uint256 got = IMD.balanceOf(payer) - before;
+        if (got != TOP_UP) revert TokenTransferMismatch(TOP_UP, got);
+        emit RefundToppedUp(orderId, payer, TOP_UP);
+    }
+
+    function _call(bytes memory data) private {
+        (bool ok, bytes memory ret) = address(IMD).call(data);
+        if (!ok || (ret.length != 0 && !abi.decode(ret, (bool))) || (ret.length == 0 && address(IMD).code.length == 0)) {
+            revert TokenCallFailed();
+        }
+    }
+}

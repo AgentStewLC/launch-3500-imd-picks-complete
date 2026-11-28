@@ -233,11 +233,14 @@ contract ImdPicksEscrow {
     /// @notice The Intake's result callback: `(requestId, resultHash, uri)` on status 0. Runs under
     /// the Intake's fixed gas stipend, so it only records; `settle` moves the IMD. Never reverts for
     /// the Intake: an unknown or stale request is recorded and ignored.
+    /// @dev On status 0 the Intake forwards the writer's `args` unchecked (it binds only failure
+    /// args to the request), so the requestId in the arguments is confirmed against the Intake's
+    /// own record: this escrow opened it and `complete` has run for it (audit V-1).
     function onResult(bytes32 requestId, bytes32 resultHash, string calldata uri) external {
         if (msg.sender != address(INTAKE)) revert NotIntake();
         bytes32 orderId = orderOfRequest[requestId];
         Order storage o = _orders[orderId];
-        if (orderId == bytes32(0) || o.requestId != requestId || o.status != Status.Submitted) {
+        if (orderId == bytes32(0) || o.requestId != requestId || o.status != Status.Submitted || !_completedByIntake(requestId)) {
             emit CallbackIgnored(requestId, this.onResult.selector);
             return;
         }
@@ -251,7 +254,7 @@ contract ImdPicksEscrow {
         if (msg.sender != address(INTAKE)) revert NotIntake();
         bytes32 orderId = orderOfRequest[requestId];
         Order storage o = _orders[orderId];
-        if (orderId == bytes32(0) || o.requestId != requestId || o.status != Status.Submitted) {
+        if (orderId == bytes32(0) || o.requestId != requestId || o.status != Status.Submitted || !_completedByIntake(requestId)) {
             emit CallbackIgnored(requestId, this.onFailure.selector);
             return;
         }
@@ -261,6 +264,14 @@ contract ImdPicksEscrow {
     }
 
     // ---------------------------------------------------------------- internal
+
+    /// @dev True when the Intake records `requestId` as opened by this escrow and already completed.
+    /// `complete` sets `completed` before it makes the callback, so a genuine callback always passes;
+    /// arguments naming another, still-open request do not.
+    function _completedByIntake(bytes32 requestId) private view returns (bool) {
+        (address payer,,, bool completed) = INTAKE.requests(requestId);
+        return payer == address(this) && completed;
+    }
 
     function _checkBody(bytes calldata body) private pure {
         if (body.length == 0) revert EmptyBody();

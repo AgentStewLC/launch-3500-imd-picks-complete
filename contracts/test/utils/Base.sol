@@ -36,6 +36,9 @@ interface Vm {
 }
 
 abstract contract Base {
+    /// @dev DSTest-style log event: forge prints it in the test output at -vv (used for gas figures).
+    event log_named_uint(string key, uint256 val);
+
     Vm internal constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
     function assertEq(uint256 a, uint256 b, string memory what) internal pure {

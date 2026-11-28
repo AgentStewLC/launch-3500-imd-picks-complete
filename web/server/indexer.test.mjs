@@ -10,7 +10,7 @@ import path from "node:path";
 import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, keccak256, parseAbi, sha256, stringToBytes, toHex } from "viem";
 import { escrowAbi } from "../src/engine/abi.ts";
 import { EXPECTED, ordersByPayer, resetPayerScans } from "../src/engine/sdk.ts";
-import { handler, hashOk, loadState, pass, saveState, storeReport } from "./indexer.ts";
+import { handler, hashOk, healthOf, loadState, pass, saveState, storeReport } from "./indexer.ts";
 
 const ESCROW = "0x1000000000000000000000000000000000000001";
 const CUSTOMER = "0x2000000000000000000000000000000000000002";
@@ -217,7 +217,7 @@ test("the archive serves verified report files by request id and artifact while 
 
 test("developer accounting is never served over HTTP, with or without credentials", async () => {
   const dir = tmp();
-  saveState(path.join(dir, "state.json"), { cursor: "0", seen: {}, orders: {} });
+  saveState(path.join(dir, "state.json"), { cursor: "0", seen: {}, orders: {}, lastPassAt: new Date().toISOString() });
   const h = handler(path.join(dir, "state.json"), dir);
   for (const headers of [{}, { origin: "https://visitor.example" }, { authorization: "Bearer x", cookie: "s=1" }]) {
     const r = await call(h, "/accounting", headers);
@@ -261,4 +261,88 @@ test("a customer's orders are found through a 10,000-block eth_getLogs limit, an
   const again = await ordersByPayer(pc, ESCROW, CUSTOMER, FROM).catch(() => ordersByPayer(pc, ESCROW, CUSTOMER, FROM));
   assert.equal(again.length, 1);
   assert.ok(ranges.slice(before).every(([f]) => f > HEAD), "nothing before the last block read is requested again");
+});
+
+// ---------------------------------------------------------------- audit round V (2026-11-28)
+
+/** A fake keeper wallet: records every write; the fake chain simulates and confirms it. */
+function keeperOn(pc, orders, reserve = {}) {
+  const writes = [];
+  pc.simulateContract = async (q) => {
+    if (q.functionName === "topUp" && reserve.available < 5n * 10n ** 17n) throw new Error("ReserveTooLow");
+    return { request: q };
+  };
+  pc.waitForTransactionReceipt = async () => ({ status: "success" });
+  const orig = pc.readContract;
+  pc.readContract = async (q) => {
+    if (q.functionName === "eligibility") return [reserve.why?.[q.args[0]] ?? 0, CUSTOMER];
+    if (q.functionName === "available") return reserve.available ?? 0n;
+    return orig(q);
+  };
+  const w = { account: { address: "0x3000000000000000000000000000000000000003", type: "json-rpc" }, chain: undefined,
+    writeContract: async (req) => {
+      writes.push([req.address, req.functionName, req.args[0]]);
+      const o = orders[req.args[0]];
+      if (req.functionName === "refund") { o.status = STATUS.Refunded; o.escrow = 0n; }
+      if (req.functionName === "settle") { o.status = STATUS.Settled; o.escrow = 0n; }
+      if (req.functionName === "topUp") reserve.available -= 5n * 10n ** 17n;
+      return id(0xee00 + writes.length);
+    } };
+  return { w, writes };
+}
+
+test("V-2: the keeper refunds a FAILED order without the customer, and settles a delivered one", async () => {
+  const failedOid = id(0x61), failedReq = id(0x21), delOid = id(0x62), delReq = id(0x22);
+  const orders = { [failedOid]: order({ status: STATUS.Failed, requestId: failedReq, failStatus: 2 }), [delOid]: order({ status: STATUS.Delivered, requestId: delReq }) };
+  const logs = [
+    escrowLog("OrderPaid", { orderId: failedOid, payer: CUSTOMER, requestId: failedReq, clientOrderId: id(1), events: 1, bodyHash: id(9) }, 5),
+    escrowLog("OrderPaid", { orderId: delOid, payer: CUSTOMER, requestId: delReq, clientOrderId: id(2), events: 14, bodyHash: id(9) }, 6),
+  ];
+  const { pc } = chain({ head: 20n, logs, orders, completed: { [failedReq]: { status: 2, resultHash: id(0), uri: "", delivered: true } } });
+  const { w, writes } = keeperOn(pc, orders);
+  const s = await pass({ ...ctxOf(pc, tmp(), fetcher({}).f), keeper: w }, { cursor: "0", seen: {}, orders: {} });
+  assert.deepEqual(writes.map((x) => x[1]).sort(), ["refund", "settle"]);
+  assert.equal(s.orders[failedOid].status, "Refunded");
+  assert.equal(s.orders[delOid].status, "Settled");
+});
+
+test("reserve: a refunded failed order is topped up once; a refusal never; an empty reserve retries later", async () => {
+  const RES = "0x4000000000000000000000000000000000000004";
+  const a = id(0x71), ra = id(0x31), b = id(0x72), rb = id(0x32);
+  const orders = { [a]: order({ status: STATUS.Failed, requestId: ra, failStatus: 2 }), [b]: order({ status: STATUS.Failed, requestId: rb, failStatus: 1 }) };
+  const logs = [
+    escrowLog("OrderPaid", { orderId: a, payer: CUSTOMER, requestId: ra, clientOrderId: id(1), events: 1, bodyHash: id(9) }, 5),
+    escrowLog("OrderPaid", { orderId: b, payer: CUSTOMER, requestId: rb, clientOrderId: id(2), events: 1, bodyHash: id(9) }, 6),
+  ];
+  const done = { status: 2, resultHash: id(0), uri: "", delivered: true };
+  const { pc } = chain({ head: 20n, logs, orders, completed: { [ra]: done, [rb]: { ...done, status: 1 } } });
+  const reserve = { available: 0n, why: { [b]: 2 } };
+  const { w, writes } = keeperOn(pc, orders, reserve);
+  const ctx = { ...ctxOf(pc, tmp(), fetcher({}).f), keeper: w, reserve: RES };
+  let s = await pass(ctx, { cursor: "0", seen: {}, orders: {} });
+  assert.equal(s.orders[a].status, "Refunded");
+  assert.match(s.orders[a].lastError, /below the 0.5 IMD top-up/, "empty reserve: recorded, retried later");
+  assert.equal(s.orders[b].topUp, "refused");
+  reserve.available = 10n ** 18n; // the reserve is funded again
+  s = await pass(ctx, s);
+  s = await pass(ctx, s); // a third pass must not pay twice
+  const tops = writes.filter((x) => x[1] === "topUp");
+  assert.deepEqual(tops, [[RES, "topUp", a]], "exactly one top-up, only for the failed order");
+  assert.equal(s.orders[a].topUp, "topped-up");
+  assert.ok(s.orders[a].toppedUpTx);
+});
+
+test("health: 503 when stale, and the counts a monitor alerts on", async () => {
+  const now = Date.parse("2026-11-28T12:00:00Z");
+  const s = { cursor: "9", head: "9", seen: {}, lastPassAt: "2026-11-28T11:59:00Z", orders: {
+    x: { orderId: "x", status: "Delivered", requestIds: [], attempts: {}, history: [], updatedAt: "" },
+    y: { orderId: "y", status: "Failed", requestIds: [], attempts: {}, history: [], updatedAt: "", lastError: "keeper: rpc" },
+  } };
+  const h = healthOf(s, 600_000, now);
+  assert.equal(h.ok, true);
+  assert.equal(h.deliveredUnsettled, 1);
+  assert.equal(h.refundDue, 1);
+  assert.equal(h.keeperErrors, 1);
+  assert.equal(healthOf(s, 30_000, now).ok, false, "a pass older than the limit is stale");
+  assert.equal(healthOf({ ...s, lastPassAt: undefined }, 600_000, now).stale, true);
 });

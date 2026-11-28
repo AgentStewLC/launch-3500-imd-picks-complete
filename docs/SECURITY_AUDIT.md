@@ -70,3 +70,87 @@
 | R-5 (98d6dc8d) | High | The verified archive could not be retrieved by the website. | Fixed: `/reports/<requestId>[/<artifact>]`, and the site falls back to it (`VITE_IMD_ARCHIVE_URL`) with hash checks. |
 | R-6 (beac1770) | Medium | A paused checkout still offered a paid re-run. | Fixed by removal: no re-run control or function exists. |
 | R-7 (516bc213) | Medium | The failure page offered actions its order did not allow. | Fixed: `EscrowAttemptStatus` reads the order. |
+
+---
+
+# Final audit, round V (2026-11-28): payment engine V6
+
+**Reviewer:** the worker, applying a smart-contract auditor's method. This is **not a third-party audit.** No external security firm or specialist was available to this job, and an external audit remains a production blocker (`docs/OPERATIONS.md` §10).
+
+**Scope at this commit:**
+- `ImdPicksEscrow.sol`, `ImdPicksRefundReserve.sol` (new), `Interfaces.sol` and `Deploy.s.sol`
+- the ABI (`contracts/abi/ImdPicksEscrow.json`, unchanged by this round), the SDK (`web/src/engine/sdk.ts`, `reserve.ts`) and the indexer/keeper (`web/server/indexer.ts`)
+- every existing test
+
+**Method:**
+- threat model per entry point (customer, Intake callbacks, permissionless settle/refund/topUp, token hooks)
+- line-by-line comparison with the **verified Intake v2 source** fetched from Sourcify for `0xa43e…de82`
+- live reads of the token and Intake on Ethereum Mainnet at block ≈ 26,516,088
+- Foundry unit, fuzz, invariant and mainnet-fork tests against the real IMD token and the real Intake
+
+**Result: no open critical or high finding.** Round V found one medium contract issue (V-1) and one medium automation gap (V-2), both fixed with regression tests. It also added the separately funded full-refund option (V-3).
+
+## Round V findings
+
+| ID | Severity | Finding | Status | Evidence |
+|---|---|---|---|---|
+| V-1 | Medium | **The result callback's requestId was not bound to the completed request.** The Intake's `complete()` checks the first two words of the args only on failure. For status 0 it forwards the writer's `args` unchecked. A writer error (or a compromised writer) completing request A with args naming another customer's still-open request B would have marked B Delivered, and B could have been settled without the Swarm completing it. | Fixed. `onResult` and `onFailure` act only when `INTAKE.requests(requestId)` names this escrow as payer and is already `completed`. `complete` sets that flag before it calls back, so a genuine callback always passes. Measured cost is a warm storage read, and the callback still fits a 100k stipend with a 2 KB URI. | `test_V1_resultArgsNamingAnotherOpenRequest_ignored`, `test_V1_callbackForUncompletedRequest_ignored`, fork `test_fork_V1_resultArgsNamingAnotherRequest_ignored` (real Intake) |
+| V-2 | Medium | **Failed orders were not refunded automatically.** The keeper refunded only timed-out orders (`phase === "refund-available"`). An order the Swarm reported Failed waited for the customer to press "Get 0.5 IMD back". | Fixed in `indexer.ts`: the keeper refunds Failed and timed-out orders. | `indexer.test.mjs` "V-2: the keeper refunds a FAILED order without the customer…" |
+| V-3 | Info (design) | **Full refund impossible from the escrow alone.** The Intake forwards 0.5 IMD to `payTo` when the job opens and has no refund path. | Added `ImdPicksRefundReserve` (optional, separately funded). For a Refunded order with Intake status 2 (failed) or a timeout, `topUp` pays the payer exactly 0.5 IMD once, from the reserve's own balance. Refusals (status 1) are excluded: an attacker could otherwise submit invalid bodies and move reserve IMD to the Swarm treasury for the price of gas. The reserve has no owner, no withdraw and no setter. It never touches the escrow, the burn share or the developer shares. | 11 reserve unit/fuzz tests, `invariant_reserve`, fork `test_fork_refundReserve_fullRefund`, indexer reserve test |
+| V-4 | Low | **Late delivery after the timeout.** If the Swarm reports after 3 days and someone has already refunded, the result is ignored. The customer keeps the report and the 0.5 IMD, and the burn and rewards are forgone. If nobody refunded yet, the delivery wins and settles normally. | Accepted and documented. The customer is never harmed. | `test_lateResult_afterTimeoutRefund_ignored`, `test_refundRace_deliveryAfterTimeoutButBeforeRefund_wins` |
+| V-5 | Low | **Starved callback** (the Intake owner lowers `callbackGas`). The write succeeds with `delivered=false`, and the escrow cannot learn the status from storage, because the Intake keeps the status only in its event. | Accepted. The order falls back to the timeout refund. `Deploy.s.sol` refuses a stipend below 100k. | fork `test_fork_starvedCallback_timeoutRefund` (real Intake, owner lowers the stipend on the fork) |
+| V-6 | Info | **Intake owner powers:** `setPrice`, `setPayTo`, `setWriter`, `setCallbackGas`, two-step ownership. | Documented trust. A price above 0.5 makes `pay` revert before any charge. A price below 0.5 still funds exactly 0.5 (the Intake forwards `amount` whole). | `test_intakePriceAboveShare_reverts_noCharge`, `test_intakePriceBelowShare_stillFundsHalf` |
+| V-7 | Info | **Monitoring:** `/health` always answered 200. | Fixed. `/health` answers 503 when stale and reports `deliveredUnsettled`, `refundDue`, `reportsPending`, `keeperErrors` and `ignoredCallbacks`. | `indexer.test.mjs` "health: 503 when stale…" |
+
+## Requirement-by-requirement verification
+
+| Requirement | Result | How |
+|---|---|---|
+| Exactly 1 IMD per analysis of 1–14 events | ✔ | `pay` pulls `PRICE` = 1e18 and proves the balance delta. Event counts 0 and ≥ 15 revert. Invariant `totalPaid == orders × 1e18`. |
+| 0.500 genuine Swarm funding | ✔ | 0.5 IMD is approved to the real Intake, `requestWithFailure` forwards it to `payTo`, and the spent delta is checked. Fork test: treasury +0.5. |
+| 0.250 verified permanent burn | ✔ | Transfer to `0x…dEaD`. IMD has no `burn()` and reverts on `address(0)` (fork test). The recipient delta is checked. |
+| 0.125 to wallet 1, 0.125 to wallet 2 | ✔ | Constants. `settle` pays both in one call. Fork test with the real token: +0.125 each. |
+| Exact automatic distribution | ✔ | `settle` is permissionless, and the keeper calls it on Delivered. Invariant: `burned == w1 + w2` and `w1 == w2`. |
+| Immutable recipients | ✔ | `constant`, with no setter or admin (`test_noAdminSurface`, reserve `test_noAdminSurface`). |
+| Token decimals | ✔ | 18, checked live, in the fork test, and in `Deploy.s.sol`. |
+| Intake compatibility | ✔ | ABI and selectors checked against the verified source. The real `requestWithFailure`, `complete` and failure hook were exercised on the fork. |
+| No unauthorized withdrawals or hidden fees | ✔ | The only outflows are `_send` to `BURN`/`WALLET_1`/`WALLET_2` in `settle`, to `payer` in `refund` and `topUp`, and the 0.5 to the Intake in `pay`. Invariant: `balance == totalEscrowed`. |
+| No backdoors | ✔ | No owner, `delegatecall`, `selfdestruct`, upgrade or arbitrary call. The token address is a constant. |
+| Reentrancy | ✔ | `nonReentrant` on `pay`, `settle`, `refund`, `fund` and `topUp`. Effects come before interactions. Token-hook reentrancy tests cover escrow and reserve. |
+| Replay and duplicate payments | ✔ | `orderId = keccak256(chainid, contract, payer, clientOrderId)`, and a second `pay` reverts `OrderExists`. The SDK derives `clientOrderId` from the selection, and the reserve pays at most once per order. |
+| Conditional escrow, timeout refunds, failed-job recovery | ✔ | 0.5 IMD is held until the outcome. Failed or no callback for 3 days → refund to the payer. The keeper does it automatically (V-2). |
+| Free report retrieval retries | ✔ | The indexer retries with back-off at no charge. The browser falls back to the verified archive. |
+| Never consume developer or burn reserves for another job, and never charge more than 1 IMD | ✔ | There is no `retry`. Invariants hold the split and 1 IMD per order. The reserve spends only its own funds. `invariant_reserve`: no customer is ever returned more than they paid. |
+| Recoverable 0.500 disclosed | ✔ | Customer copy in 11 languages (unchanged): "If the Swarm fails or sends no report within 3 days, 0.5 IMD is refundable. The other half pays for the Swarm job as it starts." |
+| Report download, hashes, storage, wallet recovery, receipts | ✔ (source + offline tests) | `indexer.test.mjs` (manifest, bare SHA-256, archive API, windowed recovery) and the e2e record in `docs/validation/engine-e2e-results.txt`. A live report through a deployed escrow is not verified (not deployed). |
+
+## Previous findings re-verified at this commit
+
+| Finding | Still corrected | Test that proves it (passing in `docs/validation/contracts-test-results.txt` / `indexer-test-results.txt`) |
+|---|---|---|
+| H-1 distribution inside the callback | ✔ | `test_settle_exactDistribution`, `test_fork_realTokenAndIntake_settle` |
+| H-2 escrow locked without a callback | ✔ | `test_failureWithoutArgs_noCallback_timeoutRefund`, `test_callbackStarved_timeoutRefund`, `test_fork_starvedCallback_timeoutRefund` |
+| M-1 order-id squatting | ✔ | `test_orderId_boundToPayer_noSquatting`, `test_orderId_includesChainAndContract` |
+| M-2 stale callback | ✔ | `test_staleCallback_afterFailure_ignored`, `test_lateResult_afterTimeoutRefund_ignored` |
+| M-3 token drift | ✔ | `test_feeOnTransferToken_rejected`, `test_falseReturningToken_rejected`, `test_reentrancy_*` |
+| M-4 Intake price | ✔ | `test_intakePriceAboveShare_reverts_noCharge`, `test_intakeNotSelling_reverts` |
+| L-1 standing allowance | ✔ | `invariant_noStandingApproval` |
+| R-1 1.5 IMD re-run | ✔ | `test_failedOrder_cannotBeChargedAgain_byPayerOrAnyone`, `test_fork_refusedOrder_onlyRefund_noSecondCharge` |
+| R-2…R-5 indexer and archive | ✔ | `indexer.test.mjs` (11/11 pass) |
+
+## Test totals (this commit)
+
+- **Foundry: 61/61 pass.**
+  - escrow: 41 unit and fuzz tests, 1000 runs each
+  - reserve: 11 unit and fuzz tests
+  - invariants: 5, at 128 runs × 60 calls = 7,680 calls, 0 reverts
+  - mainnet-fork tests: 8, against the real IMD and the real Intake
+- **Indexer: 11/11 pass.**
+- Typecheck (web and server): clean. i18n: 607 strings × 9 languages pass.
+
+## Residual risks (not fixable in this repository)
+
+- **Writer trust:** the Swarm writer decides success or failure (I-2). V-1 narrows a writer mistake, but a compromised writer can still deliver a bad report for a real request.
+- **No external audit and no formal verification.**
+- **Intake owner powers (V-6).** A new Intake needs a new escrow.
+- **Reserve griefing on status 2:** an attacker who could reliably make the Swarm *fail* (not refuse) their own job could move reserve IMD to the Swarm treasury, at about 0.7M gas per order. It is bounded by the reserve's balance, gives the attacker no profit, and is disclosed.

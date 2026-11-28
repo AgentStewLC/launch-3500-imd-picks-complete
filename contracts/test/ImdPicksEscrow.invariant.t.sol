@@ -5,6 +5,7 @@ import {Base} from "./utils/Base.sol";
 import {Fixture} from "./utils/Fixture.sol";
 import {MockIMD, MockIntake} from "./utils/Mocks.sol";
 import {ImdPicksEscrow} from "../src/ImdPicksEscrow.sol";
+import {ImdPicksRefundReserve} from "../src/ImdPicksRefundReserve.sol";
 
 /// @notice Drives random customers, Intake outcomes, settles, refunds, time jumps and attacks.
 contract Handler is Base {
@@ -16,13 +17,49 @@ contract Handler is Base {
     bytes32[] public orders;
     uint256 public calls;
     uint256 public settled;
+    ImdPicksRefundReserve public rr;
+    uint256 public reserveFunded;
+    /// Per payer: IMD paid in, and IMD returned (escrow refunds + reserve top-ups).
+    mapping(address => uint256) public paidBy;
+    mapping(address => uint256) public returnedTo;
+    mapping(address => uint256) public startBal;
 
     constructor(ImdPicksEscrow e, address w) {
         esc = e;
         imd = MockIMD(address(e.IMD()));
         intake = MockIntake(address(e.INTAKE()));
         writer = w;
-        for (uint256 i; i < 3; i++) imd.mint(users[i], 1_000e18);
+        for (uint256 i; i < 3; i++) {
+            imd.mint(users[i], 1_000e18);
+            startBal[users[i]] = imd.balanceOf(users[i]);
+        }
+        rr = new ImdPicksRefundReserve(address(e));
+        imd.mint(address(this), 1_000e18);
+    }
+
+    function users_(uint256 i) external view returns (address) {
+        return users[i];
+    }
+
+    function fundReserve(uint256 amt) external {
+        amt = bound(amt, 1, 3e18);
+        imd.approve(address(rr), amt);
+        rr.fund(amt);
+        reserveFunded += amt;
+        calls++;
+    }
+
+    function topUp(uint256 i) external {
+        (bool ok, bytes32 id, ImdPicksEscrow.Order memory o) = _pick(i);
+        if (!ok) return;
+        (ImdPicksRefundReserve.Ineligible why,) = rr.eligibility(id);
+        if (why != ImdPicksRefundReserve.Ineligible.None || rr.available() < rr.TOP_UP()) {
+            try rr.topUp(id) { assertTrue(false, "ineligible top-up paid"); } catch {}
+            return;
+        }
+        rr.topUp(id);
+        returnedTo[o.payer] += 5e17;
+        calls++;
     }
 
     function count() external view returns (uint256) {
@@ -37,6 +74,7 @@ contract Handler is Base {
         imd.approve(address(esc), 1e18);
         (bytes32 orderId,) = esc.pay(cid, events, bytes("{\"events\":[]}"));
         vm.stopPrank();
+        paidBy[who] += 1e18;
         orders.push(orderId);
         calls++;
     }
@@ -80,6 +118,7 @@ contract Handler is Base {
         (bool can,) = esc.refundable(id);
         if (!can) return;
         esc.refund(id);
+        returnedTo[esc.getOrder(id).payer] += 5e17;
         calls++;
     }
 
@@ -143,6 +182,20 @@ contract ImdPicksEscrowInvariantTest is Fixture {
     }
 
     /// The escrow never keeps an allowance open at the Intake.
+    /// The full-refund reserve only ever pays refunded payers, exactly 0.5 each, from its own funds.
+    function invariant_reserve() public view {
+        ImdPicksRefundReserve rr = h.rr();
+        assertEq(rr.totalFunded(), h.reserveFunded(), "funded");
+        assertEq(rr.available() + rr.totalToppedUp(), rr.totalFunded(), "reserve conserves value");
+        assertEq(rr.totalToppedUp(), rr.ordersToppedUp() * 5e17, "exactly 0.5 per top-up");
+        assertTrue(rr.totalToppedUp() <= esc.totalRefunded(), "a top-up only follows an escrow refund");
+        for (uint256 i; i < 3; i++) {
+            address u = h.users_(i);
+            assertTrue(h.returnedTo(u) <= h.paidBy(u), "no customer ever gets back more than paid");
+            assertEq(imd.balanceOf(u), h.startBal(u) - h.paidBy(u) + h.returnedTo(u), "customer balance reconciles");
+        }
+    }
+
     function invariant_noStandingApproval() public view {
         assertEq(imd.allowance(address(esc), address(intake)), 0, "intake allowance");
     }

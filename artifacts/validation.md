@@ -1,3 +1,32 @@
+# Validation record: Payment engine final audit (2026-11-28, this round)
+
+Run on this machine from the repository root. Nothing was deployed, signed or broadcast. The forks are local to the forge process, and the RPC used was a read-only Ethereum Mainnet endpoint (public equivalent: `https://ethereum-rpc.publicnode.com`).
+
+| Check | Result |
+|---|---|
+| `contracts/test.sh` with `FORK_URL` | 61/61 pass: 41 escrow, 11 reserve, 5 invariants (128×60, 0 reverts), 8 fork tests on the real IMD and Intake |
+| `contracts/deploy.sh dry` (reserve on) | pass; 3,113,735 gas estimated; escrow runtime 7,222 bytes |
+| `node --test server/indexer.test.mjs` | 11/11 pass |
+| `tsc --noEmit` (web), `tsc --noEmit -p server` | clean |
+| `npm run build` | pass; `dist/` byte-identical to the committed export (no file changed) |
+| `node web/scripts/i18n-check.mjs` | 607 strings × 9 languages pass |
+| Design probe `taste.mjs` | **not run**: Chromium headless shell is missing system libraries (libnss3, libnspr4, libatk, X11), and there is no root. The previous round's 16/16 applies to the same bytes, but no new rendered check or screenshot was made. |
+
+## Better Interface review (six domains): this round
+
+This round changed no interface source (`web/src/*.tsx`, `styles.css`, `index.html`), and the export is byte-identical. The review was therefore a without-a-browser source check of the payment surfaces against the six domains:
+
+- **Accessibility:** phase messages use `role="status"`/`role="alert"` (`web/src/escrow.tsx:35-46`). Buttons are disabled while busy (`web/src/escrow.tsx:44,127-128`), and the close control has an `aria-label` (`web/src/escrow.tsx:107`). No finding.
+- **Layout:** nothing changed.
+- **Writing:** the disclosure copy is accurate for the escrow-only refund. Finding: DESIGN.md still described a "Run again for free" control that the source no longer has. Fixed (`DESIGN.md`, status view).
+- **Typography:** nothing changed.
+- **Colours:** nothing changed.
+- **UI:** nothing changed.
+
+Rendered checks (contrast measurement, overflow, screenshots at 320/390/1440) were **not performed** this round, for the reason above.
+
+---
+
 # Validation record: Payment engine source & security (2026-11-28)
 
 Commands were run from the repository root unless noted. Raw outputs sit next to this file. Nothing was deployed, signed or broadcast; the anvil and Foundry forks are local to this machine.

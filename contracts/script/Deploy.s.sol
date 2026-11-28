@@ -2,29 +2,61 @@
 pragma solidity 0.8.28;
 
 import {ImdPicksEscrow} from "../src/ImdPicksEscrow.sol";
+import {ImdPicksRefundReserve} from "../src/ImdPicksRefundReserve.sol";
 import {IERC20Min, IIntake} from "../src/Interfaces.sol";
 import {Vm} from "../test/utils/Base.sol";
 
-/// @notice For a FUTURE, separately authorized deployment only. This job deployed nothing.
-/// Dry run (no broadcast, no key):   forge script script/Deploy.s.sol --fork-url $RPC
-/// Authorized deployment (requester): forge script script/Deploy.s.sol --rpc-url $RPC --broadcast --account <their keystore>
-/// The script refuses to run on any chain but Ethereum Mainnet (1) unless ALLOW_CHAIN is set
-/// to the chain id (for a local anvil fork, which also reports 1).
+/// @notice For a FUTURE, separately authorized deployment only. No job in this repository deployed anything.
+///
+/// The contracts take no constructor arguments that a deployer could get wrong: every address and amount
+/// of the escrow is a compile-time constant, and the optional reserve takes only the escrow this same
+/// script has just deployed.
+///
+/// Dry run (no broadcast, no key; prints the gas estimate):
+///   cd contracts && ./deploy.sh dry
+/// Authorized deployment (requester's own keystore account; nothing here holds a key):
+///   cd contracts && DEPLOYER_ACCOUNT=<keystore name> ./deploy.sh broadcast
+/// DEPLOY_REFUND_RESERVE=true also deploys the optional, separately funded full-refund reserve.
 contract Deploy {
     Vm internal constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
-    function run() external returns (ImdPicksEscrow esc) {
+    IIntake internal constant INTAKE = IIntake(0xa43e6F75ee006411F79Ac1C84120606C2330DE82);
+    IERC20Min internal constant IMD = IERC20Min(0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7);
+
+    event log_named_address(string key, address val);
+    event log_named_uint(string key, uint256 val);
+
+    function run() external returns (ImdPicksEscrow esc, ImdPicksRefundReserve reserve) {
         require(block.chainid == 1, "Ethereum Mainnet only");
-        IIntake intake = IIntake(0xa43e6F75ee006411F79Ac1C84120606C2330DE82);
-        IERC20Min imd = IERC20Min(0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7);
-        require(address(imd).code.length > 0 && address(intake).code.length > 0, "token/intake missing");
-        (bool ok, bytes memory ret) = address(imd).staticcall(abi.encodeWithSignature("decimals()"));
+        require(address(IMD).code.length > 0 && address(INTAKE).code.length > 0, "token/intake missing");
+        (bool ok, bytes memory ret) = address(IMD).staticcall(abi.encodeWithSignature("decimals()"));
         require(ok && abi.decode(ret, (uint8)) == 18, "IMD decimals != 18");
-        uint256 price = intake.priceOf("job.open@job-1", address(imd));
+        uint256 price = INTAKE.priceOf("job.open@job-1", address(IMD));
         require(price > 0 && price <= 5e17, "Intake price no longer fits the 0.5 IMD Swarm share");
-        require(intake.callbackGas() >= 100_000, "Intake callback stipend too low for onResult");
+        require(INTAKE.callbackGas() >= 100_000, "Intake callback stipend too low for onResult");
+        bool withReserve = vm.envOr("DEPLOY_REFUND_RESERVE", uint256(0)) == 1;
+
         vm.startBroadcast();
         esc = new ImdPicksEscrow();
+        if (withReserve) reserve = new ImdPicksRefundReserve(address(esc));
         vm.stopBroadcast();
+
+        // Read the deployed configuration back: the values a verifier must see on Etherscan/Sourcify.
+        require(address(esc.IMD()) == address(IMD) && address(esc.INTAKE()) == address(INTAKE), "token/intake");
+        require(esc.BURN() == 0x000000000000000000000000000000000000dEaD, "burn");
+        require(esc.WALLET_1() == 0x83027AD9d0D5374335086c539dADD1db983441B0, "wallet 1");
+        require(esc.WALLET_2() == 0xA02c46e76283677Ca4cB7cf152474477C0f40A88, "wallet 2");
+        require(esc.PRICE() == 1e18 && esc.SWARM_SHARE() == 5e17 && esc.BURN_SHARE() == 25e16, "amounts");
+        require(esc.WALLET_SHARE() == 125e15 && esc.ESCROW_SHARE() == 5e17, "amounts");
+        require(esc.RESULT_TIMEOUT() == 3 days && esc.MAX_EVENTS() == 14, "limits");
+        require(esc.ACTION() == bytes32("job.open@job-1"), "action");
+        require(esc.totalPaid() == 0 && esc.totalEscrowed() == 0, "fresh");
+        if (withReserve) require(address(reserve.ESCROW()) == address(esc) && reserve.TOP_UP() == 5e17, "reserve");
+
+        emit log_named_address("ImdPicksEscrow", address(esc));
+        emit log_named_uint("escrow runtime bytes", address(esc).code.length);
+        if (withReserve) emit log_named_address("ImdPicksRefundReserve", address(reserve));
+        emit log_named_uint("Intake price (wei)", price);
+        emit log_named_uint("Intake callbackGas", INTAKE.callbackGas());
     }
 }

@@ -425,4 +425,58 @@ contract ImdPicksEscrowTest is Fixture {
         assertEq(imd.balanceOf(address(esc)), (uint256(n) - delivered - refunded) * 5e17, "escrow");
         assertEq(imd.balanceOf(ALICE) + imd.balanceOf(BOB), 200e18 - uint256(n) * 1e18 + refunded * 5e17, "customers");
     }
+
+    // ------------------------------------------------------------ audit round V (2026-11-28)
+
+    /// V-1: on status 0 the Intake forwards the writer's args unchecked. A completion of request A whose
+    /// args name another customer's still-open request B must not mark B delivered.
+    function test_V1_resultArgsNamingAnotherOpenRequest_ignored() public {
+        (bytes32 orderA, bytes32 reqA) = _pay(ALICE, "a");
+        (bytes32 orderB, bytes32 reqB) = _pay(BOB, "b");
+        vm.prank(WRITER);
+        intake.complete(reqA, 0, keccak256("x"), "ipfs://x", abi.encode(reqB, keccak256("x"), "ipfs://x"));
+        assertEq(_status(orderB), 1, "B still Submitted: its request was not completed");
+        assertEq(_status(orderA), 1, "A not touched by args naming B");
+        // B's genuine completion still works, and A falls back to the timeout refund.
+        _deliver(reqB);
+        assertEq(_status(orderB), 2, "B delivered by its own completion");
+        vm.warp(block.timestamp + 3 days + 1);
+        esc.refund(orderA);
+        assertEq(_status(orderA), 5, "A refunded after the timeout");
+    }
+
+    /// V-1: the Intake address calling a callback for an open request it has not completed is ignored.
+    function test_V1_callbackForUncompletedRequest_ignored() public {
+        (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "x");
+        vm.prank(address(intake));
+        esc.onResult(requestId, bytes32(uint256(1)), "ipfs://early");
+        assertEq(_status(orderId), 1, "still Submitted");
+        vm.prank(address(intake));
+        esc.onFailure(requestId, 2, bytes32(0), 0, 0, "");
+        assertEq(_status(orderId), 1, "still Submitted");
+    }
+
+    /// Refund race: a timeout refund and a late delivery in either order leave exactly one outcome.
+    function test_refundRace_deliveryAfterTimeoutButBeforeRefund_wins() public {
+        (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "x");
+        vm.warp(block.timestamp + 3 days + 1);
+        _deliver(requestId);
+        assertEq(_status(orderId), 2, "Delivered");
+        vm.expectRevert(ImdPicksEscrow.NotRefundable.selector);
+        esc.refund(orderId);
+        esc.settle(orderId);
+        assertEq(imd.balanceOf(ALICE), 99e18, "customer paid 1 IMD and got the report");
+    }
+
+    /// Callback gas: onResult stays well under the live 200,000 stipend even with a long URI.
+    function test_onResult_gasUnderStipend_longUri() public {
+        (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "x");
+        intake.setCallbackGas(100_000);
+        bytes memory uri = new bytes(2048);
+        for (uint256 i; i < uri.length; i++) uri[i] = "a";
+        vm.prank(WRITER);
+        intake.complete(requestId, 0, keccak256("r"), string(uri), abi.encode(requestId, keccak256("r"), string(uri)));
+        assertTrue(intake.lastDelivered(), "delivered under a 100k stipend with a 2 KB uri");
+        assertEq(_status(orderId), 2, "Delivered");
+    }
 }
