@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ARCHIVE_URL, MAX_GAMES, PAID_RESEARCH_OPEN } from "./config";
-import { TIERS, countdownParts, leadFor, recheck, type LatencyStats } from "./engine/deadline";
+import { TIERS, countdownParts, leadFor, recheck, recheckAgainstFeed, type LatencyStats } from "./engine/deadline";
 import { LOCALES, getLang, useT } from "./i18n";
 import { formScore, lineLabels, summaryOf, type Summary } from "./insight";
 import { QUESTION_MAX, setQuestion, toggleFavorite, useFavorites, useQuestion } from "./prefs";
 import { TierTable, priceText } from "./tiers";
+import { cleanLabel } from "./engine/labels";
 
 export type League = { id: number; sport: string; name: string; path: string; teams: boolean };
 export const LEAGUES: League[] = [
@@ -70,7 +71,7 @@ export const american = (a?: number) => (a === undefined ? "n/a" : a > 0 ? `+${a
 
 const ESPN = "https://site.api.espn.com/apis/site/v2/sports";
 const ymd = (d: Date) => d.toISOString().slice(0, 10).replaceAll("-", "");
-const clean = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9 .,'&\-()/:]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+const clean = cleanLabel;
 const num = (v: unknown) => { const n = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(/^EVEN$/i, "100")); return Number.isFinite(n) && n !== 0 ? n : undefined; };
 
 type RawOdds = { provider?: { displayName?: string; name?: string }; details?: string; overUnder?: number; drawOdds?: { moneyLine?: number };
@@ -192,20 +193,20 @@ export function toggle(g: Game): "added" | "removed" | "full" | "too-soon" {
   return "added";
 }
 /**
- * V8.1 recheck at the charge boundary: re-reads the latency/queue feed and the schedule (start times and odds), then
- * reruns the deadline recheck at this instant. When anything the order depends on changed (an event dropped, a start
- * time or a price moved), the slip is replaced by the revised selection and `changed` is true: the caller must stop
- * and let the customer confirm, so the quote, order key and job body are rebuilt from the revised selection.
+ * V9.1 recheck at the charge boundary: re-reads the latency/queue feed and forces a fresh schedule load, then decides
+ * with recheckAgainstFeed (engine/deadline.ts). A load that failed, or a selected league that did not answer, returns
+ * status "unavailable": nothing is charged and the customer retries. An event missing from a league that answered is
+ * removed. When anything the order depends on changed, the slip is replaced by the revised selection and `changed` is
+ * true: the caller stops so the quote, tier, deadline, order key and job body are rebuilt and confirmed again.
  */
 export async function recheckForPayment(s: Game[], now = () => Date.now()) {
+  const t0 = Date.now();
   await Promise.all([refreshLatency(), refreshSchedule(true)]);
-  const cur = state.data?.events ?? [];
-  const fresh = s.map((g) => cur.find((x) => x.key === g.key) ?? g);
-  const r = recheck(fresh, latency, now());
-  const moved = fresh.filter((g, i) => g.start !== s[i].start || JSON.stringify(g.odds ?? null) !== JSON.stringify(s[i].odds ?? null));
-  const changed = r.eligible.length !== s.length || moved.length > 0;
-  if (changed) setSlip(r.eligible);
-  return { ...r, changed, moved };
+  const d = state.data;
+  const feed = d && d.at >= t0 ? d : null;
+  const r = recheckAgainstFeed(s, feed, latency, now());
+  if (r.status === "ok" && r.changed) setSlip(r.eligible);
+  return r;
 }
 export const removeKey = (k: string) => setSlip(slip.filter((x) => x.key !== k));
 

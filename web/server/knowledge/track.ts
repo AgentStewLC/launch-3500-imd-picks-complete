@@ -73,28 +73,42 @@ export function settlePredictions(db: Db, now: number) {
 }
 
 const clampP = (p: number) => Math.min(1 - 1e-6, Math.max(1e-6, p));
+/**
+ * V9.1 promotion gate on PAIRED samples. The holdout is frozen at `cutoff`: only predictions recorded before it, and
+ * settled (win/loss) before it, in chronological order, so no later information leaks in. A candidate is compared
+ * with the bookmaker baseline and the prior promoted model on exactly the same matched (event, market, outcome) rows:
+ * rows without a same-market no-vig book probability, or that the prior model did not predict, are left out of every
+ * score. The paired sample size is recorded, and promotion is withheld below MIN_EVAL paired rows.
+ */
 export function evaluateModels(db: Db, cutoff: number) {
-  const rows = db.prepare("SELECT p.model_version AS v, p.probability AS p, p.market_p AS mp, s.result AS res, p.recorded_at AS rec FROM predictions p JOIN settlements s ON s.prediction_id = p.id WHERE p.recorded_at < ? AND s.known_at < ? AND s.result <> 'void' ORDER BY p.recorded_at").all(cutoff, cutoff) as { v: string; p: number; mp: number | null; res: string; rec: number }[];
-  const by = new Map<string, typeof rows>();
-  for (const r of rows) by.set(r.v, [...(by.get(r.v) ?? []), r]);
+  const rows = db.prepare("SELECT p.model_version AS v, p.event_id AS ev, p.market AS mk, p.outcome AS oc, p.probability AS p, p.market_p AS mp, s.result AS res, p.recorded_at AS rec FROM predictions p JOIN settlements s ON s.prediction_id = p.id WHERE p.recorded_at < ? AND s.known_at < ? AND s.result <> 'void' ORDER BY p.recorded_at, p.id").all(cutoff, cutoff) as { v: string; ev: string; mk: string; oc: string; p: number; mp: number | null; res: string; rec: number }[];
+  const key = (r: (typeof rows)[number]) => `${r.ev}\u0000${r.mk}\u0000${r.oc}`;
+  // One frozen prediction per model and outcome: the earliest recorded one.
+  const by = new Map<string, Map<string, (typeof rows)[number]>>();
+  for (const r of rows) { const m = by.get(r.v) ?? new Map(); if (!m.has(key(r))) m.set(key(r), r); by.set(r.v, m); }
+  const y = (r: (typeof rows)[number]) => (r.res === "win" ? 1 : 0);
+  const brierOf = (xs: (typeof rows)[number][], pOf: (r: (typeof rows)[number]) => number) => xs.reduce((a, r) => a + (pOf(r) - y(r)) ** 2, 0) / xs.length;
   const out: { version: string; n: number; decision: string }[] = [];
-  for (const [v, xs] of by) {
-    const y = (r: (typeof xs)[number]) => (r.res === "win" ? 1 : 0);
-    const brier = xs.reduce((a, r) => a + (r.p - y(r)) ** 2, 0) / xs.length;
-    const logLoss = -xs.reduce((a, r) => a + (y(r) ? Math.log(clampP(r.p)) : Math.log(1 - clampP(r.p))), 0) / xs.length;
-    const base = xs.filter((r) => r.mp !== null);
-    const baseBrier = base.length ? base.reduce((a, r) => a + ((r.mp as number) - y(r)) ** 2, 0) / base.length : null;
+  for (const [v, m] of by) {
+    const all = [...m.values()];
     const prior = db.prepare("SELECT version, brier FROM model_versions WHERE promoted = 1 AND version <> ? ORDER BY created_at DESC LIMIT 1").get(v) as { version: string; brier: number } | undefined;
-    const decision = xs.length < MIN_EVAL || base.length < MIN_EVAL ? "insufficient-sample"
-      : baseBrier !== null && brier < baseBrier && (!prior || brier < prior.brier) ? "promoted" : "kept";
-    db.prepare("INSERT OR IGNORE INTO model_versions (version, created_at, parent, change, train_n, holdout_n, brier, log_loss, baseline_brier, promoted) VALUES (?, ?, ?, 'first seen in a verified delivered report', 0, 0, NULL, NULL, NULL, 0)").run(v, xs[0].rec, prior?.version ?? null);
-    const last = db.prepare("SELECT n FROM model_evaluations WHERE version = ? ORDER BY id DESC LIMIT 1").get(v) as { n: number } | undefined;
-    if (last?.n !== xs.length) {
+    const priorRows = prior ? by.get(prior.version) ?? new Map<string, (typeof rows)[number]>() : undefined;
+    const paired = all.filter((r) => r.mp !== null && (!priorRows || priorRows.has(key(r))));
+    const n = paired.length;
+    const brier = n ? brierOf(paired, (r) => r.p) : null;
+    const logLoss = n ? -paired.reduce((a, r) => a + (y(r) ? Math.log(clampP(r.p)) : Math.log(1 - clampP(r.p))), 0) / n : null;
+    const baseBrier = n ? brierOf(paired, (r) => r.mp as number) : null;
+    const priorBrier = n && priorRows ? brierOf(paired, (r) => priorRows.get(key(r))!.p) : null;
+    const decision = n < MIN_EVAL ? "insufficient-sample"
+      : brier !== null && baseBrier !== null && brier < baseBrier && (!prior || (priorBrier !== null && brier < priorBrier)) ? "promoted" : "kept";
+    db.prepare("INSERT OR IGNORE INTO model_versions (version, created_at, parent, change, train_n, holdout_n, brier, log_loss, baseline_brier, promoted) VALUES (?, ?, ?, 'first seen in a verified delivered report', 0, 0, NULL, NULL, NULL, 0)").run(v, all[0].rec, prior?.version ?? null);
+    const last = db.prepare("SELECT n, decision FROM model_evaluations WHERE version = ? ORDER BY id DESC LIMIT 1").get(v) as { n: number; decision: string } | undefined;
+    if (last?.n !== n || last?.decision !== decision) {
       db.prepare("INSERT INTO model_evaluations (version, evaluated_at, cutoff, n, brier, log_loss, baseline_n, baseline_brier, prior_version, prior_brier, decision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(v, Date.now(), cutoff, xs.length, brier, logLoss, base.length, baseBrier, prior?.version ?? null, prior?.brier ?? null, decision);
-      db.prepare("UPDATE model_versions SET holdout_n = ?, brier = ?, log_loss = ?, baseline_brier = ?, promoted = MAX(promoted, ?) WHERE version = ?").run(xs.length, brier, logLoss, baseBrier, decision === "promoted" ? 1 : 0, v);
+        .run(v, Date.now(), cutoff, n, brier, logLoss, n, baseBrier, prior?.version ?? null, priorBrier, decision);
+      db.prepare("UPDATE model_versions SET holdout_n = ?, brier = ?, log_loss = ?, baseline_brier = ?, promoted = MAX(promoted, ?) WHERE version = ?").run(n, brier, logLoss, baseBrier, decision === "promoted" ? 1 : 0, v);
     }
-    out.push({ version: v, n: xs.length, decision });
+    out.push({ version: v, n, decision });
   }
   return out;
 }

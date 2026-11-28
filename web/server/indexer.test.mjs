@@ -7,10 +7,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, keccak256, parseAbi, sha256, stringToBytes, toHex } from "viem";
+import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, keccak256, parseAbi, sha256, stringToBytes, stringToHex, toHex } from "viem";
 import { escrowAbi } from "../src/engine/abi.ts";
 import { EXPECTED, ordersByPayer, resetPayerScans } from "../src/engine/sdk.ts";
-import { handler, hashOk, healthOf, latencyOf, loadState, pass, saveState, storeReport } from "./indexer.ts";
+import { handler, hashOk, healthOf, latencyOf, loadState, pass, saveState, storeReport, verifyArchived } from "./indexer.ts";
 import { leadFor } from "../src/engine/deadline.ts";
 const NOW_MS = Date.parse("2027-01-15T08:20:00Z");
 
@@ -34,11 +34,15 @@ function escrowLog(eventName, args, block, logIndex = 0) {
 }
 
 /** A fake chain: escrow logs, orders by id, and Intake completions by request id. */
-function chain({ head = 20n, logs = [], orders = {}, completed = {} }) {
+function chain({ head = 20n, logs = [], orders = {}, completed = {}, requested = {} }) {
   const calls = { completedQueries: 0, readArgs: [] };
   const pc = {
     getBlockNumber: async () => head,
     getLogs: async (q) => {
+      if (q.event?.name === "Requested") { // V9.1: the Intake request (job body) the escrow submitted
+        const b = requested[q.args.requestId];
+        return b ? [{ args: { requestId: q.args.requestId, body: stringToHex(b) }, blockNumber: 5n }] : [];
+      }
       if (q.event) { // the Intake's Completed event for one request
         calls.completedQueries++;
         const c = completed[q.args.requestId];
@@ -272,8 +276,9 @@ test("a customer's orders are found through a 10,000-block eth_getLogs limit, an
 /** A fake keeper wallet: records every write; the fake chain simulates and confirms it. */
 function keeperOn(pc, orders, reserve = {}) {
   const writes = [];
+  const topUpOf = (oid) => (orders[oid]?.price ?? 10n ** 18n) / 2n; // V9: half the order's tier price
   pc.simulateContract = async (q) => {
-    if (q.functionName === "topUp" && reserve.available < 5n * 10n ** 17n) throw new Error("ReserveTooLow");
+    if (q.functionName === "topUp" && reserve.available < topUpOf(q.args[0])) throw new Error("ReserveTooLow");
     return { request: q };
   };
   pc.waitForTransactionReceipt = async () => ({ status: "success" });
@@ -281,7 +286,7 @@ function keeperOn(pc, orders, reserve = {}) {
   pc.readContract = async (q) => {
     if (q.functionName === "eligibility") return [reserve.why?.[q.args[0]] ?? 0, CUSTOMER];
     if (q.functionName === "available") return reserve.available ?? 0n;
-    if (q.functionName === "topUpOf") return 5n * 10n ** 17n; // V9: half the tier price; these orders are tier 1
+    if (q.functionName === "topUpOf") return topUpOf(q.args[0]);
     return orig(q);
   };
   const w = { account: { address: "0x3000000000000000000000000000000000000003", type: "json-rpc" }, chain: undefined,
@@ -292,7 +297,7 @@ function keeperOn(pc, orders, reserve = {}) {
       if (req.functionName === "settle") { if (!o.verifiedAt) throw new Error("NotVerified"); o.status = STATUS.Settled; o.escrow = 0n; }
       if (req.functionName === "verifyDelivery") o.verifiedAt = 1_800_000_700;
       if (req.functionName === "rejectDelivery") { o.status = STATUS.Failed; o.failStatus = 3; }
-      if (req.functionName === "topUp") reserve.available -= 5n * 10n ** 17n;
+      if (req.functionName === "topUp") reserve.available -= topUpOf(req.args[0]);
       return id(0xee00 + writes.length);
     } };
   return { w, writes };
@@ -319,13 +324,17 @@ const v3 = (start, extra = {}) => ({ schema: "imd-picks.report/3", reportId: "r1
   markets: [{ id: "ml", kind: "moneyline", label: "Winner", settlement: "official result incl. OT", outcomes: [{ id: "nba:espn:1", label: "A", p: 0.6, interval: [0.5, 0.7] }, { id: "nba:espn:2", label: "B", p: 0.4, interval: [0.3, 0.5] }],
     mostLikely: "nba:espn:1", bestValue: null, confidence: "medium", evidenceQuality: "moderate", verdict: "probability-only", supporting: ["form"], opposing: ["travel"], risks: ["injury"] }],
   sources: [{ url: "https://site.api.espn.com/x", fetchedAt: "2027-01-15T07:00:00Z", kind: "schedule" }], agents: [{ role: "critic", model: "m", participated: true }], timing: "pre-event", disclaimer: "No guaranteed wins.", ...extra });
-async function deliveredOrder(reportJson, o = {}) {
+/** A job body in jobBody()'s line format for these ESPN ids (all NBA, 12:00 UTC). */
+const bodyFor = (ids) => `IMD PICKS slip of ${ids.length} events.\n` + ids.map((x, i) => `${i + 1}. [NBA] Team ${x} at Home ${x} | starts 2027-01-15T12:00:00.000Z | espn basketball/nba ${x}`).join("\n");
+async function deliveredOrder(reportJson, o = {}, purchased = ["401"], body = bodyFor(purchased)) {
   const oid = id(0x71), req = id(0x31);
   const bytes = stringToBytes(JSON.stringify(reportJson));
   const h = keccak256(bytes);
-  const orders = { [oid]: order({ status: STATUS.Delivered, requestId: req, events: 1, reportedAt: 1_800_000_600, deliverBy: 1_800_003_600, resultHash: h, ...o }) };
-  const logs = [escrowLog("OrderPaid", { orderId: oid, payer: CUSTOMER, requestId: req, clientOrderId: id(3), events: 1, bodyHash: id(9), deliverBy: 1_800_003_600 }, 5)];
-  const { pc } = chain({ head: 20n, logs, orders, completed: { [req]: { status: 0, resultHash: h, uri: "ipfs://bafyv3", delivered: true } } });
+  const events = purchased.length;
+  const bodyHash = keccak256(stringToHex(body));
+  const orders = { [oid]: order({ status: STATUS.Delivered, requestId: req, events, reportedAt: 1_800_000_600, deliverBy: 1_800_003_600, resultHash: h, bodyHash, price: events >= 10 ? 2n * 10n ** 18n : events >= 5 ? 15n * 10n ** 17n : 10n ** 18n, ...o }) };
+  const logs = [escrowLog("OrderPaid", { orderId: oid, payer: CUSTOMER, requestId: req, clientOrderId: id(3), events, bodyHash, deliverBy: 1_800_003_600 }, 5)];
+  const { pc } = chain({ head: 20n, logs, orders, completed: { [req]: { status: 0, resultHash: h, uri: "ipfs://bafyv3", delivered: true } }, requested: { [req]: bodyFor(purchased) } });
   const { w, writes } = keeperOn(pc, orders);
   const s = await pass({ ...ctxOf(pc, tmp(), fetcher({ bafyv3: bytes }).f), keeper: w }, { cursor: "0", seen: {}, orders: {} });
   return { s, writes, oid, orders };
@@ -346,6 +355,44 @@ test("V8.1 gate: a report confirmed after the event start but labelled pre-event
   assert.deepEqual(writes.map((x) => x[1]), ["rejectDelivery", "refund"]);
 });
 
+const v3For = (espn) => v3("2027-01-15T12:00:00Z", { reportId: `r${espn}`, event: { id: `nba:espn:${espn}`, sport: "nba", name: `Team ${espn} at Home ${espn}`, start: "2027-01-15T12:00:00Z", participants: [{ id: "nba:espn:1", name: "A" }, { id: "nba:espn:2", name: "B" }] } });
+const bundle = (ids) => ({ schema: "imd-picks.report/3", reports: ids.map(v3For) });
+test("V9.1 gate: a valid report for ONE event of a five-event order is rejected and refunded, never attested", async () => {
+  const { s, writes, oid } = await deliveredOrder(bundle(["401"]), {}, ["401", "402", "403", "404", "405"]);
+  assert.deepEqual(writes.map((x) => x[1]), ["rejectDelivery", "refund"]);
+  assert.equal(s.orders[oid].verification, "invalid");
+  assert.ok(s.orders[oid].schemaErrors.some((e) => /4 purchased events have no report: espn 402, 403, 404, 405/.test(e)), s.orders[oid].schemaErrors.join("; "));
+});
+test("V9.1 gate: duplicate and unrelated events are rejected; the exact purchased set is attested and settled", async () => {
+  const dup = await deliveredOrder(bundle(["401", "401"]), {}, ["401", "402"]);
+  assert.deepEqual(dup.writes.map((x) => x[1]), ["rejectDelivery", "refund"]);
+  assert.ok(dup.s.orders[dup.oid].schemaErrors.some((e) => /2 reports for one purchased event/.test(e)));
+  const other = await deliveredOrder(bundle(["401", "999"]), {}, ["401", "402"]);
+  assert.deepEqual(other.writes.map((x) => x[1]), ["rejectDelivery", "refund"]);
+  assert.ok(other.s.orders[other.oid].schemaErrors.some((e) => /nba:espn:999: not one of the purchased events/.test(e)));
+  const ids = ["401", "402", "403", "404", "405"];
+  const full = await deliveredOrder(bundle([...ids].reverse()), {}, ids);
+  assert.deepEqual(full.writes.map((x) => x[1]), ["verifyDelivery", "settle"]);
+  assert.deepEqual(full.s.orders[full.oid].purchased, ids);
+});
+test("V9.1 gate: an Intake body that does not match the committed bodyHash decides nothing and retries", async () => {
+  const { s, writes, oid } = await deliveredOrder(bundle(["401"]), { bodyHash: id(9) });
+  assert.deepEqual(writes, [], "no attestation, rejection or refund on an unverifiable purchase list");
+  assert.equal(s.orders[oid].purchased, undefined);
+  assert.equal(s.orders[oid].verification, "pending");
+});
+test("V9.1 verifyArchived: without the purchased list, or with a partial bundle, the delivery is invalid", () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, "r.json"), JSON.stringify(bundle(["7"])));
+  const st = { path: "r.json", files: [] };
+  const o = { reportedAt: 1_800_000_600, deliverBy: 1_800_003_600, events: 5 };
+  assert.equal(verifyArchived(dir, st, o).ok, false);
+  const v = verifyArchived(dir, st, o, ["7", "8", "9", "10", "11"]);
+  assert.equal(v.ok, false);
+  assert.ok(v.errors.some((e) => /4 purchased events have no report/.test(e)));
+  assert.equal(verifyArchived(dir, st, { ...o, events: 1 }, ["7"]).ok, true);
+});
+
 test("reserve: a refunded failed order is topped up once; a refusal never; an empty reserve retries later", async () => {
   const RES = "0x4000000000000000000000000000000000000004";
   const a = id(0x71), ra = id(0x31), b = id(0x72), rb = id(0x32);
@@ -361,7 +408,7 @@ test("reserve: a refunded failed order is topped up once; a refusal never; an em
   const ctx = { ...ctxOf(pc, tmp(), fetcher({}).f), keeper: w, reserve: RES };
   let s = await pass(ctx, { cursor: "0", seen: {}, orders: {} });
   assert.equal(s.orders[a].status, "Refunded");
-  assert.match(s.orders[a].lastError, /below the 0.5 IMD top-up/, "empty reserve: recorded, retried later");
+  assert.match(s.orders[a].lastError, /reserve holds 0 wei, below this order's 500000000000000000 wei top-up/, "empty reserve: recorded, retried later");
   assert.equal(s.orders[b].topUp, "refused");
   reserve.available = 10n ** 18n; // the reserve is funded again
   s = await pass(ctx, s);
@@ -371,6 +418,30 @@ test("reserve: a refunded failed order is topped up once; a refusal never; an em
   assert.equal(s.orders[a].topUp, "topped-up");
   assert.ok(s.orders[a].toppedUpTx);
 });
+
+for (const [events, price] of [[5, 15n * 10n ** 17n], [10, 2n * 10n ** 18n]]) {
+  test(`reserve V9.1: a refunded ${events}-event order needs exactly half its tier price, retries after funding and pays once`, async () => {
+    const RES = "0x4000000000000000000000000000000000000004";
+    const a = id(0x81 + events), ra = id(0x41 + events);
+    const half = price / 2n;
+    const orders = { [a]: order({ status: STATUS.Failed, requestId: ra, failStatus: 2, events, price, escrow: half }) };
+    const logs = [escrowLog("OrderPaid", { orderId: a, payer: CUSTOMER, requestId: ra, clientOrderId: id(1), events, bodyHash: id(9), deliverBy: 1_800_003_600 }, 5)];
+    const { pc } = chain({ head: 20n, logs, orders, completed: { [ra]: { status: 2, resultHash: id(0), uri: "", delivered: true } } });
+    const reserve = { available: half - 1n, why: {} };
+    const { w, writes } = keeperOn(pc, orders, reserve);
+    const ctx = { ...ctxOf(pc, tmp(), fetcher({}).f), keeper: w, reserve: RES };
+    let s = await pass(ctx, { cursor: "0", seen: {}, orders: {} });
+    assert.equal(s.orders[a].status, "Refunded");
+    assert.match(s.orders[a].lastError, new RegExp(`reserve holds ${half - 1n} wei, below this order's ${half} wei top-up`));
+    assert.equal(writes.filter((x) => x[1] === "topUp").length, 0, "no top-up while the reserve cannot cover the tier");
+    reserve.available = half; // funded to exactly this order's top-up
+    s = await pass(ctx, s);
+    s = await pass(ctx, s);
+    assert.deepEqual(writes.filter((x) => x[1] === "topUp"), [[RES, "topUp", a]], "exactly one payout");
+    assert.equal(reserve.available, 0n, `paid exactly ${half} wei`);
+    assert.equal(s.orders[a].topUp, "topped-up");
+  });
+}
 
 test("health: 503 when stale, and the counts a monitor alerts on", async () => {
   const now = Date.parse("2026-11-28T12:00:00Z");

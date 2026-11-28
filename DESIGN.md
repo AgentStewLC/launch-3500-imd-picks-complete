@@ -50,7 +50,7 @@ Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the compone
   - the account control. On a wrong network it becomes the switch: under 640px its visible label is just "Ethereum" (`.acct-short`), with the full "Switch to Ethereum" / "Passer sur Ethereum" as its accessible name; from 640px the full label shows (`.acct-long`). Checkout and Swap always show the full label.
   - Under 360px the header gap drops from 12px to 8px, so the logo, FR/EN and the switch fit inside the 16px side padding at 320 (measured right edge 304px).
 - **Section nav** (`.mnav`): under 1280px, a horizontally scrolling row of all seven pages that fades at the right edge. `aria-current` marks the page.
-- **Hero** (`.hero`): a photo under a navy scrim. It holds the h1 "Beyond the Odds.", the mint secondary slogan, one plain line and **Select events**. From 1100px a second column, **Next up** (`.hero-side`), lists the next three events still open for research with time and bookmaker no-vig split, each linking to Sports.
+- **Hero** (`.hero`): a photo under a navy scrim. It holds the h1 "Beyond the Odds.", the mint secondary slogan, one plain line and **Select events**. From 1100px a second column, **Next up** (`.hero-side`), lists the next three events still open for research with time and bookmaker no-vig split, each linking to Sports. When the schedule load failed and nothing is eligible, Next up shows the `.load-fail` block ("Could not load upcoming events." + **Retry schedules**) instead of the empty-slate line, which appears only after a successful load.
 - **Event card** (`.game`): a container with three parts.
   1. `.game-hit` button (`aria-pressed`): league, local time, two competitor rows (logo or initial, name, a star when favourited, record, no-vig %), and a footer with the line and Add / Added / Closed.
   2. **Compare** (`.game-more`, `aria-expanded`): a 44px outline button.
@@ -164,3 +164,10 @@ The interface is unchanged in this round: no token, colour, type size, family, c
 - **Late-report state** (web/src/escrow.tsx:46): `.note.err` alert with a "Get 0.5 IMD back" button. The status badge uses the
   existing refund style (`s3`).
 - No new tokens, sizes or breakpoints. Responsive behaviour is unchanged; the countdown wraps as one unit.
+
+## V9.1 revision notes (from the final source)
+
+- **Event labels** (`web/src/engine/labels.ts`): participant names keep their original Unicode spelling and are never truncated. Selection, checkout and Next up rows wrap (`.hs-name` and slip rows set no `text-overflow`).
+- **Dialogs** (`useDialog`, `web/src/wallet.tsx:143`): Tab and Shift+Tab wrap through links, buttons, inputs, selects, textareas, `[tabindex]` and native `summary` elements, so the checkout's **Payment terms, refunds and coverage** disclosure (`web/src/tiers.tsx:44`) can be reached and opened from the keyboard.
+- **Report view, delivery time pending** (`web/src/pages.tsx`): while the block time loads, a `.fine` status line says timing is checked once confirmed. If the read fails, a `.note.err` with a ghost **Retry** appears. The report body and every download button stay rendered.
+- **Late-refund line**: the report timeline states the order's own escrowed half (0.5, 0.75 or 1 IMD) and switches from "is refundable" to "was refunded" for a refunded order.

@@ -146,6 +146,7 @@ export function EscrowCheckout({ onClose }: { onClose: () => void }) {
               : <button className="btn primary block" disabled={!canPay || !!busy} onClick={() => client && found && act("pay", async () => {
                 // V8.1: eligibility, schedule and odds are rechecked HERE, at the charge boundary, not from the last render.
                 const chk = await recheckForPayment(rawSlip);
+                if (chk.status === "unavailable") throw new Error(t("Could not confirm the schedule for {x}. Nothing was charged. Review your selection and try again.", { x: chk.unavailable.join(", ") || "ESPN" }));
                 if (chk.changed || !chk.eligible.length) { setRevised(chk.excluded.length + chk.moved.length); return; }
                 const deliverBy = deliverByFor(chk.eligible);
                 if (!deliverBy) throw new Error(t("This event is past its research deadline for a selection of this size."));

@@ -1,6 +1,6 @@
 # IMD PICKS · Beyond the Odds
 
-You select the games. The Swarm does the thinking. Pick 1 to 14 upcoming UFC, NHL, NFL, NBA, MLB, tennis and football events. For **1 IMD plus Ethereum gas**, the IMD Swarm forms its own probabilities and tests them against the bookmaker's. Every analysis and result stays public on Ethereum.
+You select the games. The Swarm does the thinking. Pick 1 to 14 upcoming UFC, NHL, NFL, NBA, MLB, tennis and football events. For **1 IMD (1–4 events), 1.5 IMD (5–9) or 2 IMD (10–14), plus Ethereum gas**, the IMD Swarm forms its own probabilities and tests them against the bookmaker's. Every analysis and result stays public on Ethereum.
 
 This is the existing IMD PICKS site, upgraded in place. Payment, wallet, swap, duplicate-payment, report retrieval and settlement logic from the earlier rounds is kept. Orders saved under `imd-picks:orders` still open, and on-chain bodies in both older formats still parse. The current domain, **imd-picks-you-select-the-ga-e617.imd.site**, is preserved: `canonical`, `og:url` and `og:image` point at it. The `imdpicksai.imd.site` alias is not configured, because hosting and naming are done by the IMD publisher after this job, not from this repository.
 
@@ -19,13 +19,55 @@ Payment engine (optional, needs Foundry; nothing is deployed):
 
 ```bash
 cd contracts && ./test.sh                                                # unit, fuzz, invariant tests; refreshes abi/
-cd contracts && FORK_URL=https://ethereum-rpc.publicnode.com ./test.sh   # plus the local mainnet-fork tests
+cd contracts && FORK_URL=https://ethereum-rpc.publicnode.com FORK_BLOCK=26516781 ./test.sh   # plus the mainnet-fork tests (pinned block)
 cd contracts && ./deploy.sh dry                                          # deployment simulation on a fork (no key, no broadcast)
-cd web && node --test server/indexer.test.mjs                            # indexer, keeper and archive tests
+cd web && node --test tests/*.test.mjs server/indexer.test.mjs           # engine, pricing, knowledge, revision, indexer/keeper tests
 cd web && node scripts/gen-abi.mjs && npx tsc --noEmit -p server         # TS ABI and indexer typecheck
 ```
 
 `dist/` is the committed static export. Vite uses `base: "./"`, so every asset URL is relative. Fonts and photos are bundled locally, and the export works at an IPFS gateway subpath or an ENS name. Nothing was published from here.
+
+## V9.1 revision (2026-11-28, this round): reviewer findings
+
+The previous V9 round changed the source but did not rebuild `dist/`, so the committed export (and the live site) still served the V8 frontend: flat 1 IMD for every count and Next Up stacked below the hero. This round rebuilt `dist/` from the V9 source and fixed the reviewed defects. Paid research stays paused (`PAID_RESEARCH_OPEN` is false) and nothing was deployed or sent on chain.
+
+| Finding | Fix | Evidence |
+| --- | --- | --- |
+| Share/search descriptions quoted a flat 1 IMD | `web/index.html` description, `og:description` and a new `twitter:description` say "1 IMD for 1–4 events, 1.5 IMD for 5–9, or 2 IMD for 10–14, plus Ethereum gas" and that paid research is paused | `dist/index.html` |
+| Export was V8 | `npm run build` regenerated `dist/` (assets `index-Bn0HmdN4.js`, `index-CDJavY--.css`) | browser check below: 1/4/5/9/10/14 events preview at 1/1/1.5/1.5/2/2 IMD; at 1440 the hero copy is at x=56 (640px wide) and Next Up at x=984 (352px) |
+| Late report always said "0.5 IMD is refundable" | the report timeline uses the archived order's price (`escrowRefundOf` in `web/src/engine/pricing.ts`: 0.5 / 0.75 / 1 IMD, legacy 0.5) and says "was refunded" for a refunded order | `tests/revision.test.mjs` |
+| Checkout stripped non-Latin names | `cleanLabel` (`web/src/engine/labels.ts`) keeps Unicode in full; only control characters, line separators and the job format's `|` are replaced | browser check: checkout shows "Félix Auger-Aliassime vs Даниил Медведев"; the job-body line still parses |
+| Final eligibility check accepted removed events and failed refreshes | `recheckAgainstFeed` (`web/src/engine/deadline.ts`) needs a schedule loaded after Pay was pressed in which every selected league answered. A league that did not answer returns "unavailable" (nothing charged, retry). An event missing after a successful load is excluded as removed. Start times and odds come only from the fresh feed, and the tier is recomputed | `tests/revision.test.mjs` (the reviewer's NHL id 7 cases) |
+| Focus trap skipped the terms disclosure | `summary` added to the dialog's focusable list (`web/src/wallet.tsx`) | browser check: Close → Tab → terms → Tab → Close, Shift+Tab wraps back; Enter opens the terms |
+| Artifact gate accepted a partial bundle | the keeper reads the Intake `Requested` body, checks keccak256 against the order's committed `bodyHash` and takes the purchased ESPN ids from it. `validateBundle(..., { requireComplete })` then requires exactly one report per purchased event, and missing, duplicate or unrelated events are errors. If the body is unreadable or its hash does not match, the keeper waits and decides nothing | `server/indexer.test.mjs` "V9.1 gate" tests |
+| Model promotion compared different samples | `evaluateModels` (`web/server/knowledge/track.ts`) scores the candidate, the bookmaker and the prior promoted model on the same frozen, chronological paired rows (same event, market and outcome, priced, and predicted by the prior). It records the paired n and withholds promotion below 50 | `tests/knowledge.test.mjs` (the reviewer's 50/50 case: kept, n=50, Brier 0.49 vs 0.25) |
+| Schema-3 report crashed while block time was loading | timing is validated only against a finite on-chain time. Until then the report and downloads render, with a status line, and a failed read shows Retry | `npx tsc --noEmit`. Not rendered in a browser this round (no live report to load) |
+| Refund keeper test (advisory) | the assertion matches the current tier message. New 5- and 10-event cases assert the exact half-price top-up, a retry after funding and a single payout | `server/indexer.test.mjs` |
+| Fork gas test approved 1 IMD (advisory) | approves `esc.priceFor(14)` = 2 IMD | `docs/validation/contracts-fork-results-v9.1.txt`: 9/9 on mainnet block 26,516,781, gas approve 2 IMD 55,657, pay (14 events) 607,893, verifyDelivery 81,676, settle 200,678, refund 127,385 |
+| Next Up said "no events" during an outage (advisory) | Next Up shows "Could not load upcoming events." with **Retry schedules** when the load failed. The empty-slate text appears only after a successful check | probe screenshot at 1440 (ESPN unreachable in the probe) |
+
+### Commands run in this round, and results
+
+- `cd web && npm ci && npm run build`: typecheck clean, Vite build OK (one >500 kB chunk warning, as before).
+- `npx tsc --noEmit -p server/tsconfig.json`: clean.
+- `node scripts/i18n-check.mjs`: PASS, 643 strings in 9 non-English languages. The new strings are in `web/src/i18n-ui/v13.ts` and were translated by the worker, not by native speakers.
+- `node --test tests/*.test.mjs server/indexer.test.mjs`: **50 passed, 0 failed** (`docs/validation/web-tests-v9.1.txt`).
+- `bash contracts/test.sh` (solc 0.8.28): **87 passed, 0 failed**. With `FORK_URL` (a read-only mainnet archive RPC) and `FORK_BLOCK=26516781`, the fork suite passed **9/9** (`docs/validation/contracts-fork-results-v9.1.txt`).
+- Browser interaction check: Playwright drove headless Chromium over the committed `dist/`, with ESPN schedules mocked and every other host refused (`docs/validation/web-interaction-v9.1.json`). It covered tier prices at 1/4/5/9/10/14, the Unicode names in checkout, keyboard focus in the paused checkout, and the desktop Next Up position. No page errors.
+- Design probe `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste`: **16/16 checks pass** (`docs/validation/taste-results-v9.1.txt`). The 390 screenshot shows the h1, slogan, one plain line and **Select events** on the first screen.
+
+### Better Interface review of the changed parts
+
+- Accessibility: the checkout dialog's Tab order now includes the native `<summary>` (`web/src/wallet.tsx:143`), confirmed in Chromium. The Next Up outage message is `role="alert"`, and the report's delivery-time line is `role="status"`.
+- Writing: the outage text says what happened ("Could not load upcoming events.") and offers one action. The refund line states the amount and whether it is refundable or already refunded.
+- Layout and typography: names are no longer cut at 120 characters. Rows already wrap (no `text-overflow` on names), and the probe found no overflow at 320, 390 or 1440.
+- Colors and UI: no new tokens. Existing `.load-fail`, `.note.err`, `.fine` and `.btn.ghost.small` are reused.
+- Limitations: the ReportView pending/failed block-time states were checked by typecheck only, not in a browser. The new translations are not native-reviewed.
+
+### Still open (needs the requester or IMD)
+
+- Renaming the domain to `imdpicksai.imd.site` and checking that the live asset hashes match this export happen in the IMD publisher after this job. This repository can only commit `dist/`.
+- Contract deployment, opening payments and the end-to-end paid delivery need the requester's authorization. This round sent no transactions.
 
 ## V8 (2026-11-28, this round): payment security, dynamic deadlines, knowledge engine
 

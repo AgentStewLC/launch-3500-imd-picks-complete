@@ -177,12 +177,15 @@ contract ImdPicksEscrowForkTest is Base {
         if (!on) return;
         vm.startPrank(CUSTOMER);
         uint256 g = gasleft();
-        IMD.approve(address(esc), 1e18);
-        emit log_named_uint("gas approve 1 IMD", g - gasleft());
+        // V9.1: approve exactly the 14-event tier price (2 IMD), as the checkout does.
+        uint256 price14 = esc.priceFor(14);
+        assertEq(price14, 2e18, "tier 3 price");
+        IMD.approve(address(esc), price14);
+        emit log_named_uint("gas approve 2 IMD", g - gasleft());
         bytes memory body = new bytes(7_100); // the 14-event brief is about 7.1 KB
         for (uint256 i; i < body.length; i++) body[i] = "a";
         g = gasleft();
-        (bytes32 orderId, bytes32 requestId) = esc.pay("fork-gas", 14, uint40(block.timestamp + 1 hours), 2e18, body);
+        (bytes32 orderId, bytes32 requestId) = esc.pay("fork-gas", 14, uint40(block.timestamp + 1 hours), price14, body);
         emit log_named_uint("gas pay (14 events, 7.1 KB body; excl. calldata)", g - gasleft());
         vm.stopPrank();
         bytes32 h = keccak256("r");

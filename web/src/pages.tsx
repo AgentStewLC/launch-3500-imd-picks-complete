@@ -18,7 +18,7 @@ import { EscrowAttemptStatus, EscrowLedger, EscrowOrders, useEscrowOrders } from
 import { netPaid } from "./engine/sdk";
 import * as sdk from "./engine/sdk";
 import { validateBundle } from "./engine/report";
-import { imd as imdText } from "./engine/pricing";
+import { escrowRefundOf, imd as imdText } from "./engine/pricing";
 import { TierTable } from "./tiers";
 /** V8.1: the escrow order behind a public report (by request id), so its on-chain deadline and Late outcome are shown. */
 function useEscrowOrderOf(requestId: string) {
@@ -166,11 +166,16 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
   if (!a.data) return <p className="note err">{t("Request {x} is not in block {b}.", { x: short(requestId), b: block.toString() })}</p>;
   const x = a.data;
   const events = eventsOf(x.body);
-  const late = !!escrowOrder.data && (escrowOrder.data.status === "Late" || !/^0x0{64}$/.test(escrowOrder.data.lateResultHash));
-  const steps = [
+  const eo = escrowOrder.data;
+  const late = !!eo && (eo.status === "Late" || !/^0x0{64}$/.test(eo.lateResultHash));
+  // V9.1: the late refund is the archived order's escrowed half (0.5 / 0.75 / 1 IMD by tier); a legacy flat-price order
+  // (no stored price) escrowed 0.5 IMD. A refunded order says it WAS refunded, matching the order ledger.
+  const lateRefund = imdText(escrowRefundOf(eo?.price ?? 0n));
+  const lateLabel = eo?.status === "Refunded" ? "Report delivered after the deadline: marked late, not a pre-event prediction. {r} IMD was refunded." : "Report delivered after the deadline: marked late, not a pre-event prediction. {r} IMD is refundable.";
+  const steps: { label: string; vars?: Record<string, string>; done: boolean; at?: number; tx?: Hash }[] = [
     { label: "Paid on Ethereum", done: true, at: paidAt.data, tx: x.tx },
     { label: "Swarm researching", done: !!x.outcome, at: undefined, tx: undefined },
-    { label: x.outcome && x.outcome.status !== 0 ? STATUS[x.outcome.status] : late ? "Report delivered after the deadline: marked late, not a pre-event prediction. 0.5 IMD is refundable." : "Report delivered", done: !!x.outcome, at: doneAt.data ?? undefined, tx: x.outcome?.tx },
+    { label: x.outcome && x.outcome.status !== 0 ? STATUS[x.outcome.status] : late ? lateLabel : "Report delivered", vars: late && !(x.outcome && x.outcome.status !== 0) ? { r: lateRefund } : undefined, done: !!x.outcome, at: doneAt.data ?? undefined, tx: x.outcome?.tx },
     ...(rep.data?.manifest ? [
       { label: "Delivery manifest verified", done: rep.data.hashOk === true, at: undefined, tx: undefined },
       { label: "Report files verified", done: !rep.data.missing?.length, at: undefined, tx: undefined },
@@ -182,7 +187,7 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
       <div className="rc-head"><h1 id="rs-h" className="page-h">{t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })}</h1>
         <button className="btn ghost small" onClick={share}>{t(copied ? "Link copied" : "Copy share link")}</button></div>
       <ol className="stages progress">{steps.map((s) => (
-        <li key={s.label} className={`stage${s.done ? " done" : ""}`}><span className="pip" aria-hidden="true" /><span>{t(s.label)}{s.done ? "" : ` (${t("waiting")})`}{s.at ? ` · ${stampFmt(s.at)}` : ""}{s.tx && <> · <Tx h={s.tx} label="tx" /></>}</span></li>
+        <li key={s.label} className={`stage${s.done ? " done" : ""}`}><span className="pip" aria-hidden="true" /><span>{t(s.label, s.vars)}{s.done ? "" : ` (${t("waiting")})`}{s.at ? ` · ${stampFmt(s.at)}` : ""}{s.tx && <> · <Tx h={s.tx} label="tx" /></>}</span></li>
       ))}</ol>
       {!x.outcome && <Waiting paidAt={paidAt.data} />}
       {x.outcome && x.outcome.status !== 0 && (ESCROW && x.payer.toLowerCase() === ESCROW.toLowerCase() ? (
@@ -199,7 +204,7 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
       {!!rep.data?.missing?.length && <div className="note err" role="alert">
         <p>{t("The delivery manifest verified, but these report files are not downloaded yet: {x}. Files that verified are shown below.", { x: rep.data.missing.join(", ") })}</p>
         <button className="btn ghost small" onClick={retryFiles} disabled={retrying}>{t(retrying ? "Downloading the Swarm report…" : "Retry the download (no new payment)")}</button></div>}
-      {rep.data && <ReportView f={rep.data} events={events} title={t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })} requestId={requestId} onchain={x.outcome} reportLang={reportLangOf(x.body)} deliveredAtMs={typeof doneAt.data === "number" ? doneAt.data : undefined} />}
+      {rep.data && <ReportView f={rep.data} events={events} title={t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })} requestId={requestId} onchain={x.outcome} reportLang={reportLangOf(x.body)} deliveredAtMs={typeof doneAt.data === "number" ? doneAt.data : undefined} timeErr={!!doneAt.err} retryTime={doneAt.retry} />}
       <FollowUp events={events} />
       <details className="card"><summary>{t("Events sent to the Swarm")}</summary>
         <ul className="slip-list">{events.map((e) => <li key={e.label + e.start} className="slip-game"><span><span className="league">{e.league}</span><span className="block">{e.label}</span><span className="fine">{timeFmt(e.start)}</span></span></li>)}</ul>
@@ -289,7 +294,7 @@ const verifyNote = (f: Fetched) => {
 
 /** The language a paid brief asked the report in ("Report language: Japanese (ja)"); English for every earlier brief. */
 export const reportLangOf = (body: string) => /Report language: [^(\n]+\(([a-zA-Z-]+)\)/.exec(body)?.[1] ?? "en";
-export function ReportView({ f, events, title, requestId, onchain, reportLang = "en", deliveredAtMs }: { f: Fetched; events: ReturnType<typeof eventsOf>; title: string; requestId: string; onchain?: { resultHash: string; uri: string }; reportLang?: string; deliveredAtMs?: number }) {
+export function ReportView({ f, events, title, requestId, onchain, reportLang = "en", deliveredAtMs, timeErr, retryTime }: { f: Fetched; events: ReturnType<typeof eventsOf>; title: string; requestId: string; onchain?: { resultHash: string; uri: string }; reportLang?: string; deliveredAtMs?: number; timeErr?: boolean; retryTime?: () => void }) {
   const t = useT();
   const lang = useLang();
   // The report prose is shown as delivered. When it is not in the reader's language, say so and mark its language.
@@ -307,7 +312,14 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   const errs = v2.validation.filter((x) => x.level === "error"), warns = v2.validation.filter((x) => x.level === "warning");
   const sm = v2.summary;
   // V8.1: v3 bundles are validated against the confirmed (on-chain) delivery time when it is known.
-  const v3 = useMemo(() => (f.json?.v3 ? validateBundle(f.json.v3, deliveredAtMs ?? Date.parse(f.json.v3.reports[0]?.deliveredAt ?? "") ?? Date.now()) : { errors: [], reports: [] }), [f, deliveredAtMs]);
+  // V9.1: timing is validated only against a finite confirmed (on-chain) delivery time. While the block time is loading
+  // (or its read failed) the report, recovery and downloads stay rendered and the v3 reports are shown unvalidated.
+  const confirmedMs = typeof deliveredAtMs === "number" && Number.isFinite(deliveredAtMs) ? deliveredAtMs : undefined;
+  const v3 = useMemo((): { errors: string[]; reports: unknown[]; pending?: boolean } => {
+    if (!f.json?.v3) return { errors: [], reports: [] };
+    if (confirmedMs === undefined) return { errors: [], reports: f.json.v3.reports ?? [], pending: true };
+    try { return validateBundle(f.json.v3, confirmedMs); } catch (e) { return { errors: [String((e as Error).message ?? e)], reports: f.json.v3.reports ?? [] }; }
+  }, [f, confirmedMs]);
   // V8.1 localized report view: built from the verified structured predictions in the reader's language. Names,
   // prices, probabilities, source links and source times are copied unchanged; only labels, dates and verdicts localize.
   const localRows = games.map((g, i) => ({ label: g.label ?? "", start: g.start ? timeFmt(g.start) : "—", winner: (g as { likelyWinner?: string }).likelyWinner ?? "—",
@@ -328,11 +340,14 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
         <div className="row-actions wrap-row">
           {f.text && (f.hashOk === true || f.textOk) && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.md`, f.text!, "text/markdown")}>{t("Download report")}</button>}
           {f.json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.json`, JSON.stringify(f.json, null, 2), "application/json")}>{t("Download predictions (JSON)")}</button>}
-          {f.json?.v3 ? <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.v3.json`, JSON.stringify({ ...f.json!.v3, reports: v3.reports, validation: v3.errors }, null, 2), "application/json")}>{t("Download structured report (schema 3)")}</button>
+          {f.json?.v3 ? <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.v3.json`, JSON.stringify({ ...f.json!.v3, reports: v3.reports, validation: v3.pending ? "pending: delivery time on Ethereum not read yet" : v3.errors }, null, 2), "application/json")}>{t("Download structured report (schema 3)")}</button>
             : f.json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.v2.json`, JSON.stringify(v2, null, 2), "application/json")}>{t("Download structured report (schema 2)")}</button>}
           {foreign && games.length > 0 && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.${lang}.md`, localMd, "text/markdown")}>{t("Download localized summary")}</button>}
           {f.jsonOk && games.length > 0 && <button className="btn ghost small" onClick={() => shareCard(title, cardRows, requestId)}>{t("Download share card")}</button>}
         </div>
+        {v3.pending && (timeErr
+          ? <p className="note err" role="alert">{t("Could not read the delivery time from Ethereum, so pre-event timing is not checked yet.")} {retryTime && <button className="btn ghost small" onClick={retryTime}>{t("Retry")}</button>}</p>
+          : <p className="fine" role="status">{t("Reading the delivery time from Ethereum. Pre-event timing is checked once it is confirmed.")}</p>)}
         {f.json?.followUp && <div className="note"><p className="strong">{t("Answer to the follow-up question")}</p><p>{f.json.followUp}</p></div>}
         {(sm.highestProbability || sm.bestValue) && <dl className="facts">
           {sm.highestProbability && <div><dt>{t("Highest-probability call")}</dt><dd>{sm.highestProbability.label} · <span className="strong">{sm.highestProbability.selection}</span> · <span className="num">{pct(sm.highestProbability.probability)}</span></dd></div>}

@@ -110,3 +110,44 @@ test("verified on-time reports become immutable predictions, settle from ingeste
   assert.equal(row.n, 1); assert.equal(row.baseline_n, 1); assert.ok(Math.abs(row.brier - 0.16) < 1e-9); assert.equal(MIN_EVAL, 50);
   assert.equal(evaluateModels(db, start - 1).length, 0, "nothing settled before the cutoff: no leakage");
 });
+
+// V9.1: the reviewer's reproduction. Model, bookmaker and prior model are scored on the same paired rows only.
+test("promotion compares candidate, bookmaker and prior model on the same paired holdout", () => {
+  const db = openDb(":memory:");
+  const T0 = NOW - 400 * 3600_000;
+  const put = (v, i, p, mp, res) => {
+    const pid = `${v}:${i}`;
+    db.prepare("INSERT INTO predictions (id, event_id, market, outcome, probability, model_version, report_hash, recorded_at, event_start, market_p) VALUES (?, ?, 'ml', 'home', ?, ?, '0x01', ?, ?, ?)")
+      .run(pid, `nba:espn:${1000 + i}`, p, v, T0 + i * 60_000, T0 + i * 60_000 + 3600_000, mp);
+    db.prepare("INSERT INTO settlements (prediction_id, result, result_source, known_at) VALUES (?, ?, 'espn-site test', ?)").run(pid, res, T0 + i * 60_000 + 4 * 3600_000);
+  };
+  for (let i = 0; i < 50; i++) put("cand", i, 0.70, 0.50, "loss");     // priced: the model loses to the book
+  for (let i = 50; i < 100; i++) put("cand", i, 0.99, null, "win");     // unpriced: must not count for either side
+  let ev = evaluateModels(db, NOW);
+  assert.deepEqual(ev, [{ version: "cand", n: 50, decision: "kept" }], "withheld: paired Brier 0.49 vs book 0.25");
+  let row = db.prepare("SELECT * FROM model_evaluations WHERE version = 'cand' ORDER BY id DESC").get();
+  assert.equal(row.n, 50); assert.equal(row.baseline_n, 50);
+  assert.ok(Math.abs(row.brier - 0.49) < 1e-9, String(row.brier)); assert.ok(Math.abs(row.baseline_brier - 0.25) < 1e-9);
+  assert.equal(db.prepare("SELECT promoted FROM model_versions WHERE version = 'cand'").get().promoted, 0);
+
+  // A model that beats the book on 50 paired rows is promoted; a later one is compared with it on the SAME rows.
+  const db2 = openDb(":memory:");
+  const put2 = (v, i, p, mp, res, at = T0 + i * 60_000) => {
+    const pid = `${v}:${i}`;
+    db2.prepare("INSERT INTO predictions (id, event_id, market, outcome, probability, model_version, report_hash, recorded_at, event_start, market_p) VALUES (?, ?, 'ml', 'home', ?, ?, '0x01', ?, ?, ?)")
+      .run(pid, `nba:espn:${2000 + i}`, p, v, at, at + 3600_000, mp);
+    db2.prepare("INSERT INTO settlements (prediction_id, result, result_source, known_at) VALUES (?, ?, 'espn-site test', ?)").run(pid, res, at + 4 * 3600_000);
+  };
+  for (let i = 0; i < 60; i++) put2("m1", i, 0.8, 0.6, "win");
+  assert.deepEqual(evaluateModels(db2, NOW), [{ version: "m1", n: 60, decision: "promoted" }]);
+  for (let i = 0; i < 60; i++) put2("m2", i, 0.7, 0.6, "win", T0 + i * 60_000 + 1000); // beats the book, loses to m1
+  for (let i = 60; i < 120; i++) put2("m2", i, 0.99, 0.6, "win");                    // m1 never predicted these
+  ev = evaluateModels(db2, NOW).find((x) => x.version === "m2");
+  assert.deepEqual(ev, { version: "m2", n: 60, decision: "kept" }, "only the 60 rows both models predicted count, and m1 is better there");
+  row = db2.prepare("SELECT * FROM model_evaluations WHERE version = 'm2' ORDER BY id DESC").get();
+  assert.equal(row.prior_version, "m1"); assert.ok(Math.abs(row.prior_brier - 0.04) < 1e-9); assert.ok(Math.abs(row.brier - 0.09) < 1e-9);
+  // Below MIN_EVAL paired rows nothing is promoted, however good the unpaired record looks.
+  const db3 = openDb(":memory:");
+  for (let i = 0; i < 49; i++) { const pid = `x:${i}`; db3.prepare("INSERT INTO predictions (id, event_id, market, outcome, probability, model_version, report_hash, recorded_at, event_start, market_p) VALUES (?, ?, 'ml', 'home', 0.9, 'x', '0x01', ?, ?, 0.5)").run(pid, `e${i}`, T0, T0 + 1); db3.prepare("INSERT INTO settlements VALUES (?, 'win', 's', ?)").run(pid, T0 + 2); }
+  assert.deepEqual(evaluateModels(db3, NOW), [{ version: "x", n: 49, decision: "insufficient-sample" }]);
+});

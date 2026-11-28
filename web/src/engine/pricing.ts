@@ -65,3 +65,8 @@ export function nextTierIn(events: number): { more: number; price: bigint } | nu
   const next = PRICE_TIERS[t.tier];
   return next ? { more: next.min - events, price: next.price } : null;
 }
+
+/** A flat-price (pre-V9) order escrowed 0.5 IMD; its stored price is 0. */
+export const LEGACY_ESCROW = UNIT / 2n;
+/** V9.1: what a late, failed or unverifiable order refunds from the escrow: half its tier price (0.5 / 0.75 / 1 IMD). */
+export const escrowRefundOf = (price: bigint) => (price > 0n ? splitOf(price).escrow : LEGACY_ESCROW);

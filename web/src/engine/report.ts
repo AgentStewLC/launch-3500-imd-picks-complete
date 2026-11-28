@@ -125,10 +125,43 @@ export function parseBundle(v: unknown): Bundle | null {
   if (x.event && Array.isArray(x.markets)) return { schema: REPORT_SCHEMA, reports: [x as Report] };
   return null;
 }
-export function validateBundle(b: Bundle, confirmedAtMs: number, opts: { deliverByMs?: number; maxEvents?: number } = {}): { errors: string[]; reports: Report[] } {
+/**
+ * V9.1: the ESPN ids of the events a job body purchased, in body order ("1. [NHL] A at B | starts … | espn hockey/nhl 7").
+ * The same line format jobBody() writes and eventsOf() reads.
+ */
+export function purchasedEventIds(body: string): string[] {
+  return [...body.matchAll(/(?:^|\n)\d+\. \[[^\]\n]+\] [^\n]+? \| starts \S+ \| espn (\S+) (\S+)/g)].map((m) => m[2]);
+}
+/** The ESPN id inside a report event id "<sport>:espn:<espn id>"; undefined for any other shape. */
+export const espnIdOf = (eventId: unknown) => (typeof eventId === "string" ? /^[a-z0-9.-]+:espn:([^:\s]+)$/i.exec(eventId)?.[1] : undefined);
+/**
+ * V9.1 completeness: exactly one report per purchased event. `purchased` are the ESPN ids from the Intake request whose
+ * body hash the escrow committed. Missing, duplicate and unrelated events are each an error, so a partial delivery
+ * can never be attested or settled as the complete paid delivery.
+ */
+export function completenessErrors(reports: { event?: { id?: unknown } }[], purchased: string[] | undefined, events: number | undefined): string[] {
+  const errors: string[] = [];
+  if (!purchased) return ["the purchased event list (the Intake request body committed by the escrow) is not available"];
+  const want = [...new Set(purchased)];
+  if (want.length !== purchased.length) errors.push("the purchased request lists an event twice");
+  if (events !== undefined && want.length !== events) errors.push(`the purchased request lists ${want.length} events but the order is for ${events}`);
+  const seen = new Map<string, number>();
+  for (const r of reports) {
+    const id = espnIdOf(r?.event?.id);
+    if (!id) { errors.push(`${String(r?.event?.id ?? "?")}: event id is not "<sport>:espn:<espn id>"`); continue; }
+    seen.set(id, (seen.get(id) ?? 0) + 1);
+    if (!want.includes(id)) errors.push(`${String(r.event!.id)}: not one of the purchased events`);
+  }
+  for (const [id, n] of seen) if (n > 1 && want.includes(id)) errors.push(`espn ${id}: ${n} reports for one purchased event`);
+  const missing = want.filter((id) => !seen.has(id));
+  if (missing.length) errors.push(`${missing.length} purchased event${missing.length > 1 ? "s have" : " has"} no report: espn ${missing.join(", ")}`);
+  return errors;
+}
+export function validateBundle(b: Bundle, confirmedAtMs: number, opts: { deliverByMs?: number; maxEvents?: number; purchased?: string[]; requireComplete?: boolean } = {}): { errors: string[]; reports: Report[] } {
   const errors: string[] = [];
   if (!b.reports.length) errors.push("the bundle has no reports");
   if (opts.maxEvents && b.reports.length > opts.maxEvents) errors.push(`the bundle has ${b.reports.length} reports for ${opts.maxEvents} events`);
+  if (opts.requireComplete) errors.push(...completenessErrors(b.reports, opts.purchased, opts.maxEvents));
   const reports = b.reports.map((r) => {
     const late = confirmedAtMs >= Date.parse(r?.event?.start ?? "") || (opts.deliverByMs !== undefined && confirmedAtMs > opts.deliverByMs);
     const fixed = { ...r, deliveredAt: new Date(confirmedAtMs).toISOString() } as Report;

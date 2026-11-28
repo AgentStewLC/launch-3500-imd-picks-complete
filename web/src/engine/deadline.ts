@@ -82,7 +82,7 @@ const round1 = (x: number) => Math.round(x * 10) / 10;
 export const closesAtMs = (startIso: string, n: number, stats?: LatencyStats | null, now = Date.now()) =>
   new Date(startIso).getTime() - leadFor(n, stats, now).leadMin * 60_000;
 
-export type Eligibility<T> = { eligible: T[]; excluded: { event: T; reason: "deadline-passed" | "started" }[]; lead: Lead };
+export type Eligibility<T> = { eligible: T[]; excluded: { event: T; reason: "deadline-passed" | "started" | "removed" }[]; lead: Lead };
 /**
  * Recheck immediately before charging: drops every event whose research window has closed for the order's size.
  * Removing events can only shorten the lead, so the loop converges; a dropped event never comes back in the same pass.
@@ -98,6 +98,34 @@ export function recheck<T extends { start: string }>(events: T[], stats?: Latenc
     keep = keep.filter((e) => !out.includes(e));
     if (!keep.length) return { eligible: [], excluded, lead };
   }
+}
+
+/**
+ * V9.1 pre-payment recheck against a freshly loaded schedule. Pure, so the decision is testable without a browser.
+ * `feed` must be a schedule loaded AFTER the customer pressed pay (null when that load failed outright). The order may
+ * proceed only when every selected league answered in that load and every selected event is still listed there as
+ * scheduled; a league that did not answer makes the whole check "unavailable" (review and retry, nothing is charged),
+ * and an event missing from a league that did answer is excluded as "removed" (cancelled, postponed or started).
+ * Start times and odds come from the fresh feed only, never from the browser's saved copy, and the deadline and tier
+ * are recomputed from what is left.
+ */
+export type PayFeed<T> = { events: T[]; failed: string[] };
+export type PayCheck<T> = Eligibility<T> & { status: "ok" | "unavailable"; unavailable: string[]; removed: T[]; moved: T[]; changed: boolean };
+export function recheckAgainstFeed<T extends { key: string; start: string; league: { name: string }; odds?: unknown }>(sel: T[], feed: PayFeed<T> | null, stats?: LatencyStats | null, now = Date.now()): PayCheck<T> {
+  const leagues = [...new Set(sel.map((g) => g.league.name))];
+  const unavailable = feed ? leagues.filter((l) => feed.failed.includes(l)) : leagues;
+  if (!feed || unavailable.length) return { status: "unavailable", unavailable, eligible: [], excluded: [], removed: [], moved: [], changed: true, lead: leadFor(Math.max(1, sel.length), stats, now) };
+  const removed: T[] = [], fresh: T[] = [], moved: T[] = [];
+  for (const g of sel) {
+    const cur = feed.events.find((x) => x.key === g.key);
+    if (!cur) { removed.push(g); continue; }
+    fresh.push(cur);
+    if (cur.start !== g.start || JSON.stringify(cur.odds ?? null) !== JSON.stringify(g.odds ?? null)) moved.push(cur);
+  }
+  const r = recheck(fresh, stats, now);
+  const excluded = [...removed.map((event) => ({ event, reason: "removed" as const })), ...r.excluded];
+  const changed = r.eligible.length !== sel.length || moved.length > 0;
+  return { ...r, excluded, status: "ok", unavailable: [], removed, moved, changed };
 }
 
 /** The escrow's per-order deadline: before the earliest start, inside the contract's bounds. Null when not payable. */

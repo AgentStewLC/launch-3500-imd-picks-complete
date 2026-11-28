@@ -44,7 +44,7 @@ const PHOTOS: Record<string, string> = { NBA: "nba", NHL: "nhl", NFL: "nfl", MLB
 
 function Home({ onCheckout }: { onCheckout: () => void }) {
   const t = useT();
-  const { data, retry } = useSchedule();
+  const { data, err: schedErr, retry } = useSchedule();
   const slip = useSlip();
   const picked = new Set(slip.map((g) => g.key));
   const [recent, setRecent] = useState<Analysis[] | null>(null);
@@ -71,8 +71,10 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
         {/* V9: Next Up sits beside the hero on desktop again (a later 320px rule had collapsed the hero to one column). */}
         <aside className="hero-side" aria-labelledby="nu-h">
           <div className="sec-head"><h2 id="nu-h" className="hs-h">{t("Next up")}</h2><a href="#/sports" className="fine">{t("Browse sports")}</a></div>
-          {!data && <ul className="hs-list" aria-hidden="true">{[0, 1, 2].map((i) => <li key={i} className="hs-row skeleton" />)}</ul>}
-          {data && next.length === 0 && <p className="fine">{t("No events open for research right now. Each event shows when its research closes.")}</p>}
+          {!data && !schedErr && <ul className="hs-list" aria-hidden="true">{[0, 1, 2].map((i) => <li key={i} className="hs-row skeleton" />)}</ul>}
+          {/* V9.1: an outage leaves the inventory unknown, so it is never shown as an empty slate. */}
+          {((data && next.length === 0 && data.failed.length > 0) || (!data && schedErr)) && <div className="load-fail" role="alert"><p className="err-text">{t("Could not load upcoming events.")}</p><button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button></div>}
+          {data && next.length === 0 && data.failed.length === 0 && <p className="fine">{t("No events open for research right now. Each event shows when its research closes.")}</p>}
           {next.length > 0 && <ul className="hs-list">{next.slice(0, 4).map((g) => {
               const nv = noVig(g.odds);
               return <li key={g.key}><a href="#/sports" className="hs-row"><span className="league">{g.league.name}</span><span className="hs-name">{g.label}</span>

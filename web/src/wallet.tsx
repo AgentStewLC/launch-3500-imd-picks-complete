@@ -139,7 +139,8 @@ const OPEN_IN = [
 ];
 const isPhone = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) && !(window as unknown as { ethereum?: unknown }).ethereum;
 
-const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+// V9.1: native <summary> controls (the expandable payment terms) are focusable and must be part of the wrap.
+const FOCUSABLE = 'a[href],summary,button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 /**
  * Modal behaviour for a sheet: focus moves into it, Tab and Shift+Tab wrap inside it, everything else on the
  * page is made inert while it is open, and focus returns to the trigger when it closes.

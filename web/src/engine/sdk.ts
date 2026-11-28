@@ -66,6 +66,7 @@ const intake = parseAbi([
   "function priceOf(bytes32 action, address asset) view returns (uint256)",
   "function requests(bytes32) view returns (address payer, address callbackTarget, bytes4 callbackSelector, bool completed)",
   "event Completed(bytes32 indexed requestId, uint8 status, bytes32 resultHash, string uri, bool delivered)",
+  "event Requested(bytes32 indexed requestId, address indexed payer, bytes32 indexed action, bytes body, address callbackTarget, bytes4 callbackSelector, address asset, uint256 amount)",
 ]);
 
 /** Reads the escrow's constants and refuses it unless every one matches EXPECTED. Returns the list of mismatches. */
@@ -224,6 +225,17 @@ export async function swarmProgress(pc: PublicClient, requestId: Hash, fromBlock
   const logs = await windowed(fromBlock, head, (f, t) => pc.getLogs({ address: EXPECTED.INTAKE, event: intake[2], args: { requestId }, fromBlock: f, toBlock: t }), { stopAtFirst: true });
   const l = logs[0];
   return { completed: true as const, status: l ? Number(l.args.status) : undefined, resultHash: l?.args.resultHash as Hash | undefined, uri: l?.args.uri, delivered: l?.args.delivered, block: l?.blockNumber };
+}
+
+/**
+ * V9.1: the job body the escrow submitted to the Intake for this request (the `Requested` log), as hex bytes, so the
+ * keeper can compare a delivery with the purchased events. The caller checks keccak256(body) against the order's
+ * committed bodyHash. Undefined when the log is not found yet (the caller retries; nothing is decided on it).
+ */
+export async function requestBody(pc: PublicClient, requestId: Hash, fromBlock: bigint): Promise<Hex | undefined> {
+  const head = await pc.getBlockNumber();
+  const logs = await windowed(fromBlock, head, (f, t) => pc.getLogs({ address: EXPECTED.INTAKE, event: intake[3], args: { requestId }, fromBlock: f, toBlock: t }), { stopAtFirst: true });
+  return (logs[0]?.args as { body?: Hex } | undefined)?.body;
 }
 
 /** What the customer sees. The internal allocation never appears in a phase. */
