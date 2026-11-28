@@ -6,7 +6,7 @@ import {Fixture} from "./utils/Fixture.sol";
 import {MockIMD, MockIntake} from "./utils/Mocks.sol";
 import {ImdPicksEscrow} from "../src/ImdPicksEscrow.sol";
 
-/// @notice Drives random customers, Intake outcomes, settles, refunds, retries and time jumps.
+/// @notice Drives random customers, Intake outcomes, settles, refunds, time jumps and attacks.
 contract Handler is Base {
     ImdPicksEscrow internal esc;
     MockIMD internal imd;
@@ -15,7 +15,6 @@ contract Handler is Base {
     address[3] internal users = [address(0xA11CE), address(0xB0B), address(0xC4A2)];
     bytes32[] public orders;
     uint256 public calls;
-    uint256 public reruns;
     uint256 public settled;
 
     constructor(ImdPicksEscrow e, address w) {
@@ -84,17 +83,6 @@ contract Handler is Base {
         calls++;
     }
 
-    function retry(uint256 i) external {
-        (bool ok, bytes32 id, ImdPicksEscrow.Order memory o) = _pick(i);
-        if (!ok || o.status != ImdPicksEscrow.Status.Failed || o.retried) return;
-        vm.startPrank(o.payer);
-        imd.approve(address(esc), 5e17);
-        esc.retry(id, bytes("{\"retry\":true}"));
-        vm.stopPrank();
-        reruns++;
-        calls++;
-    }
-
     function wait(uint256 s) external {
         vm.warp(block.timestamp + bound(s, 1, 4 days));
     }
@@ -108,12 +96,10 @@ contract Handler is Base {
         try esc.onResult(o.requestId, bytes32(uint256(1)), "x") {
             assertTrue(false, "non-Intake result accepted");
         } catch {}
-        if (who != o.payer) {
-            vm.prank(who);
-            try esc.retry(id, "x") {
-                assertTrue(false, "non-payer retry");
-            } catch {}
-        }
+        // No order can be charged a second time: there is no re-run entry point at all.
+        vm.prank(who);
+        (bool reran,) = address(esc).call(abi.encodeWithSignature("retry(bytes32,bytes)", id, bytes("x")));
+        assertTrue(!reran, "no retry()");
     }
 }
 
@@ -142,8 +128,7 @@ contract ImdPicksEscrowInvariantTest is Fixture {
             esc.totalSwarmFunded() + esc.totalBurned() + esc.totalWallet1() + esc.totalWallet2() + esc.totalRefunded() + esc.totalEscrowed(),
             "paid == swarm + burn + w1 + w2 + refunds + escrow"
         );
-        assertEq(esc.totalPaid(), h.count() * 1e18 + h.reruns() * 5e17, "1 IMD per order + 0.5 per customer-paid re-run");
-        assertEq(esc.totalRerunPaid(), h.reruns() * 5e17, "re-run total");
+        assertEq(esc.totalPaid(), h.count() * 1e18, "exactly 1 IMD per order, never more");
     }
 
     /// The developer split is exactly 50/50 and the burn is exactly the two rewards together.

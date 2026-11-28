@@ -214,11 +214,6 @@ export const escrowAbi = [
       "internalType": "enum ImdPicksEscrow.Status"
      },
      {
-      "name": "retried",
-      "type": "bool",
-      "internalType": "bool"
-     },
-     {
       "name": "submittedAt",
       "type": "uint40",
       "internalType": "uint40"
@@ -430,30 +425,6 @@ export const escrowAbi = [
  },
  {
   "type": "function",
-  "name": "retry",
-  "inputs": [
-   {
-    "name": "orderId",
-    "type": "bytes32",
-    "internalType": "bytes32"
-   },
-   {
-    "name": "body",
-    "type": "bytes",
-    "internalType": "bytes"
-   }
-  ],
-  "outputs": [
-   {
-    "name": "requestId",
-    "type": "bytes32",
-    "internalType": "bytes32"
-   }
-  ],
-  "stateMutability": "nonpayable"
- },
- {
-  "type": "function",
   "name": "settle",
   "inputs": [
    {
@@ -507,19 +478,6 @@ export const escrowAbi = [
  {
   "type": "function",
   "name": "totalRefunded",
-  "inputs": [],
-  "outputs": [
-   {
-    "name": "",
-    "type": "uint256",
-    "internalType": "uint256"
-   }
-  ],
-  "stateMutability": "view"
- },
- {
-  "type": "function",
-  "name": "totalRerunPaid",
   "inputs": [],
   "outputs": [
    {
@@ -726,37 +684,6 @@ export const escrowAbi = [
  },
  {
   "type": "event",
-  "name": "OrderRetried",
-  "inputs": [
-   {
-    "name": "orderId",
-    "type": "bytes32",
-    "indexed": true,
-    "internalType": "bytes32"
-   },
-   {
-    "name": "oldRequestId",
-    "type": "bytes32",
-    "indexed": true,
-    "internalType": "bytes32"
-   },
-   {
-    "name": "newRequestId",
-    "type": "bytes32",
-    "indexed": true,
-    "internalType": "bytes32"
-   },
-   {
-    "name": "bodyHash",
-    "type": "bytes32",
-    "indexed": false,
-    "internalType": "bytes32"
-   }
-  ],
-  "anonymous": false
- },
- {
-  "type": "event",
   "name": "OrderSettled",
   "inputs": [
    {
@@ -785,11 +712,6 @@ export const escrowAbi = [
    }
   ],
   "anonymous": false
- },
- {
-  "type": "error",
-  "name": "AlreadyRetried",
-  "inputs": []
  },
  {
   "type": "error",
@@ -832,11 +754,6 @@ export const escrowAbi = [
  {
   "type": "error",
   "name": "NotIntake",
-  "inputs": []
- },
- {
-  "type": "error",
-  "name": "NotPayer",
   "inputs": []
  },
  {

@@ -11,17 +11,19 @@ import {IERC20Min, IIntake} from "./Interfaces.sol";
 /// - The Intake reports a result (status 0): anyone may call `settle`, which sends 0.250 IMD to the
 ///   burn address and 0.125 IMD to each developer wallet, in one call.
 /// - The Intake reports a refusal or failure, or nothing at all within `RESULT_TIMEOUT`: the
-///   customer gets the 0.500 IMD back (`refund`, callable by anyone, always paid to the payer), or
-///   chooses `retry`, which buys one more Swarm job for the same order with 0.500 IMD the customer
-///   pays for that re-run. The escrowed 0.500 IMD is never spent on research.
+///   customer gets the 0.500 IMD back (`refund`, callable by anyone, always paid to the payer).
+///
+/// There is no paid re-run: an order is one Swarm job and one charge of exactly 1 IMD, never more.
+/// A customer who wants the research again after a refund opens a new order (a new 1 IMD analysis);
+/// the escrowed 0.500 IMD is never spent on research, and no order can pull a second payment.
 ///
 /// Nothing irreversible (burn, developer rewards) happens before the Swarm has delivered, and the
-/// escrowed 0.500 IMD can only become exactly 0.250 burn + 0.125 + 0.125 (on delivery, whether by
-/// the first run or the re-run) or a refund to the payer (after a failure or timeout).
+/// escrowed 0.500 IMD can only become exactly 0.250 burn + 0.125 + 0.125 (on delivery) or a refund
+/// to the payer (after a failure or timeout).
 ///
 /// There is no owner, no admin, no upgrade, no pause, no withdraw and no setter. Recipients,
 /// amounts, token, Intake and action are compile-time constants. The only external parties that
-/// can change an order's state are the payer (pay, retry, refund after failure or timeout) and the
+/// can change an order's state are the payer (pay) and the
 /// Intake (its two callbacks); `settle` and `refund` are permissionless but can only move escrowed
 /// IMD to the fixed recipients or back to the payer.
 contract ImdPicksEscrow {
@@ -54,7 +56,7 @@ contract ImdPicksEscrow {
         None, // 0: no such order
         Submitted, // 1: paid; Swarm job running; 0.5 IMD escrowed
         Delivered, // 2: Intake reported a result; escrow awaits settle()
-        Failed, // 3: Intake reported a refusal/failure; payer may refund or retry
+        Failed, // 3: Intake reported a refusal/failure; the escrow is refundable to the payer
         Settled, // 4: burn + both developer rewards paid (final)
         Refunded // 5: escrow returned to the payer (final)
     }
@@ -63,30 +65,28 @@ contract ImdPicksEscrow {
         address payer; // who paid; the only refund destination
         uint8 events; // 1..14, as declared at payment
         Status status;
-        bool retried; // the customer paid for a second Swarm job
         uint40 submittedAt; // time of the current Swarm request
         uint96 escrow; // IMD still held for this order, in wei (0.5e18 while open, 0 once final)
-        bytes32 requestId; // current Intake request id (persistent Swarm task id)
-        bytes32 bodyHash; // keccak256 of the job body last submitted
+        bytes32 requestId; // the order's Intake request id (persistent Swarm task id)
+        bytes32 bodyHash; // keccak256 of the job body submitted
         bytes32 resultHash; // hash of the delivered report (Intake's resultHash)
         uint8 failStatus; // Intake failure status (1 refused, 2 failed), 0 otherwise
     }
 
     mapping(bytes32 orderId => Order) private _orders;
-    /// @notice The order a given Intake request belongs to (both the first and a retry request).
+    /// @notice The order a given Intake request belongs to.
     mapping(bytes32 requestId => bytes32 orderId) public orderOfRequest;
 
     /// @notice Total IMD this contract owes (escrow of open orders). balanceOf(this) >= totalEscrowed.
     uint256 public totalEscrowed;
     /// @notice Lifetime totals, in wei. They reconcile exactly: see the invariant tests.
-    /// totalPaid includes 1 IMD per order plus 0.5 IMD per customer-paid re-run (totalRerunPaid).
+    /// totalPaid is exactly 1 IMD per order: no order is ever charged a second time.
     uint256 public totalPaid;
     uint256 public totalSwarmFunded;
     uint256 public totalBurned;
     uint256 public totalWallet1;
     uint256 public totalWallet2;
     uint256 public totalRefunded;
-    uint256 public totalRerunPaid;
 
     uint256 private _lock = 1;
 
@@ -102,7 +102,6 @@ contract ImdPicksEscrow {
     );
     event OrderDelivered(bytes32 indexed orderId, bytes32 indexed requestId, bytes32 resultHash, string uri);
     event OrderFailed(bytes32 indexed orderId, bytes32 indexed requestId, uint8 status, bytes32 reason);
-    event OrderRetried(bytes32 indexed orderId, bytes32 indexed oldRequestId, bytes32 indexed newRequestId, bytes32 bodyHash);
     event OrderSettled(bytes32 indexed orderId, uint256 burned, uint256 wallet1, uint256 wallet2);
     event OrderRefunded(bytes32 indexed orderId, address indexed payer, uint256 amount, bool timedOut);
     /// @notice A callback for a request this contract does not know or no longer acts on. Recorded, never reverted.
@@ -120,10 +119,8 @@ contract ImdPicksEscrow {
     error TokenTransferMismatch(uint256 expected, uint256 actual);
     error TokenCallFailed();
     error WrongStatus(Status status);
-    error NotPayer();
     error NotIntake();
     error NotRefundable();
-    error AlreadyRetried();
 
     modifier nonReentrant() {
         if (_lock != 1) revert Reentrancy();
@@ -194,41 +191,6 @@ contract ImdPicksEscrow {
         requestId = _submit(orderId, body);
         o.requestId = requestId;
         emit OrderPaid(orderId, msg.sender, requestId, clientOrderId, events, bodyHash);
-    }
-
-    /// @notice After a reported failure, buys a second Swarm job for the same order. The payer funds
-    /// it with exactly SWARM_SHARE (0.5 IMD, the Swarm's price; approve that amount first). The
-    /// escrowed 0.5 IMD is not touched: it is still settled as 0.250 burn + 0.125 + 0.125 if the
-    /// re-run delivers, and refunded to the payer if the re-run fails or times out. Reverts (and
-    /// charges nothing) without that payment. Only the payer, only once.
-    function retry(bytes32 orderId, bytes calldata body) external nonReentrant returns (bytes32 requestId) {
-        Order storage o = _orders[orderId];
-        if (o.status == Status.None) revert UnknownOrder(orderId);
-        if (msg.sender != o.payer) revert NotPayer();
-        if (o.status != Status.Failed) revert WrongStatus(o.status);
-        if (o.retried) revert AlreadyRetried();
-        _checkBody(body);
-
-        bytes32 old = o.requestId;
-        bytes32 bodyHash = keccak256(body);
-        o.retried = true;
-        o.status = Status.Submitted;
-        o.failStatus = 0;
-        o.submittedAt = uint40(block.timestamp);
-        o.bodyHash = bodyHash;
-        totalPaid += SWARM_SHARE;
-        totalRerunPaid += SWARM_SHARE;
-        totalSwarmFunded += SWARM_SHARE;
-
-        // Pull exactly the re-run's 0.5 IMD from the payer; the escrow stays reserved.
-        uint256 before = IMD.balanceOf(address(this));
-        _call(abi.encodeCall(IERC20Min.transferFrom, (msg.sender, address(this), SWARM_SHARE)));
-        uint256 got = IMD.balanceOf(address(this)) - before;
-        if (got != SWARM_SHARE) revert TokenTransferMismatch(SWARM_SHARE, got);
-
-        requestId = _submit(orderId, body);
-        o.requestId = requestId;
-        emit OrderRetried(orderId, old, requestId, bodyHash);
     }
 
     /// @notice Returns the escrowed 0.5 IMD to the payer after a reported failure, or after

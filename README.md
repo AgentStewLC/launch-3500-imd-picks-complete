@@ -33,7 +33,7 @@ Source for a conditional-escrow payment engine. **Nothing was deployed, signed o
   - In one transaction, `pay` takes exactly 1 IMD and opens the real Swarm job (`Intake.requestWithFailure`, 0.5 IMD).
   - The other 0.5 IMD is escrowed until the Swarm reports.
   - When the Swarm delivers, `settle` sends 0.25 IMD to the burn address and 0.125 IMD to each developer wallet.
-  - If the Swarm fails, or sends no report within 3 days, the customer gets 0.5 IMD back or a free second run.
+  - If the Swarm fails, or sends no report within 3 days, the customer gets 0.5 IMD back. There is no paid or free re-run: every order costs exactly 1 IMD once, and new research is a new order.
 - **SDK** `web/src/engine/sdk.ts` (viem). **ABI**: `contracts/abi/ImdPicksEscrow.json` and `web/src/engine/abi.ts`.
 - **React**: `web/src/escrow.tsx` (escrow checkout, status view, admin ledger).
 - **Backend**: `web/server/indexer.ts`, a durable idempotent indexer that also retrieves and verifies reports and can run as a keeper.
@@ -45,8 +45,8 @@ Source for a conditional-escrow payment engine. **Nothing was deployed, signed o
 | Check | Command | Result |
 |---|---|---|
 | Contracts: unit, fuzz, invariant | `cd contracts && ./test.sh` | 36 unit/fuzz tests (fuzz 1000 runs each) + 4 invariants (128 runs × 60 calls, 7,680 calls, 0 reverts): **all pass** |
-| Contracts: mainnet fork | `FORK_URL=https://ethereum-rpc.publicnode.com ./test.sh` | **4/4 pass** against the real IMD and Intake: settle, failure refund, retry, token facts. 41 tests in total in that run (`artifacts/contracts-test-results.txt`) |
-| SDK + indexer end to end | anvil mainnet fork, local deploy, `test/scratch/e2e-engine.ts` | **25/25 pass** (`artifacts/engine-e2e-results.txt`), including the real IPFS report downloaded and verified against its on-chain hash, keeper settle with exact 0.125/0.125/0.25, failure, free retry, timeout refund, and duplicate refusal |
+| Contracts: mainnet fork | `FORK_URL=<mainnet RPC> ./test.sh` | **4/4 pass** against the real IMD and Intake: settle, failure refund, refused order refund only with no second charge, token facts. 42 tests in total in that run (`docs/validation/contracts-test-results.txt`). |
+| SDK + indexer end to end | anvil mainnet fork, local deploy, `test/scratch/e2e-engine.ts` | **25/25 pass** (`artifacts/engine-e2e-results.txt`), including the real IPFS report downloaded and verified against its on-chain hash, keeper settle with exact 0.125/0.125/0.25, failure, free retry, timeout refund, and duplicate refusal | Superseded for the re-run rows: the re-run no longer exists. Current SDK/indexer evidence: `node --test web/server/indexer.test.mjs` (8/8, see the revision section below).
 | Escrow UI render tests | esbuild + `react-dom/server`, `test/scratch/render-escrow.tsx` | **20/20 pass** (`artifacts/render-escrow-results.txt`): every phase, 6 languages, no internal split in customer UI, `index.html` metadata and relative URLs |
 | Typecheck + build | `cd web && npm run build`; `npx tsc --noEmit -p server` | **pass** (only the existing viem chunk-size warning) |
 | Escrow-enabled build | `VITE_IMD_ESCROW=0x… npx vite build --outDir <scratch>` | **pass**: the address is compiled in; the committed `dist/` has none |
@@ -613,3 +613,22 @@ Scope: all nine pages, the selection panel, checkout, the connect sheet and swap
 Completion: complete for the stated scope, except for the browser interaction walk-through listed above.
 
 Photos: Unsplash, under the Unsplash License. Schedules, records, logos and odds: ESPN's public site API, which remains its owners' property.
+
+
+## Revision (2026-11-28): reviewer findings on the payment engine
+
+What changed:
+- `contracts/src/ImdPicksEscrow.sol`: `retry` removed. One order is one Swarm job and one charge of exactly 1 IMD. Failure or timeout refunds 0.5 IMD.
+- `web/src/engine/sdk.ts`: `windowed` bounded log reads; `ordersByPayer` keeps progress per payer; `requestBlockOf` is used by checkout; `orderOfRequest`.
+- `web/server/indexer.ts`: digest normalisation (bare SHA-256), `index.json` per archived request, `/reports/<requestId>[/<artifact>]`, `/accounting` 403, `--accounting` CLI.
+- `web/src/swarm.ts`, `web/src/pages.tsx`, `web/src/escrow.tsx`: archive fallback (`VITE_IMD_ARCHIVE_URL`) with hash checks, an automatic download retry each minute, failure page from the linked order, rerun UI removed. New strings are translated in `web/src/i18n-ui/v9.ts`.
+
+Build variables after an authorized deployment: `VITE_IMD_ESCROW=<address> VITE_IMD_ESCROW_BLOCK=<deployment block> [VITE_IMD_ARCHIVE_URL=https://<indexer host>] npm run build` (from `web/`). None is set in this export, which keeps the existing checkout.
+
+Commands run on the final source and their results:
+- `cd contracts && FORK_URL=<mainnet RPC> ./test.sh` (solc 0.8.28): **42/42 pass** (37 unit and fuzz at 1,000 runs, 1 invariant suite with 4 invariants, 4 fork). Output: `docs/validation/contracts-test-results.txt`.
+- The reviewer's proof `Proof_10ae7931f627.t.sol`, copied to test/scratch with forge-std remapped: FAIL on the previous tree (`1500000000000000000 != 1000000000000000000`), PASS now.
+- `cd web && node --test server/indexer.test.mjs`: **8/8 pass**.
+- `npx tsc --noEmit` and `npx tsc --noEmit -p server/tsconfig.json`: no errors. `node scripts/i18n-check.mjs`: PASS, 607 strings in 9 languages.
+- `npm run build`: OK. `dist/` was rebuilt after the last source change.
+- Not run this round: the taste probe and browser rendering. Playwright installed, but Chromium could not start on this machine (`libglib-2.0.so.0` missing), so no screenshot or rendered observation is claimed. Layout and CSS are unchanged from the accepted round; only status text and buttons in the escrow views changed.

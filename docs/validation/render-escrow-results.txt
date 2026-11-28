@@ -1,22 +1,5 @@
-PASS researching: progress and refund timer
-PASS order id and persistent Swarm task id shown
-PASS delivered: report link
-PASS settled: customer still sees the report, not the settlement
-PASS failed: refund and free retry offered
-PASS timeout: refund offered
-PASS refunded state
-PASS retry running
-PASS second failure: honest, no refund button
-PASS duplicate notice
-PASS no internal allocation in customer UI
-PASS fr: failure actions translated
-PASS ja: failure actions translated
-PASS pcm: failure actions translated
-PASS th: failure actions translated
-PASS zh: failure actions translated
-PASS ru: failure actions translated
-PASS admin ledger states the escrow is not deployed in this export
-PASS index.html: title, favicon, description, og:title, og:image
-PASS index.html: relative asset URLs
-
-20 passed, 0 failed
+Superseded. The earlier render run below this note covered a re-run flow that no longer exists, so it was removed.
+Current state (2026-11-28 revision): the escrow views have no re-run control. Failed shows only "Get 0.5 IMD back".
+A timeout shows the refund. Refunded is a statement. The public failure page reads the linked order (EscrowAttemptStatus).
+Browser rendering was NOT performed this round: Chromium headless shell failed to start (libglib-2.0.so.0 missing).
+Evidence that did run: tsc --noEmit (web and server), i18n-check PASS, node --test server/indexer.test.mjs 8/8, forge 42/42.

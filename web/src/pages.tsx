@@ -14,7 +14,7 @@ import { enableNotifications, markSeen, notifyOnce, notifyState } from "./prefs"
 import { useSchedule, tooSoon } from "./games";
 import { useRef } from "react";
 import { setQuestion } from "./prefs";
-import { EscrowLedger, EscrowOrders, useEscrowOrders } from "./escrow";
+import { EscrowAttemptStatus, EscrowLedger, EscrowOrders, useEscrowOrders } from "./escrow";
 import { netPaid } from "./engine/sdk";
 
 const useAsync = <T,>(fn: () => Promise<T>, deps: unknown[]) => {
@@ -127,7 +127,7 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
   const a = useAsync(() => analysisById(requestId, block), [requestId, block, tick]);
   const paidAt = useAsync(() => blockTime(block), [block]);
   const doneAt = useAsync(async () => (a.data?.outcome ? blockTime(a.data.outcome.block) : null), [a.data?.outcome?.block]);
-  const rep0 = useAsync(async () => (a.data?.outcome?.status === 0 && a.data.outcome.uri ? fetchReport(a.data.outcome.uri, a.data.outcome.resultHash) : null), [a.data?.outcome?.uri]);
+  const rep0 = useAsync(async () => (a.data?.outcome?.status === 0 && a.data.outcome.uri ? fetchReport(a.data.outcome.uri, a.data.outcome.resultHash, requestId) : null), [a.data?.outcome?.uri]);
   // Files a verified manifest lists that did not download: retried on their own (button, and each minute's poll), reusing
   // the verified manifest and every file already verified. A retry is a download, never a new payment.
   const [fixed, setFixed] = useState<Fetched | null>(null);
@@ -140,6 +140,8 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
     retryMissing(repData).then(setFixed).finally(() => setRetrying(false));
   };
   useEffect(() => { if (tick > 0 && repData?.missing?.length) retryFiles(); }, [tick]); // eslint-disable-line
+  // A report that could not be downloaded at all is tried again each minute too (original sources, then the archive).
+  useEffect(() => { if (tick > 0 && rep0.err && !rep0.loading) rep0.retry(); }, [tick]); // eslint-disable-line
   const [copied, setCopied] = useState(false);
   const sawPending = useRef(false);
   useEffect(() => {
@@ -173,7 +175,7 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
       {!x.outcome && <Waiting paidAt={paidAt.data} />}
       {x.outcome && x.outcome.status !== 0 && (ESCROW && x.payer.toLowerCase() === ESCROW.toLowerCase() ? (
         <div className="card callout"><h2>{t("The Swarm did not deliver")}</h2>
-          <p>{t(STATUS[x.outcome.status])}. {t("This order was paid through the IMD PICKS payment contract. 0.5 IMD is refundable to the paying wallet, or the research can run once more for 0.5 IMD. Open My Research with that wallet to choose.")} <a href="#/mine">{t("My Research")}</a></p></div>
+          <p>{t(STATUS[x.outcome.status])}. <EscrowAttemptStatus requestId={requestId} /> <a href="#/mine">{t("My Research")}</a></p></div>
       ) : (
         <div className="card callout"><h2>{t("The Swarm did not deliver")}</h2>
           <p>{t(STATUS[x.outcome.status])}. {t("The rest of the payment is only sent after the Swarm request succeeds, so a request that reverts costs nothing more. Once a job is open, its share has already gone to the Swarm and burned IMD cannot return, so this site cannot refund automatically. The receipts on this page prove what was paid; keep the link and see Payment terms under How It Works.")}</p></div>
@@ -462,7 +464,7 @@ async function loadRecord() {
   const unverified: Unverified[] = [];
   const parlays: { requestId: Hash; legs: Settlement[]; eligible: boolean }[] = [];
   for (const a of rows) {
-    const f = await fetchReport(a.outcome!.uri, a.outcome!.resultHash).catch((e) => ({ err: String((e as Error)?.message ?? e) }));
+    const f = await fetchReport(a.outcome!.uri, a.outcome!.resultHash, a.requestId).catch((e) => ({ err: String((e as Error)?.message ?? e) }));
     if ("err" in f || !f.jsonOk) {
       unverified.push({ a, why: "err" in f ? `report could not be downloaded (${f.err})` : f.hashOk === false ? "report does not match its on-chain hash" : f.hashOk === null ? "no hash was written on-chain" : f.jsonSource === "sibling" ? "predictions are in a report.json the hash does not cover" : "no structured predictions in the hashed report" });
       continue;
@@ -833,10 +835,10 @@ export function Dashboard() {
   const t = useT();
   const { address, openSheet, ethBalance, balance } = useWallet();
   // Escrow orders name the escrow as the Intake payer; the customer is only in the escrow's OrderPaid events, so their
-  // request ids (first run and re-run) are matched here alongside the requests this wallet paid directly.
+  // request ids are matched here alongside the requests this wallet paid directly.
   const esc = useEscrowOrders(address as Address | undefined);
   const all = useAsync(async () => (address ? scanAnalyses() : []), [address]);
-  const mineIds = new Set((esc.data ?? []).flatMap((c) => c.requests.map((q) => q.requestId.toLowerCase())));
+  const mineIds = new Set((esc.data ?? []).map((c) => c.order.requestId.toLowerCase()));
   const chain = { ...all, data: all.data?.filter((a) => (address && a.payer.toLowerCase() === address.toLowerCase()) || mineIds.has(a.requestId.toLowerCase())) };
   const [tick, setTick] = useState(0);
   // Each read continues from the last block read, so a job completed since then appears without rereading the archive.
@@ -855,10 +857,10 @@ export function Dashboard() {
   const orders = address ? ordersOf(address) : [];
   void ver;
   // Integer wei from each order's own versioned legs and their confirmation flags, shown to 3 decimals (0.125 steps).
-  // Escrow orders add 1 IMD each, 0.5 per re-run, minus refunds, straight from the escrow's events.
+  // Escrow orders add 1 IMD each, minus refunds, straight from the escrow's events.
   const spent = orders.reduce((s, o) => s + confirmedWei(o), 0n) + netPaid(esc.data ?? []);
   const txs = [
-    ...(esc.data ?? []).flatMap((c) => c.txs.map((x) => ({ l: x.name === "OrderPaid" ? "Payment of 1 IMD" : x.name === "OrderRetried" ? "Re-run payment of 0.5 IMD" : "Refund of 0.5 IMD", h: x.tx, at: undefined as number | undefined }))),
+    ...(esc.data ?? []).flatMap((c) => c.txs.map((x) => ({ l: x.name === "OrderPaid" ? "Payment of 1 IMD" : "Refund of 0.5 IMD", h: x.tx, at: undefined as number | undefined }))),
     ...orders.flatMap((o) => paymentRows(o, true).filter(([, h]) => h).map(([l, h]) => ({ l, h: h!, at: o.createdAt as number | undefined }))),
   ];
   return (
@@ -931,7 +933,7 @@ export function How() {
         {ESCROW ? <li>{t("Approve exactly 1 IMD if needed, then confirm one payment to the IMD PICKS payment contract ({c}). The initial Swarm run costs 0.5 IMD; the remaining 0.5 IMD is refundable if that run fails or no result arrives within three days. Every transfer is public on Etherscan, and the token is {k} (18 decimals).", { c: short(ESCROW), k: short(IMD) })}</li>
           : <li>{t("New orders use four payment confirmations, plus an exact approval if needed. Older orders may have three payments. The first payment opens the Swarm job through the IdentityMD Intake ({i}); the others complete the payment to IMD PICKS, and part of every payment is permanently burned. Every transfer is public on Etherscan, and the token is {k} (18 decimals).", { i: short(INTAKE), k: short(IMD) })}</li>}
         <li>{t("The same selection from the same wallet is never charged twice: earlier payments are checked on Ethereum before anything is sent, and an unfinished payment resumes instead of starting again.")}</li>
-        {ESCROW ? <li>{t("If a run fails you may instead run it once more for 0.5 IMD: an exact 0.5 IMD approval, then one confirmation. The 0.5 IMD refund stays available if the second run also fails or sends nothing within three days. Orders paid before the payment contract keep the earlier four-payment terms.")}</li>
+        {ESCROW ? <li>{t("There is no paid re-run: each order is charged 1 IMD once. After a refund, a new analysis is a new 1 IMD order. Orders paid before the payment contract keep the earlier four-payment terms.")}</li>
           : <li>{t("Refunds: if the Swarm request fails, nothing more is charged. Once the job is open, its share has gone to the Swarm and burned IMD cannot return, so a failed or overdue job cannot be refunded automatically; the research page keeps its receipts.")}</li>}
         <li>{t("Reports are AI research, not financial or betting advice, and can be wrong.")}</li>
       </ul></div>

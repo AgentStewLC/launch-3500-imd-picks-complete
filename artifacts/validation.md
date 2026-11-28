@@ -95,3 +95,8 @@ Applied while building. Only the checks that work without a browser were possibl
 
 - The design probe and all rendered checks: screenshots at 320, 390 and 1440, measured contrast, overflow in a real browser, and keyboard and focus walk-through. Chromium could not start on this machine. The first screen is unchanged by this round: no Home or header source was changed.
 - Wallet prompts, live payments, wallet switching in an extension, screen readers, forced colours, physical devices, and native-speaker review of translations.
+
+
+## Revision 2026-11-28 (review findings)
+- Better Interface review of the changed views (writing, UI, accessibility; layout, typography and colour are unchanged). Writing: the failure copy now states what happened, what was spent, and the one action available ("Get 0.5 IMD back now; the other 0.5 IMD paid for the Swarm job. To try again, start a new analysis for 1 IMD.", `web/src/escrow.tsx:44`). UI: the action the contract could not honour is gone (the re-run button, `web/src/escrow.tsx:45` before). Accessibility: the failure state keeps `role="alert"`, and the order lookup on the report page uses `role="status"` while loading (`web/src/escrow.tsx`, EscrowAttemptStatus).
+- The taste probe and rendered checks were not performed: Chromium could not load libglib-2.0.so.0 on this machine. The previous round's probe result (artifacts/taste-results.txt) applies to the unchanged layout only.

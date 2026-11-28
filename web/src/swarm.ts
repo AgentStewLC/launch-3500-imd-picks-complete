@@ -1,5 +1,5 @@
 import { hexToString, keccak256, sha256, type Address, type Hash } from "viem";
-import { BURN, BURN_SHARE, DEV_SHARE_V1, IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, LEGS_V2, WALLET_1, WALLET_2, W1_SHARE, W2_SHARE, erc20Abi, intakeAbi, publicClient, type LegTag } from "./config";
+import { ARCHIVE_URL, BURN, BURN_SHARE, DEV_SHARE_V1, IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, LEGS_V2, WALLET_1, WALLET_2, W1_SHARE, W2_SHARE, erc20Abi, intakeAbi, publicClient, type LegTag } from "./config";
 import { leagueByName, LEAGUES } from "./games";
 import { loadFeedback, saveFeedback } from "./backtest";
 import { legacyFromV2, type MarketType, type ReportV2 } from "./predict";
@@ -37,6 +37,8 @@ export type Fetched = {
   json?: Report; text?: string; url: string; hashOk: boolean | null; jsonSource?: "hashed" | "embedded" | "sibling" | "artifact"; jsonOk: boolean; siblingUrl?: string;
   /** Set when the on-chain URI is a delivery manifest: the files it lists, as checked. */
   artifacts?: Artifact[]; textUrl?: string; textOk?: boolean;
+  /** The Swarm request this report belongs to: the archive (VITE_IMD_ARCHIVE_URL) is looked up by it. */
+  requestId?: string;
   /** The verified manifest's file list, the verified bodies by name, and the required files not verified yet. */
   manifest?: ManifestFile[]; bodies?: Record<string, string>; missing?: string[];
 };
@@ -48,20 +50,31 @@ export type Fetched = {
  */
 export const GATEWAYS = ["https://ipfs.filebase.io", "https://gateway.pinata.cloud", "https://dweb.link", "https://ipfs.io"];
 export const gateway = (u: string, i = 0) => (u.startsWith("ipfs://") ? `${GATEWAYS[i]}/ipfs/${u.slice(7)}` : u);
-/** Downloads exact bytes, through every gateway in turn for an ipfs:// URI. */
-export async function download(uri: string, expect?: string): Promise<{ bytes: Uint8Array; url: string; type: string }> {
+/** The archived copy of one report artifact (`result` is the on-chain URI's file), when an archive is configured. */
+export const archiveUrl = (requestId: string | undefined, artifact: string) => (ARCHIVE_URL && requestId ? `${ARCHIVE_URL}/reports/${requestId.toLowerCase()}/${encodeURIComponent(artifact)}` : undefined);
+/**
+ * Downloads exact bytes, through every gateway in turn for an ipfs:// URI, then from the verified archive (`archive`)
+ * when the original sources all fail. Archived bytes are only accepted when they match the expected hash; a source
+ * that answers with other bytes is skipped while another may still have the right ones.
+ */
+export async function download(uri: string, expect?: string, archive?: string): Promise<{ bytes: Uint8Array; url: string; type: string }> {
   const urls = uri.startsWith("ipfs://") ? GATEWAYS.map((_, i) => gateway(uri, i)) : [uri];
+  const known = !!expect && !/^(0x)?0+$/.test(expect);
   const errs: string[] = [];
-  for (const url of urls) {
+  let wrong: { bytes: Uint8Array; url: string; type: string } | undefined;
+  for (const url of archive ? [...urls, archive] : urls) {
+    const fromArchive = url === archive;
     try {
       const res = await fetch(url);
-      if (!res.ok) { errs.push(`${new URL(url).host} HTTP ${res.status}`); continue; }
+      if (!res.ok) { errs.push(`${fromArchive ? "archive" : new URL(url).host} HTTP ${res.status}`); continue; }
       const bytes = new Uint8Array(await res.arrayBuffer());
       // A gateway that answers 200 with a notice instead of the content is skipped when the expected hash is known.
-      if (expect && !/^0x0+$/.test(expect) && !hashMatches(bytes, expect) && url !== urls[urls.length - 1]) { errs.push(`${new URL(url).host} wrong bytes`); continue; }
+      if (known && !hashMatches(bytes, expect!)) { if (!fromArchive) wrong ??= { bytes, url, type: res.headers.get("content-type") ?? "" }; errs.push(`${fromArchive ? "archive" : new URL(url).host} wrong bytes`); continue; }
       return { bytes, url, type: res.headers.get("content-type") ?? "" };
-    } catch (e) { errs.push(`${new URL(url).host} ${String((e as Error)?.message ?? e).slice(0, 40)}`); }
+    } catch (e) { errs.push(`${fromArchive ? "archive" : new URL(url).host} ${String((e as Error)?.message ?? e).slice(0, 40)}`); }
   }
+  // No source had the hashed bytes: the original's bytes are returned so the page can say they do not match.
+  if (wrong) return wrong;
   throw new Error(errs.join("; "));
 }
 /** True when the bytes match a declared hash, given as Keccak-256 or SHA-256, with or without 0x. */
@@ -216,7 +229,7 @@ async function fromManifest(files: ManifestFile[], base: Omit<Fetched, "jsonOk">
     if (body !== undefined) artifacts.push(prev!.artifacts!.find((a) => a.name === name)!);
     else {
       try {
-        const d = await download(f.url, f.hash);
+        const d = await download(f.url, f.hash, f.hash ? archiveUrl(base.requestId, name) : undefined);
         const ok = f.hash ? hashMatches(d.bytes, f.hash) : null;
         artifacts.push({ name, url: d.url, mediaType: f.mediaType, bytes: d.bytes.length, ok });
         if (ok === true) body = new TextDecoder().decode(d.bytes);
@@ -241,9 +254,12 @@ export async function retryMissing(f: Fetched): Promise<Fetched> {
   return fromManifest(f.manifest, { ...base, text: undefined }, f);
 }
 
-/** Downloads the Swarm's report and checks its bytes against the on-chain resultHash. */
-export async function fetchReport(uri: string, resultHash?: Hash): Promise<Fetched> {
-  const { bytes, url } = await download(uri, resultHash);
+/**
+ * Downloads the Swarm's report and checks its bytes against the on-chain resultHash. With `requestId`, the verified
+ * archive (VITE_IMD_ARCHIVE_URL) is the last source for the report and for each file its manifest lists.
+ */
+export async function fetchReport(uri: string, resultHash?: Hash, requestId?: string): Promise<Fetched> {
+  const { bytes, url } = await download(uri, resultHash, resultHash && !/^0x0+$/.test(resultHash) ? archiveUrl(requestId, "result") : undefined);
   const zero = !resultHash || /^0x0+$/.test(resultHash);
   const hashOk = zero ? null : hashMatches(bytes, resultHash);
   const text = new TextDecoder().decode(bytes);
@@ -252,7 +268,7 @@ export async function fetchReport(uri: string, resultHash?: Hash): Promise<Fetch
   const j = asReport(parsed);
   if (j) return { json: j, url, hashOk, jsonSource: "hashed", jsonOk: hashOk === true };
   const files = asManifest(parsed);
-  if (files && hashOk === true) return fromManifest(files, { url, hashOk, text });
+  if (files && hashOk === true) return fromManifest(files, { url, hashOk, text, requestId });
   // A fenced ```json block inside the hashed report.md is covered by the same hash.
   const e = embedded(text) ?? fromSummaryTable(text);
   if (e) return { json: e, text, url, hashOk, jsonSource: "embedded", jsonOk: hashOk === true };

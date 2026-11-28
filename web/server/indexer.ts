@@ -6,16 +6,22 @@
  *    order keyed by orderId. Each log is applied once (txHash:logIndex is remembered), so a restart or a re-read of the
  *    same range changes nothing.
  *    CallbackIgnored (a late or unknown Intake callback) names no order and is kept in `ignored`, never as an order.
- * 2. Keeps outcome and retrieval state per Swarm request (`attempts[requestId]`): the order's current request (a re-run
- *    after a failure gets a fresh attempt) is checked for completion through the Intake's Completed event.
+ * 2. Keeps outcome and retrieval state per Swarm request (`attempts[requestId]`; an order has exactly one request, as
+ *    the escrow has no re-run), checked for completion through the Intake's Completed event.
  * 3. Downloads the report from IPFS (several gateways), verifies its bytes against the on-chain hash (keccak-256 or
- *    sha-256), and, when those bytes are a delivery manifest, downloads every file it lists and checks each against
- *    its own hash. Everything is stored under DATA_DIR/reports/<requestId>/. Storage is complete only when every
- *    hashed file is saved; missing files are retried later with back-off. Retrieval never costs the customer anything.
+ *    sha-256, declared with or without 0x, as the Swarm's manifest writes bare hex), and, when those bytes are a
+ *    delivery manifest, downloads every file it lists and checks each against its own hash. Everything is stored under
+ *    DATA_DIR/reports/<requestId>/ with an index.json describing it. Storage is complete only when every hashed file is
+ *    saved; missing files are retried later with back-off. Retrieval never costs the customer anything.
  * 4. Optional keeper (only when KEEPER_PRIVATE_KEY is set; the key pays gas only and has no power over funds):
  *    settles delivered orders and refunds timed-out ones. Both calls are permissionless and can only pay the fixed
  *    recipients or the payer.
- * 5. Optional read-only HTTP API (PORT): /health, /orders/<orderId>, /orders?payer=0x…, /accounting.
+ * 5. Optional read-only HTTP API (PORT): /health, /orders/<orderId>, /orders?payer=0x…, and the verified report archive:
+ *    /reports/<requestId> (index) and /reports/<requestId>/<artifact> (bytes; `result` is the on-chain URI's file, any
+ *    other artifact is a manifest name or its file name). The website falls back to it (VITE_IMD_ARCHIVE_URL) when the
+ *    original gateway or artifact host fails, and checks every byte against the same on-chain and manifest hashes.
+ *    Developer accounting is NOT served over HTTP (403): it is read on the chain in the signed-in #/admin view, or on
+ *    the operator's own machine with `node server/indexer.ts --accounting`.
  *
  * State is one JSON file written atomically (temp file + rename) after each pass.
  *
@@ -26,23 +32,24 @@
  *   DATA_DIR         default ./imd-picks-data
  *   CONFIRMATIONS    default 3;  INTERVAL_MS default 30000;  PORT optional;  KEEPER_PRIVATE_KEY optional
  *   --once           run a single pass and exit
+ *   --accounting     print the escrow's lifetime accounting (operator console only) and exit
  */
 import fs from "node:fs";
 import path from "node:path";
-import http from "node:http";
+import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { createPublicClient, createWalletClient, http as rpc, keccak256, sha256, type Hash, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { mainnet } from "viem/chains";
 import { EXPECTED, accounting, escrowEvents, getOrder, isBytes32, parseEscrow, phaseOf, refund, settle, swarmProgress, verifyEscrow, type EscrowOrder } from "../src/engine/sdk.ts";
 
 /** One stored report file: the on-chain URI's bytes, or a file a verified manifest lists. */
-export type StoredFile = { name: string; path: string; bytes: number; hashOk: boolean | null; source: string };
+export type StoredFile = { name: string; path: string; bytes: number; hashOk: boolean | null; source: string; hash?: string };
 /**
  * Report storage for one Swarm request. `complete` only when the on-chain bytes and every file the manifest hashes
  * (the required ones) are saved and verified. `missing` lists required files still to download (free retries).
  */
-export type StoredReport = { path: string; bytes: number; hashOk: boolean | null; source: string; at: string; manifest: boolean; files: StoredFile[]; missing: string[]; complete: boolean };
-/** Outcome and retrieval state of one Swarm request. A re-run gets its own; the earlier attempt keeps its history. */
+export type StoredReport = { path: string; bytes: number; hashOk: boolean | null; source: string; at: string; manifest: boolean; files: StoredFile[]; missing: string[]; complete: boolean; resultHash?: string };
+/** Outcome and retrieval state of one Swarm request. */
 export type Attempt = {
   requestId: Hash; block?: string; swarmStatus?: number; uri?: string; resultHash?: Hash; report?: StoredReport;
   fetchAttempts: number; nextFetchAt: number; lastError?: string;
@@ -53,12 +60,23 @@ export type Rec = {
   /** The current request's attempt id (o.requestId); its state is attempts[requestId]. */
   current?: Hash;
   attempts: Record<string, Attempt>;
-  history: { name: string; block: string; tx: Hash }[]; settledTx?: Hash; refundedTx?: Hash; retriedTx?: Hash; updatedAt: string; lastError?: string;
+  history: { name: string; block: string; tx: Hash }[]; settledTx?: Hash; refundedTx?: Hash; updatedAt: string; lastError?: string;
 };
 export type State = { cursor: string; seen: Record<string, true>; orders: Record<string, Rec>; ignored?: { requestId: string; selector: string; block: string; tx: string }[] };
 
 export const GATEWAYS = ["https://ipfs.filebase.io", "https://gateway.pinata.cloud", "https://dweb.link", "https://ipfs.io"];
-const hashOk = (b: Uint8Array, h?: string) => (!h || /^0x0+$/.test(h) ? null : keccak256(b) === h.toLowerCase() || sha256(b) === h.toLowerCase());
+/**
+ * A declared digest in canonical form: lower-case, 0x-prefixed, 32 bytes. The Swarm's delivery manifest writes SHA-256 as
+ * bare hex, the chain writes Keccak-256 with 0x; both are accepted, exactly as the browser does (src/swarm.ts hashMatches).
+ * Anything else is null (not verifiable).
+ */
+export const normHash = (h: string) => { const x = (h.trim().startsWith("0x") || h.trim().startsWith("0X") ? `0x${h.trim().slice(2)}` : `0x${h.trim()}`).toLowerCase(); return /^0x[0-9a-f]{64}$/.test(x) ? x : null; };
+/** null when there is nothing to check (no hash, or the all-zero hash); otherwise whether the bytes match it as Keccak-256 or SHA-256. */
+export const hashOk = (b: Uint8Array, h?: string) => {
+  if (!h || /^(0x)?0+$/i.test(h.trim())) return null;
+  const x = normHash(h);
+  return x !== null && (keccak256(b) === x || sha256(b) === x);
+};
 
 export function loadState(file: string, start: bigint): State {
   let s: State;
@@ -125,7 +143,9 @@ const safeName = (i: number, n: string) => `${String(i).padStart(2, "0")}-${(n.s
  * are saved and verified. Files without a hash are saved when reachable but never block completion.
  */
 export async function storeReport(ctx: Ctx, reqId: Hash, uri: string, resultHash: Hash | undefined, prev?: StoredReport): Promise<StoredReport> {
-  const dir = path.join(ctx.dataDir, "reports", reqId);
+  // One directory per request id, lower-case, whatever case the caller used (the archive API looks it up that way).
+  const rid = reqId.toLowerCase();
+  const dir = path.join(ctx.dataDir, "reports", rid);
   fs.mkdirSync(dir, { recursive: true });
   let main: Omit<StoredReport, "files" | "missing" | "complete">;
   let bytes: Uint8Array;
@@ -137,10 +157,10 @@ export async function storeReport(ctx: Ctx, reqId: Hash, uri: string, resultHash
     bytes = got.bytes;
     const name = path.basename(new URL(got.url).pathname).replace(/[^A-Za-z0-9._-]/g, "_") || "report";
     fs.writeFileSync(path.join(dir, name), bytes);
-    main = { path: path.join("reports", reqId, name), bytes: bytes.length, hashOk: got.ok, source: got.url, at: new Date().toISOString(), manifest: false };
+    main = { path: path.join("reports", rid, name), bytes: bytes.length, hashOk: got.ok, source: got.url, at: new Date().toISOString(), manifest: false };
   }
   const files = asManifest(bytes);
-  if (!files) return { ...main, manifest: false, files: [], missing: [], complete: main.hashOk !== false };
+  if (!files) return index(dir, { ...main, resultHash, manifest: false, files: [], missing: [], complete: main.hashOk !== false });
   const out: StoredFile[] = [];
   const missing: string[] = [];
   for (const [i, f] of files.entries()) {
@@ -153,13 +173,20 @@ export async function storeReport(ctx: Ctx, reqId: Hash, uri: string, resultHash
       if (f.hash && got.ok !== true) throw new Error("hash not verifiable");
       const file = safeName(i, name);
       fs.writeFileSync(path.join(dir, file), got.bytes);
-      out.push({ name, path: path.join("reports", reqId, file), bytes: got.bytes.length, hashOk: got.ok, source: got.url });
+      out.push({ name, path: path.join("reports", rid, file), bytes: got.bytes.length, hashOk: got.ok, source: got.url, hash: f.hash });
     } catch (e) {
       if (f.hash) missing.push(name);
       ctx.log?.(`report ${reqId}: ${name} not stored yet: ${String((e as Error).message).slice(0, 120)}`);
     }
   }
-  return { ...main, manifest: true, files: out, missing, complete: missing.length === 0 };
+  return index(dir, { ...main, resultHash, manifest: true, files: out, missing, complete: missing.length === 0 });
+}
+/** Writes the archive's own description next to its files, so the HTTP archive needs no state file to serve them. */
+function index(dir: string, r: StoredReport): StoredReport {
+  const tmp = path.join(dir, `index.json.${process.pid}.tmp`);
+  fs.writeFileSync(tmp, JSON.stringify(r, null, 1));
+  fs.renameSync(tmp, path.join(dir, "index.json"));
+  return r;
 }
 
 const fresh = (requestId: Hash, block?: string): Attempt => ({ requestId, block, fetchAttempts: 0, nextFetchAt: 0 });
@@ -191,7 +218,6 @@ export async function pass(ctx: Ctx, s: State): Promise<State> {
         r.attempts[id] ??= fresh(id, ev.block.toString());
       };
       if (ev.name === "OrderPaid") { r.payer = String(a.payer); r.events = Number(a.events); r.clientOrderId = a.clientOrderId as Hash; r.paidTx = ev.tx; r.paidBlock = ev.block.toString(); addReq(a.requestId); }
-      if (ev.name === "OrderRetried") { r.retriedTx = ev.tx; addReq(a.newRequestId); }
       if (ev.name === "OrderSettled") r.settledTx = ev.tx;
       if (ev.name === "OrderRefunded") r.refundedTx = ev.tx;
       touched.add(ev.orderId);
@@ -210,7 +236,6 @@ export async function pass(ctx: Ctx, s: State): Promise<State> {
     r.status = o.status; r.phase = phaseOf(o); r.updatedAt = new Date().toISOString();
     if (o.status === "None" || !isBytes32(o.requestId) || /^0x0{64}$/.test(o.requestId)) continue;
     const reqId = o.requestId;
-    // The order's current request selects its attempt: after a re-run, a fresh one; the first keeps its own outcome.
     if (!r.requestIds.includes(reqId)) r.requestIds.push(reqId);
     const at: Attempt = (r.attempts[reqId] ??= fresh(reqId, reqId === r.requestIds[0] ? r.paidBlock : undefined));
     r.current = reqId;
@@ -243,18 +268,65 @@ export async function pass(ctx: Ctx, s: State): Promise<State> {
   return s;
 }
 
-function serve(port: number, file: string, ctx: Ctx) {
-  http.createServer(async (req, res) => {
+const mediaType = (n: string) => (/\.md$/i.test(n) ? "text/markdown; charset=utf-8" : /\.json$/i.test(n) ? "application/json" : /\.(txt|csv)$/i.test(n) ? "text/plain; charset=utf-8" : "application/octet-stream");
+/** The archive's index for one request, or null. Only read from DATA_DIR/reports/<requestId>/index.json. */
+export function archiveIndex(dataDir: string, requestId: string): StoredReport | null {
+  if (!isBytes32(requestId)) return null;
+  try { return JSON.parse(fs.readFileSync(path.join(dataDir, "reports", requestId.toLowerCase(), "index.json"), "utf8")) as StoredReport; } catch { return null; }
+}
+/**
+ * One archived artifact by request id and identifier: `result` (or the stored file name) is the on-chain URI's bytes;
+ * otherwise a manifest file by its exact name or its file name. Only files whose hash verified, or that had no hash to
+ * check, are served; paths are confined to the request's own directory.
+ */
+export function archiveFile(dataDir: string, requestId: string, artifact: string): { bytes: Uint8Array; name: string } | null {
+  const r = archiveIndex(dataDir, requestId);
+  if (!r) return null;
+  const base = path.resolve(dataDir, "reports", requestId.toLowerCase());
+  const pick = (p: string, name: string) => {
+    const abs = path.resolve(dataDir, p);
+    if (!abs.startsWith(base + path.sep)) return null;
+    try { return { bytes: new Uint8Array(fs.readFileSync(abs)), name }; } catch { return null; }
+  };
+  if ((artifact === "result" || artifact === path.basename(r.path)) && r.hashOk !== false) return pick(r.path, path.basename(r.path));
+  const f = r.files.find((x) => x.name === artifact) ?? r.files.find((x) => x.name.split("/").pop() === artifact);
+  return f && f.hashOk !== false ? pick(f.path, f.name) : null;
+}
+
+/** The read-only HTTP API. Exported for tests; `serve` listens with it. */
+export function handler(file: string, dataDir: string) {
+  return (req: IncomingMessage, res: ServerResponse) => {
     const u = new URL(req.url ?? "/", "http://x");
-    const s: State = JSON.parse(fs.readFileSync(file, "utf8"));
     const send = (code: number, body: unknown) => { res.writeHead(code, { "content-type": "application/json", "access-control-allow-origin": "*" }); res.end(JSON.stringify(body, (_, v) => (typeof v === "bigint" ? v.toString() : v))); };
+    if (req.method !== "GET" && req.method !== "HEAD") return send(405, { error: "read-only" });
+    // Private developer accounting is never served here, to anyone: no session, token or origin unlocks it.
+    if (u.pathname === "/accounting") return send(403, { error: "developer accounting is not served over HTTP; use the signed-in #/admin view or `node server/indexer.ts --accounting` on the operator's machine" });
+    const rep = u.pathname.match(/^\/reports\/(0x[0-9a-fA-F]{64})(?:\/(.+))?$/);
+    if (rep) {
+      const reqId = rep[1].toLowerCase();
+      if (!rep[2]) {
+        const r = archiveIndex(dataDir, reqId);
+        if (!r) return send(404, { error: "not archived" });
+        return send(200, { requestId: reqId, complete: r.complete, resultHash: r.resultHash, main: { name: path.basename(r.path), url: "result", bytes: r.bytes, hashOk: r.hashOk }, files: r.files.filter((f) => f.hashOk !== false).map((f) => ({ name: f.name, url: encodeURIComponent(f.name), bytes: f.bytes, hashOk: f.hashOk, hash: f.hash })), missing: r.missing });
+      }
+      let artifact: string;
+      try { artifact = decodeURIComponent(rep[2]); } catch { return send(400, { error: "bad artifact" }); }
+      const got = archiveFile(dataDir, reqId, artifact);
+      if (!got) return send(404, { error: "not archived" });
+      res.writeHead(200, { "content-type": mediaType(got.name), "content-length": got.bytes.length, "access-control-allow-origin": "*", "cache-control": "public, max-age=31536000, immutable" });
+      return res.end(req.method === "HEAD" ? undefined : got.bytes);
+    }
+    let s: State;
+    try { s = JSON.parse(fs.readFileSync(file, "utf8")); } catch { return send(503, { error: "no state yet" }); }
     if (u.pathname === "/health") return send(200, { ok: true, cursor: s.cursor, orders: Object.keys(s.orders).length });
-    if (u.pathname === "/accounting") return send(200, await accounting(ctx.pc, ctx.escrow));
     const m = u.pathname.match(/^\/orders\/(0x[0-9a-fA-F]{64})$/);
     if (m) return s.orders[m[1]] ? send(200, s.orders[m[1]]) : send(404, { error: "unknown order" });
     if (u.pathname === "/orders") { const p = u.searchParams.get("payer")?.toLowerCase(); return send(200, Object.values(s.orders).filter((r) => !p || r.payer?.toLowerCase() === p)); }
     send(404, { error: "not found" });
-  }).listen(port);
+  };
+}
+function serve(port: number, file: string, dataDir: string) {
+  http.createServer(handler(file, dataDir)).listen(port);
 }
 
 async function main() {
@@ -263,6 +335,11 @@ async function main() {
   const pc = createPublicClient({ chain: mainnet, transport: rpc(process.env.RPC_URL ?? "https://ethereum-rpc.publicnode.com") }) as PublicClient;
   const bad = await verifyEscrow(pc, escrow);
   if (bad.length) { console.error(`Refusing escrow ${escrow}:\n- ${bad.join("\n- ")}`); process.exit(3); }
+  if (process.argv.includes("--accounting")) {
+    // Operator console only: the same totals the signed-in #/admin view reads. Never exposed over HTTP.
+    console.log(JSON.stringify(await accounting(pc, escrow), (_, v) => (typeof v === "bigint" ? v.toString() : v), 1));
+    process.exit(0);
+  }
   const dataDir = path.resolve(process.env.DATA_DIR ?? "imd-picks-data");
   const file = path.join(dataDir, "state.json");
   const key = process.env.KEEPER_PRIVATE_KEY as `0x${string}` | undefined;
@@ -270,7 +347,7 @@ async function main() {
   const ctx: Ctx = { pc, escrow, dataDir, confirmations: BigInt(process.env.CONFIRMATIONS ?? 3), keeper, log: (m) => console.log(new Date().toISOString(), m) };
   let s = loadState(file, BigInt(process.env.START_BLOCK ?? 0));
   saveState(file, s);
-  if (process.env.PORT) serve(Number(process.env.PORT), file, ctx);
+  if (process.env.PORT) serve(Number(process.env.PORT), file, dataDir);
   const once = process.argv.includes("--once");
   const every = Number(process.env.INTERVAL_MS ?? 30_000);
   for (;;) {

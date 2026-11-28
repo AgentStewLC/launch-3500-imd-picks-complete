@@ -1,15 +1,16 @@
 // Indexer regression tests (no network, no chain): `node --test server/indexer.test.mjs` from web/ (Node 22.6+).
 // A fake PublicClient serves encoded escrow logs, getOrder results and Intake Completed events; a fake fetcher serves
-// report bytes. Each test reproduces one reviewed defect: CallbackIgnored, manifest files, and a re-run's new outcome.
+// report bytes. Each test reproduces one reviewed defect: CallbackIgnored, manifest files, the Swarm's bare SHA-256
+// digests, the verified archive API, accounting never served over HTTP, and windowed order recovery.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, keccak256, parseAbi, stringToBytes, toHex } from "viem";
+import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, keccak256, parseAbi, sha256, stringToBytes, toHex } from "viem";
 import { escrowAbi } from "../src/engine/abi.ts";
-import { EXPECTED } from "../src/engine/sdk.ts";
-import { loadState, pass, saveState } from "./indexer.ts";
+import { EXPECTED, ordersByPayer, resetPayerScans } from "../src/engine/sdk.ts";
+import { handler, hashOk, loadState, pass, saveState, storeReport } from "./indexer.ts";
 
 const ESCROW = "0x1000000000000000000000000000000000000001";
 const CUSTOMER = "0x2000000000000000000000000000000000000002";
@@ -133,52 +134,131 @@ test("a file whose bytes do not match the manifest hash is not stored and stays 
   assert.deepEqual(at.report.missing, ["report.md"]);
 });
 
-test("after a re-run, the new request's outcome and report replace the failed one's (old state file)", async () => {
-  const id1 = id(0x21), id2 = id(0x22), oid = id(0x61);
-  const good = "# Second run report\n";
-  // A record written by the previous indexer version: flat fields from the failed first run.
-  const old = { cursor: "20", seen: {}, orders: { [oid]: { orderId: oid, payer: CUSTOMER, requestIds: [id1, id2], paidBlock: "5", status: "Submitted", uri: "ipfs://failure-cid/result.json", swarmStatus: 2, fetchAttempts: 0, nextFetchAt: 0, history: [], updatedAt: "" } } };
+test("a record from an older state file is migrated: its flat outcome is dropped and re-read from the Intake", async () => {
+  const id1 = id(0x21), oid = id(0x61);
+  const good = "# Report\n";
+  const old = { cursor: "20", seen: {}, orders: { [oid]: { orderId: oid, payer: CUSTOMER, requestIds: [id1], paidBlock: "5", status: "Submitted", uri: "ipfs://stale/result.json", swarmStatus: 2, fetchAttempts: 0, nextFetchAt: 0, history: [], updatedAt: "" } } };
   const dir = tmp();
   const file = path.join(dir, "state.json");
   saveState(file, old);
-  const { pc, calls } = chain({ head: 20n, orders: { [oid]: order({ status: STATUS.Delivered, requestId: id2, retried: true }) },
-    completed: { [id1]: { status: 2, resultHash: id(0), uri: "ipfs://failure-cid/result.json", delivered: true }, [id2]: { status: 0, resultHash: keccak256(stringToBytes(good)), uri: "ipfs://second-cid/report.md", delivered: true } } });
-  const fx = fetcher({ "second-cid/report.md": good });
+  const { pc, calls } = chain({ head: 20n, orders: { [oid]: order({ status: STATUS.Delivered, requestId: id1 }) },
+    completed: { [id1]: { status: 0, resultHash: keccak256(stringToBytes(good)), uri: "ipfs://cid/report.md", delivered: true } } });
+  const fx = fetcher({ "cid/report.md": good });
   const s = await pass(ctxOf(pc, dir, fx.f), loadState(file, 0n));
   const r = s.orders[oid];
-  assert.equal(r.current, id2);
-  assert.equal(r.attempts[id2].uri, "ipfs://second-cid/report.md");
-  assert.equal(r.attempts[id2].swarmStatus, 0);
-  assert.equal(r.attempts[id2].report.complete, true);
-  assert.ok(calls.completedQueries >= 1, "Intake Completed read for the new request");
-  assert.ok(fx.seen.some((u) => u.includes("second-cid")), "new report downloaded");
-  assert.equal(fs.readFileSync(path.join(dir, r.attempts[id2].report.path), "utf8"), good);
+  assert.equal(r.current, id1);
+  assert.equal(r.attempts[id1].swarmStatus, 0);
+  assert.equal(r.attempts[id1].report.complete, true);
+  assert.ok(calls.completedQueries >= 1, "Intake Completed read again");
+  assert.equal(fs.readFileSync(path.join(dir, r.attempts[id1].report.path), "utf8"), good);
   assert.equal("uri" in r, false, "no stale flat outcome left");
 });
 
-test("OrderRetried gives the new request its own attempt; the first keeps its failure", async () => {
-  const id1 = id(0x31), id2 = id(0x32), oid = id(0x71);
-  const logs = [
-    escrowLog("OrderPaid", { orderId: oid, payer: CUSTOMER, requestId: id1, clientOrderId: id(1), events: 1, bodyHash: id(9) }, 5),
-    escrowLog("OrderFailed", { orderId: oid, requestId: id1, status: 2, reason: id(0) }, 6),
-    escrowLog("OrderRetried", { orderId: oid, oldRequestId: id1, newRequestId: id2, bodyHash: id(9) }, 8),
-  ];
-  const orders = { [oid]: order({ status: STATUS.Failed, requestId: id1, failStatus: 2 }) };
-  const completed = { [id1]: { status: 2, resultHash: id(0), uri: "ipfs://diag/result.json", delivered: true } };
-  const { pc } = chain({ head: 6n, logs, orders, completed });
+test("the Swarm manifest's bare-hex SHA-256 digest verifies (and 0x / upper case too); a malformed digest does not", async () => {
+  const report = "# The Swarm's report\n" + "x".repeat(500);
+  const bytes = stringToBytes(report);
+  const bare = sha256(bytes).slice(2); // the format the genuine result.json uses: no 0x
+  assert.equal(hashOk(bytes, bare), true);
+  assert.equal(hashOk(bytes, `0X${bare.toUpperCase()}`), true);
+  assert.equal(hashOk(bytes, keccak256(bytes)), true);
+  assert.equal(hashOk(bytes, bare.slice(2)), false, "a 31-byte digest is not verifiable");
+  assert.equal(hashOk(bytes, "0x" + "0".repeat(64)), null, "the zero hash means nothing to check");
+  const manifest = JSON.stringify({ files: [{ path: "artifacts/report.md", url: "https://swarm.example/artifacts/report.md", hash: bare, mediaType: "text/markdown", bytes: bytes.length }] });
   const dir = tmp();
-  let s = await pass(ctxOf(pc, dir, fetcher({}).f), { cursor: "0", seen: {}, orders: {} });
-  assert.equal(s.orders[oid].attempts[id1].swarmStatus, 2);
-  // The re-run is mined and delivers.
-  const good = "re-run report";
-  orders[oid] = order({ status: STATUS.Delivered, requestId: id2, retried: true });
-  completed[id2] = { status: 0, resultHash: keccak256(stringToBytes(good)), uri: "ipfs://ok/report.md", delivered: true };
-  const later = chain({ head: 20n, logs, orders, completed });
-  s = await pass(ctxOf(later.pc, dir, fetcher({ "ok/report.md": good }).f), s);
-  const r = s.orders[oid];
-  assert.deepEqual(r.requestIds, [id1, id2]);
-  assert.equal(r.attempts[id2].block, "8", "re-run searched from its own block");
-  assert.equal(r.attempts[id1].swarmStatus, 2, "first attempt keeps its failure");
-  assert.equal(r.attempts[id2].report.complete, true);
-  assert.equal(r.phase, "report-ready");
+  const ctx = ctxOf({}, dir, fetcher({ "m/result.json": manifest, "https://swarm.example/artifacts/report.md": report }).f);
+  const req = id(0x41);
+  const r1 = await storeReport(ctx, req, "ipfs://m/result.json", keccak256(stringToBytes(manifest)));
+  assert.equal(r1.complete, true);
+  assert.deepEqual(r1.missing, []);
+  assert.equal(r1.files[0].hashOk, true);
+  assert.equal(r1.files[0].bytes, bytes.length);
+  // A rerun with the stored state changes nothing and downloads nothing.
+  const quiet = fetcher({});
+  const r2 = await storeReport({ ...ctx, fetcher: quiet.f }, req, "ipfs://m/result.json", keccak256(stringToBytes(manifest)), r1);
+  assert.equal(r2.complete, true);
+  assert.deepEqual(quiet.seen, []);
+});
+
+/** Calls the HTTP handler without a socket and returns status, headers and body. */
+function call(h, url, headers = {}) {
+  return new Promise((resolve) => {
+    let status = 0, head = {};
+    const res = { writeHead: (c, hd) => { status = c; head = hd; }, end: (b) => resolve({ status, headers: head, body: b === undefined ? "" : Buffer.from(b).toString("utf8") }) };
+    h({ url, method: "GET", headers }, res);
+  });
+}
+
+test("the archive serves verified report files by request id and artifact while the original host is down", async () => {
+  const body = "# archived report, 30 bytes!\n";
+  const dir = tmp();
+  const req = id(0x12);
+  const up = fetcher({ "https://host.example/report.md": body });
+  const stored = await storeReport(ctxOf({}, dir, up.f), req, "https://host.example/report.md", keccak256(stringToBytes(body)));
+  assert.equal(stored.complete, true);
+  const h = handler(path.join(dir, "state.json"), dir); // no state file: the archive describes itself
+  const byName = await call(h, `/reports/${req}/report.md`);
+  assert.equal(byName.status, 200);
+  assert.equal(byName.body, body);
+  assert.equal(keccak256(stringToBytes(byName.body)), stored.resultHash, "same bytes the chain hashes");
+  assert.equal((await call(h, `/reports/${req}/result`)).body, body);
+  const idx = JSON.parse((await call(h, `/reports/${req}`)).body);
+  assert.equal(idx.complete, true);
+  assert.equal(idx.main.url, "result");
+  assert.equal((await call(h, `/reports/${req}/..%2Fstate.json`)).status, 404, "no path escapes the request's directory");
+  assert.equal((await call(h, `/reports/${id(0x99)}/report.md`)).status, 404);
+  // A manifest file is served by its manifest name (URL-encoded) or its file name.
+  const md = "# manifest file\n";
+  const manifest = JSON.stringify({ files: [{ path: "artifacts/report.md", url: "https://a.example/r.md", hash: sha256(stringToBytes(md)).slice(2) }] });
+  const req2 = id(0x13);
+  await storeReport(ctxOf({}, dir, fetcher({ "https://m.example/result.json": manifest, "https://a.example/r.md": md }).f), req2, "https://m.example/result.json", keccak256(stringToBytes(manifest)));
+  assert.equal((await call(h, `/reports/${req2}/${encodeURIComponent("artifacts/report.md")}`)).body, md);
+  assert.equal((await call(h, `/reports/${req2}/report.md`)).body, md);
+});
+
+test("developer accounting is never served over HTTP, with or without credentials", async () => {
+  const dir = tmp();
+  saveState(path.join(dir, "state.json"), { cursor: "0", seen: {}, orders: {} });
+  const h = handler(path.join(dir, "state.json"), dir);
+  for (const headers of [{}, { origin: "https://visitor.example" }, { authorization: "Bearer x", cookie: "s=1" }]) {
+    const r = await call(h, "/accounting", headers);
+    assert.equal(r.status, 403);
+    assert.doesNotMatch(r.body, /totalWallet|totalBurned|totalPaid/);
+  }
+  assert.equal((await call(h, "/health")).status, 200);
+});
+
+test("a customer's orders are found through a 10,000-block eth_getLogs limit, and a failed window keeps what was read", async () => {
+  resetPayerScans();
+  const FROM = 26_510_499n, HEAD = 26_525_633n, PAID = 26_515_633n;
+  const oid = id(0x81), req = id(0x11);
+  let failOnce = false;
+  const ranges = [];
+  const pc = {
+    chain: { id: 1 },
+    getBlockNumber: async () => HEAD,
+    getContractEvents: async (q) => {
+      ranges.push([q.fromBlock, q.toBlock, q.eventName]);
+      if (q.toBlock - q.fromBlock + 1n > 10_000n) throw new Error("query exceeds max block range 10000");
+      if (failOnce && q.fromBlock > PAID) { failOnce = false; throw new Error("upstream timeout"); }
+      if (q.eventName === "OrderPaid" && q.args.payer === CUSTOMER && PAID >= q.fromBlock && PAID <= q.toBlock)
+        return [{ args: { orderId: oid, payer: CUSTOMER, requestId: req, clientOrderId: id(1), events: 1, bodyHash: id(9) }, blockNumber: PAID, transactionHash: id(0xbeef) }];
+      return [];
+    },
+    readContract: async (q) => { assert.equal(q.functionName, "getOrder"); return order({ status: STATUS.Delivered, requestId: req }); },
+  };
+  const got = await ordersByPayer(pc, ESCROW, CUSTOMER, FROM, { step: 20_000n });
+  assert.equal(got.length, 1);
+  assert.equal(got[0].requestBlock, PAID, "the request is paired with its own block");
+  assert.ok(ranges.some(([f, t]) => t - f + 1n > 10_000n), "an over-limit window was refused");
+  assert.ok(ranges.filter(([f, t]) => t - f + 1n <= 10_000n).length > 0, "and read again in halves");
+  // The chain grows; the next window fails once. The order already read is kept and the read resumes after it.
+  resetPayerScans();
+  const first = await ordersByPayer(pc, ESCROW, CUSTOMER, FROM);
+  assert.equal(first.length, 1);
+  pc.getBlockNumber = async () => HEAD + 30_000n;
+  failOnce = true;
+  const before = ranges.length;
+  const again = await ordersByPayer(pc, ESCROW, CUSTOMER, FROM).catch(() => ordersByPayer(pc, ESCROW, CUSTOMER, FROM));
+  assert.equal(again.length, 1);
+  assert.ok(ranges.slice(before).every(([f]) => f > HEAD), "nothing before the last block read is requested again");
 });

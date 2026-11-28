@@ -2,7 +2,7 @@
  * Escrow checkout (ImdPicksEscrow). Used instead of the four-transfer checkout once an authorized deployment sets
  * VITE_IMD_ESCROW at build time; until then ESCROW is null and the existing checkout stays in place unchanged.
  * Customers see: selected events, wallet balance, 1 IMD plus gas, payment status, Swarm progress, the report, and the
- * refund / paid re-run state. The internal allocation is shown only on #/admin (EscrowLedger). EscrowOrders lists a
+ * refund state (a failed or timed-out order refunds 0.5 IMD; there is no paid re-run, so no order costs more than 1 IMD). The internal allocation is shown only on #/admin (EscrowLedger). EscrowOrders lists a
  * wallet's escrow orders on My Research from the escrow's OrderPaid events, so recovery never depends on a live selection.
  */
 import { useEffect, useRef, useState } from "react";
@@ -11,7 +11,7 @@ import { CHAIN_ID, ESCROW, ESCROW_FROM_BLOCK, PAID_RESEARCH_OPEN, errText, ether
 import * as sdk from "./engine/sdk";
 import { liveSlip, useSlip } from "./games";
 import { useQuestion } from "./prefs";
-import { analysisById, getFeedback } from "./swarm";
+import { getFeedback } from "./swarm";
 import { jobBody } from "./orders";
 import { fmt, useDialog, useWallet } from "./wallet";
 import { getLang, useT } from "./i18n";
@@ -23,7 +23,7 @@ export type View = {
 export const reportHrefOf = (requestId: Hash, block: bigint) => `#/r/${requestId}/${block}`;
 
 /** What each phase says. Pure, so render tests can cover every state without a chain. */
-export function EscrowStatus({ v, busy, onRefund, onRetry, onOpen }: { v: View; busy: boolean; onRefund: () => void; onRetry: () => void; onOpen?: () => void }) {
+export function EscrowStatus({ v, busy, onRefund, onOpen }: { v: View; busy: boolean; onRefund: () => void; onOpen?: () => void }) {
   const t = useT();
   const o = v.order;
   const stage = (done: boolean, active: boolean, label: string) => <li className={`stage${done ? " done" : active ? " active" : ""}`}><span className="pip" aria-hidden="true" /><span>{t(label)}</span></li>;
@@ -35,15 +35,14 @@ export function EscrowStatus({ v, busy, onRefund, onRetry, onOpen }: { v: View; 
       {v.paidBefore && <p className="note" role="status">{t("This selection is already paid. Its status is shown below; it cannot be charged twice.")}</p>}
       <ol className="stages">
         {stage(paid, false, "Payment of 1 IMD")}
-        {stage(ready || v.phase === "failed" || v.phase === "refund-available" || v.phase === "refunded", paid && (v.phase === "researching" || v.phase === "retry-running"), "Swarm research running")}
+        {stage(ready || v.phase === "failed" || v.phase === "refund-available" || v.phase === "refunded", paid && v.phase === "researching", "Swarm research running")}
         {stage(ready, false, "Report ready")}
       </ol>
       {(v.phase === "researching") && <p className="note ok" role="status">{t("Payment received. The Swarm is researching your events. You can close this window; the order is saved on Ethereum.")}{v.refundInHours ? ` ${t("A refund opens in {h} hours if no report arrives.", { h: v.refundInHours })}` : ""}</p>}
-      {v.phase === "retry-running" && <p className="note ok" role="status">{t("The second run is in progress.")}{v.refundInHours ? ` ${t("A refund opens in {h} hours if no report arrives.", { h: v.refundInHours })}` : ""}</p>}
       {ready && <p className="note ok" role="status">{t("The report is ready.")} {v.reportHref && <a className="btn small primary" href={v.reportHref} onClick={onOpen}>{t("Open the report")}</a>}</p>}
-      {v.phase === "failed" && <div className="note err" role="alert"><p>{t("The Swarm could not complete this research. Get 0.5 IMD back, or run it once more for 0.5 IMD. If the second run also fails or sends nothing within 3 days, the 0.5 IMD refund is still yours.")}</p>
-        <div className="row-actions wrap-row"><button className="btn small primary" disabled={busy} onClick={onRefund}>{t("Get 0.5 IMD back")}</button><button className="btn small ghost" disabled={busy} onClick={onRetry}>{t("Run again for 0.5 IMD")}</button></div></div>}
-      {v.phase === "refund-available" && <div className="note err" role="alert"><p>{t(o?.status === "Failed" ? "The second run also failed. You can get 0.5 IMD back now." : "No report after 3 days. You can get 0.5 IMD back now.")}</p><button className="btn small primary" disabled={busy} onClick={onRefund}>{t("Get 0.5 IMD back")}</button></div>}
+      {v.phase === "failed" && <div className="note err" role="alert"><p>{t("The Swarm could not complete this research. Get 0.5 IMD back now; the other 0.5 IMD paid for the Swarm job. To try again, start a new analysis for 1 IMD.")}</p>
+        <button className="btn small primary" disabled={busy} onClick={onRefund}>{t("Get 0.5 IMD back")}</button></div>}
+      {v.phase === "refund-available" && <div className="note err" role="alert"><p>{t("No report after 3 days. You can get 0.5 IMD back now.")}</p><button className="btn small primary" disabled={busy} onClick={onRefund}>{t("Get 0.5 IMD back")}</button></div>}
       {v.phase === "refunded" && <p className="note" role="status">{t("Refunded: 0.5 IMD returned to your wallet.")}</p>}
       {o && paid && <p className="fine">{t("Order {id}", { id: short(o.orderId) })} · {t("Swarm task {id}", { id: short(o.requestId) })}</p>}
     </section>
@@ -60,9 +59,9 @@ export function EscrowCheckout({ onClose }: { onClose: () => void }) {
   const [bad, setBad] = useState<string[] | null>(null);
   const [q, setQ] = useState<Awaited<ReturnType<typeof sdk.quote>> | null>(null);
   const [found, setFound] = useState<Awaited<ReturnType<typeof sdk.findOrder>> | null>(null);
-  // Block of the order's current Swarm request (the re-run's after a retry): the public report route needs it.
+  // Block of the order's Swarm request: the public report route needs it. Found through the same bounded payer lookup as My Research.
   const [reqAt, setReqAt] = useState<{ requestId: Hash; block: bigint } | null>(null);
-  const [busy, setBusy] = useState<"approve" | "pay" | "refund" | "retry" | null>(null);
+  const [busy, setBusy] = useState<"approve" | "pay" | "refund" | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [adult, setAdult] = useState(false);
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
@@ -76,7 +75,7 @@ export function EscrowCheckout({ onClose }: { onClose: () => void }) {
     setQ(qq); setFound(f); setNow(Math.floor(Date.now() / 1000));
     const l = f.latest;
     if (l && l.status !== "None" && reqAt?.requestId !== l.requestId) {
-      const b = await sdk.submissionBlock(publicClient, escrow, l, ESCROW_FROM_BLOCK).catch(() => null);
+      const b = await sdk.requestBlockOf(publicClient, escrow, l, ESCROW_FROM_BLOCK).catch(() => null);
       if (b !== null) setReqAt({ requestId: l.requestId, block: b });
     }
   };
@@ -84,7 +83,7 @@ export function EscrowCheckout({ onClose }: { onClose: () => void }) {
   // Poll while the Swarm is working, so progress and the report appear without a reload.
   const ph = sdk.phaseOf(found?.latest ?? null, now);
   useEffect(() => {
-    if (ph !== "researching" && ph !== "retry-running") return;
+    if (ph !== "researching") return;
     const id = setInterval(() => load().catch(() => {}), 20_000);
     return () => clearInterval(id);
   }, [ph]); // eslint-disable-line
@@ -100,7 +99,7 @@ export function EscrowCheckout({ onClose }: { onClose: () => void }) {
   const view: View = {
     phase: ph, order: o, paidBefore: !!o && o.status !== "None" && o.status !== "Refunded" && busy !== "pay",
     reportHref: o && reqAt?.requestId === o.requestId ? reportHrefOf(o.requestId, reqAt.block) : undefined,
-    refundInHours: o && (ph === "researching" || ph === "retry-running") ? Math.ceil(sdk.refundOpensIn(o, now) / 3600) : undefined,
+    refundInHours: o && ph === "researching" ? Math.ceil(sdk.refundOpensIn(o, now) / 3600) : undefined,
   };
   return (
     <div className="sheet-bg" onClick={() => !busy && onClose()}>
@@ -117,12 +116,11 @@ export function EscrowCheckout({ onClose }: { onClose: () => void }) {
         </dl>
         {address && !found && <p className="note" role="status">{t("Checking your order on Ethereum…")}</p>}
         {o && o.status !== "None" && o.status !== "Refunded" ? <EscrowStatus v={view} busy={!!busy} onOpen={onClose}
-          onRefund={() => client && act("refund", () => sdk.refund(publicClient, client, escrow, o.orderId))}
-          onRetry={() => client && act("retry", () => sdk.retry(publicClient, client, escrow, o.orderId, job.body))} />
+          onRefund={() => client && act("refund", () => sdk.refund(publicClient, client, escrow, o.orderId))} />
           : !address ? <button className="btn primary block" onClick={() => openSheet(true)}>{t("Connect a wallet to pay")}</button>
           : chainId !== CHAIN_ID ? <button className="btn primary block" onClick={switchChain}>{t("Switch to Ethereum")}</button>
           : <>
-            {o?.status === "Refunded" && <EscrowStatus v={{ ...view, paidBefore: false }} busy={!!busy} onRefund={() => {}} onRetry={() => {}} />}
+            {o?.status === "Refunded" && <EscrowStatus v={{ ...view, paidBefore: false }} busy={!!busy} onRefund={() => {}} />}
             {q && !q.enoughImd && <p className="note err">{t("You need {x} IMD.", { x: formatEther(sdk.EXPECTED.PRICE - q.balance) })} <a className="btn small primary" href="#/swap" onClick={onClose}>{t("Buy IMD")}</a></p>}
             <label className="check"><input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> {t("I am of legal age where I live and understand the report is analysis, not a guarantee.")}</label>
             {q?.needsApproval
@@ -136,14 +134,14 @@ export function EscrowCheckout({ onClose }: { onClose: () => void }) {
   );
 }
 
-const badgeClass = (ph: sdk.Phase) => (ph === "report-ready" || ph === "complete" ? "s1" : ph === "researching" || ph === "retry-running" ? "s2" : ph === "failed" || ph === "refund-available" ? "s3" : "s4");
+const badgeClass = (ph: sdk.Phase) => (ph === "report-ready" || ph === "complete" ? "s1" : ph === "researching" ? "s2" : ph === "failed" || ph === "refund-available" ? "s3" : "s4");
 
-/** One escrow order on My Research: status, the report link for its current request, and refund / re-run controls. */
-export function EscrowOrderRow({ c, now, busy, onRefund, onRetry }: { c: sdk.CustomerOrder; now: number; busy: boolean; onRefund: () => void; onRetry: () => void }) {
+/** One escrow order on My Research: status, the report link for its request, and the refund control. */
+export function EscrowOrderRow({ c, now, busy, onRefund }: { c: sdk.CustomerOrder; now: number; busy: boolean; onRefund: () => void }) {
   const t = useT();
   const o = c.order;
   const ph = sdk.phaseOf(o, now);
-  const label = t(ph === "report-ready" || ph === "complete" ? "Report delivered" : ph === "researching" || ph === "retry-running" ? "Researching" : ph === "failed" || ph === "refund-available" ? "Refund available" : ph === "refunded" ? "Refunded" : "Not paid");
+  const label = t(ph === "report-ready" || ph === "complete" ? "Report delivered" : ph === "researching" ? "Researching" : ph === "failed" || ph === "refund-available" ? "Refund available" : ph === "refunded" ? "Refunded" : "Not paid");
   const canRefund = ph === "failed" || ph === "refund-available";
   return (
     <li className="hist-row card wrap-row">
@@ -151,13 +149,15 @@ export function EscrowOrderRow({ c, now, busy, onRefund, onRetry }: { c: sdk.Cus
       <span className="row-actions">
         <span className={`badge ${badgeClass(ph)}`}>{label}</span>
         {canRefund && <button className="btn small primary" disabled={busy} onClick={onRefund}>{t("Get 0.5 IMD back")}</button>}
-        {ph === "failed" && <button className="btn small ghost" disabled={busy} onClick={onRetry}>{t("Run again for 0.5 IMD")}</button>}
       </span>
     </li>
   );
 }
 
-/** The wallet's escrow orders, read from the escrow's events: shown, refunded and re-run without the original selection. */
+/**
+ * The wallet's escrow orders, read from the escrow's events in bounded windows: shown and refunded without the original
+ * selection. A failed read keeps the orders already shown; Retry continues after the last block read.
+ */
 export function useEscrowOrders(address?: Address | null) {
   const [st, setSt] = useState<{ data?: sdk.CustomerOrder[]; err?: string; loading: boolean }>({ loading: false });
   const [n, setN] = useState(0);
@@ -165,7 +165,7 @@ export function useEscrowOrders(address?: Address | null) {
     if (!ESCROW || !address) { setSt({ loading: false, data: [] }); return; }
     let live = true;
     setSt((s) => ({ ...s, loading: true }));
-    sdk.ordersByPayer(publicClient, ESCROW, address, ESCROW_FROM_BLOCK).then((data) => live && setSt({ data, loading: false })).catch((e) => live && setSt({ err: errText(e), loading: false }));
+    sdk.ordersByPayer(publicClient, ESCROW, address, ESCROW_FROM_BLOCK).then((data) => live && setSt({ data, loading: false })).catch((e) => live && setSt((s) => ({ data: s.data && s.data.length ? s.data : undefined, err: errText(e), loading: false })));
     return () => { live = false; };
   }, [address, n]);
   return { ...st, reload: () => setN((x) => x + 1) };
@@ -190,16 +190,32 @@ export function EscrowOrders({ data: list, err, loading, reload }: ReturnType<ty
       {err && <p className="note err" role="alert">{t("{x} is unavailable.", { x: t("Payment contract orders") })} {err} <button className="btn small ghost" onClick={reload}>{t("Retry")}</button></p>}
       {list && list.length === 0 && <p className="muted">{t("No payment contract orders from this wallet yet.")}</p>}
       <ul className="history">{list?.map((c) => <EscrowOrderRow key={c.order.orderId} c={c} now={now} busy={busy === c.order.orderId}
-        onRefund={() => client && act(c.order.orderId, () => sdk.refund(publicClient, client, escrow, c.order.orderId))}
-        onRetry={() => client && act(c.order.orderId, async () => {
-          // The re-run sends the same job body the first run sent, read back from the Intake's Requested event.
-          const a = await analysisById(c.requests[0].requestId, c.requests[0].block);
-          if (!a?.body) throw new Error("The original job could not be read from Ethereum. Try again shortly.");
-          await sdk.retry(publicClient, client, escrow, c.order.orderId, a.body);
-        })} />)}</ul>
+        onRefund={() => client && act(c.order.orderId, () => sdk.refund(publicClient, client, escrow, c.order.orderId))} />)}</ul>
       {msg && <p className="note err" role="alert">{t(msg)}</p>}
     </section>
   );
+}
+
+/**
+ * What a customer can still do about one failed Swarm request of an escrow order, read from the order itself, so the
+ * public report page and My Research always agree: the refund while the escrow holds it, the refund already made, or,
+ * for any other state (a request that is not the order's current one), a pointer to My Research.
+ */
+export function EscrowAttemptStatus({ requestId }: { requestId: Hash }) {
+  const t = useT();
+  const [st, setSt] = useState<{ o: sdk.EscrowOrder | null } | { err: true } | null>(null);
+  useEffect(() => {
+    if (!ESCROW) return;
+    let live = true;
+    sdk.orderOfRequest(publicClient, ESCROW, requestId).then((o) => live && setSt({ o })).catch(() => live && setSt({ err: true }));
+    return () => { live = false; };
+  }, [requestId]);
+  if (!st) return <span role="status">{t("Checking your order on Ethereum…")}</span>;
+  const o = "o" in st ? st.o : null;
+  const current = !!o && o.requestId.toLowerCase() === requestId.toLowerCase();
+  const ph = o ? sdk.phaseOf(o) : null;
+  return <span>{t(current && (ph === "failed" || ph === "refund-available") ? "This order was paid through the IMD PICKS payment contract. 0.5 IMD is refundable to the paying wallet. Open My Research with that wallet to claim it."
+    : current && ph === "refunded" ? "This order was refunded: 0.5 IMD went back to the paying wallet." : "This attempt ended. Open My Research for the current order status.")}</span>;
 }
 
 /** Internal developer accounting for the escrow (shown on #/admin after the operator signature). English, internal. */
@@ -226,7 +242,7 @@ export function EscrowLedger() {
       {d && <>
         <p className={`note ${d.acc.reconciles ? "ok" : "err"}`}>{d.acc.reconciles ? "Reconciles exactly: paid = Swarm + burned + wallet 1 + wallet 2 + refunds + escrowed, and the balance covers the escrow." : "Does not reconcile. Investigate before anything else."}</p>
         <dl className="facts">
-          {([["Paid by customers", d.acc.totalPaid], ["Swarm research funded", d.acc.totalSwarmFunded], ["Burned", d.acc.totalBurned], ["Wallet 1 rewards", d.acc.totalWallet1], ["Wallet 2 rewards", d.acc.totalWallet2], ["Refunded to customers", d.acc.totalRefunded], ["Customer-paid re-runs (in Swarm funding)", d.acc.totalRerunPaid], ["Held in escrow now", d.acc.totalEscrowed], ["Contract IMD balance", d.acc.balance]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="num">{imd(v)} IMD</dd></div>)}
+          {([["Paid by customers", d.acc.totalPaid], ["Swarm research funded", d.acc.totalSwarmFunded], ["Burned", d.acc.totalBurned], ["Wallet 1 rewards", d.acc.totalWallet1], ["Wallet 2 rewards", d.acc.totalWallet2], ["Refunded to customers", d.acc.totalRefunded], ["Held in escrow now", d.acc.totalEscrowed], ["Contract IMD balance", d.acc.balance]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="num">{imd(v)} IMD</dd></div>)}
         </dl>
         <h3>Transaction history (last 50,000 blocks)</h3>
         <ul className="history">{d.events.slice().reverse().map((e) => <li key={`${e.tx}:${e.logIndex}`} className="hist-row card"><span className="hist-main"><span>{e.name.replace(/^Order/, "")} · {e.orderId ? short(e.orderId) : `request ${short(String(e.args.requestId) as Hash)}`}</span><span className="fine">block {e.block.toString()}</span></span><a href={etherscan("tx", e.tx)} target="_blank" rel="noreferrer">Etherscan</a></li>)}</ul>

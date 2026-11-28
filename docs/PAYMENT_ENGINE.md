@@ -24,7 +24,7 @@ customer ──pay(clientOrderId, events, body)──▶ ImdPicksEscrow
              │ approve Intake 0.5 → Intake.requestWithFailure(job.open@job-1, body, onResult, onFailure, IMD, 0.5)
              │ (0.5 IMD forwarded to the Swarm treasury in the same tx; 0.5 IMD stays in escrow)
 Swarm writer ──Intake.complete()──▶ escrow.onResult  → Delivered ──settle() (anyone)──▶ 0.25 dEaD, 0.125 W1, 0.125 W2
-                                  └▶ escrow.onFailure → Failed ──refund() (anyone, pays payer) / retry() (payer, free 2nd job)
+                                  └▶ escrow.onFailure → Failed ──refund() (anyone, pays payer) (no re-run: nothing more is ever charged)
 no callback within 3 days ─────────────────────────────▶ refund() opens (timeout)
 ```
 
@@ -38,11 +38,10 @@ The payment and the Swarm submission are atomic: one transaction both charges 1 
 | Submitted | `onResult` (Intake only, current request only) | Delivered | – |
 | Submitted | `onFailure` (Intake only) | Failed | – |
 | Submitted, 3 days without a callback | `refund` (anyone) | Refunded | 0.5 back to the payer |
-| Delivered | `settle` (anyone) | Settled | 0.25 burned, 0.125 to W1, 0.125 to W2 (or 0 after a retry) |
+| Delivered | `settle` (anyone) | Settled | exactly 0.25 burned, 0.125 to W1, 0.125 to W2, always |
 | Failed | `refund` (anyone) | Refunded | 0.5 back to the payer |
-| Failed (first failure only) | `retry` (payer only) | Submitted | the escrowed 0.5 buys a second Swarm job; no extra charge |
 
-Settled and Refunded are final. A late or stale callback (an old request after a retry, or a result after a timeout refund) is recorded as `CallbackIgnored`, never reverted.
+Settled and Refunded are final. There is no `retry`: an order is one Swarm job and one charge of exactly 1 IMD (a customer who wants the research again after a refund opens a new 1 IMD order). A late or stale callback (a result after a failure or after a timeout refund, or an unknown request) is recorded as `CallbackIgnored`, never reverted.
 
 ### Unique order IDs, idempotency, replay and duplicates
 
@@ -61,7 +60,7 @@ Settled and Refunded are final. A late or stale callback (an old request after a
 | `contracts/test.sh` | reproducible build and test. Writes `contracts/abi/ImdPicksEscrow.json` |
 | `contracts/abi/ImdPicksEscrow.json` | the ABI |
 | `web/src/engine/abi.ts` | the same ABI as a typed TS constant (`node web/scripts/gen-abi.mjs`) |
-| `web/src/engine/sdk.ts` | TypeScript SDK (viem): `verifyEscrow`, `quote`, `approveExact`, `pay`, `paidFromReceipt`, `findOrder`, `getOrder`, `swarmProgress`, `settle`, `refund`, `retry`, `phaseOf`, `accounting`, `escrowEvents` |
+| `web/src/engine/sdk.ts` | TypeScript SDK (viem): `verifyEscrow`, `quote`, `approveExact`, `pay`, `paidFromReceipt`, `findOrder`, `getOrder`, `swarmProgress`, `settle`, `refund`, `orderOfRequest`, `ordersByPayer` (bounded `windowed` log reads from `VITE_IMD_ESCROW_BLOCK`), `requestBlockOf`, `phaseOf`, `accounting`, `escrowEvents` |
 | `web/src/escrow.tsx` | React: `EscrowCheckout` (customer), `EscrowStatus` (pure status view), `EscrowLedger` (admin accounting) |
 | `web/server/indexer.ts` | Node backend: durable, idempotent indexer, report retrieval and storage, optional keeper, read-only HTTP API |
 
@@ -80,18 +79,18 @@ ESCROW_ADDRESS=0x… START_BLOCK=… RPC_URL=… node web/server/indexer.ts --on
 ## Website integration
 
 - `web/src/config.ts`: `ESCROW` is `null` in this export. Build with `VITE_IMD_ESCROW=<deployed address> npm run build` to switch the checkout to `EscrowCheckout`. Before offering payment, the checkout calls `verifyEscrow()`, which reads every constant of that contract (token, Intake, burn address, both wallets, all amounts, the timeout) and refuses the contract if any value differs. A wrong or malicious address can therefore never take payment.
-- Customers see the selected events, their IMD balance, 1 IMD, the estimated gas, the payment status (Payment → Swarm research → Report), the order and Swarm task ids, an "Open the report" link to the existing `#/research/<requestId>/<block>` view, and the failure, timeout, refund and free-retry states. The internal split does not appear. The required disclosure, "If the Swarm fails or sends no report within 3 days, 0.5 IMD is refundable. The other half pays for the Swarm job as it starts.", is shown in all 11 languages.
+- Customers see the selected events, their IMD balance, 1 IMD, the estimated gas, the payment status (Payment → Swarm research → Report), the order and Swarm task ids, an "Open the report" link to the existing `#/r/<requestId>/<block>` view, and the failure, timeout, refund and free-retry states. The internal split does not appear. The required disclosure, "If the Swarm fails or sends no report within 3 days, 0.5 IMD is refundable. The other half pays for the Swarm job as it starts.", is shown in all 11 languages.
 - `#/admin`, after the existing operator signature, adds `EscrowLedger`. It shows lifetime totals from the contract (paid, Swarm funded, burned, wallet 1, wallet 2, refunded, escrowed, balance), whether they reconcile exactly, and the escrow's event history.
 - MetaMask and Rabby over EIP-6963, the 11 languages, the 7 sports and every existing page are unchanged. The legacy four-transfer checkout stays the default while `ESCROW` is null.
 
 ## Backend (`web/server/indexer.ts`)
 
 - Durable records: one JSON state file, written atomically (temp file, then rename), keyed by `orderId`. Each log is applied once (`txHash:logIndex`), so restarts and re-reads are idempotent.
-- Persistent task ids: every Intake `requestId` of an order is kept, including the retry request.
+- Persistent task ids: every Intake `requestId` of an order is kept, one per order (`orderOfRequest` maps it back on chain).
 - Status tracking: escrow state plus the Intake's `requests(id).completed` and its `Completed` event.
 - Report storage: the report is downloaded through four IPFS gateways, verified against the on-chain `resultHash` (keccak-256 or sha-256), and stored under `DATA_DIR/reports/<requestId>/`. A failed download is retried for free with exponential back-off, capped at 1 hour.
 - Keeper (optional, `KEEPER_PRIVATE_KEY`): calls `settle` on delivered orders and `refund` on timed-out ones. Both are permissionless and can only pay the fixed recipients or the payer. The key needs gas only.
-- HTTP (optional, `PORT`): `/health`, `/accounting`, `/orders/<id>`, `/orders?payer=0x…`.
+- HTTP (optional, `PORT`): `/health`, `/orders/<id>`, `/orders?payer=0x…`, and the verified report archive `/reports/<requestId>` and `/reports/<requestId>/<artifact>`. `/accounting` answers 403: developer accounting is only in the signed-in `#/admin` view or `node server/indexer.ts --accounting` on the operator machine.
 
 ## Going live: exact missing pieces
 
@@ -108,3 +107,10 @@ ESCROW_ADDRESS=0x… START_BLOCK=… RPC_URL=… node web/server/indexer.ts --on
    - "Permanent" storage beyond the Swarm's own IPFS pin and the on-chain hash needs an IPFS pinning account, for example Pinata or Filebase API credentials. None was provided, so the indexer keeps a local verified copy only.
 6. **Independent audit.** The review in `docs/SECURITY_AUDIT.md` (copy: `artifacts/audit-report.md`) is the worker's own. An external audit is recommended before real funds flow.
 7. **Pricing limitation.** The Intake sells one job at a flat 0.5 IMD whatever the number of events (1–14). There is no per-event price, so a 14-event job and a 1-event job cost the same.
+
+## Revision 2026-11-28 (review round): what the code does now
+
+- **Price.** A customer pays exactly 1 IMD per order, once. `retry` was removed from `ImdPicksEscrow` (with `OrderRetried`, `totalRerunPaid`, `Order.retried`, `AlreadyRetried`, `NotPayer`). A Failed order, or one with no report after 3 days, can only be refunded its 0.5 IMD (to the payer, by anyone). The burn and the two developer rewards are fixed at 0.25 / 0.125 / 0.125 for every delivered order. Proof: `contracts/test/ImdPicksEscrow.t.sol` `test_failedOrder_cannotBeChargedAgain_byPayerOrAnyone`, `test_customerDebit_isExactlyOneImd_onDelivery`, `test_refundThenNewOrder_isASeparateOneImdAnalysis`, the invariant `totalPaid == orders x 1 IMD`, and the fork test `test_fork_refusedOrder_onlyRefund_noSecondCharge`.
+- **Configuration.** `VITE_IMD_ESCROW` (address) and `VITE_IMD_ESCROW_BLOCK` (its deployment block) are required together after an authorized deployment. Every escrow event read (`ordersByPayer`, `requestBlockOf`, `escrowEvents`, `swarmProgress`) goes through `windowed`: 5,000-block `eth_getLogs` windows, split in halves down to 250 blocks when a provider refuses a range, never earlier than the Intake deployment block 26,164,897. Orders already read are kept per payer, and Retry continues after the last block read. Optional `VITE_IMD_ARCHIVE_URL` points at the indexer HTTP API: report downloads fall back to `/reports/<requestId>/result` and `/reports/<requestId>/<manifest file>` after the original gateways fail, and every archived byte is checked against the on-chain hash and the manifest hashes.
+- **Indexer.** Declared digests are normalised (`normHash`: bare hex or 0x, any case), so the Swarm manifest's bare SHA-256 verifies. Each request directory has an `index.json`, and the HTTP API serves those verified files. `/accounting` is 403.
+- **Report route.** `#/r/<requestId>/<block>`. On a failed escrow request the page reads `orderOfRequest` and the order and shows only what that order allows: the 0.5 IMD refund, "refunded", or "This attempt ended. Open My Research for the current order status."

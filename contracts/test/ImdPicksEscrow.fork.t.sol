@@ -80,22 +80,20 @@ contract ImdPicksEscrowForkTest is Base {
         assertEq(IMD.balanceOf(CUSTOMER), 25e17, "0.5 refunded");
     }
 
-    function test_fork_retryThenDeliver() public {
+    function test_fork_refusedOrder_onlyRefund_noSecondCharge() public {
         if (!on) return;
         (bytes32 orderId, bytes32 first) = _pay("fork-3");
         vm.prank(writer);
         INTAKE.complete(first, 1, bytes32(0), "", abi.encode(first, uint256(1), bytes32("refused"), uint16(0), uint16(0), bytes("")));
+        uint256 before = IMD.balanceOf(CUSTOMER);
         vm.startPrank(CUSTOMER);
         IMD.approve(address(esc), 5e17);
-        bytes32 second = esc.retry(orderId, bytes('{"objective":"retry"}'));
+        (bool reran,) = address(esc).call(abi.encodeWithSignature("retry(bytes32,bytes)", orderId, bytes("{}")));
         vm.stopPrank();
-        bytes32 h = keccak256("r2");
-        vm.prank(writer);
-        INTAKE.complete(second, 0, h, "ipfs://r2", abi.encode(second, h, "ipfs://r2"));
-        uint256 burnBefore = IMD.balanceOf(esc.BURN());
-        esc.settle(orderId);
-        assertEq(uint256(esc.getOrder(orderId).status), 4, "Settled");
-        assertEq(IMD.balanceOf(esc.BURN()) - burnBefore, 25e16, "re-run delivery still burns 0.250");
+        assertTrue(!reran, "no paid re-run");
+        assertEq(IMD.balanceOf(CUSTOMER), before, "nothing more charged");
+        esc.refund(orderId);
+        assertEq(IMD.balanceOf(CUSTOMER), before + 5e17, "0.5 refunded");
         assertEq(IMD.balanceOf(address(esc)), 0, "escrow empty");
     }
 

@@ -101,6 +101,14 @@ export const ESCROW: Address | null = parseEscrow((import.meta as unknown as { e
 /** The escrow's deployment block (VITE_IMD_ESCROW_BLOCK), where its event reads start; 0 when not set. */
 export const ESCROW_FROM_BLOCK: bigint = (() => { const v = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_IMD_ESCROW_BLOCK; return v && /^\d+$/.test(v) ? BigInt(v) : 0n; })();
 
+/**
+ * The verified report archive (VITE_IMD_ARCHIVE_URL): the base URL of the indexer's read-only HTTP API
+ * (web/server/indexer.ts, GET /reports/<requestId>/<artifact>). Optional. When set, a report download that fails at
+ * its original gateway or artifact host is tried there next, and its bytes must still match the on-chain hash and the
+ * manifest's declared hashes before anything is shown. Null in this export (no archive is operated yet).
+ */
+export const ARCHIVE_URL: string | null = (() => { const v = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_IMD_ARCHIVE_URL; return v && /^https:\/\/[^\s]+$/.test(v) ? v.replace(/\/+$/, "") : null; })();
+
 /** Public, keyless, CORS-open RPCs. publicnode serves recent logs only; tenderly and mevblocker serve older ranges (checked 2026-11-28). */
 export const RPCS = ["https://ethereum-rpc.publicnode.com", "https://gateway.tenderly.co/public/mainnet", "https://rpc.mevblocker.io", "https://eth.llamarpc.com", "https://cloudflare-eth.com"];
 export const publicClient = createPublicClient({ chain: CHAIN, transport: fallback(RPCS.map((u) => http(u))) });

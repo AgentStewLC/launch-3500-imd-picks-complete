@@ -217,14 +217,21 @@ contract ImdPicksEscrowTest is Fixture {
         esc.onFailure(requestId, 2, bytes32(0), 0, 0, "");
     }
 
-    function test_retry_onlyPayer() public {
+    function test_failedOrder_cannotBeChargedAgain_byPayerOrAnyone() public {
         (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "x");
         _fail(requestId, 2);
-        vm.startPrank(BOB);
+        // There is no re-run entry point: no call can pull a second payment for an order.
+        vm.startPrank(ALICE);
         imd.approve(address(esc), 5e17);
-        vm.expectRevert(ImdPicksEscrow.NotPayer.selector);
-        esc.retry(orderId, BODY);
+        (bool ok,) = address(esc).call(abi.encodeWithSignature("retry(bytes32,bytes)", orderId, BODY));
+        assertTrue(!ok, "no retry()");
         vm.stopPrank();
+        assertEq(imd.balanceOf(ALICE), 99e18, "only the 1 IMD payment left the customer");
+        assertEq(imd.allowance(ALICE, address(esc)), 5e17, "a stray approval is never spent");
+        assertEq(_status(orderId), 3, "still Failed");
+        esc.refund(orderId);
+        assertEq(imd.balanceOf(ALICE), 99e18 + 5e17, "half refunded");
+        assertEq(esc.totalPaid(), 1e18, "exactly 1 IMD per order");
     }
 
     function test_noAdminSurface() public view {
@@ -312,78 +319,40 @@ contract ImdPicksEscrowTest is Fixture {
         assertEq(imd.balanceOf(ALICE), 99e18 + 5e17, "customer protected");
     }
 
-    function _rerun(address who, bytes32 orderId) internal returns (bytes32 id) {
-        vm.startPrank(who);
-        imd.approve(address(esc), 5e17);
-        id = esc.retry(orderId, BODY);
-        vm.stopPrank();
-    }
-
-    function test_retry_success_keepsFullAllocation() public {
+    function test_customerDebit_isExactlyOneImd_onDelivery() public {
         (bytes32 orderId, bytes32 first) = _pay(ALICE, "x");
-        _fail(first, 2);
-        bytes32 second = _rerun(ALICE, orderId);
-        assertTrue(second != first, "new request id");
-        assertEq(esc.orderOfRequest(second), orderId, "indexed");
-        assertEq(imd.balanceOf(TREASURY), 1e18, "two Swarm jobs at 0.5 each");
-        assertEq(imd.balanceOf(ALICE), 985e17, "customer paid 1 + 0.5 for the re-run");
-        assertEq(esc.totalEscrowed(), 5e17, "escrow untouched by the re-run");
-        assertEq(imd.allowance(ALICE, address(esc)), 0, "exact approval consumed");
-        _deliver(second);
-        assertEq(_status(orderId), 2, "Delivered");
+        _deliver(first);
         esc.settle(orderId);
+        assertEq(imd.balanceOf(ALICE), 99e18, "customer paid exactly 1 IMD");
+        assertEq(imd.balanceOf(TREASURY), 5e17, "one Swarm job at 0.5");
         assertEq(imd.balanceOf(BURN), 25e16, "burn 0.250");
         assertEq(imd.balanceOf(W1), 125e15, "w1 0.125");
         assertEq(imd.balanceOf(W2), 125e15, "w2 0.125");
-        assertEq(esc.totalEscrowed(), 0, "no escrow");
-        assertEq(esc.totalPaid(), 15e17, "paid");
-        assertEq(esc.totalRerunPaid(), 5e17, "rerun paid");
+        assertEq(esc.totalPaid(), 1e18, "paid");
     }
 
-    function test_retry_unfunded_reverts_refundStays() public {
+    function test_refundThenNewOrder_isASeparateOneImdAnalysis() public {
         (bytes32 orderId, bytes32 first) = _pay(ALICE, "x");
         _fail(first, 2);
-        vm.prank(ALICE); // no approval for the re-run
-        vm.expectRevert(ImdPicksEscrow.TokenCallFailed.selector);
-        esc.retry(orderId, BODY);
-        assertEq(_status(orderId), 3, "still Failed");
         esc.refund(orderId);
-        assertEq(imd.balanceOf(ALICE), 99e18 + 5e17, "half refunded");
+        (bytes32 second, bytes32 req2) = _pay(ALICE, "y");
+        assertTrue(second != orderId, "a new order id");
+        _deliver(req2);
+        esc.settle(second);
+        assertEq(imd.balanceOf(ALICE), 98e18 + 5e17, "1 - 0.5 refund + 1 for the new analysis");
+        assertEq(esc.totalPaid(), 2e18, "two orders, 1 IMD each");
+        assertEq(_status(orderId), 5, "first stays Refunded");
     }
 
-    function test_retry_twice_reverts_and_secondFailure_refundable() public {
+    function test_staleCallback_afterFailure_ignored() public {
         (bytes32 orderId, bytes32 first) = _pay(ALICE, "x");
         _fail(first, 2);
-        bytes32 second = _rerun(ALICE, orderId);
-        _fail(second, 2);
-        vm.startPrank(ALICE);
-        imd.approve(address(esc), 5e17);
-        vm.expectRevert(ImdPicksEscrow.AlreadyRetried.selector);
-        esc.retry(orderId, BODY);
-        vm.stopPrank();
-        esc.refund(orderId);
-        assertEq(imd.balanceOf(ALICE), 99e18, "1.5 paid, 0.5 escrow returned after the failed re-run");
-    }
-
-    function test_retry_timeout_refundable() public {
-        (bytes32 orderId, bytes32 first) = _pay(ALICE, "x");
-        _fail(first, 2);
-        _rerun(ALICE, orderId);
-        vm.warp(block.timestamp + 3 days + 1);
-        (bool ok, bool timedOut) = esc.refundable(orderId);
-        assertTrue(ok && timedOut, "timeout refund after re-run");
-        esc.refund(orderId);
-        assertEq(imd.balanceOf(ALICE), 985e17 + 5e17, "escrow half returned");
-    }
-
-    function test_staleCallback_forOldRequest_ignored() public {
-        (bytes32 orderId, bytes32 first) = _pay(ALICE, "x");
-        _fail(first, 2);
-        _rerun(ALICE, orderId);
-        // A forged/late callback for the first request cannot mark the retried order delivered.
+        // A forged/late result for a failed request cannot turn the order into a settleable one.
         vm.prank(address(intake));
         esc.onResult(first, bytes32(uint256(7)), "ipfs://late");
-        assertEq(_status(orderId), 1, "still Submitted on the second request");
+        assertEq(_status(orderId), 3, "still Failed");
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.WrongStatus.selector, ImdPicksEscrow.Status.Failed));
+        esc.settle(orderId);
     }
 
     function test_lateCallback_afterTimeoutRefund_ignored() public {

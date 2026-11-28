@@ -213,11 +213,6 @@
             "internalType": "enum ImdPicksEscrow.Status"
           },
           {
-            "name": "retried",
-            "type": "bool",
-            "internalType": "bool"
-          },
-          {
             "name": "submittedAt",
             "type": "uint40",
             "internalType": "uint40"
@@ -429,30 +424,6 @@
   },
   {
     "type": "function",
-    "name": "retry",
-    "inputs": [
-      {
-        "name": "orderId",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "body",
-        "type": "bytes",
-        "internalType": "bytes"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "requestId",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "settle",
     "inputs": [
       {
@@ -506,19 +477,6 @@
   {
     "type": "function",
     "name": "totalRefunded",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "totalRerunPaid",
     "inputs": [],
     "outputs": [
       {
@@ -725,37 +683,6 @@
   },
   {
     "type": "event",
-    "name": "OrderRetried",
-    "inputs": [
-      {
-        "name": "orderId",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "oldRequestId",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "newRequestId",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "bodyHash",
-        "type": "bytes32",
-        "indexed": false,
-        "internalType": "bytes32"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
     "name": "OrderSettled",
     "inputs": [
       {
@@ -784,11 +711,6 @@
       }
     ],
     "anonymous": false
-  },
-  {
-    "type": "error",
-    "name": "AlreadyRetried",
-    "inputs": []
   },
   {
     "type": "error",
@@ -831,11 +753,6 @@
   {
     "type": "error",
     "name": "NotIntake",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "NotPayer",
     "inputs": []
   },
   {

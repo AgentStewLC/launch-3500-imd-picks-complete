@@ -1,15 +1,13 @@
-Compiling 9 files with Solc 0.8.28
-Solc 0.8.28 finished in 614.28ms
-Compiler run successful!
+No files changed, compilation skipped
 
 ╭----------------+------------------+-------------------+--------------------+---------------------╮
 | Contract       | Runtime Size (B) | Initcode Size (B) | Runtime Margin (B) | Initcode Margin (B) |
 +==================================================================================================+
-| Deploy         | 9,216            | 9,244             | 15,360             | 39,908              |
+| Deploy         | 8,390            | 8,418             | 16,186             | 40,734              |
 |----------------+------------------+-------------------+--------------------+---------------------|
-| Handler        | 5,683            | 6,489             | 18,893             | 42,663              |
+| Handler        | 5,381            | 6,187             | 19,195             | 42,965              |
 |----------------+------------------+-------------------+--------------------+---------------------|
-| ImdPicksEscrow | 7,728            | 7,761             | 16,848             | 41,391              |
+| ImdPicksEscrow | 6,902            | 6,935             | 17,674             | 42,217              |
 |----------------+------------------+-------------------+--------------------+---------------------|
 | MockIMD        | 2,974            | 3,002             | 21,602             | 46,150              |
 |----------------+------------------+-------------------+--------------------+---------------------|
@@ -18,109 +16,45 @@ Compiler run successful!
 | Reenterer      | 260              | 394               | 24,316             | 48,758              |
 ╰----------------+------------------+-------------------+--------------------+---------------------╯
 
-warning[boolean-cst]: misuse of a boolean constant
-    ╭▸ src/ImdPicksEscrow.sol:145:36
-    │
-145 │         if (o.escrow == 0) return (false, false);
-    │                                    ━━━━━
-    │
-    ╰ help: https://getfoundry.sh/forge/linting/boolean-cst
-
-warning[boolean-cst]: misuse of a boolean constant
-    ╭▸ src/ImdPicksEscrow.sol:145:43
-    │
-145 │         if (o.escrow == 0) return (false, false);
-    │                                           ━━━━━
-    │
-    ╰ help: https://getfoundry.sh/forge/linting/boolean-cst
-
-warning[boolean-cst]: misuse of a boolean constant
-    ╭▸ src/ImdPicksEscrow.sol:146:48
-    │
-146 │         if (o.status == Status.Failed) return (true, false);
-    │                                                ━━━━
-    │
-    ╰ help: https://getfoundry.sh/forge/linting/boolean-cst
-
-warning[boolean-cst]: misuse of a boolean constant
-    ╭▸ src/ImdPicksEscrow.sol:146:54
-    │
-146 │         if (o.status == Status.Failed) return (true, false);
-    │                                                      ━━━━━
-    │
-    ╰ help: https://getfoundry.sh/forge/linting/boolean-cst
-
-warning[boolean-cst]: misuse of a boolean constant
-    ╭▸ src/ImdPicksEscrow.sol:147:112
-    │
-147 │         if (o.status == Status.Submitted && block.timestamp > uint256(o.submittedAt) + RESULT_TIMEOUT) return (true, true);
-    │                                                                                                                ━━━━
-    │
-    ╰ help: https://getfoundry.sh/forge/linting/boolean-cst
-
-warning[boolean-cst]: misuse of a boolean constant
-    ╭▸ src/ImdPicksEscrow.sol:147:118
-    │
-147 │         if (o.status == Status.Submitted && block.timestamp > uint256(o.submittedAt) + RESULT_TIMEOUT) return (true, true);
-    │                                                                                                                      ━━━━
-    │
-    ╰ help: https://getfoundry.sh/forge/linting/boolean-cst
-
-warning[boolean-cst]: misuse of a boolean constant
-    ╭▸ src/ImdPicksEscrow.sol:148:17
-    │
-148 │         return (false, false);
-    │                 ━━━━━
-    │
-    ╰ help: https://getfoundry.sh/forge/linting/boolean-cst
-
-warning[boolean-cst]: misuse of a boolean constant
-    ╭▸ src/ImdPicksEscrow.sol:148:24
-    │
-148 │         return (false, false);
-    │                        ━━━━━
-    │
-    ╰ help: https://getfoundry.sh/forge/linting/boolean-cst
-
 warning[block-timestamp]: usage of `block.timestamp` in a comparison may be manipulated by validators
-    ╭▸ src/ImdPicksEscrow.sol:147:45
+    ╭▸ src/ImdPicksEscrow.sol:149:45
     │
-147 │         if (o.status == Status.Submitted && block.timestamp > uint256(o.submittedAt) + RESULT_TIMEOUT) return (true, true);
+149 │         if (o.status == Status.Submitted && block.timestamp > uint256(o.submittedAt) + RESULT_TIMEOUT) return (true, true);
     │                                             ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     │
     ╰ help: https://getfoundry.sh/forge/linting/block-timestamp
 
 warning[reentrancy-no-eth]: external call can be reentered before `_lock` is updated
-    ╭▸ src/ImdPicksEscrow.sol:307:21
+    ╭▸ src/ImdPicksEscrow.sol:277:21
     │
-307 │   …     requestId = INTAKE.requestWithFailure(
+277 │   …     requestId = INTAKE.requestWithFailure(
     │ ┏━━━━━━━━━━━━━━━━━━━┛
-308 │ ┃ …         ACTION, body, IIntake.Callback(address(this), this.onResult.selector), this.onFailure.selector, address(IMD), SWARM_SHARE
-309 │ ┃ …     );
+278 │ ┃ …         ACTION, body, IIntake.Callback(address(this), this.onResult.selector), this.onFailure.selector, address(IMD), SWARM_SHARE
+279 │ ┃ …     );
     │ ┗━━━━━━━┛
     │
     ╰ help: https://getfoundry.sh/forge/linting/reentrancy-no-eth
 
 warning[reentrancy-no-eth]: external call can be reentered before `_lock` is updated
-    ╭▸ src/ImdPicksEscrow.sol:328:39
+    ╭▸ src/ImdPicksEscrow.sol:298:39
     │
-328 │         (bool ok, bytes memory ret) = address(IMD).call(data);
+298 │         (bool ok, bytes memory ret) = address(IMD).call(data);
     │                                       ━━━━━━━━━━━━━━━━━━━━━━━
     │
     ╰ help: https://getfoundry.sh/forge/linting/reentrancy-no-eth
 
 warning[reentrancy-events]: event emitted after an external call; reentrancy can reorder or fabricate logs that off-chain consumers rely on
-    ╭▸ src/ImdPicksEscrow.sol:191:9
+    ╭▸ src/ImdPicksEscrow.sol:193:9
     │
-191 │         emit OrderPaid(orderId, msg.sender, requestId, clientOrderId, events, bodyHash);
+193 │         emit OrderPaid(orderId, msg.sender, requestId, clientOrderId, events, bodyHash);
     │         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     │
     ╰ help: https://getfoundry.sh/forge/linting/reentrancy-events
 
 warning[unsafe-typecast]: typecast can truncate values
-    ╭▸ src/ImdPicksEscrow.sol:176:25
+    ╭▸ src/ImdPicksEscrow.sol:178:25
     │
-176 │         o.submittedAt = uint40(block.timestamp);
+178 │         o.submittedAt = uint40(block.timestamp);
     │                         ━━━━━━━━━━━━━━━━━━━━━━━
     │
     ├ note: consider disabling this lint if you're certain the cast is safe
@@ -132,9 +66,9 @@ warning[unsafe-typecast]: typecast can truncate values
     ╰ help: https://getfoundry.sh/forge/linting/unsafe-typecast
 
 warning[unsafe-typecast]: typecast can truncate values
-    ╭▸ src/ImdPicksEscrow.sol:177:20
+    ╭▸ src/ImdPicksEscrow.sol:179:20
     │
-177 │         o.escrow = uint96(ESCROW_SHARE);
+179 │         o.escrow = uint96(ESCROW_SHARE);
     │                    ━━━━━━━━━━━━━━━━━━━━
     │
     ├ note: consider disabling this lint if you're certain the cast is safe
@@ -146,47 +80,25 @@ warning[unsafe-typecast]: typecast can truncate values
     ╰ help: https://getfoundry.sh/forge/linting/unsafe-typecast
 
 warning[reentrancy-events]: event emitted after an external call; reentrancy can reorder or fabricate logs that off-chain consumers rely on
-    ╭▸ src/ImdPicksEscrow.sol:218:9
+    ╭▸ src/ImdPicksEscrow.sol:209:9
     │
-218 │         emit OrderRetried(orderId, old, requestId, bodyHash);
-    │         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    │
-    ╰ help: https://getfoundry.sh/forge/linting/reentrancy-events
-
-warning[unsafe-typecast]: typecast can truncate values
-    ╭▸ src/ImdPicksEscrow.sol:210:25
-    │
-210 │         o.submittedAt = uint40(block.timestamp);
-    │                         ━━━━━━━━━━━━━━━━━━━━━━━
-    │
-    ├ note: consider disabling this lint if you're certain the cast is safe
-    │       
-    │       // casting to 'uint40' is safe because [explain why]
-    │       // forge-lint: disable-next-line(unsafe-typecast)
-    │       
-    │       
-    ╰ help: https://getfoundry.sh/forge/linting/unsafe-typecast
-
-warning[reentrancy-events]: event emitted after an external call; reentrancy can reorder or fabricate logs that off-chain consumers rely on
-    ╭▸ src/ImdPicksEscrow.sol:234:9
-    │
-234 │         emit OrderRefunded(orderId, o.payer, amount, timedOut);
+209 │         emit OrderRefunded(orderId, o.payer, amount, timedOut);
     │         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     │
     ╰ help: https://getfoundry.sh/forge/linting/reentrancy-events
 
 warning[reentrancy-events]: event emitted after an external call; reentrancy can reorder or fabricate logs that off-chain consumers rely on
-    ╭▸ src/ImdPicksEscrow.sol:258:9
+    ╭▸ src/ImdPicksEscrow.sol:228:9
     │
-258 │         emit OrderSettled(orderId, BURN_SHARE, WALLET_SHARE, WALLET_SHARE);
+228 │         emit OrderSettled(orderId, BURN_SHARE, WALLET_SHARE, WALLET_SHARE);
     │         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     │
     ╰ help: https://getfoundry.sh/forge/linting/reentrancy-events
 
 warning[environment-read-across-mutation]: `block.timestamp` may be reused across `vm.warp`
-    ╭▸ test/ImdPicksEscrow.t.sol:264:17
+    ╭▸ test/ImdPicksEscrow.t.sol:273:17
     │
-264 │         vm.warp(block.timestamp + 3 days);
+273 │         vm.warp(block.timestamp + 3 days);
     │         ────────━━━━━━━━━━━━━━━────────── `vm.warp` changes this environment here
     │
     ├ help: capture it with `vm.getBlockTimestamp()` instead
@@ -194,44 +106,52 @@ warning[environment-read-across-mutation]: `block.timestamp` may be reused acros
 
 No files changed, compilation skipped
 
-Ran 36 tests for test/ImdPicksEscrow.t.sol:ImdPicksEscrowTest
-[PASS] testFuzz_invalidEvents_revert(uint8) (runs: 1000, μ: 90752, ~: 90763)
-[PASS] testFuzz_outcomes_conserveValue(uint8,uint256) (runs: 1000, μ: 3716901, ~: 3050887)
-[PASS] testFuzz_pay_anyValidInput(bytes32,uint8,uint16,uint256) (runs: 1000, μ: 544808, ~: 506456)
-[PASS] test_badEventCounts_revert() (gas: 869763)
-[PASS] test_callbackStarved_timeoutRefund() (gas: 627635)
-[PASS] test_callbacks_onlyIntake() (gas: 501930)
-[PASS] test_constants_exactSplit() (gas: 64911)
-[PASS] test_deliveredOrder_notRefundable() (gas: 588660)
-[PASS] test_duplicateOrder_reverts_noSecondCharge() (gas: 537280)
-[PASS] test_failedTransferToRecipient_revertsWholeSettle() (gas: 1053058)
-[PASS] test_failureWithoutArgs_noCallback_timeoutRefund() (gas: 613919)
-[PASS] test_failure_refundToPayer_byAnyone() (gas: 763513)
+Ran 4 tests for test/ImdPicksEscrow.fork.t.sol:ImdPicksEscrowForkTest
+[PASS] test_fork_realIntake_failure_refund() (gas: 593909)
+[PASS] test_fork_realTokenAndIntake_settle() (gas: 772700)
+[PASS] test_fork_refusedOrder_onlyRefund_noSecondCharge() (gas: 674194)
+[PASS] test_fork_tokenFacts() (gas: 40814)
+Suite result: ok. 4 passed; 0 failed; 0 skipped; finished in 1.31s (401.09ms CPU time)
+
+Ran 37 tests for test/ImdPicksEscrow.t.sol:ImdPicksEscrowTest
+[PASS] testFuzz_invalidEvents_revert(uint8) (runs: 1000, μ: 90731, ~: 90741)
+[PASS] testFuzz_outcomes_conserveValue(uint8,uint256) (runs: 1000, μ: 3751957, ~: 3219372)
+[PASS] testFuzz_pay_anyValidInput(bytes32,uint8,uint16,uint256) (runs: 1000, μ: 541502, ~: 505858)
+[PASS] test_badEventCounts_revert() (gas: 869653)
+[PASS] test_callbackStarved_timeoutRefund() (gas: 627591)
+[PASS] test_callbacks_onlyIntake() (gas: 501908)
+[PASS] test_constants_exactSplit() (gas: 64844)
+[PASS] test_customerDebit_isExactlyOneImd_onDelivery() (gas: 793799)
+[PASS] test_deliveredOrder_notRefundable() (gas: 588550)
+[PASS] test_duplicateOrder_reverts_noSecondCharge() (gas: 537236)
+[PASS] test_failedOrder_cannotBeChargedAgain_byPayerOrAnyone() (gas: 759437)
+[PASS] test_failedTransferToRecipient_revertsWholeSettle() (gas: 1052763)
+[PASS] test_failureWithoutArgs_noCallback_timeoutRefund() (gas: 613358)
+[PASS] test_failure_refundToPayer_byAnyone() (gas: 762907)
 [PASS] test_falseReturningToken_rejected() (gas: 277003)
 [PASS] test_feeOnTransferToken_rejected() (gas: 321124)
-[PASS] test_insufficientApproval_reverts() (gas: 238272)
-[PASS] test_intakeNotSelling_reverts() (gas: 312929)
-[PASS] test_intakePriceAboveShare_reverts_noCharge() (gas: 320954)
-[PASS] test_intakePriceBelowShare_stillFundsHalf() (gas: 493952)
-[PASS] test_largerApproval_onlyOneImdTaken() (gas: 470821)
-[PASS] test_lateResult_afterTimeoutRefund_ignored() (gas: 669112)
-[PASS] test_noAdminSurface() (gas: 5665)
-[PASS] test_orderId_boundToPayer_noSquatting() (gas: 793105)
-[PASS] test_orderId_includesChainAndContract() (gas: 10179)
-[PASS] test_pay_pullsOneImd_fundsSwarm_escrowsHalf() (gas: 564308)
-[PASS] test_reentrancy_refundDuringPay_blocked() (gas: 556640)
-[PASS] test_reentrancy_viaTokenHook_blocked() (gas: 899491)
-[PASS] test_refund_beforeTimeout_reverts_afterTimeout_ok() (gas: 616589)
-[PASS] test_refusal_status1_refundable() (gas: 671164)
-[PASS] test_retry_onlyPayer() (gas: 589135)
-[PASS] test_retry_success_settlesZero() (gas: 939822)
-[PASS] test_retry_twice_reverts_and_secondFailure_notRefundable() (gas: 892098)
+[PASS] test_insufficientApproval_reverts() (gas: 238163)
+[PASS] test_intakeNotSelling_reverts() (gas: 312907)
+[PASS] test_intakePriceAboveShare_reverts_noCharge() (gas: 320932)
+[PASS] test_intakePriceBelowShare_stillFundsHalf() (gas: 493930)
+[PASS] test_largerApproval_onlyOneImdTaken() (gas: 470799)
+[PASS] test_lateCallback_afterTimeoutRefund_ignored() (gas: 581690)
+[PASS] test_lateResult_afterTimeoutRefund_ignored() (gas: 668810)
+[PASS] test_noAdminSurface() (gas: 5643)
+[PASS] test_orderId_boundToPayer_noSquatting() (gas: 793061)
+[PASS] test_orderId_includesChainAndContract() (gas: 1609850)
+[PASS] test_pay_pullsOneImd_fundsSwarm_escrowsHalf() (gas: 563834)
+[PASS] test_reentrancy_refundDuringPay_blocked() (gas: 556596)
+[PASS] test_reentrancy_viaTokenHook_blocked() (gas: 899395)
+[PASS] test_refundThenNewOrder_isASeparateOneImdAnalysis() (gas: 1316354)
+[PASS] test_refund_beforeTimeout_reverts_afterTimeout_ok() (gas: 616501)
+[PASS] test_refusal_status1_refundable() (gas: 670581)
 [PASS] test_settle_beforeDelivery_reverts() (gas: 483910)
-[PASS] test_settle_exactDistribution() (gas: 894779)
+[PASS] test_settle_exactDistribution() (gas: 893975)
 [PASS] test_settle_unknownOrder_reverts() (gas: 37304)
-[PASS] test_staleCallback_forOldRequest_ignored() (gas: 789924)
-[PASS] test_unknownRequestCallback_ignored() (gas: 63936)
-Suite result: ok. 36 passed; 0 failed; 0 skipped; finished in 111.38ms (265.81ms CPU time)
+[PASS] test_staleCallback_afterFailure_ignored() (gas: 642174)
+[PASS] test_unknownRequestCallback_ignored() (gas: 63958)
+Suite result: ok. 37 passed; 0 failed; 0 skipped; finished in 2.49s (2.49s CPU time)
 
 Ran 1 test for test/ImdPicksEscrow.invariant.t.sol:ImdPicksEscrowInvariantTest
 [PASS]
@@ -245,30 +165,21 @@ ImdPicksEscrowInvariantTest invariants:
 ╭----------+----------+-------+---------+----------╮
 | Contract | Selector | Calls | Reverts | Discards |
 +==================================================+
-| Handler  | attack   | 994   | 0       | 25       |
+| Handler  | attack   | 1116  | 0       | 26       |
 |----------+----------+-------+---------+----------|
-| Handler  | deliver  | 970   | 0       | 0        |
+| Handler  | deliver  | 1098  | 0       | 0        |
 |----------+----------+-------+---------+----------|
-| Handler  | fail     | 977   | 0       | 0        |
+| Handler  | fail     | 1114  | 0       | 0        |
 |----------+----------+-------+---------+----------|
-| Handler  | pay      | 953   | 0       | 0        |
+| Handler  | pay      | 1121  | 0       | 0        |
 |----------+----------+-------+---------+----------|
-| Handler  | refund   | 933   | 0       | 0        |
+| Handler  | refund   | 1065  | 0       | 0        |
 |----------+----------+-------+---------+----------|
-| Handler  | retry    | 934   | 0       | 0        |
+| Handler  | settle   | 1084  | 0       | 0        |
 |----------+----------+-------+---------+----------|
-| Handler  | settle   | 1004  | 0       | 0        |
-|----------+----------+-------+---------+----------|
-| Handler  | wait     | 940   | 0       | 0        |
+| Handler  | wait     | 1108  | 0       | 0        |
 ╰----------+----------+-------+---------+----------╯
 
-Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 683.11ms (681.82ms CPU time)
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 3.31s (3.30s CPU time)
 
-Ran 4 tests for test/ImdPicksEscrow.fork.t.sol:ImdPicksEscrowForkTest
-[PASS] test_fork_realIntake_failure_refund() (gas: 594268)
-[PASS] test_fork_realTokenAndIntake_settle() (gas: 773024)
-[PASS] test_fork_retryThenDeliver() (gas: 820898)
-[PASS] test_fork_tokenFacts() (gas: 40814)
-Suite result: ok. 4 passed; 0 failed; 0 skipped; finished in 2.85s (3.12s CPU time)
-
-Ran 3 test suites in 2.85s (3.64s CPU time): 41 tests passed, 0 failed, 0 skipped (41 total tests)
+Ran 3 test suites in 3.31s (7.11s CPU time): 42 tests passed, 0 failed, 0 skipped (42 total tests)

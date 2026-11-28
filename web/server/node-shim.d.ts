@@ -12,12 +12,12 @@ declare module "node:fs" {
   export default fs;
 }
 declare module "node:path" {
-  const path: { dirname(p: string): string; join(...p: string[]): string; resolve(...p: string[]): string; basename(p: string): string };
+  const path: { dirname(p: string): string; join(...p: string[]): string; resolve(...p: string[]): string; basename(p: string): string; sep: string };
   export default path;
 }
 declare module "node:http" {
-  type Req = { url?: string };
-  type Res = { writeHead(code: number, h: Record<string, string>): void; end(body?: string): void };
-  const http: { createServer(fn: (req: Req, res: Res) => void | Promise<void>): { listen(port: number): void } };
+  export type IncomingMessage = { url?: string; method?: string; headers?: Record<string, string | string[] | undefined> };
+  export type ServerResponse = { writeHead(code: number, h: Record<string, string | number>): void; end(body?: string | Uint8Array): void };
+  const http: { createServer(fn: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>): { listen(port: number): void } };
   export default http;
 }
