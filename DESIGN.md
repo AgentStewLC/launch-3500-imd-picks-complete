@@ -70,6 +70,9 @@ Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the compone
   - `Compare`, Swarm (mint) against bookmaker (slate) probability bars.
   - Empty states: a ruled panel with a sentence.
 - **Stats (`.stats`/`.stat`):** an auto-fill grid of value-over-label cards.
+- **Report reader (`Markdown` in `markdown.tsx`, `.md` in `styles.css`):** renders a verified report.md. Paragraphs, lists and quotes are capped at 72ch. Headings map one level down (`#` to h2) at `--t-l`/`--t-m`. Tables sit in `.md-table`, a bordered box that scrolls horizontally on its own (keyboard-focusable, `role="region"`), with 13px cells, muted header labels and `--line` row rules. Inline code and code blocks use `--card-2`. Quotes have a 2px mint start border. Above it, the manifest's files list in a `.ledger`, each marked "hash verified", "hash does not match, not shown" or "not downloaded".
+- **Home Verified performance (`HomePerformance` in `pages.tsx`):** a `.card` with `dl.facts` rows for Wins, Losses and Single-pick accuracy, from the same `summarize` the Track Record uses. With nothing settled, it shows one muted sentence instead ("No verified results yet…"). Paid and delivered counts sit as `dl.facts` under the Recent research list.
+- **Unattributed transfers (Token Economy):** a separate `.history` list below the attributed ledger. Each row shows the amount and the reason it is not counted, for example "no request id in the transaction".
 - **Sport tiles (`.tile`):** a 16:10 photo with a bottom scrim and the sport name. The photo zooms 5% on hover where hover exists.
 - **Sheets (`.sheet`):** centered dialogs with a shadow and no border. They become bottom sheets under 640px.
 - **Buttons (`.btn`):** at least 44px tall (`.small` is 36px).

@@ -5,7 +5,7 @@ import { BURN, DEVELOPER, IMD, INTAKE, etherscan, short } from "./config";
 import { GameCard, GamesList, Slip, SPORTS, liveSlip, noVig, pct, toggle, useSchedule, useSlip } from "./games";
 import { Checkout } from "./checkout";
 import { Swap } from "./swap";
-import { Dashboard, Economy, How, MyResearch, ReadFailed, Record, ResearchIndex, ResearchView, shareHash } from "./pages";
+import { Dashboard, Economy, HomePerformance, How, MyResearch, ReadFailed, Record, ResearchIndex, ResearchView, shareHash } from "./pages";
 import { scanAnalyses, type Analysis } from "./swarm";
 import { AccountControl, WalletProvider } from "./wallet";
 
@@ -86,15 +86,12 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
           {err && <ReadFailed what="Recent research" err={err} retry={() => setN((x) => x + 1)} />}
           {recent && recent.length === 0 && <p className="muted">No paid analyses yet. Yours could be the first.</p>}
           <ul className="ledger">{recent?.slice(0, 4).map((r) => <li key={r.requestId}><a href={shareHash(r)}>{r.games} events · block {r.block.toString()}</a><span className="fine">{r.outcome ? (r.outcome.status === 0 ? "Delivered" : "Ended") : "Researching"}</span></li>)}</ul>
-        </div>
-        <div className="card">
-          <div className="sec-head"><h2>Verified performance</h2><a href="#/record">Track Record</a></div>
           <dl className="facts">
             <div><dt>Analyses paid on Ethereum</dt><dd className="num">{unknown(String(recent?.length))}</dd></div>
             <div><dt>Reports delivered</dt><dd className="num">{unknown(String(delivered))}</dd></div>
           </dl>
-          <p className="fine">Wins, losses and calibration are computed on the Track Record page from delivered reports only.</p>
         </div>
+        <HomePerformance />
       </section>
     </>
   );

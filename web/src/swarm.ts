@@ -1,5 +1,5 @@
 import { hexToString, keccak256, sha256, type Address, type Hash } from "viem";
-import { BURN, DEVELOPER, IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, erc20Abi, intakeAbi, publicClient } from "./config";
+import { BURN, BURN_SHARE, DEVELOPER, DEV_SHARE, IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, erc20Abi, intakeAbi, publicClient } from "./config";
 import { leagueByName, LEAGUES } from "./games";
 
 /* ---------- Swarm report (report.json as the job brief asks for it; every field optional, nothing filled in) ---------- */
@@ -11,35 +11,98 @@ export type ReportGame = {
   supporting?: string[]; opposing?: string[]; upsetRisk?: string | number; sources?: (Source | string)[];
 };
 export type Report = { generatedAt?: string; agents?: { count?: number; roles?: string[] }; games?: ReportGame[]; parlay?: { probability?: number; correlationNote?: string; weakest?: string } };
+/** One file a delivery manifest lists, and whether its bytes match the hash the (verified) manifest declares. */
+export type Artifact = { name: string; url: string; mediaType?: string; bytes?: number; ok: boolean | null; err?: string };
 /**
  * What was downloaded and what it proves. `hashOk` is about the exact bytes at the on-chain URI.
- * `jsonOk` is true only when the structured predictions shown are those same hashed bytes, or a JSON block
- * embedded inside them. A report.json fetched beside a report.md is not covered by the hash: it is shown
+ * `jsonOk` is true only when the structured predictions shown are covered by a hash chain back to Ethereum: the
+ * hashed bytes themselves, a JSON block embedded in them, or a manifest artifact whose declared hash verified inside
+ * a manifest that matches the on-chain hash. A report.json fetched beside a report.md is not covered: it is shown
  * as unverified and never enters the Track Record.
  */
-export type Fetched = { json?: Report; text?: string; url: string; hashOk: boolean | null; jsonSource?: "hashed" | "embedded" | "sibling"; jsonOk: boolean; siblingUrl?: string };
+export type Fetched = {
+  json?: Report; text?: string; url: string; hashOk: boolean | null; jsonSource?: "hashed" | "embedded" | "sibling" | "artifact"; jsonOk: boolean; siblingUrl?: string;
+  /** Set when the on-chain URI is a delivery manifest: the files it lists, as checked. */
+  artifacts?: Artifact[]; textUrl?: string; textOk?: boolean;
+};
 
-export const gateway = (u: string) => (u.startsWith("ipfs://") ? `https://ipfs.io/ipfs/${u.slice(7)}` : u);
+/** Public IPFS gateways tried in order; the first can rate-limit (HTTP 429), so a CID is never tied to one. */
+export const GATEWAYS = ["https://ipfs.io", "https://ipfs.filebase.io", "https://gateway.pinata.cloud", "https://dweb.link"];
+export const gateway = (u: string, i = 0) => (u.startsWith("ipfs://") ? `${GATEWAYS[i]}/ipfs/${u.slice(7)}` : u);
+/** Downloads exact bytes, through every gateway in turn for an ipfs:// URI. */
+export async function download(uri: string): Promise<{ bytes: Uint8Array; url: string; type: string }> {
+  const urls = uri.startsWith("ipfs://") ? GATEWAYS.map((_, i) => gateway(uri, i)) : [uri];
+  const errs: string[] = [];
+  for (const url of urls) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) { errs.push(`${new URL(url).host} HTTP ${res.status}`); continue; }
+      return { bytes: new Uint8Array(await res.arrayBuffer()), url, type: res.headers.get("content-type") ?? "" };
+    } catch (e) { errs.push(`${new URL(url).host} ${String((e as Error)?.message ?? e).slice(0, 40)}`); }
+  }
+  throw new Error(errs.join("; "));
+}
+/** True when the bytes match a declared hash, given as Keccak-256 or SHA-256, with or without 0x. */
+export const hashMatches = (bytes: Uint8Array, h: string) => {
+  const x = (h.startsWith("0x") ? h : `0x${h}`).toLowerCase();
+  return /^0x[0-9a-f]{64}$/.test(x) && (keccak256(bytes) === x || sha256(bytes) === x);
+};
 const prob = (v: unknown) => { const n = typeof v === "number" ? v : parseFloat(String(v)); return Number.isFinite(n) ? (n > 1 ? n / 100 : n) : undefined; };
 export const normGame = (g: ReportGame) => ({ ...g, probability: prob(g.probability), bookmakerProbability: prob(g.bookmakerProbability), edge: g.edge === undefined ? undefined : prob(g.edge) });
 const asReport = (v: unknown): Report | undefined => (v && typeof v === "object" && !Array.isArray(v) && Array.isArray((v as Report).games) ? (v as Report) : undefined);
+const embedded = (text: string) => {
+  for (const m of text.matchAll(/```json\s*\n([\s\S]*?)\n```/g)) { try { const j = asReport(JSON.parse(m[1])); if (j) return j; } catch { /* not this block */ } }
+  return undefined;
+};
+type ManifestFile = { name?: string; path?: string; url?: string; hash?: string; mediaType?: string; bytes?: number };
+const asManifest = (v: unknown) => (v && typeof v === "object" && Array.isArray((v as { files?: unknown }).files) ? ((v as { files: unknown[] }).files.filter((f) => f && typeof f === "object") as ManifestFile[]) : undefined);
+
+/**
+ * Follows a delivery manifest: downloads each file it lists and checks it against the hash the manifest declares.
+ * Only called once the manifest itself matched the on-chain hash, so a verified file is covered end to end.
+ */
+async function fromManifest(files: ManifestFile[], base: Omit<Fetched, "jsonOk">): Promise<Fetched> {
+  const artifacts: Artifact[] = [];
+  let text: string | undefined, textUrl: string | undefined, json: Report | undefined, jsonOk = false, jsonSource: Fetched["jsonSource"];
+  for (const f of files.slice(0, 8)) {
+    if (!f.url) continue;
+    const name = f.path ?? f.name ?? f.url;
+    const kind = /markdown|text\/plain/i.test(f.mediaType ?? "") || /\.md$/i.test(name) ? "md" : /json/i.test(f.mediaType ?? "") || /\.json$/i.test(name) ? "json" : null;
+    if (!kind) { artifacts.push({ name, url: f.url, mediaType: f.mediaType, bytes: f.bytes, ok: null }); continue; }
+    try {
+      const d = await download(f.url);
+      const ok = f.hash ? hashMatches(d.bytes, f.hash) : null;
+      artifacts.push({ name, url: d.url, mediaType: f.mediaType, bytes: d.bytes.length, ok });
+      if (ok !== true) continue; // an unverified file is linked, never rendered as the report
+      const body = new TextDecoder().decode(d.bytes);
+      if (kind === "md") {
+        text ??= body; textUrl ??= d.url;
+        const j = embedded(body); if (j && !json) { json = j; jsonOk = true; jsonSource = "embedded"; }
+      } else {
+        try { const j = asReport(JSON.parse(body)); if (j) { json = j; jsonOk = true; jsonSource = "artifact"; } } catch { /* not a report */ }
+      }
+    } catch (e) { artifacts.push({ name, url: f.url, mediaType: f.mediaType, bytes: f.bytes, ok: null, err: String((e as Error)?.message ?? e) }); }
+  }
+  return { ...base, artifacts, text: text ?? base.text, textUrl, textOk: !!text, json, jsonOk, jsonSource };
+}
 
 /** Downloads the Swarm's report and checks its bytes against the on-chain resultHash. */
 export async function fetchReport(uri: string, resultHash?: Hash): Promise<Fetched> {
-  const url = gateway(uri);
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const bytes = new Uint8Array(await res.arrayBuffer());
+  const { bytes, url } = await download(uri);
   const zero = !resultHash || /^0x0+$/.test(resultHash);
-  const hashOk = zero ? null : keccak256(bytes) === resultHash || sha256(bytes) === resultHash;
+  const hashOk = zero ? null : hashMatches(bytes, resultHash);
   const text = new TextDecoder().decode(bytes);
-  try { const j = asReport(JSON.parse(text)); if (j) return { json: j, url, hashOk, jsonSource: "hashed", jsonOk: hashOk === true }; } catch { /* not JSON */ }
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch { /* not JSON */ }
+  const j = asReport(parsed);
+  if (j) return { json: j, url, hashOk, jsonSource: "hashed", jsonOk: hashOk === true };
+  const files = asManifest(parsed);
+  if (files && hashOk === true) return fromManifest(files, { url, hashOk, text });
   // A fenced ```json block inside the hashed report.md is covered by the same hash.
-  for (const m of text.matchAll(/```json\s*\n([\s\S]*?)\n```/g)) {
-    try { const j = asReport(JSON.parse(m[1])); if (j) return { json: j, text, url, hashOk, jsonSource: "embedded", jsonOk: hashOk === true }; } catch { /* not this block */ }
-  }
+  const e = embedded(text);
+  if (e) return { json: e, text, url, hashOk, jsonSource: "embedded", jsonOk: hashOk === true };
   const sib = url.replace(/[^/]*$/, "report.json");
-  if (sib !== url) {
+  if (sib !== url && !files) {
     try { const r = await fetch(sib); if (r.ok) { const j = asReport(await r.json()); if (j) return { json: j, text, url, hashOk, jsonSource: "sibling", jsonOk: false, siblingUrl: sib }; } } catch { /* no sibling */ }
   }
   return { text, url, hashOk, jsonOk: false };
@@ -146,10 +209,20 @@ export function scanAnalyses(): Promise<Analysis[]> {
 /** Forgets the session copy, so the next read goes to the chain again. */
 export const rescan = () => { scan = null; };
 
-export type LegTx = { to: "developer" | "burn"; from: Address; value: bigint; tx: Hash; block: bigint };
-/** The developer and burn legs sent by IMD PICKS payers, matched from the IMD token's own Transfer logs. */
-export async function scanLegs(payers: Address[], from: bigint = INTAKE_DEPLOY_BLOCK): Promise<LegTx[]> {
-  if (!payers.length) return [];
+export type LegTx = { to: "developer" | "burn"; from: Address; value: bigint; tx: Hash; block: bigint; requestId?: Hash; why?: string };
+/**
+ * The developer and burn transfers sent by IMD PICKS payers, read from the IMD token's own Transfer logs, split by
+ * whether the chain itself binds them to one IMD PICKS request. Checkout sends each leg as
+ * IMD.transfer(to, 0.25 IMD) with the request id appended to the calldata (the token ignores trailing bytes), so the
+ * transaction input names the request it pays for. A leg is attributed only when that input is exactly one
+ * transfer of the checkout amount to the right address, from the payer of that request, at or after its block, and
+ * it is the first such leg for that request. Every other transfer, of any amount, stays out of the site totals and
+ * is listed as unattributed.
+ */
+export async function scanLegs(rows: Analysis[]): Promise<{ attributed: LegTx[]; unattributed: LegTx[] }> {
+  const payers = [...new Set(rows.map((r) => r.payer))];
+  if (!payers.length) return { attributed: [], unattributed: [] };
+  const from = rows.reduce((m, r) => (r.block < m ? r.block : m), rows[0].block);
   const ev = erc20Abi[6];
   const head = await publicClient.getBlockNumber();
   const [dev, burn] = await Promise.all([
@@ -157,7 +230,30 @@ export async function scanLegs(payers: Address[], from: bigint = INTAKE_DEPLOY_B
     chunks((fromBlock, toBlock) => publicClient.getLogs({ address: IMD, event: ev, args: { from: payers, to: BURN }, fromBlock, toBlock }), from, head),
   ]);
   const map = (to: LegTx["to"]) => (l: (typeof dev)[number]): LegTx => ({ to, from: l.args.from as Address, value: l.args.value ?? 0n, tx: l.transactionHash, block: l.blockNumber });
-  return [...dev.map(map("developer")), ...burn.map(map("burn"))].sort((a, b) => Number(b.block - a.block));
+  const legs = [...dev.map(map("developer")), ...burn.map(map("burn"))].sort((a, b) => Number(a.block - b.block));
+  // Each leg's transaction input, read once per hash. A failed read rejects: totals are never guessed.
+  const inputs = new Map<Hash, { input: string; to?: string | null; from: string }>();
+  const hashes = [...new Set(legs.map((l) => l.tx))];
+  for (let i = 0; i < hashes.length; i += 8) {
+    await Promise.all(hashes.slice(i, i + 8).map(async (h) => { const t = await publicClient.getTransaction({ hash: h }); inputs.set(h, { input: t.input.toLowerCase(), to: t.to, from: t.from }); }));
+  }
+  const byId = new Map(rows.map((r) => [r.requestId.toLowerCase(), r]));
+  const taken = new Set<string>();
+  const attributed: LegTx[] = [], unattributed: LegTx[] = [];
+  for (const l of legs) {
+    const t = inputs.get(l.tx)!;
+    const share = l.to === "developer" ? DEV_SHARE : BURN_SHARE;
+    const dest = (l.to === "developer" ? DEVELOPER : BURN).slice(2).toLowerCase().padStart(64, "0");
+    const id = t.input.length === 202 && t.input.startsWith(`0xa9059cbb${dest}`) ? `0x${t.input.slice(138)}` : null;
+    const r = id ? byId.get(id) : undefined;
+    const why = !id ? "no request id in the transaction" : !r ? "names no IMD PICKS request" : t.to?.toLowerCase() !== IMD.toLowerCase() ? "not a direct IMD transfer"
+      : r.payer.toLowerCase() !== l.from.toLowerCase() || t.from.toLowerCase() !== l.from.toLowerCase() ? "not sent by that request's payer"
+      : l.value !== share ? "not the checkout amount" : l.block < r.block ? "sent before the request" : taken.has(`${id}:${l.to}`) ? "a second leg for the same request" : null;
+    if (why) unattributed.push({ ...l, why });
+    else { taken.add(`${id}:${l.to}`); attributed.push({ ...l, requestId: r!.requestId }); }
+  }
+  const desc = (a: LegTx, b: LegTx) => Number(b.block - a.block);
+  return { attributed: attributed.sort(desc), unattributed: unattributed.sort(desc) };
 }
 
 /** One analysis by request id and the block it was paid in: the public, shareable view. */
@@ -176,9 +272,18 @@ export function objectiveOf(body: string) {
   try { const j = JSON.parse(body) as { objective?: unknown }; if (j && typeof j.objective === "string") return j.objective; } catch { /* plain text */ }
   return body;
 }
-/** The events listed in a job body, parsed back from its text. */
+/**
+ * The events listed in a job body, parsed back from its text. Two formats are on-chain:
+ * current  "1. [NFL] A at B | starts <ISO> | espn football/nfl 401…"
+ * earlier  "1. [NFL] A at B — starts <ISO> (ESPN id 2:401…:401…)", the suffix being leagueId:eventId:competitionId.
+ * Both give the same canonical league path and competition id, so a selection paid with either is recognised.
+ */
 export function eventsOf(body: string) {
-  return [...objectiveOf(body).matchAll(/(?:^|\n)\d+\. \[([^\]]+)\] (.+?) (?:\||—) starts (\S+)(?: \| espn (\S+) (\S+))?/g)].map((m) => ({ league: m[1], label: m[2], start: m[3], path: m[4], espnId: m[5] }));
+  return [...objectiveOf(body).matchAll(/(?:^|\n)\d+\. \[([^\]]+)\] (.+?) (?:\||—) starts (\S+)(?: \| espn (\S+) (\S+)| \(ESPN id (\d+):([^:\s)]+):([^:\s)]+)\))?/g)].map((m) => ({
+    league: m[1], label: m[2], start: m[3],
+    path: m[4] ?? (m[6] !== undefined ? LEAGUES.find((l) => l.id === Number(m[6]))?.path : undefined),
+    espnId: m[5] ?? m[8],
+  }));
 }
 
 export const blockTime = async (b: bigint) => Number((await publicClient.getBlock({ blockNumber: b })).timestamp) * 1000;
@@ -188,23 +293,57 @@ export const blockTime = async (b: bigint) => Number((await publicClient.getBloc
 const WINNER_MARKETS = new Set(["moneyline", "money line", "ml", "h2h", "head to head", "1x2", "3-way", "three-way", "winner", "to win", "win", "match winner", "game winner", "fight winner", "bout winner", "match result", "game result", "fight result", "full time result", "full-time result", "ft result", "result"]);
 export const winnerMarket = (m?: string) => WINNER_MARKETS.has((m ?? "moneyline").toLowerCase().replace(/\(.*?\)/g, "").replace(/[_\s]+/g, " ").trim());
 export type Settlement = "won" | "lost" | "void" | "pending" | "manual";
-/** Settles a winner (moneyline) pick from ESPN's final score. Other markets are listed as needing manual settlement, never guessed. */
-export async function settle(g: ReportGame, path?: string): Promise<{ result: Settlement; final?: string }> {
+type EspnCompetitor = { winner?: boolean; score?: string | { displayValue?: string }; homeAway?: string; team?: { displayName?: string }; athlete?: { displayName?: string }; linescores?: { value?: number }[] };
+type EspnCompetition = { id?: string; status?: { type?: { completed?: boolean; name?: string } }; competitors?: EspnCompetitor[] };
+const ESPN = "https://site.api.espn.com/apis/site/v2/sports";
+const ymd = (t: number) => new Date(t).toISOString().slice(0, 10).replace(/-/g, "");
+/**
+ * The competition as ESPN publishes it. Team sports have a summary per game. A tennis match or a UFC fight is one
+ * competition inside a tournament or a card, and ESPN's summary route does not serve it (HTTP 400/404), so it is read
+ * from the scoreboard of its scheduled day, one day either side for time zones, and picked out by its own id.
+ * Returns null when it cannot be read: the pick stays pending.
+ */
+export async function competitionOf(path: string, espnId: string, teams: boolean, start?: string): Promise<EspnCompetition | null> {
+  if (teams) {
+    const r = await fetch(`${ESPN}/${path}/summary?event=${espnId}`);
+    if (!r.ok) return null;
+    return ((await r.json()) as { header?: { competitions?: EspnCompetition[] } }).header?.competitions?.[0] ?? null;
+  }
+  const t = Date.parse(start ?? "");
+  if (!Number.isFinite(t)) return null;
+  for (const d of [t, t - 864e5, t + 864e5]) {
+    const r = await fetch(`${ESPN}/${path}/scoreboard?dates=${ymd(d)}&limit=500`).catch(() => null);
+    if (!r?.ok) continue;
+    const j = (await r.json()) as { events?: { competitions?: EspnCompetition[]; groupings?: { competitions?: EspnCompetition[] }[] }[] };
+    for (const e of j.events ?? []) {
+      const hit = [...(e.competitions ?? []), ...(e.groupings ?? []).flatMap((g) => g.competitions ?? [])].find((c) => String(c.id) === String(espnId));
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+const nameOf = (x: EspnCompetitor) => x.team?.displayName ?? x.athlete?.displayName ?? "";
+const scoreOf = (x: EspnCompetitor) => (typeof x.score === "object" ? x.score?.displayValue : x.score) ?? (x.linescores?.length ? x.linescores.map((l) => l.value).join("-") : "");
+/** Settles a winner (moneyline) pick from ESPN's final result. Other markets are listed as needing manual settlement, never guessed. */
+export async function settle(g: ReportGame, path?: string, start?: string): Promise<{ result: Settlement; final?: string }> {
   const lg = path ? LEAGUES.find((l) => l.path === path) : g.league ? leagueByName(g.league) : undefined;
   if (!g.pick || g.verdict === "no-pick" || !g.pick.selection) return { result: "void" };
   if (!lg || !g.espnId) return { result: "manual" };
-  const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${lg.path}/summary?event=${g.espnId}`);
-  if (!r.ok) return { result: "pending" };
-  const j = await r.json() as { header?: { competitions?: { status?: { type?: { completed?: boolean; name?: string } }; competitors?: { winner?: boolean; score?: string; homeAway?: string; team?: { displayName?: string }; athlete?: { displayName?: string } }[] }[] } };
-  const c = j.header?.competitions?.[0];
-  const st = c?.status?.type;
+  const c = await competitionOf(lg.path, g.espnId, lg.teams, start ?? g.start);
+  if (!c) return { result: "pending" };
+  const st = c.status?.type;
   if (/POSTPONED|CANCELED|CANCELLED/i.test(st?.name ?? "")) return { result: "void" };
-  if (!st?.completed || !c?.competitors) return { result: "pending" };
-  const final = c.competitors.map((x) => `${x.team?.displayName ?? x.athlete?.displayName ?? "?"} ${x.score ?? ""}`.trim()).join(" · ");
+  if (!st?.completed || !c.competitors) return { result: "pending" };
+  const w = c.competitors.find((x) => x.winner), l = c.competitors.find((x) => x !== w);
+  // Fights and matches read "Winner def. Loser 6-1, 6-2"; team games list each side's score.
+  const final = !lg.teams && w && l ? `${nameOf(w)} def. ${nameOf(l)}${w.linescores?.length && l.linescores?.length ? ` ${w.linescores.map((s, i) => `${s.value ?? "?"}-${l.linescores?.[i]?.value ?? "?"}`).join(", ")}` : ""}`
+    : c.competitors.map((x) => `${nameOf(x) || "?"} ${scoreOf(x)}`.trim()).join(" · ");
   if (!winnerMarket(g.pick.market)) return { result: "manual", final };
   const sel = g.pick.selection.toLowerCase();
   if (/draw|tie/.test(sel) || g.pick.side === "draw") return { result: c.competitors.some((x) => x.winner) ? "lost" : "won", final };
-  const mine = c.competitors.find((x) => (g.pick?.side && x.homeAway === g.pick.side) || sel.includes((x.team?.displayName ?? x.athlete?.displayName ?? "\u0000").toLowerCase()) || (x.team?.displayName ?? x.athlete?.displayName ?? "").toLowerCase().includes(sel));
+  const mine = c.competitors.find((x) => (g.pick?.side && x.homeAway === g.pick.side) || (nameOf(x) && (sel.includes(nameOf(x).toLowerCase()) || nameOf(x).toLowerCase().includes(sel))));
   if (!mine) return { result: "manual", final };
+  // A finished fight or match with no winner (draw, no contest) settles a winner pick as void; in team sports a draw loses a side pick.
+  if (!lg.teams && !c.competitors.some((x) => x.winner)) return { result: "void", final };
   return { result: mine.winner ? "won" : "lost", final };
 }

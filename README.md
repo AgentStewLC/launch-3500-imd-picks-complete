@@ -42,7 +42,8 @@ The old `#/history` and `#/safe` links redirect.
 | `games.tsx` | ESPN schedules for 11 leagues in 7 sports. Parses records, team logos and the bookmaker line ESPN publishes (DraftKings moneylines, spread, total). Bookmaker no-vig probabilities. The 14-event selection, saved selections, sport/date/search filters, event cards and selection panel. |
 | `orders.ts` | The deterministic Swarm job body, which is also the duplicate key. It holds the full research brief: specialists, model, both sides, critic, the UFC newcomer/veteran/prospect distinction and a report.json schema. Also receipt verification. |
 | `checkout.tsx` | Payment: live Intake price check (budget sufficiency), duplicate guard, exact approval, `Intake.request`, then the developer and burn transfers, each verified from its receipt. |
-| `swarm.ts` | Report download with hash check against the on-chain `resultHash`. Correlation-adjusted parlay (Gaussian copula, fixed seed). On-chain scans of IMD PICKS analyses and their developer/burn legs. Automatic settlement against ESPN finals. |
+| `swarm.ts` | Report download with hash check against the on-chain `resultHash`, through several IPFS gateways. When the hashed file is a delivery manifest, each file it lists is downloaded and checked against the hash the manifest declares. Correlation-adjusted parlay (Gaussian copula, fixed seed). On-chain scans of IMD PICKS analyses, and of developer/burn legs bound to a request by the request id in their calldata. Automatic settlement against ESPN finals: game summaries for team sports, the scoreboard of the scheduled day for tennis matches and UFC fights. |
+| `markdown.tsx` | A small Markdown reader for the Swarm's report.md (headings, lists, tables, quotes, code, links). It builds React elements only, never HTML strings. |
 | `pages.tsx` | Swarm Research, the research view (progress, probabilities, edge, confidence, uncertainty, arguments, upset risk, sources, parlay, weak selections, no-pick), Track Record, Token Economy, My Dashboard, How It Works. |
 | `charts.tsx` | SVG bar, calibration, line and Swarm-vs-bookmaker charts. Each has a stated empty state, never sample data. |
 | `wallet.tsx`, `swap.tsx` | EIP-6963 MetaMask/Rabby on Ethereum Mainnet. KyberSwap swaps between ETH, IMD, USDC, USDT (and WETH). Kept from the previous build. |
@@ -75,13 +76,64 @@ Safeguards:
 - The approval is for exactly 0.50 IMD, never unlimited.
 - **Duplicate key.** A selection is identified by payer plus its sorted event identities (league path, ESPN id, start time). Bookmaker odds and brief wording are not part of the key, so a moved line is still the same analysis (`selectionId` in `orders.ts`).
 - **Duplicate check.** It runs locally and against every `Requested` log this payer sent since the Intake's deployment block (26,164,897). On-chain bodies are compared by their parsed events. If any log range cannot be read, checkout refuses to pay rather than risk a second charge. When an on-chain duplicate is found, the developer and burn legs already sent for it are recovered from IMD `Transfer` logs, so they are not sent again.
-- **Hashes are not payments.** A saved transaction hash is never treated as proof. Before anything else is sent, `reconcileOrder` re-reads every saved hash:
+- **Hashes are not payments.** A saved transaction hash is never treated as proof. Before anything else is sent, `reconcileOrder` re-reads every saved hash (`txState` in `orders.ts`):
   - Confirmed with the expected `Requested` event or IMD `Transfer`: the step is marked paid.
-  - Still pending: payment stops until it confirms.
-  - Reverted or unknown to the chain: the step is cleared, so it can be retried safely.
+  - Still pending: payment stops until it confirms. Its nonce is saved.
+  - Ethereum cannot be read (RPC error, HTTP 5xx, timeout): the hash is kept and payment stops. "Finish the remaining payment" retries the check.
+  - Unknown to the chain: the hash is kept and payment stops, unless the nonce it used has already been taken by another confirmed transaction. That is a proven drop or replacement, and only then is the hash cleared. A visitor who cancelled the transaction in their wallet can discard a never-seen hash with an explicit button.
+  - Reverted (a mined receipt with status failed, or without the expected effect): the step is cleared, so it can be retried.
+- **Each leg names its request.** The developer and burn transfers are `IMD.transfer(to, 0.25 IMD)` with the 32-byte request id appended to the calldata. The token ignores trailing bytes; an `eth_call` of a transfer with the suffix returned `true` on 2026-11-28. Token Economy counts a developer or burn transfer only when its transaction input carries a request id from the same payer, at the checkout amount, after that request. Any other transfer is listed as unattributed and left out of the totals.
 - The developer and burn transfers are sent only after the Swarm request is confirmed from its receipt. A failed request therefore costs nothing more.
 
-## Revision round (2026-11-28): reviewer findings
+## Revision round 2 (2026-11-28): six reviewer findings
+
+Each finding was reproduced in source before it was changed. Answers are in `.imd-responses.json`.
+
+| Finding | Cause found | Fix |
+|---|---|---|
+| Receipt outage cleared the payment hash | `txState` turned RPC errors into "not found" (`.catch(() => null)`), and "not found" cleared the hash | Errors are kept apart from viem's `TransactionReceiptNotFoundError`/`TransactionNotFoundError`. Unreadable and never-seen hashes are kept and block sends. A hash is cleared only on a mined revert, a nonce proven taken by another transaction, or the visitor's explicit discard. |
+| Finished WTA matches and UFC fights stayed unsettled | ESPN's `summary` route returns 400/404 for a competition inside a tournament or card | `competitionOf` reads the scoreboard of the scheduled day (and one day either side) and picks the competition by its id. Unreadable stays pending. |
+| A selection paid with the first build's body was not recognised | The parser ignored the `(ESPN id L:E:C)` suffix | It now maps league id to path and takes the competition id, giving the same canonical id as the current body. |
+| Token Economy counted unrelated transfers | Every payer transfer to the developer or burn address was summed | Only legs whose calldata names a request count. Others are listed under "Unattributed transfers". |
+| The share page showed the delivery manifest | `fetchReport` did not follow the manifest's `files` | Once the manifest matches the on-chain hash, each listed file is downloaded and checked against its declared SHA-256; verified Markdown is rendered. IPFS gateways fall back from ipfs.io to Filebase, Pinata and dweb.link. |
+| Home's performance panel showed activity counts | Counts were labelled as performance | Activity counts moved to Recent research. Verified performance shows the Track Record's eligible wins, losses and single-pick accuracy, or "No verified results yet". |
+
+Commands, from the repository root:
+
+- `cd web && npm run typecheck`: **pass**. `npm run build` (`tsc --noEmit && vite build`): **pass**. Vite warns the main chunk is 567 kB (180 kB gzip), mostly viem.
+- **Source replay** (`test/scratch/replay.ts`, bundled with esbuild, run in Node). The JSON-RPC is mocked with ABI-encoded logs. ESPN, IPFS gateways and api.imd.fun are live, and ipfs.io is forced to 429. **21 passed, 0 failed.**
+  - Pending request hash: kept, nonce 7 saved.
+  - JSON-RPC errors on both lookups: kept, reported as unverified.
+  - HTTP 503 from every RPC: request, developer and burn hashes all kept.
+  - Not found with the nonce unused: kept. Not found with the nonce taken: cleared. Not found with no saved nonce: kept.
+  - WTA 186822: Won ("Martina Trevisan def. Ayana Akli 6-1, 6-2"). UFC 401935762: John Mitchell Won, Shoaib Yousaf Lost. An unknown fight id stays pending.
+  - The legacy body `… — starts 2026-12-05T18:00:00.000Z (ESPN id 2:401:401)` parses to `football/nfl` / `401`. Its selection id equals the current one (`0xa1984e83…`), and `findOnchainDuplicate` returns the earlier request.
+  - Separate 10 IMD and 7 IMD transfers: 0 attributed. A request-bound 0.25 + 0.25: counted. An exact 0.25 without the id: unattributed.
+  - The live manifest `bafybeiaaw2f…/result.json` came through Filebase after the ipfs.io 429 and matches `0x3369…da11`. `artifacts/report.md` (44,037 bytes) matches SHA-256 `c46e9a75…2380` and is the report text. A wrong on-chain hash stops the manifest from being followed.
+  - The Home summary counts an on-time loss (W 0, L 1, 0%) and excludes a late win.
+- **Browser replay** (`test/scratch/browser.mjs`: Playwright 1.64 Chromium headless shell against the built `dist/`, RPC mocked, ipfs.io 429). **10 passed, 0 failed.**
+  - The share page `#/r/0x8d80…2c/26510890` renders the report (heading "IMD PICKS · UFC Fight Night Riyadh", the "Combined slip" table), not the manifest JSON, with "artifacts/report.md · hash verified · 44,037 bytes". No page errors. No overflow at 1440 or 390; the wide table scrolls inside its own box.
+  - Home at 390: Recent research shows "Analyses paid on Ethereum 1 · Reports delivered 1". Verified performance shows "No verified results yet": the only delivered report is Markdown with no structured predictions.
+  - Token Economy at 1440: Swarm 0.5, developer 0, burned 0. The 10 and 7 IMD transfers are listed as unattributed.
+- **Design probe** (`taste.mjs` on the final export, Playwright 1.64 installed outside the repository): **16/16 checks pass**. The 390 screenshot was inspected: logo, Connect, section nav, "Beyond the Odds.", the slogan, one line and **Select events**.
+
+Better Interface review of this round's changes (`markdown.tsx`, the report card, `HomePerformance`, Unattributed transfers, the checkout messages and discard button):
+
+- **Accessibility:** report tables sit in a focusable, labelled scroll region; headings keep one `h1` per page; checkout outage messages use `role="alert"`; the discard button names the step it discards.
+- **Layout:** wide tables scroll inside `.md-table`, and the page does not scroll sideways at 390 or 1440 (measured in the browser replay).
+- **Writing:** each blocked state says what happened, that nothing was sent, and what to do next ("Retry the check in a minute").
+- **Typography:** only existing scale tokens (`--t-xs`, `--t-m`, `--t-l`); the probe still counts at most six sizes.
+- **Colors:** only existing role tokens.
+- **UI:** new buttons reuse `.btn.ghost.small` with its hover, focus and disabled states.
+- No finding was open after the final build. Not performed: screen reader session, forced colours, measured contrast on the new report card (it uses the same text/card pair the probe measured elsewhere).
+
+Limitations of this round:
+
+- The checkout's click path for the outage case was not replayed in a browser this round. `run()` calls the same `reconcileOrder` and returns before any send when it reports pending or unverified steps. That function is what the replay tests. The earlier round's browser checkout tests are not in this tree.
+- **Request-bound legs.** Developer and burn legs paid before this round carry no request id, so Token Economy lists them as unattributed. They are not counted.
+- **The one delivered report has no structured predictions.** The live report.md has tables but no JSON block, so the Track Record lists it under "Delivered but not verified" ("no structured predictions"), and Home shows "No verified results yet". Reading probabilities out of free-form Markdown tables would be a guess.
+
+## Revision round 1 (2026-11-28): reviewer findings
 
 Each of the nine high findings and three advisories was reproduced before it was fixed. Answers are in `.imd-responses.json`. Commands run, from the repository root:
 
@@ -139,7 +191,7 @@ Commands, from the repository root unless noted:
   - The probe's screenshots therefore show the "schedules could not be loaded" state, not live event cards.
 - **Fonts in the test browser.** The machine has no system fonts. The first probe run painted no text and crashed on the Sports page. Adding DejaVu under `/tmp` for testing fixed both; this is not a site defect (the site bundles Inter and Space Grotesk).
 - **No real-money transactions** were sent: there was no funded wallet and no browser extension. Payments, burns, swaps and Swarm execution rely on the previous job's `eth_call` simulations and the unchanged checkout code.
-- **No IMD PICKS analysis has been delivered yet,** so the Track Record and Token Economy pages show honest empty states. The report view and settlement code are tested only on synthetic inputs in the unit tests, not on a real Swarm report.
+- **Delivered analyses (updated in revision round 2).** The Swarm has since delivered at least one report, a manifest pointing to report.md (see above). The previous round tested the report view only on synthetic inputs.
 - **Agent count** is set by the Swarm and its budget, not by this site. It is shown only when the report states it. "200+ agents" cannot be promised by a 0.50 IMD job and is not claimed.
 - **Refunds.** A Swarm request that reverts charges nothing more. Once a job is open the Intake has already forwarded 0.50 IMD, and burned IMD cannot return. Automatic refunds would need an escrow contract the requester deploys; none exists.
 - **Bookmaker odds** are what ESPN publishes, usually one DraftKings line. **Settlement** is automatic for winner/moneyline picks only; other markets are marked for manual settlement.

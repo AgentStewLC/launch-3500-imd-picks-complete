@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatEther, type Hash } from "viem";
 import { BURN, BURN_SHARE, CHAIN_ID, DEVELOPER, DEV_SHARE, IMD, INTAKE, JOB_ACTION, PRICE, SWARM_SHARE, erc20Abi, errText, etherscan, intakeAbi, publicClient, short } from "./config";
 import { liveSlip, useSlip, clearSlip } from "./games";
-import { findOnchainDuplicate, getOrder, imdMoved, jobBody, reconcileOrder, requestReceiptOk, requestedIn, saveOrder, type Order } from "./orders";
+import { discardUnseen, findOnchainDuplicate, getOrder, imdMoved, jobBody, nonceOf, reconcileOrder, requestReceiptOk, requestedIn, saveOrder, type Order, type StepId } from "./orders";
 import { fmt, useDialog, useWallet } from "./wallet";
 
 type Check = { ok: boolean; note: string; price?: bigint };
@@ -22,6 +22,10 @@ export async function verifySwarmBudget(): Promise<Check> {
 }
 
 const PENDING = "An earlier transaction from this payment is still waiting for its block. Nothing more is sent until it confirms; try again in a minute.";
+const UNKNOWN = "Ethereum could not be read to verify an earlier transaction from this payment, so its hash is kept and nothing was sent. Retry the check in a minute.";
+const UNSEEN = "Ethereum does not know an earlier transaction from this payment yet, and nothing proves it was dropped, so its hash is kept and nothing was sent. If your wallet still shows it pending, wait. Only if you cancelled or rejected it in your wallet, discard it below.";
+type Unverified = { step: StepId; state: "unknown" | "unseen" }[];
+const NAME: Record<StepId, string> = { swarm: "Swarm request", dev: "developer transfer", burn: "burn transfer" };
 type Step = "approve" | "swarm" | "dev" | "burn";
 const LABEL: Record<Step, string> = { approve: "Approve exactly 0.50 IMD for the Swarm Intake", swarm: "Pay 0.50 IMD and open the Swarm job", dev: "Send 0.25 IMD to the developer", burn: "Burn 0.25 IMD" };
 
@@ -35,6 +39,7 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
   const [msg, setMsg] = useState<string | null>(null);
   const [adult, setAdult] = useState(false);
   const [gas, setGas] = useState<bigint | null>(null);
+  const [unseen, setUnseen] = useState<StepId[]>([]);
   const lock = useRef(false);
   const box = useRef<HTMLDivElement>(null);
   useDialog(box);
@@ -47,7 +52,7 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
     setOrder(saved);
     // A saved hash is not a payment: re-read every one from its receipt before showing a step as done.
     if (saved && (saved.requestTx && !saved.requestOk || saved.devTx && !saved.devOk || saved.burnTx && !saved.burnOk)) {
-      reconcileOrder(saved).then(({ order: n, pending }) => { saveOrder(n); setOrder(n); if (pending.length) setMsg(PENDING); }).catch(() => {});
+      reconcileOrder(saved).then(({ order: n, pending, unverified }) => { saveOrder(n); setOrder(n); note(pending.length > 0, unverified); }).catch(() => setMsg(UNKNOWN));
     }
     publicClient.readContract({ address: IMD, abi: erc20Abi, functionName: "allowance", args: [address, INTAKE] }).then(setAllowance).catch(() => {});
   }, [address, job.slipId]);
@@ -64,6 +69,20 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
   // Gas: approve ~46k, Intake.request ~90k + 16 gas per body byte + 2.1k per 32 bytes stored in the log, two transfers ~40k each.
   const gasUnits = (next === "approve" ? 46_000n : 0n) + (order?.requestOk ? 0n : 90_000n + BigInt(job.body.length) * 25n) + (order?.devOk ? 0n : 40_000n) + (order?.burnOk ? 0n : 40_000n);
 
+  /** Says why nothing was sent, and lists the never-seen hashes the visitor may discard. Returns true when sending must stop. */
+  function note(pending: boolean, unverified: Unverified) {
+    setUnseen(unverified.filter((u) => u.state === "unseen").map((u) => u.step));
+    if (pending) { setMsg(PENDING); return true; }
+    if (unverified.some((u) => u.state === "unknown")) { setMsg(UNKNOWN); return true; }
+    if (unverified.length) { setMsg(UNSEEN); return true; }
+    return false;
+  }
+  function discard(step: StepId) {
+    if (!order) return;
+    const n = discardUnseen(order, step); saveOrder(n); setOrder(n); setUnseen((u) => u.filter((x) => x !== step)); setMsg(null);
+  }
+  const ask = (h: Hash) => (client!.request as unknown as (a: { method: string; params: unknown[] }) => Promise<unknown>)({ method: "eth_getTransactionByHash", params: [h] });
+
   async function run() {
     if (lock.current || !client || !address) return;
     lock.current = true; setMsg(null);
@@ -73,9 +92,10 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
       // 1. Every hash saved before a reload is re-read from Ethereum. Pending stays pending; reverted or dropped is cleared.
       if (o.requestTx && !o.requestOk || o.devTx && !o.devOk || o.burnTx && !o.burnOk) {
         setBusy("dup");
-        const { order: n, pending } = await reconcileOrder(o);
+        // A lookup that fails rejects here: the saved hashes stay as they are and nothing is sent.
+        const { order: n, pending, unverified } = await reconcileOrder(o).catch(() => { throw new Error(UNKNOWN); });
         save(n);
-        if (pending.length) throw new Error(PENDING);
+        if (note(pending.length > 0, unverified)) return;
       }
       // 2. The same selection already paid from this wallet, in any earlier transaction, is never paid again.
       if (!o.requestOk) {
@@ -99,6 +119,7 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
         const h = await client.writeContract({ chain: client.chain, account: address, address: INTAKE, abi: intakeAbi, functionName: "request",
           args: [JOB_ACTION, `0x${Array.from(new TextEncoder().encode(job.body), (b) => b.toString(16).padStart(2, "0")).join("")}`, { target: "0x0000000000000000000000000000000000000000", selector: "0x00000000" }, IMD, SWARM_SHARE] });
         save({ requestTx: h, requestOk: false });
+        nonceOf(h, ask).then((nc) => nc !== undefined && save({ nonces: { ...o.nonces, swarm: nc } }));
         const r = await publicClient.waitForTransactionReceipt({ hash: h });
         if (r.status !== "success" || !requestedIn(r)) { save({ requestTx: undefined }); throw new Error("The Swarm request reverted. Nothing else was charged."); }
         if (!(await requestReceiptOk(r, address))) throw new Error("The Swarm payment did not verify on-chain. Nothing else was charged.");
@@ -109,8 +130,10 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
       for (const [step, to, amt, field, ok] of [["dev", DEVELOPER, DEV_SHARE, "devTx", "devOk"], ["burn", BURN, BURN_SHARE, "burnTx", "burnOk"]] as const) {
         if (o[ok]) continue;
         setBusy(step);
-        const h = await client.writeContract({ chain: client.chain, account: address, address: IMD, abi: erc20Abi, functionName: "transfer", args: [to, amt] });
+        // The request id rides after the transfer arguments, so the transaction itself says which analysis it pays for.
+        const h = await client.writeContract({ chain: client.chain, account: address, address: IMD, abi: erc20Abi, functionName: "transfer", args: [to, amt], ...(o.requestId ? { dataSuffix: o.requestId } : {}) });
         save({ [field]: h, [ok]: false });
+        nonceOf(h, ask).then((nc) => nc !== undefined && save({ nonces: { ...o.nonces, [step]: nc } }));
         const r = await publicClient.waitForTransactionReceipt({ hash: h });
         if (r.status !== "success" || imdMoved(r, address, to) !== amt) { save({ [field]: undefined }); throw new Error(`The ${step === "dev" ? "developer" : "burn"} transfer did not verify.`); }
         save({ [ok]: true });
@@ -149,6 +172,7 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
             </button>
           </>}
         {msg && <p className="note err" role="alert">{msg}</p>}
+        {!busy && unseen.map((s) => <button key={s} className="btn ghost small" onClick={() => discard(s)}>I cancelled the {NAME[s]} in my wallet: discard its hash</button>)}
         <p className="fine">Each step asks your wallet once. The approval is for exactly 0.50 IMD, never unlimited. The developer and burn transfers are sent only after the Swarm job is open on-chain. If the Swarm request fails, nothing else is charged.</p>
       </div>
     </div>

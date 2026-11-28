@@ -4,6 +4,7 @@ import { BURN, DEVELOPER, IMD, INTAKE, TOKENS, erc20Abi, etherscan, publicClient
 import { deleteSaved, loadSaved, pct, useSaved, useSlip, timeFmt } from "./games";
 import { ordersOf, reconcileOrder, saveOrder, type Order } from "./orders";
 import { Bars, Calibration, Compare, Line } from "./charts";
+import { Markdown } from "./markdown";
 import { STATUS, rescan, analysisById, blockTime, eventsOf, fetchReport, normGame, parlay, scanAnalyses, scanLegs, settle, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
 import { fmt, useWallet } from "./wallet";
 
@@ -15,7 +16,7 @@ const useAsync = <T,>(fn: () => Promise<T>, deps: unknown[]) => {
 };
 /** A chain read that failed: says so, offers Retry, and never stands in a zero. */
 export const ReadFailed = ({ what, err, retry }: { what: string; err: string; retry: () => void }) => (
-  <div className="note err" role="alert"><p>{what} could not be read from Ethereum, so totals are shown as unknown, not zero. {err}</p><button className="btn small ghost retry" onClick={() => { rescan(); retry(); }}>Retry</button></div>
+  <div className="note err" role="alert"><p>{what} could not be read from Ethereum, so totals are shown as unknown, not zero. {err}</p><button className="btn small ghost retry" onClick={() => { rescan(); resetRecord(); retry(); }}>Retry</button></div>
 );
 const imd = (v: bigint) => Number(formatUnits(v, 18)).toLocaleString(undefined, { maximumFractionDigits: 2 });
 const Tx = ({ h, label }: { h?: string; label?: string }) => (h ? <a href={etherscan("tx", h)} target="_blank" rel="noreferrer">{label ?? short(h)}</a> : <span className="muted">not sent</span>);
@@ -137,6 +138,11 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
 const verifyNote = (f: Fetched) => {
   if (f.hashOk === false) return "Warning: the report does not match its on-chain hash. Its predictions are not verified and are left out of the Track Record.";
   if (f.hashOk === null) return "The Swarm wrote no hash for this report, so it could not be verified. Its predictions are left out of the Track Record.";
+  if (f.artifacts) {
+    if (f.jsonOk) return "Verified: the delivery manifest matches the hash the Swarm wrote on Ethereum, and the predictions below match the hash that manifest declares for their file.";
+    if (f.textOk) return "Verified: the delivery manifest matches the hash the Swarm wrote on Ethereum, and the report below matches the SHA-256 that manifest declares for it.";
+    return "The delivery manifest matches its on-chain hash, but none of the files it lists could be downloaded and verified. Nothing unverified is shown as the report.";
+  }
   if (f.jsonOk) return f.jsonSource === "embedded" ? "Verified: the predictions below are inside the report whose bytes match the hash the Swarm wrote on Ethereum." : "Verified: the predictions below are the exact bytes that match the hash the Swarm wrote on Ethereum.";
   if (f.jsonSource === "sibling") return "The report text matches its on-chain hash, but the predictions below come from a separate report.json that the hash does not cover. They are unverified and left out of the Track Record.";
   return "Verified: the report's bytes match the hash the Swarm wrote on Ethereum.";
@@ -156,8 +162,9 @@ function ReportView({ f, events }: { f: Fetched; events: ReturnType<typeof event
         <p className={f.json && !f.jsonOk ? "note err" : "fine"}>{verifyNote(f)} <a href={f.url} target="_blank" rel="noreferrer">Open the original</a>{f.siblingUrl && <> · <a href={f.siblingUrl} target="_blank" rel="noreferrer">report.json</a></>}</p>
         {f.json?.agents?.count !== undefined && <p>The Swarm reports {f.json.agents.count} agents took part{f.json.agents.roles?.length ? `: ${f.json.agents.roles.join(", ")}` : ""}.</p>}
         {f.json?.generatedAt && <p className="fine">Generated {new Date(f.json.generatedAt).toLocaleString()}</p>}
+        {!!f.artifacts?.length && <ul className="ledger">{f.artifacts.map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noreferrer">{x.name}</a><span className="fine">{x.ok === true ? "hash verified" : x.ok === false ? "hash does not match, not shown" : x.err ? `not downloaded: ${x.err}` : "not checked"}{x.bytes ? ` · ${x.bytes.toLocaleString()} bytes` : ""}</span></li>)}</ul>}
       </div>
-      {games.length > 0 && <ul className="pick-list">{games.map((g, i) => <PickCard key={i} g={g} path={events.find((e) => e.espnId === g.espnId)?.path} />)}</ul>}
+      {games.length > 0 && <ul className="pick-list">{games.map((g, i) => <PickCard key={i} g={g} sent={events.find((e) => e.espnId === g.espnId)} />)}</ul>}
       {pr && (
         <div className="card">
           <h2>Parlay of {legs.length} picks</h2>
@@ -170,13 +177,14 @@ function ReportView({ f, events }: { f: Fetched; events: ReturnType<typeof event
           <p className="fine">Model: Gaussian copula, 40,000 fixed-seed draws. Assumed correlation 0.6 between picks on the same event, 0.1 within one league on the same day, 0 otherwise.</p>
         </div>
       )}
-      {f.text && (!f.json || !f.jsonOk) && <div className="card report-text"><h2>Report text</h2><div className="pre">{f.text.slice(0, 60_000)}</div></div>}
+      {f.artifacts ? (f.textOk && f.text && <div className="card report-text"><h2>Report</h2><Markdown text={f.text.slice(0, 200_000)} /></div>)
+        : f.text && (!f.json || !f.jsonOk) && <div className="card report-text"><h2>Report text</h2>{f.hashOk === true ? <Markdown text={f.text.slice(0, 200_000)} /> : <div className="pre">{f.text.slice(0, 60_000)}</div>}</div>}
     </>
   );
 }
 
-function PickCard({ g, path }: { g: ReturnType<typeof normGame>; path?: string }) {
-  const s = useAsync(() => settle(g, path), [g.espnId]);
+function PickCard({ g, sent }: { g: ReturnType<typeof normGame>; sent?: { path?: string; start: string } }) {
+  const s = useAsync(() => settle(g, sent?.path, sent?.start), [g.espnId]);
   const nopick = g.verdict === "no-pick" || !g.pick;
   return (
     <li className="card pick">
@@ -226,7 +234,7 @@ async function loadRecord() {
     const recordedAt = await blockTime(a.outcome!.block).catch(() => 0);
     const ev = eventsOf(a.body);
     const sent = (g: ReportGame) => ev.find((e) => (g.espnId && e.espnId === g.espnId) || (!e.espnId && e.label === g.label));
-    const res = await Promise.all(games.map((g) => settle(g, sent(g)?.path).catch(() => ({ result: "pending" as Settlement }))));
+    const res = await Promise.all(games.map((g) => settle(g, sent(g)?.path, sent(g)?.start).catch(() => ({ result: "pending" as Settlement }))));
     games.forEach((g, i) => {
       const start = Date.parse(sent(g)?.start ?? "");
       out.push({ g, result: res[i].result, sport: g.league ?? "Other", before: Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt });
@@ -237,15 +245,46 @@ async function loadRecord() {
   return { analyses: rows.length, preds: out.sort((a, b) => a.at - b.at), parlays, unverified };
 }
 
-export function Record() {
-  const r = useAsync(loadRecord, []);
-  const preds = r.data?.preds ?? [];
+let recordP: ReturnType<typeof loadRecord> | null = null;
+/** One Track Record read per session, shared by Home and the Track Record page. A failed read is not kept. */
+export const recordOnce = () => (recordP ??= loadRecord().catch((e) => { recordP = null; throw e; }));
+export const resetRecord = () => { recordP = null; };
+/** The performance figures: only picks recorded on Ethereum before their event started, settled won or lost. */
+export function summarize(preds: Settled[]) {
   const picks = preds.filter((p) => p.g.pick && p.g.verdict !== "no-pick");
   const eligible = picks.filter((p) => p.before === true);
   const late = picks.filter((p) => p.before !== true).length;
   const settled = eligible.filter((p) => p.result === "won" || p.result === "lost");
   const won = settled.filter((p) => p.result === "won").length;
   const voids = eligible.filter((p) => p.result === "void").length + preds.filter((p) => !p.g.pick || p.g.verdict === "no-pick").length;
+  return { picks, eligible, late, settled, won, lost: settled.length - won, voids, accuracy: settled.length ? won / settled.length : null };
+}
+
+/** Home's Verified performance: the same eligible wins, losses and accuracy as the Track Record. */
+export function HomePerformance() {
+  const r = useAsync(recordOnce, []);
+  const s = summarize(r.data?.preds ?? []);
+  return (
+    <div className="card">
+      <div className="sec-head"><h2>Verified performance</h2><a href="#/record">Track Record</a></div>
+      {r.loading && !r.data && <p className="muted" role="status">Settling delivered reports against ESPN…</p>}
+      {r.err && <ReadFailed what="The Track Record" err={r.err} retry={r.retry} />}
+      {r.data && (s.settled.length === 0 ? <p className="muted">No verified results yet. A pick counts once its report is verified on Ethereum before the event starts and ESPN posts the final.</p> : (
+        <dl className="facts">
+          <div><dt>Wins</dt><dd className="num">{s.won}</dd></div>
+          <div><dt>Losses</dt><dd className="num">{s.lost}</dd></div>
+          <div><dt>Single-pick accuracy</dt><dd className="num">{pct(s.accuracy!, 1)}</dd></div>
+        </dl>
+      ))}
+      <p className="fine">Losses are never hidden. Picks recorded after the start, or with unknown timing, are listed on the Track Record and left out.</p>
+    </div>
+  );
+}
+
+export function Record() {
+  const r = useAsync(recordOnce, []);
+  const preds = r.data?.preds ?? [];
+  const { late, settled, won, voids } = summarize(preds);
   const bySport = useMemo(() => {
     const m = new Map<string, { w: number; n: number }>();
     settled.forEach((p) => { const v = m.get(p.sport) ?? { w: 0, n: 0 }; v.n++; if (p.result === "won") v.w++; m.set(p.sport, v); });
@@ -313,13 +352,14 @@ const Stat = ({ k, v }: { k: string; v: string }) => <div className="stat card">
 export function Economy() {
   const d = useAsync(async () => {
     const rows = await scanAnalyses();
-    const legs = await scanLegs([...new Set(rows.map((r) => r.payer))], rows.reduce((m, r) => (r.block < m ? r.block : m), rows[0]?.block ?? 0n));
+    const legs = await scanLegs(rows);
     const dead = await publicClient.readContract({ address: IMD, abi: erc20Abi, functionName: "balanceOf", args: [BURN] });
     return { rows, legs, dead };
   }, []);
   const v = (x: string) => (d.data ? x : d.err ? "Unknown" : "…");
   const rows = d.data?.rows ?? [];
-  const legs: LegTx[] = d.data?.legs ?? [];
+  const legs: LegTx[] = d.data?.legs.attributed ?? [];
+  const loose: LegTx[] = d.data?.legs.unattributed ?? [];
   const swarm = rows.reduce((s, r) => s + r.amount, 0n);
   const dev = legs.filter((l) => l.to === "developer").reduce((s, l) => s + l.value, 0n);
   const burn = legs.filter((l) => l.to === "burn").reduce((s, l) => s + l.value, 0n);
@@ -333,19 +373,27 @@ export function Economy() {
         <Stat k="Analyses paid" v={v(String(rows.length))} />
         <Stat k="Completed by the Swarm" v={v(String(rows.filter((r) => r.outcome?.status === 0).length))} />
         <Stat k="IMD to Swarm research" v={v(imd(swarm))} />
-        <Stat k="IMD to the developer" v={v(imd(dev))} />
-        <Stat k="IMD burned by IMD PICKS" v={v(imd(burn))} />
+        <Stat k="IMD to the developer, bound to a request" v={v(imd(dev))} />
+        <Stat k="IMD burned by IMD PICKS, bound to a request" v={v(imd(burn))} />
         <Stat k="All IMD ever at the burn address" v={d.data ? imd(d.data.dead) : v("")} />
       </div>
       <div className="card"><h2>Where 1 IMD goes</h2><Bars data={[{ label: "Swarm research", value: 50, note: "0.50 IMD" }, { label: "Developer", value: 25, note: "0.25 IMD" }, { label: "Burned", value: 25, note: "0.25 IMD" }]} max={50} empty="" label="Split of one payment" /></div>
       <section className="stack">
         <h2>Transfers</h2>
-        {d.data && rows.length === 0 && legs.length === 0 && <p className="muted">No IMD PICKS payments yet.</p>}
+        {d.data && rows.length === 0 && <p className="muted">No IMD PICKS payments yet.</p>}
         <ul className="history">
           {rows.map((r) => <li key={r.tx} className="hist-row card"><span className="hist-main"><span>Swarm research · {imd(r.amount)} IMD</span><span className="fine">block {r.block.toString()} · from {short(r.payer)}</span></span><Tx h={r.tx} /></li>)}
-          {legs.map((l) => <li key={l.tx + l.to} className="hist-row card"><span className="hist-main"><span>{l.to === "burn" ? "Burned" : "Developer"} · {imd(l.value)} IMD</span><span className="fine">block {l.block.toString()} · from {short(l.from)}</span></span><Tx h={l.tx} /></li>)}
+          {legs.map((l) => <li key={l.tx + l.to} className="hist-row card"><span className="hist-main"><span>{l.to === "burn" ? "Burned" : "Developer"} · {imd(l.value)} IMD</span><span className="fine">block {l.block.toString()} · from {short(l.from)} · for request {short(l.requestId!)}</span></span><Tx h={l.tx} /></li>)}
         </ul>
+        <p className="fine">Swarm payments are the Intake's own Requested events. A developer or burn transfer is counted only when its transaction names the request it pays for: checkout appends the request id to the transfer's calldata.</p>
       </section>
+      {loose.length > 0 && (
+        <section className="stack">
+          <h2>Unattributed transfers</h2>
+          <p className="muted">IMD sent by IMD PICKS payers to the developer or burn address that the chain does not bind to an IMD PICKS request, including legs paid before checkout added the request id. They are left out of every total above.</p>
+          <ul className="history">{loose.map((l) => <li key={l.tx + l.to} className="hist-row card"><span className="hist-main"><span>{l.to === "burn" ? "To the burn address" : "To the developer"} · {imd(l.value)} IMD</span><span className="fine">block {l.block.toString()} · from {short(l.from)} · {l.why}</span></span><Tx h={l.tx} /></li>)}</ul>
+        </section>
+      )}
       <div className="card">
         <h2>Contracts and addresses</h2>
         <dl className="facts">

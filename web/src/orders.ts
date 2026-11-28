@@ -1,4 +1,4 @@
-import { hexToString, keccak256, parseEventLogs, toHex, type Address, type Hash, type TransactionReceipt } from "viem";
+import { TransactionNotFoundError, TransactionReceiptNotFoundError, hexToString, keccak256, parseEventLogs, toHex, type Address, type Hash, type TransactionReceipt } from "viem";
 import { BURN, BURN_SHARE, DEVELOPER, DEV_SHARE, IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, SWARM_SHARE, erc20Abi, intakeAbi, publicClient } from "./config";
 import type { Game } from "./games";
 import { eventsOf, scanChunks } from "./swarm";
@@ -9,6 +9,8 @@ export type Order = {
   approveTx?: Hash; requestTx?: Hash; requestId?: Hash; devTx?: Hash; burnTx?: Hash;
   /** Set only after the transaction's receipt and its expected events verified on-chain. A bare hash is never proof of payment. */
   requestOk?: boolean; devOk?: boolean; burnOk?: boolean;
+  /** The nonce each sent transaction used, so a dropped or replaced one can be proven before its hash is forgotten. */
+  nonces?: { swarm?: number; dev?: number; burn?: number };
   /** Older orders were keyed by the hash of the whole job body. Kept so they still open. */
   legacyId?: Hash;
 };
@@ -88,13 +90,48 @@ export async function findOnchainDuplicate(payer: Address, slipId: Hash, legacyI
   return { requestId: hit.args.requestId as Hash, tx: hit.transactionHash as Hash, devTx: leg(DEVELOPER, DEV_SHARE), burnTx: leg(BURN, BURN_SHARE) };
 }
 
-export type TxState = "ok" | "pending" | "failed" | "missing";
-/** What a saved hash really is on Ethereum: confirmed with the expected effect, still pending, reverted, or unknown to the chain (dropped or replaced). */
-async function txState(hash: Hash, check: (r: TransactionReceipt) => boolean | Promise<boolean>): Promise<TxState> {
-  const r = await publicClient.getTransactionReceipt({ hash }).catch(() => null);
-  if (r) return r.status === "success" && (await check(r)) ? "ok" : "failed";
-  const t = await publicClient.getTransaction({ hash }).catch(() => null);
-  return t ? "pending" : "missing";
+export type TxState = "ok" | "pending" | "failed" | "dropped" | "unknown" | "unseen";
+/** True only for viem's "the node answered: no such transaction/receipt". An RPC error, timeout or HTTP 5xx is not that. */
+const isNotFound = (e: unknown) => e instanceof TransactionReceiptNotFoundError || e instanceof TransactionNotFoundError
+  || /^Transaction(Receipt)?NotFoundError$/.test(String((e as { name?: string })?.name ?? ""));
+/** One lookup: the value, null when the chain says it does not exist, "error" when the chain could not be read. */
+async function lookup<T>(f: () => Promise<T>): Promise<T | null | "error"> {
+  try { return await f(); } catch (e) { return isNotFound(e) ? null : "error"; }
+}
+type Check = (r: TransactionReceipt) => boolean | Promise<boolean>;
+async function fromReceipt(r: TransactionReceipt, check: Check): Promise<TxState> {
+  if (r.status !== "success") return "failed";
+  try { return (await check(r)) ? "ok" : "failed"; } catch { return "unknown"; }
+}
+/**
+ * What a saved hash really is on Ethereum. Only a mined receipt (success or revert) or a proven drop settles it:
+ * - "ok" / "failed": the receipt was read; "failed" means reverted or confirmed without the expected effect.
+ * - "pending": the node still holds the transaction.
+ * - "dropped": the node does not know it and the nonce it used is already taken by another confirmed transaction.
+ * - "unseen": the node does not know it, but nothing proves it can no longer be mined. The hash is kept.
+ * - "unknown": Ethereum could not be read. The hash is kept and nothing more may be sent.
+ */
+export async function txState(hash: Hash, from: Address, nonce: number | undefined, check: Check): Promise<{ state: TxState; nonce?: number }> {
+  const r = await lookup(() => publicClient.getTransactionReceipt({ hash }));
+  if (r === "error") return { state: "unknown", nonce };
+  if (r) return { state: await fromReceipt(r, check), nonce };
+  const t = await lookup(() => publicClient.getTransaction({ hash }));
+  if (t === "error") return { state: "unknown", nonce };
+  if (t) return { state: "pending", nonce: t.nonce };
+  if (nonce === undefined) return { state: "unseen" };
+  const mined = await publicClient.getTransactionCount({ address: from, blockTag: "latest" }).catch(() => null);
+  if (mined === null) return { state: "unknown", nonce };
+  if (mined <= nonce) return { state: "unseen", nonce };
+  // The nonce is used. Read the receipt once more, so our own transaction mined in that slot is never taken for a drop.
+  const again = await lookup(() => publicClient.getTransactionReceipt({ hash }));
+  if (again === "error") return { state: "unknown", nonce };
+  if (again) return { state: await fromReceipt(again, check), nonce };
+  return { state: "dropped", nonce };
+}
+/** The nonce of a just-sent transaction, asked of the wallet first (it always knows its own), then of the public RPC. */
+export async function nonceOf(hash: Hash, ask?: (h: Hash) => Promise<unknown>): Promise<number | undefined> {
+  try { const t = (await ask?.(hash)) as { nonce?: string } | null | undefined; if (t?.nonce) return Number(BigInt(t.nonce)); } catch { /* ask the RPC */ }
+  try { return (await publicClient.getTransaction({ hash })).nonce; } catch { return undefined; }
 }
 /** Checks the Intake.request receipt: success, a Requested event from the Intake, and at least 0.50 IMD moved by the payer. */
 export async function requestReceiptOk(r: TransactionReceipt, payer: Address) {
@@ -104,30 +141,40 @@ export async function requestReceiptOk(r: TransactionReceipt, payer: Address) {
   return imdMoved(r, payer, INTAKE) + imdMoved(r, payer, payTo) >= SWARM_SHARE;
 }
 
+export type StepId = "swarm" | "dev" | "burn";
 /**
- * Re-reads every hash an order holds and keeps only what the chain proves. Verified steps get their flag;
- * pending ones stay pending; reverted or vanished ones are cleared so the step can be retried safely.
- * Returns the reconciled order and the steps still pending.
+ * Re-reads every hash an order holds and keeps only what the chain proves. Verified steps get their flag. A hash is
+ * cleared only after a confirmed revert or a proven drop. Pending, unseen and unreadable hashes are all kept, and
+ * every one of them blocks further sends until a later check settles it.
  */
-export async function reconcileOrder(o: Order): Promise<{ order: Order; pending: ("swarm" | "dev" | "burn")[] }> {
-  const n: Order = { ...o };
-  const pending: ("swarm" | "dev" | "burn")[] = [];
-  if (n.requestTx && !n.requestOk) {
-    let id: Hash | undefined;
-    const st = await txState(n.requestTx, async (r) => { const ok = await requestReceiptOk(r, n.payer); if (ok) id = requestedIn(r)!.args.requestId as Hash; return ok; });
-    if (st === "ok") { n.requestOk = true; n.requestId = id; }
-    else if (st === "pending") pending.push("swarm");
-    else { n.requestTx = undefined; n.requestId = undefined; }
-  }
-  for (const [step, to, amt, tx, ok] of [["dev", DEVELOPER, DEV_SHARE, "devTx", "devOk"], ["burn", BURN, BURN_SHARE, "burnTx", "burnOk"]] as const) {
+export async function reconcileOrder(o: Order): Promise<{ order: Order; pending: StepId[]; unverified: { step: StepId; state: "unknown" | "unseen" }[] }> {
+  const n: Order = { ...o, nonces: { ...o.nonces } };
+  const pending: StepId[] = [];
+  const unverified: { step: StepId; state: "unknown" | "unseen" }[] = [];
+  const steps = [
+    ["swarm", "requestTx", "requestOk", (r: TransactionReceipt) => requestReceiptOk(r, n.payer)],
+    ["dev", "devTx", "devOk", (r: TransactionReceipt) => imdMoved(r, n.payer, DEVELOPER) === DEV_SHARE],
+    ["burn", "burnTx", "burnOk", (r: TransactionReceipt) => imdMoved(r, n.payer, BURN) === BURN_SHARE],
+  ] as const;
+  for (const [step, tx, ok, check] of steps) {
     const h = n[tx];
     if (!h || n[ok]) continue;
-    const st = await txState(h, (r) => imdMoved(r, n.payer, to) === amt);
-    if (st === "ok") n[ok] = true;
-    else if (st === "pending") pending.push(step);
-    else n[tx] = undefined;
+    let rcpt: TransactionReceipt | undefined;
+    const { state, nonce } = await txState(h, n.payer, n.nonces![step], async (r) => { rcpt = r; return check(r); });
+    if (nonce !== undefined) n.nonces![step] = nonce;
+    if (state === "ok") { n[ok] = true; if (step === "swarm" && rcpt) n.requestId = requestedIn(rcpt)!.args.requestId as Hash; }
+    else if (state === "pending") pending.push(step);
+    else if (state === "unknown" || state === "unseen") unverified.push({ step, state });
+    else { n[tx] = undefined; if (step === "swarm") n.requestId = undefined; delete n.nonces![step]; }
   }
-  return { order: n, pending };
+  return { order: n, pending, unverified };
+}
+/** The visitor says they cancelled a transaction the chain has never seen. Only then is an unproven hash forgotten. */
+export function discardUnseen(o: Order, step: StepId): Order {
+  const n: Order = { ...o, nonces: { ...o.nonces } };
+  if (step === "swarm") { n.requestTx = undefined; n.requestId = undefined; } else if (step === "dev") n.devTx = undefined; else n.burnTx = undefined;
+  delete n.nonces![step];
+  return n;
 }
 
 export type Outcome = { status: number; resultHash: Hash; uri: string; tx: Hash } | null;
