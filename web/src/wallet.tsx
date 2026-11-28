@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createWalletClient, custom, formatUnits, getAddress, numberToHex, type Address, type EIP1193Provider, type WalletClient } from "viem";
 import { CHAIN, CHAIN_ID, IMD, erc20Abi, publicClient, short, errText } from "./config";
 
@@ -138,9 +138,49 @@ const OPEN_IN = [
 ];
 const isPhone = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) && !(window as unknown as { ethereum?: unknown }).ethereum;
 
+const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+/**
+ * Modal behaviour for a sheet: focus moves into it, Tab and Shift+Tab wrap inside it, everything else on the
+ * page is made inert while it is open, and focus returns to the trigger when it closes.
+ */
+// The element focused before the current one: autoFocus inside a sheet moves focus before its effect runs.
+let focusPrev: HTMLElement | null = null, focusCur: HTMLElement | null = null;
+if (typeof document !== "undefined") document.addEventListener("focusin", (e) => { if (e.target !== focusCur) { focusPrev = focusCur; focusCur = e.target as HTMLElement; } }, true);
+export function useDialog(ref: RefObject<HTMLElement>, open = true) {
+  useEffect(() => {
+    const box = ref.current;
+    if (!open || !box) return;
+    // The trigger is remembered on the dialog node, so a re-run of this effect cannot replace it with a control inside the sheet.
+    const mem = box as HTMLElement & { _back?: HTMLElement | null };
+    if (!mem._back?.isConnected) mem._back = box.contains(document.activeElement) ? (focusPrev && !box.contains(focusPrev) ? focusPrev : null) : (document.activeElement as HTMLElement | null);
+    const back = mem._back;
+    const layer = box.closest(".sheet-bg") ?? box;
+    const root = document.getElementById("root");
+    const made: Element[] = [];
+    for (const el of [...(root?.children ?? []), ...document.body.children]) {
+      if (el === root || el.contains(layer) || el.hasAttribute("inert")) continue;
+      el.setAttribute("inert", ""); made.push(el);
+    }
+    const items = () => [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((e) => !e.closest("[inert]") && e.getClientRects().length);
+    if (!box.contains(document.activeElement)) (box.querySelector<HTMLElement>("[autofocus]") ?? items()[0] ?? box).focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Tab") return;
+      const f = items();
+      if (!f.length) { e.preventDefault(); return; }
+      const i = f.indexOf(document.activeElement as HTMLElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && (i === -1 || i === f.length - 1)) { e.preventDefault(); f[0].focus(); }
+    };
+    box.addEventListener("keydown", key);
+    return () => { box.removeEventListener("keydown", key); made.forEach((el) => el.removeAttribute("inert")); setTimeout(() => { if (back?.isConnected && !back.closest("[inert]")) back.focus(); }, 0); };
+  }, [ref, open]);
+}
+
 function ConnectSheet() {
   const { sheet, openSheet, connect, connecting, error } = useWallet();
   const announced = useAnnounced();
+  const box = useRef<HTMLDivElement>(null);
+  useDialog(box, sheet);
   useEffect(() => {
     if (!sheet) return;
     const k = (e: KeyboardEvent) => e.key === "Escape" && openSheet(false);
@@ -152,7 +192,7 @@ function ConnectSheet() {
   const phone = isPhone();
   return (
     <div className="sheet-bg" onClick={() => openSheet(false)}>
-      <div className="sheet wallet-sheet" role="dialog" aria-modal="true" aria-labelledby="ws-h" onClick={(e) => e.stopPropagation()}>
+      <div ref={box} tabIndex={-1} className="sheet wallet-sheet" role="dialog" aria-modal="true" aria-labelledby="ws-h" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head"><h2 id="ws-h">Connect a wallet</h2><button className="x" aria-label="Close" autoFocus onClick={() => openSheet(false)}>×</button></div>
         {rows.map((w) => (
           <button key={w.info.uuid} className="row wrow" onClick={() => connect(w)} disabled={!!connecting}>

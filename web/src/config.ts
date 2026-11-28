@@ -27,7 +27,8 @@ export const BURN: Address = "0x000000000000000000000000000000000000dEaD";
  * body in `Requested`. The Swarm's writer later calls `complete()`, emitting `Completed`.
  */
 export const INTAKE: Address = "0xa43e6f75ee006411f79ac1c84120606c2330de82";
-export const INTAKE_FROM_BLOCK = 24_000_000n;
+/** The Intake's deployment block, found by bisecting eth_getCode on an archive node (no code at 26,164,896). No Requested log can be older. */
+export const INTAKE_DEPLOY_BLOCK = 26_164_897n;
 /** action + "@" + version, right-padded to bytes32, as Intake.request expects. */
 export const JOB_ACTION = stringToHex("job.open@job-1", { size: 32 });
 
@@ -38,7 +39,8 @@ export const DEV_SHARE = UNIT / 4n; // 0.25 IMD
 export const BURN_SHARE = UNIT / 4n; // 0.25 IMD
 export const MAX_GAMES = 14;
 
-export const RPCS = ["https://ethereum-rpc.publicnode.com", "https://eth.llamarpc.com", "https://cloudflare-eth.com"];
+/** Public, keyless, CORS-open RPCs. publicnode serves recent logs only; tenderly and mevblocker serve older ranges (checked 2026-11-28). */
+export const RPCS = ["https://ethereum-rpc.publicnode.com", "https://gateway.tenderly.co/public/mainnet", "https://rpc.mevblocker.io", "https://eth.llamarpc.com", "https://cloudflare-eth.com"];
 export const publicClient = createPublicClient({ chain: CHAIN, transport: fallback(RPCS.map((u) => http(u))) });
 
 export const erc20Abi = parseAbi([

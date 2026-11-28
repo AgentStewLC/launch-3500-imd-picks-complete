@@ -73,11 +73,44 @@ Safeguards:
 
 - The Intake price is read live, and payment stays closed unless 0.50 IMD covers it.
 - The approval is for exactly 0.50 IMD, never unlimited.
-- A selection already paid from this wallet is found locally and in on-chain `Requested` logs, and is never charged twice. An interrupted payment resumes at the missing step.
-- The developer and burn transfers are sent only after the Swarm request is confirmed. A failed request therefore costs nothing more.
-- Every step is checked against the IMD `Transfer` logs in its receipt.
+- **Duplicate key.** A selection is identified by payer plus its sorted event identities (league path, ESPN id, start time). Bookmaker odds and brief wording are not part of the key, so a moved line is still the same analysis (`selectionId` in `orders.ts`).
+- **Duplicate check.** It runs locally and against every `Requested` log this payer sent since the Intake's deployment block (26,164,897). On-chain bodies are compared by their parsed events. If any log range cannot be read, checkout refuses to pay rather than risk a second charge. When an on-chain duplicate is found, the developer and burn legs already sent for it are recovered from IMD `Transfer` logs, so they are not sent again.
+- **Hashes are not payments.** A saved transaction hash is never treated as proof. Before anything else is sent, `reconcileOrder` re-reads every saved hash:
+  - Confirmed with the expected `Requested` event or IMD `Transfer`: the step is marked paid.
+  - Still pending: payment stops until it confirms.
+  - Reverted or unknown to the chain: the step is cleared, so it can be retried safely.
+- The developer and burn transfers are sent only after the Swarm request is confirmed from its receipt. A failed request therefore costs nothing more.
 
-## Validation actually run (worker side, 2026-11-28)
+## Revision round (2026-11-28): reviewer findings
+
+Each of the nine high findings and three advisories was reproduced before it was fixed. Answers are in `.imd-responses.json`. Commands run, from the repository root:
+
+- `cd web && npm run typecheck` and `npm run build`: **pass**. Same chunk-size warning as before.
+- **Source tests** (`test/scratch/unit/t.ts`, bundled with esbuild, chain and fetch mocked, no funds): **24 passed, 0 failed.**
+  - The same NFL event priced at +110/-130 and at +120/-140 gives one selection id. A body already on-chain with the old line is found as a duplicate.
+  - The JSON envelope body parses to 1 event, and the old plain-text body still parses.
+  - When `getLogs` fails, `scanAnalyses`, `analysisById` and the duplicate check all reject instead of returning `[]`.
+  - The scan starts at block 26,164,897 and covers block 26,874,000 and the head with no gaps.
+  - A report.md that verifies does not verify a sibling report.json. A hashed report.json verifies, a mismatching hash does not, and a JSON block inside the hashed report.md does.
+  - A `match handicap -20.5` pick goes to manual settlement; moneyline and match-winner picks settle.
+  - A saved request hash with no receipt stays pending. A dropped one is cleared. A reverted request or developer transfer is cleared.
+- **Browser tests** (`test/scratch/e2e/run.mjs`, Playwright Chromium against the built `dist/`): **35 passed, 0 failed.** Schedules are live ESPN bytes passed through a Node-side route, because ESPN's edge returns 403 to this headless browser's fingerprint. The JSON-RPC is mocked with ABI-encoded `Requested`/`Completed` logs and SHA-256-hashed reports; the wallet is an EIP-6963 test provider.
+  - **320, 390, 768 and 1099 px:**
+    - The dock appears on Sports and opens checkout.
+    - My Picks shows the selection panel with "Research 1 event for 1 IMD" and Save, and saving "Weekend" works.
+    - There is no horizontal overflow.
+  - **Header:** no overflow at 1100, 1200, 1280, 1366, 1439 and 1440 px with Connect. Connected, there is no overflow at 1200, 1440 and 1600 px; at 1440 px the account control ends at x=1416.
+  - **Share page at 320, 390 and 1440 px:** the page width equals the viewport. The badge shows the full "Guiomar Maristany Zuleta De Reales · match winner". The heading reads "Analysis of 1 event" and lists 1 event.
+  - **Track Record**, with three cases:
+    - A correctly hashed but late WTA pick (recorded 03:00, start 01:00) is listed as "recorded after start, not counted".
+    - An on-time losing NFL pick is counted. Result: Wins 0, Losses 1, accuracy 0.0%, ROI -1.00 u, Ineligible 1.
+    - A forged sibling report.json is listed under "Delivered but not verified" and left out of every number.
+  - **Failing `eth_getLogs`:** Home, Swarm Research, Track Record and Token Economy show "could not be read… unknown, not zero" with Retry, and no zero totals.
+  - **Focus:** checkout moves focus into its dialog. The wallet sheet traps Tab and Shift+Tab over 11 presses. Escape closes only the top sheet and returns focus to "Connect a wallet to pay".
+  - **Checkout resume:** `Intake.request` returns a hash with every receipt null. After a reload, "Finish the remaining payment" sends **no** transaction, the Swarm stage is not marked done, and the pending message is shown.
+- **Design probe** (`taste.mjs`, rerun on the final export): **16/16 checks pass**. The 390 first screen was inspected. It shows the logo, Connect, section nav, "Beyond the Odds.", the slogan, one line and **Select events**.
+
+## Validation from the previous round (worker side, 2026-11-28)
 
 Commands, from the repository root unless noted:
 
@@ -100,7 +133,7 @@ Commands, from the repository root unless noted:
 
 ### Not performed / limitations
 
-- **Browser network on this machine.** The headless Chromium's own outbound HTTPS failed ("Failed to fetch") even though curl and Node reach ESPN, which serves `access-control-allow-origin: *`. Routing through Playwright did not fix it. So the scripted browser walk-through could not get past the schedule load:
+- **Browser network (previous round; superseded by the revision tests above).** The headless Chromium's own outbound HTTPS failed ("Failed to fetch") even though curl and Node reach ESPN, which serves `access-control-allow-origin: *`. Routing through Playwright did not fix it. So the scripted browser walk-through could not get past the schedule load:
   - Not exercised in a browser: adding events, the 14 cap, search/date filtering, My Picks, checkout opening from the dock, Escape to close, and the connect sheet.
   - Covered instead: the same logic in the Node unit tests, plus source review.
   - The probe's screenshots therefore show the "schedules could not be loaded" state, not live event cards.
@@ -111,7 +144,8 @@ Commands, from the repository root unless noted:
 - **Refunds.** A Swarm request that reverts charges nothing more. Once a job is open the Intake has already forwarded 0.50 IMD, and burned IMD cannot return. Automatic refunds would need an escrow contract the requester deploys; none exists.
 - **Bookmaker odds** are what ESPN publishes, usually one DraftKings line. **Settlement** is automatic for winner/moneyline picks only; other markets are marked for manual settlement.
 - **Wallets.** WalletConnect and Coinbase Smart Wallet are not wired, as in the previous build. Phones use "Open in MetaMask / Coinbase Wallet".
-- **Scan window.** On-chain scans cover the last 120,000 blocks (about 16 days). IMD PICKS payments began on 2026-11-28.
+- **Archive scans** start at the Intake's deployment block, 26,164,897. It was found by bisecting `eth_getCode` on an archive RPC: there is no code at 26,164,896. Scans read about 39 ranges of 9,000 blocks. publicnode refuses ranges older than about 50,000 blocks, so the RPC list falls back to tenderly's and mevblocker's public endpoints, which serve older logs with CORS (checked 2026-11-28). If every endpoint fails a range, the page says so and offers Retry.
+- **Reports with a separate report.json.** The on-chain hash covers one file. Predictions count as verified only when they are that file, or a fenced JSON block inside it. A report.json beside a hashed report.md is shown as unverified and is left out of the Track Record.
 - **UFC photo.** No mixed-martial-arts photo was available among the sourced images, so the UFC tile uses a combat-conditioning training photo.
 
 ### Better Interface review (six domains)

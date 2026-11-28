@@ -46,8 +46,8 @@ Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the compone
 ## Components
 
 - **Logo (`Mark` in `main.tsx`, `public/favicon.svg`):** a rounded navy square holding a mint probability curve that rises past a white point (the moment beyond the odds), over a faint baseline. The wordmark is "IMD" in white and "PICKS" in mint.
-- **Header (`.top`):** sticky and blurred. It holds the logo, the full nav from 1200px, a Picks count link (hidden under 640px) and the account control (Connect, Switch to Ethereum, or balance and address with a menu).
-- **Section nav (`.mnav`):** under 1200px, a horizontally scrolling row of all nine pages that fades at the right edge. `aria-current` marks the page.
+- **Header (`.top`):** sticky and blurred. It holds the logo, the full nav from 1440px (it needs about 1250px with Connect and more with a connected account), a Picks count link (hidden under 640px) and the account control (Connect, Switch to Ethereum, or balance and address with a menu).
+- **Section nav (`.mnav`):** under 1440px, a horizontally scrolling row of all nine pages that fades at the right edge. `aria-current` marks the page.
 - **Hero (`.hero`):** a photo with a vertical and horizontal navy scrim. It holds the h1 "Beyond the Odds.", the mint secondary slogan, one plain line, and the primary "Select events" button (plus "Research n for 1 IMD" when a selection exists).
 - **Event card (`.game`):**
   - League label in mint and the local start time.
@@ -56,9 +56,12 @@ Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the compone
   - Selected state: mint border plus a mint tint, through `aria-pressed`. Disabled within 3 hours of start.
 - **Filters:** sport chips with live counts (pressed state is solid mint), a Date select (Any day, Today, Tomorrow, Next 7 days, Later), and a search field.
 - **Selection panel (`.slip`):** a count of n/14 with a meter, the event list with × remove, "One analysis 1 IMD", the split line, the primary action, and a save-by-name form.
-- **Dock (`.dock`):** a fixed bottom bar under 1100px showing "n selected" and "Research for 1 IMD".
+- **Dock (`.dock`):** a fixed bottom bar under 1100px on every page, Sports and My Picks included, whenever a selection exists. It shows "n selected · review" (a link to My Picks) or, on My Picks, "n selected · save" (scrolls to the panel), and "Research for 1 IMD".
+- **Selection panel on My Picks (`.aside.always`):** with a selection, the full panel (list, price, Research, Save) also renders under 1100px, below the picked events.
+- **Read failure (`ReadFailed`):** a red `.note.err` with Retry, used whenever a chain read fails. Totals then read "Unknown", never 0.
+- **Sheets:** `useDialog` moves focus into the sheet, traps Tab and Shift+Tab, makes the rest of the page `inert`, and returns focus to the trigger on close. Escape closes only the top sheet.
 - **Cards and notes:** `.card` (no borders or shadows), `.note` (`.err`, `.ok`), `.callout` (red-tinted failure card), `dl.facts` label/value rows with dividers.
-- **Badges:** `.badge` `s1` delivered/won (mint), `s2` researching (gold), `s3` failed/lost (red), `s4` neutral.
+- **Badges:** `.badge` `s1` delivered/won (mint), `s2` researching (gold), `s3` failed/lost (red), `s4` neutral. Inside `.pick-head`, the badge wraps (`white-space:normal`, `overflow-wrap:anywhere`, max-width 100%), so a long player name and market stay whole at 320px.
 - **Progress (`.stages`):** pip steps (pending, active pulse, done mint) for payment and research progress, with tx links.
 - **Charts (`charts.tsx`):**
   - `Bars`, the horizontal mint bars.
@@ -80,6 +83,6 @@ Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the compone
 - **Under 640px:** sheets become bottom sheets, the account button drops the address, the Picks link hides (the dock and nav cover it), and cards use 16px padding.
 - **From 640px:** cards use 24px padding, and the research arguments split into two columns.
 - **From 900px:** the hero grows to 460px tall with 48px padding, and the h1 grows to 56px.
-- **From 1100px:** Sports and My Picks become content plus a 340px sticky selection panel, and the dock hides.
-- **From 1200px:** the header shows the full nav and the scrolling section nav hides.
+- **From 1100px:** Sports and My Picks become content plus a 340px sticky selection panel (top 128px under the section nav, 84px from 1440px), and the dock hides.
+- **From 1440px:** the header shows the full nav and the scrolling section nav hides. At 1100 to 1439px the section nav stays, so Connect never leaves the viewport.
 - Safe-area insets pad the dock and the bottom sheets.

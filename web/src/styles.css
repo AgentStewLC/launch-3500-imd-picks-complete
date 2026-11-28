@@ -43,7 +43,8 @@ main.wrap{padding-block:var(--s5) var(--s7);display:grid;gap:var(--s6);outline:n
 .nav a[aria-current=page],.mnav a[aria-current=page]{color:var(--text);background:var(--card)}
 .mnav{display:flex;gap:var(--s1);overflow-x:auto;padding:0 var(--s3) var(--s2);background:#080E19E6;position:sticky;top:60px;z-index:19;scrollbar-width:none;mask-image:linear-gradient(90deg,#000 88%,transparent)}
 .mnav::-webkit-scrollbar{display:none}
-@media (min-width:1200px){.nav{display:flex}.mnav{display:none}.top{padding-inline:var(--s5)}}
+/* The full nav needs about 1250px with Connect and 1380px with a connected account, so it starts at 1440. */
+@media (min-width:1440px){.nav{display:flex}.mnav{display:none}.top{padding-inline:var(--s5)}.aside{top:84px}}
 .pill-n{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--mint);color:var(--mint-ink);font-size:var(--t-xs);font-weight:600}
 
 /* buttons */
@@ -57,6 +58,8 @@ main.wrap{padding-block:var(--s5) var(--s7);display:grid;gap:var(--s6);outline:n
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .x{width:44px;height:44px;border-radius:var(--r-s);border:0;background:transparent;color:var(--muted);font-size:var(--t-l);line-height:1;cursor:pointer;flex:none}
 .x:hover{background:var(--card-2);color:var(--text)}
+.linkish.plain{color:var(--text);text-decoration:none;font-weight:600}
+.retry{margin-top:var(--s2)}
 .linkish{background:none;border:0;padding:0;color:var(--mint);cursor:pointer;text-decoration:underline;text-underline-offset:3px;font:inherit;min-height:24px}
 .acct-wrap{position:relative}
 .acct img{border-radius:4px}
@@ -123,7 +126,8 @@ select:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-o
 /* layout with selection panel */
 .layout{display:grid;gap:var(--s5);align-items:start}
 .aside{display:none}
-@media (min-width:1100px){.layout{grid-template-columns:minmax(0,1fr) 340px}.aside{display:block;position:sticky;top:84px}}
+.aside.always{display:block;scroll-margin-top:120px}
+@media (min-width:1100px){.layout{grid-template-columns:minmax(0,1fr) 340px}.aside{display:block;position:sticky;top:128px}}
 .slip{display:grid;gap:var(--s3);padding:var(--s4);border-radius:var(--r);background:var(--card)}
 .slip-head{display:flex;justify-content:space-between;align-items:baseline}
 .slip-count{color:var(--muted)}
@@ -183,7 +187,9 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 .two{display:grid;gap:var(--s4)}
 @media (min-width:640px){.two{grid-template-columns:1fr 1fr}}
 .pick-list{list-style:none;margin:0;padding:0;display:grid;gap:var(--s3)}
-.pick-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--s2);align-items:flex-start}
+.pick-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--s2);align-items:flex-start;min-width:0}
+.pick-head>*{min-width:0;max-width:100%}
+.pick-head .badge{white-space:normal;overflow-wrap:anywhere;padding-block:var(--s1);line-height:1.35}
 
 /* stats and charts */
 .stats{display:grid;gap:var(--s3);grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr))}

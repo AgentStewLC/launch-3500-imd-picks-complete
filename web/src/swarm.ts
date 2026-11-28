@@ -1,5 +1,5 @@
 import { hexToString, keccak256, sha256, type Address, type Hash } from "viem";
-import { BURN, DEVELOPER, IMD, INTAKE, JOB_ACTION, erc20Abi, intakeAbi, publicClient } from "./config";
+import { BURN, DEVELOPER, IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, erc20Abi, intakeAbi, publicClient } from "./config";
 import { leagueByName, LEAGUES } from "./games";
 
 /* ---------- Swarm report (report.json as the job brief asks for it; every field optional, nothing filled in) ---------- */
@@ -11,25 +11,38 @@ export type ReportGame = {
   supporting?: string[]; opposing?: string[]; upsetRisk?: string | number; sources?: (Source | string)[];
 };
 export type Report = { generatedAt?: string; agents?: { count?: number; roles?: string[] }; games?: ReportGame[]; parlay?: { probability?: number; correlationNote?: string; weakest?: string } };
-export type Fetched = { json?: Report; text?: string; url: string; hashOk: boolean | null };
+/**
+ * What was downloaded and what it proves. `hashOk` is about the exact bytes at the on-chain URI.
+ * `jsonOk` is true only when the structured predictions shown are those same hashed bytes, or a JSON block
+ * embedded inside them. A report.json fetched beside a report.md is not covered by the hash: it is shown
+ * as unverified and never enters the Track Record.
+ */
+export type Fetched = { json?: Report; text?: string; url: string; hashOk: boolean | null; jsonSource?: "hashed" | "embedded" | "sibling"; jsonOk: boolean; siblingUrl?: string };
 
 export const gateway = (u: string) => (u.startsWith("ipfs://") ? `https://ipfs.io/ipfs/${u.slice(7)}` : u);
 const prob = (v: unknown) => { const n = typeof v === "number" ? v : parseFloat(String(v)); return Number.isFinite(n) ? (n > 1 ? n / 100 : n) : undefined; };
 export const normGame = (g: ReportGame) => ({ ...g, probability: prob(g.probability), bookmakerProbability: prob(g.bookmakerProbability), edge: g.edge === undefined ? undefined : prob(g.edge) });
+const asReport = (v: unknown): Report | undefined => (v && typeof v === "object" && !Array.isArray(v) && Array.isArray((v as Report).games) ? (v as Report) : undefined);
 
-/** Downloads the Swarm's report, checks it against the on-chain resultHash, and reads report.json beside report.md when present. */
+/** Downloads the Swarm's report and checks its bytes against the on-chain resultHash. */
 export async function fetchReport(uri: string, resultHash?: Hash): Promise<Fetched> {
   const url = gateway(uri);
-  const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
   const zero = !resultHash || /^0x0+$/.test(resultHash);
   const hashOk = zero ? null : keccak256(bytes) === resultHash || sha256(bytes) === resultHash;
   const text = new TextDecoder().decode(bytes);
-  try { const j = JSON.parse(text) as Report; if (j && typeof j === "object") return { json: j, url, hashOk }; } catch { /* not JSON */ }
+  try { const j = asReport(JSON.parse(text)); if (j) return { json: j, url, hashOk, jsonSource: "hashed", jsonOk: hashOk === true }; } catch { /* not JSON */ }
+  // A fenced ```json block inside the hashed report.md is covered by the same hash.
+  for (const m of text.matchAll(/```json\s*\n([\s\S]*?)\n```/g)) {
+    try { const j = asReport(JSON.parse(m[1])); if (j) return { json: j, text, url, hashOk, jsonSource: "embedded", jsonOk: hashOk === true }; } catch { /* not this block */ }
+  }
   const sib = url.replace(/[^/]*$/, "report.json");
   if (sib !== url) {
-    try { const r = await fetch(sib); if (r.ok) return { json: (await r.json()) as Report, text, url, hashOk }; } catch { /* no sibling */ }
+    try { const r = await fetch(sib); if (r.ok) { const j = asReport(await r.json()); if (j) return { json: j, text, url, hashOk, jsonSource: "sibling", jsonOk: false, siblingUrl: sib }; } } catch { /* no sibling */ }
   }
-  return { text, url, hashOk };
+  return { text, url, hashOk, jsonOk: false };
 }
 
 /* ---------- Parlay probability with correlation ---------- */
@@ -85,46 +98,63 @@ export type Analysis = {
   outcome?: { status: number; resultHash: Hash; uri: string; tx: Hash; block: bigint };
 };
 export const STATUS = ["Report delivered", "Refused by the Swarm", "Ended without a result"];
-export const SCAN_BLOCKS = 120_000n; // about 16 days of Ethereum blocks; IMD PICKS payments began on 2026-11-28
 const STEP = 9_000n;
 
-async function chunks<T>(fn: (from: bigint, to: bigint) => Promise<T[]>, span = SCAN_BLOCKS) {
-  const head = await publicClient.getBlockNumber();
-  const out: T[] = [];
+/**
+ * Reads every block range from `from` to the head. A range that fails is retried once, then the whole scan
+ * rejects: an unreadable ledger is reported as unreadable, never as an empty one.
+ */
+async function chunks<T>(fn: (from: bigint, to: bigint) => Promise<T[]>, from: bigint = INTAKE_DEPLOY_BLOCK, head?: bigint) {
+  const top = head ?? (await publicClient.getBlockNumber());
   const ranges: [bigint, bigint][] = [];
-  for (let to = head; to > head - span; to -= STEP) ranges.push([to - STEP + 1n, to]);
-  for (let i = 0; i < ranges.length; i += 4) (await Promise.all(ranges.slice(i, i + 4).map(([f, t]) => fn(f, t).catch(() => [] as T[])))).forEach((x) => out.push(...x));
+  for (let f = from; f <= top; f += STEP) ranges.push([f, f + STEP - 1n > top ? top : f + STEP - 1n]);
+  const out: T[] = [];
+  for (let i = 0; i < ranges.length; i += 4) {
+    const got = await Promise.all(ranges.slice(i, i + 4).map(([f, t]) => fn(f, t).catch(() => fn(f, t)).catch((e) => {
+      throw new Error(`Ethereum logs for blocks ${f}–${t} could not be read (${String((e as Error)?.message ?? e).split("\n")[0].slice(0, 80)}). Nothing is shown as zero; try again.`);
+    })));
+    got.forEach((x) => out.push(...x));
+  }
   return out;
 }
+export const scanChunks = chunks;
+
+const toAnalysis = (l: { args: { requestId?: Hash; payer?: Address; amount?: bigint; body?: `0x${string}` }; transactionHash: Hash; blockNumber: bigint }): Analysis | null => {
+  let text = ""; try { text = hexToString(l.args.body!); } catch { return null; }
+  return { requestId: l.args.requestId as Hash, payer: l.args.payer as Address, tx: l.transactionHash, block: l.blockNumber, amount: l.args.amount ?? 0n, body: text, games: eventsOf(text).length };
+};
 
 let scan: Promise<Analysis[]> | null = null;
-/** Every IMD PICKS analysis paid through the Intake in the scan window, with the Swarm's on-chain answer. Read from public logs only. */
+/**
+ * Every IMD PICKS analysis ever paid through the Intake, from its deployment block to the head, with the Swarm's
+ * on-chain answer. Read from public logs only. A failed scan is not cached, so Retry reads the chain again.
+ */
 export function scanAnalyses(): Promise<Analysis[]> {
   scan ??= (async () => {
-    const req = await chunks((fromBlock, toBlock) => publicClient.getLogs({ address: INTAKE, event: intakeAbi[4], args: { action: JOB_ACTION }, fromBlock, toBlock }));
-    const rows: Analysis[] = [];
-    for (const l of req) {
-      let text = ""; try { text = hexToString(l.args.body!); } catch { continue; }
-      if (!text.includes("IMD PICKS slip")) continue;
-      rows.push({ requestId: l.args.requestId as Hash, payer: l.args.payer as Address, tx: l.transactionHash, block: l.blockNumber, amount: l.args.amount ?? 0n, body: text, games: (text.match(/\n\d+\. \[/g) ?? []).length });
-    }
+    const head = await publicClient.getBlockNumber();
+    const req = await chunks((fromBlock, toBlock) => publicClient.getLogs({ address: INTAKE, event: intakeAbi[4], args: { action: JOB_ACTION }, fromBlock, toBlock }), INTAKE_DEPLOY_BLOCK, head);
+    const rows = req.map(toAnalysis).filter((r): r is Analysis => !!r && r.body.includes("IMD PICKS slip"));
     if (rows.length) {
-      const done = await chunks((fromBlock, toBlock) => publicClient.getLogs({ address: INTAKE, event: intakeAbi[5], args: { requestId: rows.map((r) => r.requestId) }, fromBlock, toBlock }));
+      const first = rows.reduce((m, r) => (r.block < m ? r.block : m), head);
+      const done = await chunks((fromBlock, toBlock) => publicClient.getLogs({ address: INTAKE, event: intakeAbi[5], args: { requestId: rows.map((r) => r.requestId) }, fromBlock, toBlock }), first, head);
       for (const c of done) { const r = rows.find((x) => x.requestId === c.args.requestId); if (r) r.outcome = { status: c.args.status!, resultHash: c.args.resultHash!, uri: c.args.uri!, tx: c.transactionHash, block: c.blockNumber }; }
     }
     return rows.sort((a, b) => Number(b.block - a.block));
   })().catch((e) => { scan = null; throw e; });
   return scan;
 }
+/** Forgets the session copy, so the next read goes to the chain again. */
+export const rescan = () => { scan = null; };
 
 export type LegTx = { to: "developer" | "burn"; from: Address; value: bigint; tx: Hash; block: bigint };
 /** The developer and burn legs sent by IMD PICKS payers, matched from the IMD token's own Transfer logs. */
-export async function scanLegs(payers: Address[]): Promise<LegTx[]> {
+export async function scanLegs(payers: Address[], from: bigint = INTAKE_DEPLOY_BLOCK): Promise<LegTx[]> {
   if (!payers.length) return [];
   const ev = erc20Abi[6];
+  const head = await publicClient.getBlockNumber();
   const [dev, burn] = await Promise.all([
-    chunks((fromBlock, toBlock) => publicClient.getLogs({ address: IMD, event: ev, args: { from: payers, to: DEVELOPER }, fromBlock, toBlock })),
-    chunks((fromBlock, toBlock) => publicClient.getLogs({ address: IMD, event: ev, args: { from: payers, to: BURN }, fromBlock, toBlock })),
+    chunks((fromBlock, toBlock) => publicClient.getLogs({ address: IMD, event: ev, args: { from: payers, to: DEVELOPER }, fromBlock, toBlock }), from, head),
+    chunks((fromBlock, toBlock) => publicClient.getLogs({ address: IMD, event: ev, args: { from: payers, to: BURN }, fromBlock, toBlock }), from, head),
   ]);
   const map = (to: LegTx["to"]) => (l: (typeof dev)[number]): LegTx => ({ to, from: l.args.from as Address, value: l.args.value ?? 0n, tx: l.transactionHash, block: l.blockNumber });
   return [...dev.map(map("developer")), ...burn.map(map("burn"))].sort((a, b) => Number(b.block - a.block));
@@ -134,25 +164,29 @@ export async function scanLegs(payers: Address[]): Promise<LegTx[]> {
 export async function analysisById(requestId: Hash, block: bigint): Promise<Analysis | null> {
   const [l] = await publicClient.getLogs({ address: INTAKE, event: intakeAbi[4], args: { requestId }, fromBlock: block, toBlock: block });
   if (!l) return null;
-  let body = ""; try { body = hexToString(l.args.body!); } catch { /* binary body */ }
-  const a: Analysis = { requestId, payer: l.args.payer as Address, tx: l.transactionHash, block, amount: l.args.amount ?? 0n, body, games: (body.match(/\n\d+\. \[/g) ?? []).length };
-  const head = await publicClient.getBlockNumber();
-  for (let f = block; f <= head; f += STEP) {
-    const t = f + STEP - 1n > head ? head : f + STEP - 1n;
-    const [c] = await publicClient.getLogs({ address: INTAKE, event: intakeAbi[5], args: { requestId }, fromBlock: f, toBlock: t }).catch(() => []);
-    if (c) { a.outcome = { status: c.args.status!, resultHash: c.args.resultHash!, uri: c.args.uri!, tx: c.transactionHash, block: c.blockNumber }; break; }
-  }
+  const a = toAnalysis(l) ?? { requestId, payer: l.args.payer as Address, tx: l.transactionHash, block, amount: l.args.amount ?? 0n, body: "", games: 0 };
+  const done = await chunks((fromBlock, toBlock) => publicClient.getLogs({ address: INTAKE, event: intakeAbi[5], args: { requestId }, fromBlock, toBlock }), block);
+  const c = done[0];
+  if (c) a.outcome = { status: c.args.status!, resultHash: c.args.resultHash!, uri: c.args.uri!, tx: c.transactionHash, block: c.blockNumber };
   return a;
 }
 
+/** The objective text inside a job body: the JSON envelope's objective, or the body itself for the older plain-text format. */
+export function objectiveOf(body: string) {
+  try { const j = JSON.parse(body) as { objective?: unknown }; if (j && typeof j.objective === "string") return j.objective; } catch { /* plain text */ }
+  return body;
+}
 /** The events listed in a job body, parsed back from its text. */
 export function eventsOf(body: string) {
-  return [...body.matchAll(/\n\d+\. \[([^\]]+)\] (.+?) (?:\||—) starts (\S+)(?: \| espn (\S+) (\S+))?/g)].map((m) => ({ league: m[1], label: m[2], start: m[3], path: m[4], espnId: m[5] }));
+  return [...objectiveOf(body).matchAll(/(?:^|\n)\d+\. \[([^\]]+)\] (.+?) (?:\||—) starts (\S+)(?: \| espn (\S+) (\S+))?/g)].map((m) => ({ league: m[1], label: m[2], start: m[3], path: m[4], espnId: m[5] }));
 }
 
 export const blockTime = async (b: bigint) => Number((await publicClient.getBlock({ blockNumber: b })).timestamp) * 1000;
 
 /* ---------- Automatic result verification against ESPN finals ---------- */
+/** Markets settled from the winner flag alone. Anything else (handicaps, spreads, totals, props) is left for manual settlement. */
+const WINNER_MARKETS = new Set(["moneyline", "money line", "ml", "h2h", "head to head", "1x2", "3-way", "three-way", "winner", "to win", "win", "match winner", "game winner", "fight winner", "bout winner", "match result", "game result", "fight result", "full time result", "full-time result", "ft result", "result"]);
+export const winnerMarket = (m?: string) => WINNER_MARKETS.has((m ?? "moneyline").toLowerCase().replace(/\(.*?\)/g, "").replace(/[_\s]+/g, " ").trim());
 export type Settlement = "won" | "lost" | "void" | "pending" | "manual";
 /** Settles a winner (moneyline) pick from ESPN's final score. Other markets are listed as needing manual settlement, never guessed. */
 export async function settle(g: ReportGame, path?: string): Promise<{ result: Settlement; final?: string }> {
@@ -167,8 +201,7 @@ export async function settle(g: ReportGame, path?: string): Promise<{ result: Se
   if (/POSTPONED|CANCELED|CANCELLED/i.test(st?.name ?? "")) return { result: "void" };
   if (!st?.completed || !c?.competitors) return { result: "pending" };
   const final = c.competitors.map((x) => `${x.team?.displayName ?? x.athlete?.displayName ?? "?"} ${x.score ?? ""}`.trim()).join(" · ");
-  const market = (g.pick.market ?? "moneyline").toLowerCase();
-  if (!/money|winner|match|fight|result|ml/.test(market)) return { result: "manual", final };
+  if (!winnerMarket(g.pick.market)) return { result: "manual", final };
   const sel = g.pick.selection.toLowerCase();
   if (/draw|tie/.test(sel) || g.pick.side === "draw") return { result: c.competitors.some((x) => x.winner) ? "lost" : "won", final };
   const mine = c.competitors.find((x) => (g.pick?.side && x.homeAway === g.pick.side) || sel.includes((x.team?.displayName ?? x.athlete?.displayName ?? "\u0000").toLowerCase()) || (x.team?.displayName ?? x.athlete?.displayName ?? "").toLowerCase().includes(sel));

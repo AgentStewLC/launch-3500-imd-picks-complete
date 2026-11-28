@@ -2,16 +2,21 @@ import { useEffect, useMemo, useState } from "react";
 import { formatUnits, type Address, type Hash } from "viem";
 import { BURN, DEVELOPER, IMD, INTAKE, TOKENS, erc20Abi, etherscan, publicClient, short } from "./config";
 import { deleteSaved, loadSaved, pct, useSaved, useSlip, timeFmt } from "./games";
-import { ordersOf, type Order } from "./orders";
+import { ordersOf, reconcileOrder, saveOrder, type Order } from "./orders";
 import { Bars, Calibration, Compare, Line } from "./charts";
-import { STATUS, analysisById, blockTime, eventsOf, fetchReport, normGame, parlay, scanAnalyses, scanLegs, settle, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
+import { STATUS, rescan, analysisById, blockTime, eventsOf, fetchReport, normGame, parlay, scanAnalyses, scanLegs, settle, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
 import { fmt, useWallet } from "./wallet";
 
 const useAsync = <T,>(fn: () => Promise<T>, deps: unknown[]) => {
   const [v, setV] = useState<{ data?: T; err?: string; loading: boolean }>({ loading: true });
-  useEffect(() => { let live = true; setV({ loading: true }); fn().then((data) => live && setV({ data, loading: false })).catch((e) => live && setV({ err: String(e?.shortMessage ?? e?.message ?? e), loading: false })); return () => { live = false; }; }, deps); // eslint-disable-line
-  return v;
+  const [n, setN] = useState(0);
+  useEffect(() => { let live = true; setV((p) => ({ data: p.data, loading: true })); fn().then((data) => live && setV({ data, loading: false })).catch((e) => live && setV({ err: String(e?.shortMessage ?? e?.message ?? e), loading: false })); return () => { live = false; }; }, [...deps, n]); // eslint-disable-line
+  return { ...v, retry: () => setN((x) => x + 1) };
 };
+/** A chain read that failed: says so, offers Retry, and never stands in a zero. */
+export const ReadFailed = ({ what, err, retry }: { what: string; err: string; retry: () => void }) => (
+  <div className="note err" role="alert"><p>{what} could not be read from Ethereum, so totals are shown as unknown, not zero. {err}</p><button className="btn small ghost retry" onClick={() => { rescan(); retry(); }}>Retry</button></div>
+);
 const imd = (v: bigint) => Number(formatUnits(v, 18)).toLocaleString(undefined, { maximumFractionDigits: 2 });
 const Tx = ({ h, label }: { h?: string; label?: string }) => (h ? <a href={etherscan("tx", h)} target="_blank" rel="noreferrer">{label ?? short(h)}</a> : <span className="muted">not sent</span>);
 export const shareHash = (a: { requestId: string; block: bigint }) => `#/r/${a.requestId}/${a.block}`;
@@ -24,13 +29,13 @@ export function ResearchIndex() {
   return (
     <>
       <h1 className="page-h">Swarm Research</h1>
-      <p className="muted lede-s">Every analysis paid through the IdentityMD Intake, read from public Ethereum logs. Open one to follow its progress and results.</p>
+      <p className="muted lede-s">Every analysis paid through the IdentityMD Intake since it was deployed, read from public Ethereum logs. Open one to follow its progress and results.</p>
       {mine.length > 0 && <section className="stack"><h2>Yours in this browser</h2><OrderList list={mine} /></section>}
       <section className="stack">
         <h2>All IMD PICKS analyses</h2>
         {all.loading && <p className="muted" role="status">Reading the Intake's logs on Ethereum…</p>}
-        {all.err && <p className="note err">Could not read the chain: {all.err}</p>}
-        {all.data && all.data.length === 0 && <div className="card empty"><p>No paid analyses in the last ~16 days yet. The first one will appear here as soon as its payment confirms.</p><a className="btn primary" href="#/sports">Select events</a></div>}
+        {all.err && <ReadFailed what="The analysis archive" err={all.err} retry={all.retry} />}
+        {all.data && !all.err && all.data.length === 0 && <div className="card empty"><p>No paid analyses yet. The first one will appear here as soon as its payment confirms.</p><a className="btn primary" href="#/sports">Select events</a></div>}
         <ul className="history">{all.data?.map((a) => <AnalysisRow key={a.requestId} a={a} />)}</ul>
       </section>
     </>
@@ -50,7 +55,7 @@ function OrderList({ list }: { list: Order[] }) {
     <ul className="history">{list.map((o) => (
       <li key={o.slipId} className="hist-row card">
         <a className="hist-main" href={`#/research/${o.slipId}`}><span>{o.games.length} event{o.games.length > 1 ? "s" : ""} · {new Date(o.createdAt).toLocaleString()}</span><span className="fine">{o.games.map((g) => g.label).join(" · ")}</span></a>
-        <span className={`badge ${o.burnTx ? "s1" : "s4"}`}>{o.burnTx ? "Paid 1 IMD" : o.requestTx ? "Payment unfinished" : "Not paid"}</span>
+        <span className={`badge ${o.requestOk && o.devOk && o.burnOk ? "s1" : "s4"}`}>{o.requestOk && o.devOk && o.burnOk ? "Paid 1 IMD" : o.requestTx || o.devTx || o.burnTx ? "Payment unfinished" : "Not paid"}</span>
       </li>))}
     </ul>
   );
@@ -63,7 +68,7 @@ export function MyResearch({ slipId }: { slipId: string }) {
   const block = useAsync(async () => (o?.requestTx ? (await publicClient.getTransactionReceipt({ hash: o.requestTx })).blockNumber : null), [o?.requestTx]);
   if (!address) return <div className="card empty"><p>Connect the wallet that paid for this analysis to open it.</p><button className="btn primary" onClick={() => openSheet(true)}>Connect wallet</button></div>;
   if (!o) return <p className="muted pad">This analysis is not saved in this browser for {short(address)}. Find it under Swarm Research.</p>;
-  if (o.requestId && block.data) return <ResearchView requestId={o.requestId} block={block.data} order={o} />;
+  if (o.requestId && o.requestOk !== false && block.data) return <ResearchView requestId={o.requestId} block={block.data} order={o} />;
   return (
     <section className="stack">
       <h1 className="page-h">Your analysis</h1>
@@ -78,7 +83,7 @@ function Receipt({ o }: { o: Order }) {
   return (
     <div className="card">
       <h2>Payment receipt</h2>
-      <ul className="ledger">{legs.map(([l, tx]) => <li key={l}><span>{l}</span><Tx h={tx} /></li>)}</ul>
+      <ul className="ledger">{legs.map(([l, tx], i) => <li key={l}><span>{l}</span><span>{tx && i > 0 && !(i === 1 ? o.requestOk : i === 2 ? o.devOk : o.burnOk) && <span className="fine">unconfirmed · </span>}<Tx h={tx} /></span></li>)}</ul>
       <p className="fine">Started {new Date(o.createdAt).toLocaleString()} from {short(o.payer)}. Selection id {short(o.slipId)}: the same selection is never charged twice from this wallet.</p>
     </div>
   );
@@ -94,14 +99,15 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
   const rep = useAsync(async () => (a.data?.outcome?.status === 0 && a.data.outcome.uri ? fetchReport(a.data.outcome.uri, a.data.outcome.resultHash) : null), [a.data?.outcome?.uri]);
   const [copied, setCopied] = useState(false);
   if (a.loading && !a.data) return <p className="muted pad" role="status">Reading this analysis from Ethereum…</p>;
-  if (a.err || !a.data) return <p className="note err">Could not find request {short(requestId)} in block {block.toString()}. {a.err}</p>;
+  if (a.err) return <ReadFailed what={`Request ${short(requestId)}`} err={a.err} retry={a.retry} />;
+  if (!a.data) return <p className="note err">Request {short(requestId)} is not in block {block.toString()}.</p>;
   const x = a.data;
   const events = eventsOf(x.body);
   const steps = [
     { label: "Paid on Ethereum", done: true, at: paidAt.data, tx: x.tx },
     { label: "Swarm researching", done: !!x.outcome, at: undefined, tx: undefined },
     { label: x.outcome && x.outcome.status !== 0 ? STATUS[x.outcome.status] : "Report delivered", done: !!x.outcome, at: doneAt.data ?? undefined, tx: x.outcome?.tx },
-    { label: "Report matches its on-chain hash", done: rep.data?.hashOk === true, at: undefined, tx: undefined },
+    { label: "Report matches its on-chain hash", done: rep.data?.jsonOk === true || (rep.data?.hashOk === true && !rep.data.json), at: undefined, tx: undefined },
   ];
   const share = () => { navigator.clipboard?.writeText(location.href.replace(/#.*$/, "") + shareHash(x)).then(() => setCopied(true)).catch(() => setCopied(false)); };
   return (
@@ -128,6 +134,14 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
   );
 }
 
+const verifyNote = (f: Fetched) => {
+  if (f.hashOk === false) return "Warning: the report does not match its on-chain hash. Its predictions are not verified and are left out of the Track Record.";
+  if (f.hashOk === null) return "The Swarm wrote no hash for this report, so it could not be verified. Its predictions are left out of the Track Record.";
+  if (f.jsonOk) return f.jsonSource === "embedded" ? "Verified: the predictions below are inside the report whose bytes match the hash the Swarm wrote on Ethereum." : "Verified: the predictions below are the exact bytes that match the hash the Swarm wrote on Ethereum.";
+  if (f.jsonSource === "sibling") return "The report text matches its on-chain hash, but the predictions below come from a separate report.json that the hash does not cover. They are unverified and left out of the Track Record.";
+  return "Verified: the report's bytes match the hash the Swarm wrote on Ethereum.";
+};
+
 function ReportView({ f, events }: { f: Fetched; events: ReturnType<typeof eventsOf> }) {
   const games = (f.json?.games ?? []).map(normGame);
   const legs = games.filter((g) => g.verdict !== "no-pick" && g.pick && g.probability !== undefined).map((g) => ({
@@ -139,7 +153,7 @@ function ReportView({ f, events }: { f: Fetched; events: ReturnType<typeof event
     <>
       <div className="card">
         <h2>Swarm report</h2>
-        <p className="fine">{f.hashOk === true ? "Verified: the report's bytes match the hash the Swarm wrote on Ethereum." : f.hashOk === false ? "Warning: the report does not match its on-chain hash." : "The Swarm wrote no hash for this report, so it could not be verified."} <a href={f.url} target="_blank" rel="noreferrer">Open the original</a></p>
+        <p className={f.json && !f.jsonOk ? "note err" : "fine"}>{verifyNote(f)} <a href={f.url} target="_blank" rel="noreferrer">Open the original</a>{f.siblingUrl && <> · <a href={f.siblingUrl} target="_blank" rel="noreferrer">report.json</a></>}</p>
         {f.json?.agents?.count !== undefined && <p>The Swarm reports {f.json.agents.count} agents took part{f.json.agents.roles?.length ? `: ${f.json.agents.roles.join(", ")}` : ""}.</p>}
         {f.json?.generatedAt && <p className="fine">Generated {new Date(f.json.generatedAt).toLocaleString()}</p>}
       </div>
@@ -156,7 +170,7 @@ function ReportView({ f, events }: { f: Fetched; events: ReturnType<typeof event
           <p className="fine">Model: Gaussian copula, 40,000 fixed-seed draws. Assumed correlation 0.6 between picks on the same event, 0.1 within one league on the same day, 0 otherwise.</p>
         </div>
       )}
-      {!f.json && f.text && <div className="card report-text"><h2>Report text</h2><div className="pre">{f.text.slice(0, 60_000)}</div></div>}
+      {f.text && (!f.json || !f.jsonOk) && <div className="card report-text"><h2>Report text</h2><div className="pre">{f.text.slice(0, 60_000)}</div></div>}
     </>
   );
 }
@@ -191,30 +205,47 @@ const RESULT: Record<Settlement, string> = { won: "Won", lost: "Lost", void: "Vo
 
 /* ================= Track Record ================= */
 type Settled = { g: ReportGame & { probability?: number; bookmakerProbability?: number }; result: Settlement; sport: string; before: boolean | null; requestId: Hash; block: bigint; at: number };
+type Unverified = { a: Analysis; why: string };
+/**
+ * Delivered reports, settled against ESPN. Only predictions whose structured bytes match the on-chain hash enter
+ * the record. A prediction counts toward performance only when its report was recorded on Ethereum before the
+ * start of the event as it was sent in the paid job body; later or unknown timing stays listed as ineligible.
+ */
 async function loadRecord() {
   const rows = (await scanAnalyses()).filter((a) => a.outcome?.status === 0 && a.outcome.uri);
   const out: Settled[] = [];
-  const parlays: { requestId: Hash; legs: Settlement[] }[] = [];
+  const unverified: Unverified[] = [];
+  const parlays: { requestId: Hash; legs: Settlement[]; eligible: boolean }[] = [];
   for (const a of rows) {
-    const f = await fetchReport(a.outcome!.uri, a.outcome!.resultHash).catch(() => null);
-    const games = (f?.json?.games ?? []).map(normGame);
+    const f = await fetchReport(a.outcome!.uri, a.outcome!.resultHash).catch((e) => ({ err: String((e as Error)?.message ?? e) }));
+    if ("err" in f || !f.jsonOk) {
+      unverified.push({ a, why: "err" in f ? `report could not be downloaded (${f.err})` : f.hashOk === false ? "report does not match its on-chain hash" : f.hashOk === null ? "no hash was written on-chain" : f.jsonSource === "sibling" ? "predictions are in a report.json the hash does not cover" : "no structured predictions in the hashed report" });
+      continue;
+    }
+    const games = (f.json?.games ?? []).map(normGame);
     const recordedAt = await blockTime(a.outcome!.block).catch(() => 0);
     const ev = eventsOf(a.body);
-    const res = await Promise.all(games.map((g) => settle(g, ev.find((e) => e.espnId === g.espnId)?.path).catch(() => ({ result: "pending" as Settlement }))));
-    games.forEach((g, i) => out.push({ g, result: res[i].result, sport: g.league ?? "Other", before: g.start && recordedAt ? recordedAt < Date.parse(g.start) : null, requestId: a.requestId, block: a.block, at: recordedAt }));
-    const picks = res.filter((_, i) => games[i].pick && games[i].verdict !== "no-pick").map((r) => r.result);
-    if (picks.length > 1) parlays.push({ requestId: a.requestId, legs: picks });
+    const sent = (g: ReportGame) => ev.find((e) => (g.espnId && e.espnId === g.espnId) || (!e.espnId && e.label === g.label));
+    const res = await Promise.all(games.map((g) => settle(g, sent(g)?.path).catch(() => ({ result: "pending" as Settlement }))));
+    games.forEach((g, i) => {
+      const start = Date.parse(sent(g)?.start ?? "");
+      out.push({ g, result: res[i].result, sport: g.league ?? "Other", before: Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt });
+    });
+    const idx = games.map((g, i) => i).filter((i) => games[i].pick && games[i].verdict !== "no-pick");
+    if (idx.length > 1) parlays.push({ requestId: a.requestId, legs: idx.map((i) => res[i].result), eligible: idx.every((i) => out[out.length - games.length + i].before === true) });
   }
-  return { analyses: rows.length, preds: out.sort((a, b) => a.at - b.at), parlays };
+  return { analyses: rows.length, preds: out.sort((a, b) => a.at - b.at), parlays, unverified };
 }
 
 export function Record() {
   const r = useAsync(loadRecord, []);
   const preds = r.data?.preds ?? [];
   const picks = preds.filter((p) => p.g.pick && p.g.verdict !== "no-pick");
-  const settled = picks.filter((p) => p.result === "won" || p.result === "lost");
+  const eligible = picks.filter((p) => p.before === true);
+  const late = picks.filter((p) => p.before !== true).length;
+  const settled = eligible.filter((p) => p.result === "won" || p.result === "lost");
   const won = settled.filter((p) => p.result === "won").length;
-  const voids = picks.filter((p) => p.result === "void").length + preds.filter((p) => !p.g.pick || p.g.verdict === "no-pick").length;
+  const voids = eligible.filter((p) => p.result === "void").length + preds.filter((p) => !p.g.pick || p.g.verdict === "no-pick").length;
   const bySport = useMemo(() => {
     const m = new Map<string, { w: number; n: number }>();
     settled.forEach((p) => { const v = m.get(p.sport) ?? { w: 0, n: 0 }; v.n++; if (p.result === "won") v.w++; m.set(p.sport, v); });
@@ -226,23 +257,25 @@ export function Record() {
     settled.filter((p) => p.g.probability !== undefined).forEach((p) => { const k = Math.min(9, Math.floor(p.g.probability! * 10)); const v = b.get(k) ?? { s: 0, w: 0, n: 0 }; v.s += p.g.probability!; v.n++; if (p.result === "won") v.w++; b.set(k, v); });
     return [...b.values()].map((v) => ({ p: v.s / v.n, hit: v.w / v.n, n: v.n }));
   }, [settled]);
-  const par = r.data?.parlays ?? [];
+  const par = (r.data?.parlays ?? []).filter((p) => p.eligible);
   const parSettled = par.filter((p) => p.legs.every((l) => l === "won" || l === "lost" || l === "void"));
   const parWon = parSettled.filter((p) => p.legs.every((l) => l !== "lost")).length;
+  const v = (x: string) => (r.data ? x : r.err ? "Unknown" : "…");
   return (
     <>
       <h1 className="page-h">Track Record</h1>
-      <p className="muted lede-s">Every prediction the Swarm delivered for IMD PICKS, settled automatically against ESPN final scores. Losses stay listed. Each report's timestamp is the Ethereum block that recorded it.</p>
+      <p className="muted lede-s">Every verified prediction the Swarm delivered for IMD PICKS since the Intake was deployed, settled automatically against ESPN final scores. Losses stay listed. Only picks recorded on Ethereum before their event started count toward performance; later ones are listed as ineligible.</p>
       {r.loading && <p className="muted" role="status">Reading reports from Ethereum and settling them against ESPN…</p>}
-      {r.err && <p className="note err">Could not load the record: {r.err}</p>}
+      {r.err && <ReadFailed what="The Track Record" err={r.err} retry={r.retry} />}
       <div className="stats">
-        <Stat k="Analyses delivered" v={r.data ? String(r.data.analyses) : "…"} />
-        <Stat k="Wins" v={r.data ? String(won) : "…"} />
-        <Stat k="Losses" v={r.data ? String(settled.length - won) : "…"} />
-        <Stat k="Voids and no-picks" v={r.data ? String(voids) : "…"} />
-        <Stat k="Single-pick accuracy" v={settled.length ? pct(won / settled.length, 1) : "n/a"} />
-        <Stat k="Parlays won" v={parSettled.length ? `${parWon}/${parSettled.length}` : "n/a"} />
-        <Stat k="Hypothetical ROI, 1 unit per pick" v={roi.length ? `${roi[roi.length - 1].toFixed(2)} u` : "n/a"} />
+        <Stat k="Analyses delivered" v={v(String(r.data?.analyses))} />
+        <Stat k="Wins" v={v(String(won))} />
+        <Stat k="Losses" v={v(String(settled.length - won))} />
+        <Stat k="Voids and no-picks" v={v(String(voids))} />
+        <Stat k="Single-pick accuracy" v={r.data ? (settled.length ? pct(won / settled.length, 1) : "n/a") : v("")} />
+        <Stat k="Parlays won" v={r.data ? (parSettled.length ? `${parWon}/${parSettled.length}` : "n/a") : v("")} />
+        <Stat k="Hypothetical ROI, 1 unit per pick" v={r.data ? (roi.length ? `${roi[roi.length - 1].toFixed(2)} u` : "n/a") : v("")} />
+        <Stat k="Ineligible: recorded after start or timing unknown" v={v(String(late))} />
       </div>
       <div className="chart-grid">
         <div className="card"><h2>Accuracy by sport</h2><Bars data={bySport} max={1} empty="No settled picks yet." label="Accuracy by sport" /></div>
@@ -251,14 +284,26 @@ export function Record() {
       </div>
       <section className="stack">
         <h2>Every prediction</h2>
-        {r.data && preds.length === 0 && <p className="muted">No delivered reports in the scan window yet. Nothing is shown until the Swarm has actually delivered.</p>}
+        {r.data && preds.length === 0 && <p className="muted">No verified reports delivered yet. Nothing is shown until the Swarm has actually delivered.</p>}
         <ul className="history">{preds.map((p, i) => (
           <li key={i} className="hist-row card">
-            <a className="hist-main" href={shareHash(p)}><span>{p.g.label} · {p.g.pick?.selection ?? "No pick"}</span><span className="fine">{p.sport} · Swarm {pct(p.g.probability)} · book {pct(p.g.bookmakerProbability)} · {p.before === null ? "timing unknown" : p.before ? "recorded before start" : "recorded after start"}</span></a>
+            <a className="hist-main" href={shareHash(p)}><span>{p.g.label} · {p.g.pick?.selection ?? "No pick"}</span><span className="fine">{p.sport} · Swarm {pct(p.g.probability)} · book {pct(p.g.bookmakerProbability)} · {p.before === null ? "timing unknown, not counted" : p.before ? "recorded before start" : "recorded after start, not counted"}</span></a>
             <span className={`badge ${p.result === "won" ? "s1" : p.result === "lost" ? "s3" : "s4"}`}>{RESULT[p.result]}</span>
           </li>))}
         </ul>
       </section>
+      {!!r.data?.unverified.length && (
+        <section className="stack">
+          <h2>Delivered but not verified</h2>
+          <p className="muted">These reports are listed with their receipts and left out of every number above.</p>
+          <ul className="history">{r.data.unverified.map(({ a, why }) => (
+            <li key={a.requestId} className="hist-row card">
+              <a className="hist-main" href={shareHash(a)}><span>{a.games} event{a.games === 1 ? "" : "s"} · block {a.block.toString()}</span><span className="fine">{why}</span></a>
+              <Tx h={a.outcome?.tx} label="receipt" />
+            </li>))}
+          </ul>
+        </section>
+      )}
     </>
   );
 }
@@ -268,10 +313,11 @@ const Stat = ({ k, v }: { k: string; v: string }) => <div className="stat card">
 export function Economy() {
   const d = useAsync(async () => {
     const rows = await scanAnalyses();
-    const legs = await scanLegs([...new Set(rows.map((r) => r.payer))]);
+    const legs = await scanLegs([...new Set(rows.map((r) => r.payer))], rows.reduce((m, r) => (r.block < m ? r.block : m), rows[0]?.block ?? 0n));
     const dead = await publicClient.readContract({ address: IMD, abi: erc20Abi, functionName: "balanceOf", args: [BURN] });
     return { rows, legs, dead };
   }, []);
+  const v = (x: string) => (d.data ? x : d.err ? "Unknown" : "…");
   const rows = d.data?.rows ?? [];
   const legs: LegTx[] = d.data?.legs ?? [];
   const swarm = rows.reduce((s, r) => s + r.amount, 0n);
@@ -280,21 +326,21 @@ export function Economy() {
   return (
     <>
       <h1 className="page-h">Token Economy</h1>
-      <p className="muted lede-s">Each analysis costs 1 IMD: 0.50 funds Swarm research, 0.25 goes to the developer and 0.25 is burned. These totals are read from Ethereum, for IMD PICKS payers in the last ~16 days.</p>
+      <p className="muted lede-s">Each analysis costs 1 IMD: 0.50 funds Swarm research, 0.25 goes to the developer and 0.25 is burned. These totals are read from Ethereum, for every IMD PICKS payment since the Intake was deployed.</p>
       {d.loading && <p className="muted" role="status">Reading IMD transfers on Ethereum…</p>}
-      {d.err && <p className="note err">Could not read the chain: {d.err}</p>}
+      {d.err && <ReadFailed what="The IMD PICKS payment ledger" err={d.err} retry={d.retry} />}
       <div className="stats">
-        <Stat k="Analyses paid" v={d.data ? String(rows.length) : "…"} />
-        <Stat k="Completed by the Swarm" v={d.data ? String(rows.filter((r) => r.outcome?.status === 0).length) : "…"} />
-        <Stat k="IMD to Swarm research" v={d.data ? imd(swarm) : "…"} />
-        <Stat k="IMD to the developer" v={d.data ? imd(dev) : "…"} />
-        <Stat k="IMD burned by IMD PICKS" v={d.data ? imd(burn) : "…"} />
-        <Stat k="All IMD ever at the burn address" v={d.data ? imd(d.data.dead) : "…"} />
+        <Stat k="Analyses paid" v={v(String(rows.length))} />
+        <Stat k="Completed by the Swarm" v={v(String(rows.filter((r) => r.outcome?.status === 0).length))} />
+        <Stat k="IMD to Swarm research" v={v(imd(swarm))} />
+        <Stat k="IMD to the developer" v={v(imd(dev))} />
+        <Stat k="IMD burned by IMD PICKS" v={v(imd(burn))} />
+        <Stat k="All IMD ever at the burn address" v={d.data ? imd(d.data.dead) : v("")} />
       </div>
       <div className="card"><h2>Where 1 IMD goes</h2><Bars data={[{ label: "Swarm research", value: 50, note: "0.50 IMD" }, { label: "Developer", value: 25, note: "0.25 IMD" }, { label: "Burned", value: 25, note: "0.25 IMD" }]} max={50} empty="" label="Split of one payment" /></div>
       <section className="stack">
         <h2>Transfers</h2>
-        {d.data && rows.length === 0 && legs.length === 0 && <p className="muted">No IMD PICKS payments in this window yet.</p>}
+        {d.data && rows.length === 0 && legs.length === 0 && <p className="muted">No IMD PICKS payments yet.</p>}
         <ul className="history">
           {rows.map((r) => <li key={r.tx} className="hist-row card"><span className="hist-main"><span>Swarm research · {imd(r.amount)} IMD</span><span className="fine">block {r.block.toString()} · from {short(r.payer)}</span></span><Tx h={r.tx} /></li>)}
           {legs.map((l) => <li key={l.tx + l.to} className="hist-row card"><span className="hist-main"><span>{l.to === "burn" ? "Burned" : "Developer"} · {imd(l.value)} IMD</span><span className="fine">block {l.block.toString()} · from {short(l.from)}</span></span><Tx h={l.tx} /></li>)}
@@ -320,8 +366,15 @@ export function Dashboard() {
   const saved = useSaved();
   const slip = useSlip();
   const bals = useAsync(async () => (address ? Promise.all(TOKENS.filter((t) => t.symbol === "USDC" || t.symbol === "USDT").map(async (t) => ({ t, v: await publicClient.readContract({ address: t.address, abi: erc20Abi, functionName: "balanceOf", args: [address as Address] }) }))) : []), [address]);
+  const [ver, setVer] = useState(0);
+  useEffect(() => {
+    if (!address) return;
+    const open = ordersOf(address).filter((o) => (o.requestTx && !o.requestOk) || (o.devTx && !o.devOk) || (o.burnTx && !o.burnOk));
+    Promise.all(open.map((o) => reconcileOrder(o).then(({ order }) => saveOrder(order)).catch(() => {}))).then(() => open.length && setVer((x) => x + 1));
+  }, [address]);
   const orders = address ? ordersOf(address) : [];
-  const spent = orders.reduce((s, o) => s + (o.requestTx ? 50n : 0n) + (o.devTx ? 25n : 0n) + (o.burnTx ? 25n : 0n), 0n);
+  void ver;
+  const spent = orders.reduce((s, o) => s + (o.requestOk ? 50n : 0n) + (o.devOk ? 25n : 0n) + (o.burnOk ? 25n : 0n), 0n);
   const txs = orders.flatMap((o) => ([["Approve 0.50 IMD", o.approveTx], ["Swarm 0.50 IMD", o.requestTx], ["Developer 0.25 IMD", o.devTx], ["Burn 0.25 IMD", o.burnTx]] as const).filter(([, h]) => h).map(([l, h]) => ({ l, h: h!, at: o.createdAt })));
   return (
     <>
@@ -331,7 +384,7 @@ export function Dashboard() {
           <Stat k="ETH" v={fmt(ethBalance, 18, 4)} />
           <Stat k="IMD" v={fmt(balance, 18, 3)} />
           {bals.data?.map(({ t, v }) => <Stat key={t.symbol} k={t.symbol} v={fmt(v, t.decimals, 2)} />)}
-          <Stat k="Total IMD spent here" v={(Number(spent) / 100).toFixed(2)} />
+          <Stat k="Total IMD spent here, confirmed" v={(Number(spent) / 100).toFixed(2)} />
         </div>
       )}
       <section className="stack">
@@ -376,7 +429,8 @@ export function How() {
         <li>Automatic refunds once a Swarm job is open. No escrow contract is deployed, so a failed job is flagged with its receipts instead.</li>
         <li>WalletConnect and Coinbase Smart Wallet. MetaMask and Rabby connect directly; on a phone, open the site in the MetaMask or Coinbase Wallet browser.</li>
         <li>Bookmaker odds beyond what ESPN publishes, usually one DraftKings line. Events without a line show none.</li>
-        <li>Settlement of markets other than winner picks. They are marked for manual settlement, never guessed.</li>
+        <li>Settlement of markets other than winner picks (moneyline, match winner, match result). Handicaps, spreads, totals and props are marked for manual settlement, never guessed.</li>
+        <li>Lifetime history beyond what public RPCs serve. The archive is read from the Intake's deployment block; if a range cannot be read, the page says so and offers Retry instead of showing zero.</li>
       </ul></div>
       <Safe />
     </>

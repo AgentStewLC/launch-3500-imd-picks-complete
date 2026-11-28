@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { formatEther, type Hash } from "viem";
 import { BURN, BURN_SHARE, CHAIN_ID, DEVELOPER, DEV_SHARE, IMD, INTAKE, JOB_ACTION, PRICE, SWARM_SHARE, erc20Abi, errText, etherscan, intakeAbi, publicClient, short } from "./config";
 import { liveSlip, useSlip, clearSlip } from "./games";
-import { findOnchainDuplicate, getOrder, imdMoved, jobBody, requestedIn, saveOrder, type Order } from "./orders";
-import { fmt, useWallet } from "./wallet";
+import { findOnchainDuplicate, getOrder, imdMoved, jobBody, reconcileOrder, requestReceiptOk, requestedIn, saveOrder, type Order } from "./orders";
+import { fmt, useDialog, useWallet } from "./wallet";
 
 type Check = { ok: boolean; note: string; price?: bigint };
 /** Reads the Intake's live price for job.open in IMD: 0.50 IMD must cover it, or payment stays closed. */
@@ -21,6 +21,7 @@ export async function verifySwarmBudget(): Promise<Check> {
   } catch (e) { return { ok: false, note: `The Swarm price could not be read: ${errText(e)}` }; }
 }
 
+const PENDING = "An earlier transaction from this payment is still waiting for its block. Nothing more is sent until it confirms; try again in a minute.";
 type Step = "approve" | "swarm" | "dev" | "burn";
 const LABEL: Record<Step, string> = { approve: "Approve exactly 0.50 IMD for the Swarm Intake", swarm: "Pay 0.50 IMD and open the Swarm job", dev: "Send 0.25 IMD to the developer", burn: "Burn 0.25 IMD" };
 
@@ -35,25 +36,33 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
   const [adult, setAdult] = useState(false);
   const [gas, setGas] = useState<bigint | null>(null);
   const lock = useRef(false);
+  const box = useRef<HTMLDivElement>(null);
+  useDialog(box);
   const job = jobBody(slip);
 
   useEffect(() => { verifySwarmBudget().then(setCheck); publicClient.getGasPrice().then(setGas).catch(() => {}); }, []);
   useEffect(() => {
     if (!address) return;
-    setOrder(getOrder(job.slipId, address) ?? null);
+    const saved = getOrder(job.slipId, address, job.legacyId) ?? null;
+    setOrder(saved);
+    // A saved hash is not a payment: re-read every one from its receipt before showing a step as done.
+    if (saved && (saved.requestTx && !saved.requestOk || saved.devTx && !saved.devOk || saved.burnTx && !saved.burnOk)) {
+      reconcileOrder(saved).then(({ order: n, pending }) => { saveOrder(n); setOrder(n); if (pending.length) setMsg(PENDING); }).catch(() => {});
+    }
     publicClient.readContract({ address: IMD, abi: erc20Abi, functionName: "allowance", args: [address, INTAKE] }).then(setAllowance).catch(() => {});
   }, [address, job.slipId]);
-  useEffect(() => { const k = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose(); addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [busy, onClose]);
+  useEffect(() => { const k = (e: KeyboardEvent) => e.key === "Escape" && !busy && !document.querySelector(".wallet-sheet") && onClose(); /* the wallet sheet on top closes first */ addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [busy, onClose]);
 
-  const paidSoFar = (order?.requestTx ? SWARM_SHARE : 0n) + (order?.devTx ? DEV_SHARE : 0n) + (order?.burnTx ? BURN_SHARE : 0n);
+  const paidSoFar = (order?.requestOk ? SWARM_SHARE : 0n) + (order?.devOk ? DEV_SHARE : 0n) + (order?.burnOk ? BURN_SHARE : 0n);
   const owed = PRICE - paidSoFar;
   const short_ = balance !== null && balance < owed;
   const steps: Step[] = ["approve", "swarm", "dev", "burn"];
-  const doneOf = (s: Step) => s === "approve" ? !!order?.requestTx || (allowance ?? 0n) >= SWARM_SHARE : s === "swarm" ? !!order?.requestTx : s === "dev" ? !!order?.devTx : !!order?.burnTx;
+  const pendingOf = (s: Step) => (s === "swarm" ? !!order?.requestTx && !order.requestOk : s === "dev" ? !!order?.devTx && !order.devOk : s === "burn" ? !!order?.burnTx && !order.burnOk : false);
+  const doneOf = (s: Step) => s === "approve" ? !!order?.requestOk || (allowance ?? 0n) >= SWARM_SHARE : s === "swarm" ? !!order?.requestOk : s === "dev" ? !!order?.devOk : !!order?.burnOk;
   const next = steps.find((s) => !doneOf(s));
   const blocked = !check?.ok || !address || chainId !== CHAIN_ID || short_ || !adult || slip.length === 0;
   // Gas: approve ~46k, Intake.request ~90k + 16 gas per body byte + 2.1k per 32 bytes stored in the log, two transfers ~40k each.
-  const gasUnits = (next === "approve" ? 46_000n : 0n) + (order?.requestTx ? 0n : 90_000n + BigInt(job.body.length) * 25n) + (order?.devTx ? 0n : 40_000n) + (order?.burnTx ? 0n : 40_000n);
+  const gasUnits = (next === "approve" ? 46_000n : 0n) + (order?.requestOk ? 0n : 90_000n + BigInt(job.body.length) * 25n) + (order?.devOk ? 0n : 40_000n) + (order?.burnOk ? 0n : 40_000n);
 
   async function run() {
     if (lock.current || !client || !address) return;
@@ -61,12 +70,20 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
     let o: Order = order ?? { slipId: job.slipId, payer: address, games: job.games, createdAt: Date.now() };
     const save = (p: Partial<Order>) => { o = { ...o, ...p }; saveOrder(o); setOrder(o); };
     try {
-      if (!o.requestTx) {
+      // 1. Every hash saved before a reload is re-read from Ethereum. Pending stays pending; reverted or dropped is cleared.
+      if (o.requestTx && !o.requestOk || o.devTx && !o.devOk || o.burnTx && !o.burnOk) {
         setBusy("dup");
-        const dup = await findOnchainDuplicate(address, job.slipId);
-        if (dup) { save({ requestTx: dup.tx, requestId: dup.requestId }); setMsg("This exact slip was already paid from this wallet. It was not charged again."); }
+        const { order: n, pending } = await reconcileOrder(o);
+        save(n);
+        if (pending.length) throw new Error(PENDING);
       }
-      if (!o.requestTx) {
+      // 2. The same selection already paid from this wallet, in any earlier transaction, is never paid again.
+      if (!o.requestOk) {
+        setBusy("dup");
+        const dup = await findOnchainDuplicate(address, job.slipId, job.legacyId).catch((e) => { throw new Error(`Earlier payments could not be checked, so nothing was charged. ${errText(e)}`); });
+        if (dup) { save({ requestTx: dup.tx, requestId: dup.requestId, requestOk: true, ...(dup.devTx && !o.devOk ? { devTx: dup.devTx, devOk: true } : {}), ...(dup.burnTx && !o.burnOk ? { burnTx: dup.burnTx, burnOk: true } : {}) }); setMsg("This selection was already paid from this wallet. It was not charged again."); }
+      }
+      if (!o.requestOk) {
         const al = await publicClient.readContract({ address: IMD, abi: erc20Abi, functionName: "allowance", args: [address, INTAKE] });
         if (al < SWARM_SHARE) {
           setBusy("approve");
@@ -81,21 +98,22 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
         if (!fresh.ok) throw new Error(fresh.note);
         const h = await client.writeContract({ chain: client.chain, account: address, address: INTAKE, abi: intakeAbi, functionName: "request",
           args: [JOB_ACTION, `0x${Array.from(new TextEncoder().encode(job.body), (b) => b.toString(16).padStart(2, "0")).join("")}`, { target: "0x0000000000000000000000000000000000000000", selector: "0x00000000" }, IMD, SWARM_SHARE] });
-        save({ requestTx: h });
+        save({ requestTx: h, requestOk: false });
         const r = await publicClient.waitForTransactionReceipt({ hash: h });
-        const ev = requestedIn(r);
-        if (r.status !== "success" || !ev) { save({ requestTx: undefined }); throw new Error("The Swarm request reverted. Nothing else was charged."); }
-        const payTo = await publicClient.readContract({ address: INTAKE, abi: intakeAbi, functionName: "payTo" });
-        if (imdMoved(r, address, INTAKE) + imdMoved(r, address, payTo) < SWARM_SHARE) throw new Error("The Swarm payment did not verify on-chain.");
-        save({ requestId: ev.args.requestId as Hash });
+        if (r.status !== "success" || !requestedIn(r)) { save({ requestTx: undefined }); throw new Error("The Swarm request reverted. Nothing else was charged."); }
+        if (!(await requestReceiptOk(r, address))) throw new Error("The Swarm payment did not verify on-chain. Nothing else was charged.");
+        save({ requestId: requestedIn(r)!.args.requestId as Hash, requestOk: true });
       }
-      for (const [step, to, amt, field] of [["dev", DEVELOPER, DEV_SHARE, "devTx"], ["burn", BURN, BURN_SHARE, "burnTx"]] as const) {
-        if (o[field]) continue;
+      // 3. Only now, with the Swarm job confirmed, the developer and burn transfers.
+      if (!o.requestOk) throw new Error("The Swarm job is not confirmed, so nothing else was sent.");
+      for (const [step, to, amt, field, ok] of [["dev", DEVELOPER, DEV_SHARE, "devTx", "devOk"], ["burn", BURN, BURN_SHARE, "burnTx", "burnOk"]] as const) {
+        if (o[ok]) continue;
         setBusy(step);
         const h = await client.writeContract({ chain: client.chain, account: address, address: IMD, abi: erc20Abi, functionName: "transfer", args: [to, amt] });
-        save({ [field]: h });
+        save({ [field]: h, [ok]: false });
         const r = await publicClient.waitForTransactionReceipt({ hash: h });
         if (r.status !== "success" || imdMoved(r, address, to) !== amt) { save({ [field]: undefined }); throw new Error(`The ${step === "dev" ? "developer" : "burn"} transfer did not verify.`); }
+        save({ [ok]: true });
       }
       refresh(); clearSlip();
       onPaid(o.slipId);
@@ -105,7 +123,7 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
 
   return (
     <div className="sheet-bg" onClick={() => !busy && onClose()}>
-      <div className="sheet wide" role="dialog" aria-modal="true" aria-labelledby="co-h" onClick={(e) => e.stopPropagation()}>
+      <div ref={box} tabIndex={-1} className="sheet wide" role="dialog" aria-modal="true" aria-labelledby="co-h" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head"><h2 id="co-h">Pay 1 IMD for {slip.length} game{slip.length === 1 ? "" : "s"}</h2><button className="x" aria-label="Close" onClick={onClose} disabled={!!busy}>×</button></div>
         <p className={`note${check ? (check.ok ? " ok" : " err") : ""}`} role="status">{check?.note ?? "Verifying the Swarm price on Ethereum…"}</p>
         <dl className="facts">
@@ -117,7 +135,7 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
         <ol className="stages">
           {steps.map((s) => {
             const tx = s === "approve" ? order?.approveTx : s === "swarm" ? order?.requestTx : s === "dev" ? order?.devTx : order?.burnTx;
-            return <li key={s} className={`stage${doneOf(s) ? " done" : busy === s ? " active" : ""}`}><span className="pip" aria-hidden="true" /><span>{LABEL[s]}{busy === s ? " · confirm in your wallet, then wait for the block" : ""}{tx && <> · <a href={etherscan("tx", tx)} target="_blank" rel="noreferrer">tx</a></>}</span></li>;
+            return <li key={s} className={`stage${doneOf(s) ? " done" : busy === s ? " active" : ""}`}><span className="pip" aria-hidden="true" /><span>{LABEL[s]}{busy === s ? " · confirm in your wallet, then wait for the block" : pendingOf(s) && busy !== s ? " · sent, not confirmed yet" : ""}{tx && <> · <a href={etherscan("tx", tx)} target="_blank" rel="noreferrer">tx</a></>}</span></li>;
           })}
         </ol>
         {!address ? <button className="btn primary block" onClick={() => openSheet(true)}>Connect a wallet to pay</button>
@@ -127,7 +145,7 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
             {short_ && <p className="note err">You need {formatEther(owed)} IMD. <a className="btn small primary" href="#/swap" onClick={onClose}>Buy IMD</a></p>}
             <label className="check"><input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> I am of legal age where I live and understand the report is analysis, not a guarantee.</label>
             <button className="btn primary block" disabled={blocked || !!busy} onClick={run}>
-              {busy === "dup" ? "Checking for an earlier payment…" : busy ? "Waiting for your wallet…" : order?.requestTx ? "Finish the remaining payment" : "Pay 1 IMD and start the Swarm"}
+              {busy === "dup" ? "Checking earlier payments on Ethereum…" : busy ? "Waiting for your wallet…" : order?.requestTx || order?.devTx || order?.burnTx ? "Finish the remaining payment" : "Pay 1 IMD and start the Swarm"}
             </button>
           </>}
         {msg && <p className="note err" role="alert">{msg}</p>}

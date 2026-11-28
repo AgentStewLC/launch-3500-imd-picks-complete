@@ -5,7 +5,7 @@ import { BURN, DEVELOPER, IMD, INTAKE, etherscan, short } from "./config";
 import { GameCard, GamesList, Slip, SPORTS, liveSlip, noVig, pct, toggle, useSchedule, useSlip } from "./games";
 import { Checkout } from "./checkout";
 import { Swap } from "./swap";
-import { Dashboard, Economy, How, MyResearch, Record, ResearchIndex, ResearchView, shareHash } from "./pages";
+import { Dashboard, Economy, How, MyResearch, ReadFailed, Record, ResearchIndex, ResearchView, shareHash } from "./pages";
 import { scanAnalyses, type Analysis } from "./swarm";
 import { AccountControl, WalletProvider } from "./wallet";
 
@@ -43,7 +43,10 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
   const slip = useSlip();
   const picked = new Set(slip.map((g) => g.key));
   const [recent, setRecent] = useState<Analysis[] | null>(null);
-  useEffect(() => { scanAnalyses().then(setRecent).catch(() => setRecent([])); }, []);
+  const [err, setErr] = useState<string | null>(null);
+  const [n, setN] = useState(0);
+  useEffect(() => { setErr(null); scanAnalyses().then(setRecent).catch((e) => setErr(String(e?.message ?? e))); }, [n]);
+  const unknown = (x: string) => (recent ? x : err ? "Unknown" : "…");
   const withOdds = (data?.events ?? []).filter((g) => noVig(g.odds)).slice(0, 4);
   const next = withOdds.length >= 2 ? withOdds : (data?.events ?? []).slice(0, 4);
   const delivered = recent?.filter((r) => r.outcome?.status === 0).length ?? 0;
@@ -79,15 +82,16 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
       <section className="chart-grid two-col">
         <div className="card">
           <div className="sec-head"><h2>Recent research</h2><a href="#/research">Open</a></div>
-          {!recent && <p className="muted" role="status">Reading Ethereum…</p>}
+          {!recent && !err && <p className="muted" role="status">Reading Ethereum…</p>}
+          {err && <ReadFailed what="Recent research" err={err} retry={() => setN((x) => x + 1)} />}
           {recent && recent.length === 0 && <p className="muted">No paid analyses yet. Yours could be the first.</p>}
           <ul className="ledger">{recent?.slice(0, 4).map((r) => <li key={r.requestId}><a href={shareHash(r)}>{r.games} events · block {r.block.toString()}</a><span className="fine">{r.outcome ? (r.outcome.status === 0 ? "Delivered" : "Ended") : "Researching"}</span></li>)}</ul>
         </div>
         <div className="card">
           <div className="sec-head"><h2>Verified performance</h2><a href="#/record">Track Record</a></div>
           <dl className="facts">
-            <div><dt>Analyses paid on Ethereum</dt><dd className="num">{recent ? recent.length : "…"}</dd></div>
-            <div><dt>Reports delivered</dt><dd className="num">{recent ? delivered : "…"}</dd></div>
+            <div><dt>Analyses paid on Ethereum</dt><dd className="num">{unknown(String(recent?.length))}</dd></div>
+            <div><dt>Reports delivered</dt><dd className="num">{unknown(String(delivered))}</dd></div>
           </dl>
           <p className="fine">Wins, losses and calibration are computed on the Track Record page from delivered reports only.</p>
         </div>
@@ -118,7 +122,8 @@ function Picks({ onCheckout }: { onCheckout: () => void }) {
             })}</ul>
           )}
         </div>
-        <aside className="aside" aria-label="Selection panel"><Slip onCheckout={onCheckout} /></aside>
+        {slip.length > 0 && <aside className="aside always" id="picks-panel" aria-label="Selection panel"><Slip onCheckout={onCheckout} /></aside>}
+        {slip.length === 0 && <aside className="aside" aria-label="Selection panel"><Slip onCheckout={onCheckout} /></aside>}
       </div>
     </>
   );
@@ -154,8 +159,12 @@ function App() {
         {page === "#/economy" && <Economy />}
         {page === "#/how" && <How />}
       </main>
-      {slip.length > 0 && page !== "#/picks" && page !== "#/sports" && !pay && (
-        <div className="dock"><a href="#/picks" className="dock-l">{slip.length} selected</a><button className="btn primary small" onClick={checkout} disabled={!liveSlip(slip).length}>Research for 1 IMD</button></div>
+      {slip.length > 0 && !pay && (
+        <div className="dock" role="region" aria-label="Selection">
+          {page === "#/picks" ? <button className="dock-l linkish plain" onClick={() => document.getElementById("picks-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{slip.length} selected · save</button>
+            : <a href="#/picks" className="dock-l">{slip.length} selected · review</a>}
+          <button className="btn primary small" onClick={checkout} disabled={!liveSlip(slip).length}>Research for 1 IMD</button>
+        </div>
       )}
       <footer className="foot wrap">
         <div className="foot-brand"><Brand /><p className="fine">Research, not betting advice. No profit is guaranteed. 18+ or the legal age where you live. Help: 1-800-GAMBLER.</p></div>
