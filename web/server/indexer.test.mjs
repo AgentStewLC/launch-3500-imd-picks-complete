@@ -24,6 +24,8 @@ const id = (n) => toHex(BigInt(n), { size: 32 });
 const STATUS = { None: 0, Submitted: 1, Delivered: 2, Failed: 3, Settled: 4, Refunded: 5, Late: 6 };
 
 function escrowLog(eventName, args, block, logIndex = 0) {
+  // V9: OrderPaid carries the tier price; tests that do not set it pay the tier price of their event count.
+  if (eventName === "OrderPaid" && args.price === undefined) args = { ...args, price: args.events >= 10 ? 2n * 10n ** 18n : args.events >= 5 ? 15n * 10n ** 17n : 10n ** 18n };
   const ev = escrowAbi.find((x) => x.type === "event" && x.name === eventName);
   const topics = encodeEventTopics({ abi: escrowAbi, eventName, args });
   const rest = ev.inputs.filter((i) => !i.indexed);
@@ -57,7 +59,7 @@ function chain({ head = 20n, logs = [], orders = {}, completed = {} }) {
   };
   return { pc, calls };
 }
-const order = (o) => ({ verifiedAt: 0, artifactsHash: id(0), payer: CUSTOMER, events: 2, retried: false, submittedAt: 1_800_000_000, deliverBy: 1_800_003_600, reportedAt: 0, finalizedAt: 0, lateResultHash: id(0), escrow: EXPECTED.PRICE - EXPECTED.SWARM_SHARE, bodyHash: id(9), resultHash: id(0), failStatus: 0, ...o });
+const order = (o) => ({ verifiedAt: 0, artifactsHash: id(0), payer: CUSTOMER, events: 2, retried: false, submittedAt: 1_800_000_000, deliverBy: 1_800_003_600, reportedAt: 0, finalizedAt: 0, lateResultHash: id(0), escrow: 5n * 10n ** 17n, price: 10n ** 18n, bodyHash: id(9), resultHash: id(0), failStatus: 0, ...o });
 
 /** Serves bytes by the path after /ipfs/ (any gateway) or by full URL; records every requested URL. */
 function fetcher(files, fail = new Set()) {
@@ -279,6 +281,7 @@ function keeperOn(pc, orders, reserve = {}) {
   pc.readContract = async (q) => {
     if (q.functionName === "eligibility") return [reserve.why?.[q.args[0]] ?? 0, CUSTOMER];
     if (q.functionName === "available") return reserve.available ?? 0n;
+    if (q.functionName === "topUpOf") return 5n * 10n ** 17n; // V9: half the tier price; these orders are tier 1
     return orig(q);
   };
   const w = { account: { address: "0x3000000000000000000000000000000000000003", type: "json-rpc" }, chain: undefined,

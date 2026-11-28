@@ -4,7 +4,7 @@ import "./styles.css";
 import { ESCROW, IMD, PAID_RESEARCH_OPEN, etherscan, short } from "./config";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
 import { GameCard, GamesList, Matchup, Slip, SPORTS, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
-import { Checkout } from "./checkout";
+import { priceText } from "./tiers";
 import { EscrowCheckout, EscrowPreview } from "./escrow";
 import { Swap } from "./swap";
 import { Admin, Dashboard, HomePerformance, How, MyResearch, ReadFailed, Record, ResearchIndex, ResearchView, shareHash } from "./pages";
@@ -64,20 +64,21 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
         <div className="hero-copy">
           <h1 id="hero-h">{t("Beyond the Odds.")}</h1>
           <p className="hero-line">{t("You select the games. The Swarm does the thinking.")}</p>
-          <p className="lede">{t("Pick 1 to 14 events. For 1 IMD, AI agents form their own probabilities and test them against the bookmaker's.")}</p>
-          <div className="cta"><a className="btn primary" href="#/sports">{t("Select events")}</a>{slip.length > 0 && <button className="btn ghost" onClick={onCheckout}>{PAID_RESEARCH_OPEN ? t("Research {n} for 1 IMD", { n: liveSlip(slip).length }) : t("Preview checkout")}</button>}</div>
+          <p className="lede">{t("Pick 1 to 14 events. From 1 IMD, AI agents form their own probabilities and test them against the bookmaker's.")}</p>
+          <div className="cta"><a className="btn primary" href="#/sports">{t("Select events")}</a>{slip.length > 0 && <button className="btn ghost" onClick={onCheckout}>{PAID_RESEARCH_OPEN ? t("Research {n} for {p} IMD", { n: liveSlip(slip).length, p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>}</div>
           {!PAID_RESEARCH_OPEN && <p className="fine pause-note" role="status">{t("Paid research is paused. You can browse events and save selections.")}</p>}
         </div>
-        {next.length > 0 && (
-          <aside className="hero-side" aria-label={t("Next up")}>
-            <p className="strong">{t("Next up")}</p>
-            <ul className="hs-list">{next.slice(0, 3).map((g) => {
+        {/* V9: Next Up sits beside the hero on desktop again (a later 320px rule had collapsed the hero to one column). */}
+        <aside className="hero-side" aria-labelledby="nu-h">
+          <div className="sec-head"><h2 id="nu-h" className="hs-h">{t("Next up")}</h2><a href="#/sports" className="fine">{t("Browse sports")}</a></div>
+          {!data && <ul className="hs-list" aria-hidden="true">{[0, 1, 2].map((i) => <li key={i} className="hs-row skeleton" />)}</ul>}
+          {data && next.length === 0 && <p className="fine">{t("No events open for research right now. Each event shows when its research closes.")}</p>}
+          {next.length > 0 && <ul className="hs-list">{next.slice(0, 4).map((g) => {
               const nv = noVig(g.odds);
               return <li key={g.key}><a href="#/sports" className="hs-row"><span className="league">{g.league.name}</span><span className="hs-name">{g.label}</span>
                 <span className="fine num">{timeFmt(g.start)}{nv ? ` · ${pct(nv.away)} / ${pct(nv.home)}` : ""}</span></a></li>;
-            })}</ul>
-          </aside>
-        )}
+            })}</ul>}
+        </aside>
       </section>
       <section className="stack" aria-labelledby="up-h">
         <div className="sec-head"><h2 id="up-h">{t("Upcoming events")}</h2><a href="#/sports">{data?.events.length ? t("All {n} events", { n: data.events.length }) : t("Browse sports")}</a></div>
@@ -190,14 +191,15 @@ function App() {
         <div className="dock" role="region" aria-label={t("Selection")}>
           {page === "#/picks" ? <button className="dock-l linkish plain" onClick={() => document.getElementById("picks-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{t("{n} selected · save", { n: slip.length })}</button>
             : <a href="#/picks" className="dock-l">{t("{n} selected · review", { n: slip.length })}</a>}
-          <button className="btn primary small" onClick={checkout} disabled={!liveSlip(slip).length}>{t(PAID_RESEARCH_OPEN ? "Research for 1 IMD" : "Preview checkout")}</button>
+          <button className="btn primary small" onClick={checkout} disabled={!liveSlip(slip).length}>{PAID_RESEARCH_OPEN ? t("Research for {p} IMD", { p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>
         </div>
       )}
       <footer className="foot wrap">
         <div className="foot-brand"><Brand /><p className="fine">{t("Research, not betting advice. No profit is guaranteed. 18+ or the legal age where you live. Help: 1-800-GAMBLER.")}</p></div>
-        <p className="fine">{t("1 IMD per analysis plus Ethereum gas, paid in the IMD token {token} on Ethereum Mainnet. Every payment is public on Etherscan.", { token: short(IMD) })} <a href={etherscan("token", IMD)} target="_blank" rel="noreferrer">Etherscan</a> · <a href="#/how">{t("Payment terms and disclosures")}</a></p>
+        <p className="fine">{t("1 IMD for 1–4 events, 1.5 IMD for 5–9, 2 IMD for 10–14, plus gas.")} {t("Paid in the IMD token {token} on Ethereum Mainnet. Every payment is public on Etherscan.", { token: short(IMD) })} <a href={etherscan("token", IMD)} target="_blank" rel="noreferrer">Etherscan</a> · <a href="#/how">{t("Payment terms and disclosures")}</a></p>
       </footer>
-      {pay && (ESCROW ? <EscrowCheckout onClose={() => setPay(false)} /> : !PAID_RESEARCH_OPEN ? <EscrowPreview onClose={() => setPay(false)} /> : <Checkout onClose={() => setPay(false)} onPaid={(id) => { setPay(false); location.hash = `#/research/${id}`; }} />)}
+      {/* V9: the legacy four-transfer checkout cannot charge tier prices atomically, so new orders only ever go through the escrow. */}
+      {pay && (ESCROW ? <EscrowCheckout onClose={() => setPay(false)} /> : <EscrowPreview onClose={() => setPay(false)} />)}
     </>
   );
 }

@@ -21,9 +21,13 @@ contract ImdPicksEscrowTest is Fixture {
     // ------------------------------------------------------------ constants and accounting
 
     function test_constants_exactSplit() public view {
-        assertEq(esc.PRICE(), 1e18, "price");
-        assertEq(esc.SWARM_SHARE() + esc.BURN_SHARE() + 2 * esc.WALLET_SHARE(), esc.PRICE(), "sum");
-        assertEq(esc.ESCROW_SHARE(), esc.BURN_SHARE() + 2 * esc.WALLET_SHARE(), "escrow covers split");
+        assertEq(esc.priceFor(1), 1e18, "price tier 1");
+        (uint256 sw, uint256 b, uint256 a, uint256 c) = esc.splitOf(1e18);
+        assertEq(sw + b + a + c, 1e18, "sum");
+        assertEq(sw, 5e17, "swarm 0.5");
+        assertEq(b, 25e16, "burn 0.25");
+        assertEq(a, 125e15, "w1 0.125");
+        assertEq(c, 125e15, "w2 0.125");
         assertEq(esc.WALLET_1(), W1, "w1");
         assertEq(esc.WALLET_2(), W2, "w2");
         assertEq(esc.BURN(), BURN, "burn");
@@ -78,7 +82,7 @@ contract ImdPicksEscrowTest is Fixture {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.OrderExists.selector, orderId));
-        esc.pay("sel-1", 1, uint40(block.timestamp + 1 hours), BODY);
+        esc.pay("sel-1", 1, uint40(block.timestamp + 1 hours), _p(1), BODY);
         vm.stopPrank();
         assertEq(imd.balanceOf(ALICE), 99e18, "charged once");
     }
@@ -102,14 +106,15 @@ contract ImdPicksEscrowTest is Fixture {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.BadEventCount.selector, 0));
-        esc.pay("x", 0, uint40(block.timestamp + 1 hours), BODY);
+        esc.pay("x", 0, uint40(block.timestamp + 1 hours), _p(0), BODY);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.BadEventCount.selector, 15));
-        esc.pay("x", 15, uint40(block.timestamp + 1 hours), BODY);
+        esc.pay("x", 15, uint40(block.timestamp + 1 hours), _p(15), BODY);
         vm.expectRevert(ImdPicksEscrow.EmptyBody.selector);
-        esc.pay("x", 1, uint40(block.timestamp + 1 hours), "");
+        esc.pay("x", 1, uint40(block.timestamp + 1 hours), _p(1), "");
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.BodyTooLong.selector, 16_385));
-        esc.pay("x", 1, uint40(block.timestamp + 1 hours), new bytes(16_385));
-        esc.pay("x", 14, uint40(block.timestamp + 1 hours), new bytes(16_384)); // limits are inclusive
+        esc.pay("x", 1, uint40(block.timestamp + 1 hours), _p(1), new bytes(16_385));
+        imd.approve(address(esc), 2e18);
+        esc.pay("x", 14, uint40(block.timestamp + 1 hours), _p(14), new bytes(16_384)); // limits are inclusive
         vm.stopPrank();
     }
 
@@ -117,7 +122,7 @@ contract ImdPicksEscrowTest is Fixture {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18 - 1);
         vm.expectRevert(ImdPicksEscrow.TokenCallFailed.selector);
-        esc.pay("x", 1, uint40(block.timestamp + 1 hours), BODY);
+        esc.pay("x", 1, uint40(block.timestamp + 1 hours), _p(1), BODY);
         vm.stopPrank();
         assertEq(imd.balanceOf(ALICE), 100e18, "nothing moved");
     }
@@ -125,7 +130,7 @@ contract ImdPicksEscrowTest is Fixture {
     function test_largerApproval_onlyOneImdTaken() public {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 5e18);
-        esc.pay("x", 3, uint40(block.timestamp + 1 hours), BODY);
+        esc.pay("x", 3, uint40(block.timestamp + 1 hours), _p(3), BODY);
         vm.stopPrank();
         assertEq(imd.balanceOf(ALICE), 99e18, "exactly 1 IMD");
         assertEq(imd.allowance(ALICE, address(esc)), 4e18, "rest of the approval untouched");
@@ -136,7 +141,7 @@ contract ImdPicksEscrowTest is Fixture {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.IntakePriceAboveShare.selector, 5e17 + 1));
-        esc.pay("x", 1, uint40(block.timestamp + 1 hours), BODY);
+        esc.pay("x", 1, uint40(block.timestamp + 1 hours), _p(1), BODY);
         vm.stopPrank();
         assertEq(imd.balanceOf(ALICE), 100e18, "no charge");
     }
@@ -146,14 +151,14 @@ contract ImdPicksEscrowTest is Fixture {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.IntakePriceAboveShare.selector, 0));
-        esc.pay("x", 1, uint40(block.timestamp + 1 hours), BODY);
+        esc.pay("x", 1, uint40(block.timestamp + 1 hours), _p(1), BODY);
         vm.stopPrank();
     }
 
     function test_intakePriceBelowShare_stillFundsHalf() public {
         intake.setPrice(esc.ACTION(), address(imd), 1e17);
         _pay(ALICE, "x");
-        assertEq(imd.balanceOf(TREASURY), 5e17, "always exactly 0.5 to the Swarm");
+        assertEq(imd.balanceOf(TREASURY), 5e17, "always exactly half the tier price to the Swarm");
     }
 
     function test_feeOnTransferToken_rejected() public {
@@ -161,7 +166,7 @@ contract ImdPicksEscrowTest is Fixture {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.TokenTransferMismatch.selector, 1e18, 1e18 - 1e15));
-        esc.pay("x", 1, uint40(block.timestamp + 1 hours), BODY);
+        esc.pay("x", 1, uint40(block.timestamp + 1 hours), _p(1), BODY);
         vm.stopPrank();
     }
 
@@ -170,7 +175,7 @@ contract ImdPicksEscrowTest is Fixture {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18);
         vm.expectRevert(ImdPicksEscrow.TokenCallFailed.selector);
-        esc.pay("x", 1, uint40(block.timestamp + 1 hours), BODY);
+        esc.pay("x", 1, uint40(block.timestamp + 1 hours), _p(1), BODY);
         vm.stopPrank();
     }
 
@@ -383,10 +388,10 @@ contract ImdPicksEscrowTest is Fixture {
         len = uint16(bound(len, 1, 16_384));
         approveExtra = bound(approveExtra, 0, 50e18);
         vm.startPrank(ALICE);
-        imd.approve(address(esc), 1e18 + approveExtra);
-        (bytes32 orderId,) = esc.pay(cid, events, uint40(block.timestamp + 1 hours), new bytes(len));
+        imd.approve(address(esc), _p(events) + approveExtra);
+        (bytes32 orderId,) = esc.pay(cid, events, uint40(block.timestamp + 1 hours), _p(events), new bytes(len));
         vm.stopPrank();
-        assertEq(imd.balanceOf(ALICE), 99e18, "exactly 1 IMD");
+        assertEq(imd.balanceOf(ALICE), 100e18 - _p(events), "exactly the tier price");
         assertEq(imd.allowance(ALICE, address(esc)), approveExtra, "allowance math");
         assertEq(esc.getOrder(orderId).events, events, "events");
         assertEq(imd.allowance(address(esc), address(intake)), 0, "no standing intake allowance");
@@ -397,7 +402,7 @@ contract ImdPicksEscrowTest is Fixture {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.BadEventCount.selector, events));
-        esc.pay("x", events, uint40(block.timestamp + 1 hours), BODY);
+        esc.pay("x", events, uint40(block.timestamp + 1 hours), _p(events), BODY);
         vm.stopPrank();
     }
 
@@ -517,11 +522,11 @@ contract ImdPicksEscrowTest is Fixture {
         imd.approve(address(esc), 1e18);
         uint40 short_ = uint40(block.timestamp + 10 minutes - 1);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.BadDeadline.selector, uint256(short_)));
-        esc.pay("d", 1, short_, BODY);
+        esc.pay("d", 1, short_, _p(1), BODY);
         uint40 long_ = uint40(block.timestamp + 3 days + 1);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.BadDeadline.selector, uint256(long_)));
-        esc.pay("d", 1, long_, BODY);
-        esc.pay("d", 1, uint40(block.timestamp + 10 minutes), BODY); // inclusive bounds
+        esc.pay("d", 1, long_, _p(1), BODY);
+        esc.pay("d", 1, uint40(block.timestamp + 10 minutes), _p(1), BODY); // inclusive bounds
         vm.stopPrank();
         assertEq(imd.balanceOf(ALICE), 99e18, "charged exactly once");
     }
@@ -643,5 +648,146 @@ contract ImdPicksEscrowTest is Fixture {
     function test_V81_zeroVerifier_rejected() public {
         vm.expectRevert(ImdPicksEscrow.ZeroVerifier.selector);
         new ImdPicksEscrow(address(0));
+    }
+
+    // ------------------------------------------------------------ V9 tiered pricing
+
+    function test_V9_priceBoundaries() public view {
+        uint8[6] memory n = [uint8(1), 4, 5, 9, 10, 14];
+        uint256[6] memory want = [uint256(1e18), 1e18, 15e17, 15e17, 2e18, 2e18];
+        uint8[6] memory tier = [uint8(1), 1, 2, 2, 3, 3];
+        for (uint256 i; i < 6; i++) {
+            assertEq(esc.priceFor(n[i]), want[i], "tier price");
+            assertEq(esc.tierOf(n[i]), tier[i], "tier");
+        }
+    }
+
+    function test_V9_priceFor_outOfRange_reverts() public {
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.BadEventCount.selector, 0));
+        esc.priceFor(0);
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.BadEventCount.selector, 15));
+        esc.priceFor(15);
+    }
+
+    function test_V9_splitExact_allTiers() public view {
+        uint256[3] memory ps = [uint256(1e18), 15e17, 2e18];
+        uint256[3] memory burns = [uint256(25e16), 375e15, 5e17];
+        uint256[3] memory wallets = [uint256(125e15), 1875e14, 25e16];
+        for (uint256 i; i < 3; i++) {
+            (uint256 sw, uint256 b, uint256 a, uint256 c) = esc.splitOf(ps[i]);
+            assertEq(sw, ps[i] / 2, "50% swarm");
+            assertEq(b, burns[i], "25% burn");
+            assertEq(a, wallets[i], "12.5% w1");
+            assertEq(c, wallets[i], "12.5% w2, equal to w1");
+            assertEq(sw + b + a + c, ps[i], "no remainder, no hidden fee");
+        }
+    }
+
+    function _settleTier(uint8 n, bytes32 cid) internal returns (bytes32 orderId) {
+        bytes32 requestId;
+        (orderId, requestId) = _payN(ALICE, cid, n);
+        _deliver(requestId);
+        esc.settle(orderId);
+    }
+
+    function test_V9_tier2_fiveEvents_settle() public {
+        uint256 a0 = imd.balanceOf(ALICE);
+        bytes32 orderId = _settleTier(5, "t2");
+        assertEq(a0 - imd.balanceOf(ALICE), 15e17, "charged 1.5");
+        assertEq(imd.balanceOf(TREASURY), 75e16, "swarm 0.75");
+        assertEq(imd.balanceOf(BURN), 375e15, "burn 0.375");
+        assertEq(imd.balanceOf(W1), 1875e14, "w1 0.1875");
+        assertEq(imd.balanceOf(W2), 1875e14, "w2 0.1875");
+        assertEq(imd.balanceOf(address(esc)), 0, "escrow empty");
+        assertEq(uint256(esc.getOrder(orderId).price), 15e17, "price recorded");
+        assertEq(esc.ordersByTier(2), 1, "tier counter");
+    }
+
+    function test_V9_tier3_fourteenEvents_settle() public {
+        _settleTier(14, "t3");
+        assertEq(esc.totalPaid(), 2e18, "charged 2");
+        assertEq(imd.balanceOf(TREASURY), 1e18, "swarm 1.0");
+        assertEq(imd.balanceOf(BURN), 5e17, "burn 0.5");
+        assertEq(imd.balanceOf(W1), 25e16, "w1 0.25");
+        assertEq(imd.balanceOf(W2), 25e16, "w2 0.25");
+        assertEq(esc.totalBurned() + esc.totalWallet1() + esc.totalWallet2() + esc.totalSwarmFunded(), esc.totalPaid(), "books");
+    }
+
+    function test_V9_boundaries_1_4_5_9_10_14_charge() public {
+        uint8[6] memory n = [uint8(1), 4, 5, 9, 10, 14];
+        uint256 total;
+        for (uint256 i; i < 6; i++) {
+            uint256 before = imd.balanceOf(ALICE);
+            _payN(ALICE, bytes32(uint256(i + 1)), n[i]);
+            assertEq(before - imd.balanceOf(ALICE), _p(n[i]), "exact tier charge");
+            total += _p(n[i]);
+        }
+        assertEq(esc.totalPaid(), total, "total");
+        assertEq(esc.ordersByTier(1) + esc.ordersByTier(2) + esc.ordersByTier(3), 6, "tiers");
+        assertEq(imd.allowance(ALICE, address(esc)), 0, "exact approvals consumed");
+    }
+
+    function test_V9_priceMismatch_reverts_noCharge() public {
+        vm.startPrank(ALICE);
+        imd.approve(address(esc), 2e18);
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.PriceMismatch.selector, 1e18, 15e17));
+        esc.pay("m", 5, uint40(block.timestamp + 1 hours), 1e18, BODY); // stale UI price for 5 events
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.PriceMismatch.selector, 2e18, 1e18));
+        esc.pay("m", 4, uint40(block.timestamp + 1 hours), 2e18, BODY); // overpayment is refused too
+        vm.stopPrank();
+        assertEq(imd.balanceOf(ALICE), 100e18, "nothing charged");
+    }
+
+    function test_V9_tier2Approval_tooLowFor_tier3_reverts() public {
+        vm.startPrank(ALICE);
+        imd.approve(address(esc), 15e17);
+        vm.expectRevert();
+        esc.pay("a", 10, uint40(block.timestamp + 1 hours), 2e18, BODY);
+        vm.stopPrank();
+        assertEq(imd.balanceOf(ALICE), 100e18, "nothing charged");
+    }
+
+    function test_V9_refund_scalesByTier() public {
+        (bytes32 o2, bytes32 r2) = _payN(ALICE, "r2", 9);
+        (bytes32 o3, bytes32 r3) = _payN(BOB, "r3", 10);
+        _fail(r2, 2);
+        _fail(r3, 2);
+        esc.refund(o2);
+        esc.refund(o3);
+        assertEq(imd.balanceOf(ALICE), 100e18 - 75e16, "tier 2: 0.75 back");
+        assertEq(imd.balanceOf(BOB), 100e18 - 1e18, "tier 3: 1.0 back");
+        vm.expectRevert(ImdPicksEscrow.NotRefundable.selector);
+        esc.refund(o3); // no double refund
+        assertEq(esc.totalRefunded(), 175e16, "refunded books");
+    }
+
+    function test_V9_intakeAffordability_tier1Share() public {
+        intake.setPrice(esc.ACTION(), address(imd), 5e17 + 1); // above the tier-1 share: tier 1 cannot buy a job
+        vm.startPrank(ALICE);
+        imd.approve(address(esc), 1e18);
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.IntakePriceAboveShare.selector, 5e17 + 1));
+        esc.pay("x", 1, uint40(block.timestamp + 1 hours), 1e18, BODY);
+        vm.stopPrank();
+        (bytes32 orderId,) = _payN(ALICE, "y", 5); // tier 2's 0.75 share still affords it
+        assertEq(uint256(esc.getOrder(orderId).status), 1, "tier 2 submitted");
+    }
+
+    function testFuzz_V9_tierChargeAndSplit(uint8 n, bool deliver) public {
+        n = uint8(bound(n, 1, 14));
+        (bytes32 orderId, bytes32 requestId) = _payN(ALICE, "fz", n);
+        uint256 p = _p(n);
+        assertEq(imd.balanceOf(ALICE), 100e18 - p, "charge");
+        if (deliver) {
+            _deliver(requestId);
+            esc.settle(orderId);
+            assertEq(imd.balanceOf(BURN), p / 4, "burn");
+            assertEq(imd.balanceOf(W1), imd.balanceOf(W2), "equal developer rewards");
+            assertEq(imd.balanceOf(BURN) + imd.balanceOf(W1) + imd.balanceOf(W2) + imd.balanceOf(TREASURY), p, "conserved");
+        } else {
+            _fail(requestId, 2);
+            esc.refund(orderId);
+            assertEq(imd.balanceOf(ALICE), 100e18 - p / 2, "half refunded");
+        }
+        assertEq(imd.balanceOf(address(esc)), 0, "escrow empty");
     }
 }

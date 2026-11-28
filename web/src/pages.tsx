@@ -18,6 +18,8 @@ import { EscrowAttemptStatus, EscrowLedger, EscrowOrders, useEscrowOrders } from
 import { netPaid } from "./engine/sdk";
 import * as sdk from "./engine/sdk";
 import { validateBundle } from "./engine/report";
+import { imd as imdText } from "./engine/pricing";
+import { TierTable } from "./tiers";
 /** V8.1: the escrow order behind a public report (by request id), so its on-chain deadline and Late outcome are shown. */
 function useEscrowOrderOf(requestId: string) {
   const [data, setData] = useState<sdk.EscrowOrder | null>(null);
@@ -234,7 +236,7 @@ function FollowUp({ events }: { events: ReturnType<typeof eventsOf> }) {
     <div className="card stack">
       <div className="sec-head"><h2>{t("Ask the Swarm a follow-up")}</h2><button className="btn ghost small" aria-expanded={open} onClick={() => setOpen(!open)}>{t(open ? "Close" : "Ask a question")}</button></div>
       {open && <>
-        <p className="muted">{t("A follow-up is a new analysis of these events with your question in the brief:")} <strong>{t("1 IMD plus gas")}</strong>{t(", charged only when you confirm checkout. Events past their research deadline are removed before you pay.")}</p>
+        <p className="muted">{t("A follow-up is a new analysis of these events with your question in the brief:")} <strong>{t("1 IMD for 1–4 events, 1.5 IMD for 5–9, 2 IMD for 10–14, plus gas.")}</strong>{t(", charged only when you confirm checkout. Events past their research deadline are removed before you pay.")}</p>
         <label className="q-field"><span className="fine strong">{t("Your question")}</span><textarea rows={3} maxLength={280} value={q} onChange={(e) => setQ(e.target.value)} /></label>
         <p className="fine">{data ? t(events.length === 1 ? "{l} of 1 event still open for research." : "{l} of {n} events still open for research.", { l: live.length, n: events.length }) : t("Loading schedules…")}</p>
         <button className="btn primary" disabled={!q.trim() || live.length === 0} onClick={() => { loadSaved({ id: "follow-up", name: "Follow-up", savedAt: Date.now(), games: live }); setQuestion(q); location.hash = "#/picks"; }}>{t("Load events with my question")}</button>
@@ -818,7 +820,7 @@ function Economy() {
   return (
     <>
       <h1 className="page-h">Admin · internal accounting</h1>
-      <p className="muted lede-s">Each analysis costs 1 IMD: 0.50 funds Swarm research, 0.25 is burned, and the developer reward of 0.25 is split exactly 50/50, 0.125 to wallet 1 and 0.125 to wallet 2, by the checkout itself with no withdrawal step. Analyses paid before wallet 2 was added sent 0.25 to wallet 1. These totals are read from Ethereum, for every IMD PICKS payment since the Intake was deployed.</p>
+      <p className="muted lede-s">V9 tiered pricing: 1 IMD for 1–4 events, 1.5 IMD for 5–9, 2 IMD for 10–14. Every price splits 50% Swarm research, 25% burned and 12.5% to each developer wallet (1 IMD: 0.50 / 0.25 / 0.125 / 0.125; 1.5 IMD: 0.75 / 0.375 / 0.1875 / 0.1875; 2 IMD: 1.00 / 0.50 / 0.25 / 0.25), by the contract itself with no withdrawal step. Earlier four-transfer orders kept their 1 IMD split: Analyses paid before wallet 2 was added sent 0.25 to wallet 1. These totals are read from Ethereum, for every IMD PICKS payment since the Intake was deployed.</p>
       {d.loading && <p className="muted" role="status">Reading IMD transfers on Ethereum…</p>}
       {d.err && <ReadFailed what="The IMD PICKS payment ledger" err={d.err} retry={d.retry} />}
       <div className="stats">
@@ -830,7 +832,7 @@ function Economy() {
         <Stat k="IMD burned by IMD PICKS, bound to a request" v={v(imd(burn))} />
         <Stat k="All IMD ever at the burn address" v={d.data ? imd(d.data.dead) : v("")} />
       </div>
-      <div className="card"><h2>Where 1 IMD goes</h2><Bars data={[{ label: "Swarm research", value: 50, note: "0.50 IMD" }, { label: "Burned", value: 25, note: "0.25 IMD" }, { label: "Wallet 1", value: 12.5, note: "0.125 IMD" }, { label: "Wallet 2", value: 12.5, note: "0.125 IMD" }]} max={50} empty="" label="Split of one payment" /></div>
+      <div className="card"><h2>Where each payment goes (every tier)</h2><Bars data={[{ label: "Swarm research", value: 50, note: "50%" }, { label: "Burned", value: 25, note: "25%" }, { label: "Wallet 1", value: 12.5, note: "12.5%" }, { label: "Wallet 2", value: 12.5, note: "12.5%" }]} max={50} empty="" label="Split of one payment" /></div>
       <section className="stack">
         <h2>Transfers</h2>
         {d.data && rows.length === 0 && <p className="muted">No IMD PICKS payments yet.</p>}
@@ -889,10 +891,10 @@ export function Dashboard() {
   const orders = address ? ordersOf(address) : [];
   void ver;
   // Integer wei from each order's own versioned legs and their confirmation flags, shown to 3 decimals (0.125 steps).
-  // Escrow orders add 1 IMD each, minus refunds, straight from the escrow's events.
+  // Escrow orders add their tier price each (V9), minus refunds, straight from the escrow's events.
   const spent = orders.reduce((s, o) => s + confirmedWei(o), 0n) + netPaid(esc.data ?? []);
   const txs = [
-    ...(esc.data ?? []).flatMap((c) => c.txs.map((x) => ({ l: x.name === "OrderPaid" ? "Payment of 1 IMD" : "Refund of 0.5 IMD", h: x.tx, at: undefined as number | undefined }))),
+    ...(esc.data ?? []).flatMap((c) => c.txs.map((x) => ({ l: x.name === "OrderPaid" ? t("Payment of {p} IMD", { p: imdText(x.amount) }) : t("Refund of {p} IMD", { p: imdText(x.amount) }), h: x.tx, at: undefined as number | undefined }))),
     ...orders.flatMap((o) => paymentRows(o, true).filter(([, h]) => h).map(([l, h]) => ({ l, h: h!, at: o.createdAt as number | undefined }))),
   ];
   return (
@@ -960,12 +962,12 @@ export function How() {
       <h1 className="page-h">{t("How It Works")}</h1>
       <Tutorial />
       <div className="card"><h2>{t("What the Swarm does")}</h2><p>{t("The IMD Swarm is a network of AI agents run by IdentityMD. Each analysis buys one job through the IdentityMD Intake contract. The brief gives the Swarm freedom to investigate and asks for independent sport specialists, a statistical model, an advocate for each side, a critical reviewer and a mandatory final consensus. It covers styles, momentum, injuries and health, opponent quality, competition level, experience, tactics, fatigue and recovery, coaching, motivation, travel, weather and news, and for UFC striking, wrestling, grappling, cardio, durability, fight IQ and paths to victory, without automatically favouring veterans or unbeaten prospects. It may answer \"insufficient evidence\" instead of inventing certainty. How many agents take part is decided by the Swarm and the budget; the page shows the count only when the report states it.")}</p></div>
-      <div className="card" id="terms"><h2>{t("Payment terms and disclosures")}</h2><ul className="dots">
-        <li>{t("The price is exactly 1 IMD per complete analysis of 1 to 14 events, plus Ethereum gas paid to the network. A follow-up question is a new analysis at the same price, disclosed before checkout.")}</li>
-        <li>{t("Approve exactly 1 IMD if needed, then confirm one payment to the IMD PICKS payment contract ({c}). 0.5 IMD pays the Swarm job. The other 0.5 IMD is refundable if the job fails, if the report is not delivered by the deadline shown at checkout (before your earliest event starts), or if its files cannot be verified within 6 hours. Every transfer is public on Etherscan, and the token is {k} (18 decimals).", { c: ESCROW ? short(ESCROW) : t("not deployed yet"), k: short(IMD) })}</li>
-        <li>{t("The refund reserve is funded separately and is not part of your payment. While it holds funds it adds the other 0.5 IMD after a Swarm failure, an unverifiable report or no report by the deadline; refusals and late reports are not topped up.")}</li>
+      <div className="card" id="terms"><h2>{t("Payment terms and disclosures")}</h2><TierTable n={0} /><ul className="dots">
+        <li>{t("The price depends on the number of events: 1–4 events 1 IMD, 5–9 events 1.5 IMD, 10–14 events 2 IMD, plus Ethereum gas paid to the network. A follow-up question is a new analysis priced the same way, disclosed before checkout.")}</li>
+        <li>{t("Approve exactly the tier price if needed, then confirm one payment to the IMD PICKS payment contract ({c}). Half pays the Swarm job. The other half is refundable if the job fails, if the report is not delivered by the deadline shown at checkout (before your earliest event starts), or if its files cannot be verified within 6 hours. Every transfer is public on Etherscan, and the token is {k} (18 decimals).", { c: ESCROW ? short(ESCROW) : t("not deployed yet"), k: short(IMD) })}</li>
+        <li>{t("The refund reserve is funded separately and is not part of your payment. While it holds funds it adds the other half of the price after a Swarm failure, an unverifiable report or no report by the deadline; refusals and late reports are not topped up.")}</li>
         <li>{t("The same selection from the same wallet is never charged twice: earlier payments are checked on Ethereum before anything is sent, and an unfinished payment resumes instead of starting again.")}</li>
-        <li>{t("There is no paid re-run: each order is charged 1 IMD once. After a refund, a new analysis is a new 1 IMD order. Orders paid before the payment contract keep the earlier four-payment terms.")}</li>
+        <li>{t("There is no paid re-run: each order is charged its tier price once. After a refund, a new analysis is a new order. Orders paid before the payment contract keep the earlier four-payment terms.")}</li>
         <li>{t("Reports are AI research, not financial or betting advice, and can be wrong.")}</li>
       </ul></div>
       <div className="card"><h2>{t("Not available")}</h2><ul className="dots">
@@ -994,9 +996,9 @@ function Tutorial() {
     { k: "Connect it", done: !!address, body: "Press Connect and choose your wallet. Connecting shares only your public address.", act: ["Connect wallet", () => openSheet(true)] },
     { k: "Switch to Ethereum", done: !!address && chainId === 1, body: "IMD PICKS runs on Ethereum Mainnet (chain id 1).", act: ["Switch to Ethereum", () => void switchChain()] },
     { k: "Add some ETH", done: (ethBalance ?? 0n) > 0n, body: "Buy ETH on an exchange and send it to your address on Ethereum Mainnet. ETH pays network gas, usually a few dollars per transaction." },
-    { k: "Get 1 IMD", done: (balance ?? 0n) >= 10n ** 18n, body: "Open Swap, choose ETH to IMD, check the minimum received and confirm. 1 IMD buys one complete analysis.", act: ["Open Swap", "#/swap"] },
+    { k: "Get IMD", done: (balance ?? 0n) >= 10n ** 18n, body: "Open Swap, choose ETH to IMD, check the minimum received and confirm. 1 IMD buys an analysis of up to 4 events, 1.5 IMD up to 9, 2 IMD up to 14.", act: ["Open Swap", "#/swap"] },
     { k: "Select events", done: slip.length > 0, body: "On Sports, add 1 to 14 events from any sports. Each event shows when its research closes.", act: ["Browse sports", "#/sports"] },
-    PAID_RESEARCH_OPEN ? { k: "Request research", done: paid, body: "Open your selection, press Research for 1 IMD and confirm each wallet prompt. Your report appears under My Research.", act: ["My Picks", "#/picks"] }
+    PAID_RESEARCH_OPEN ? { k: "Request research", done: paid, body: "Open your selection, press Research and confirm each wallet prompt. Your report appears under My Research.", act: ["My Picks", "#/picks"] }
       : { k: "Request research", done: paid, body: "Paid research is paused. You can browse events and save selections.", act: ["My Picks", "#/picks"] },
   ];
   const cur = steps.findIndex((s) => !s.done);

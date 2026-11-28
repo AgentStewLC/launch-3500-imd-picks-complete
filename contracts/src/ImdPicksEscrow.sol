@@ -3,10 +3,15 @@ pragma solidity 0.8.28;
 
 import {IERC20Min, IIntake} from "./Interfaces.sol";
 
-/// @title IMD PICKS payment engine: one IMD per analysis, conditional escrow, automatic split
-/// @notice A customer pays exactly 1 IMD per analysis of 1 to 14 events. In the same transaction
-/// 0.500 IMD buys one real Swarm job through the IdentityMD Intake (action "job.open", version "job-1"). The other
-/// 0.500 IMD stays in this contract, conditional on the job's outcome:
+/// @title IMD PICKS payment engine: tiered price per analysis, conditional escrow, automatic split
+/// @notice V9 tiered pricing. A customer pays a fixed, event-count-based price per analysis:
+///   1-4 events: 1.0 IMD, 5-9 events: 1.5 IMD, 10-14 events: 2.0 IMD (`priceFor`), plus gas.
+/// The customer must name the price it saw (`expectedPrice`); a mismatch reverts and charges nothing.
+/// In the same transaction 50% of the price buys one real Swarm job through the IdentityMD Intake (action
+/// "job.open", version "job-1"); the larger tiers fund a deeper job (the Intake forwards the whole amount to the
+/// Swarm treasury, and the job body declares the funded depth). The other 50% stays in this contract, conditional
+/// on the job's outcome. On a verified, timely delivery it becomes 25% burn + 12.5% wallet 1 + 12.5% wallet 2
+/// (1 IMD: 0.250/0.125/0.125; 1.5 IMD: 0.375/0.1875/0.1875; 2 IMD: 0.500/0.250/0.250). Otherwise it is refunded:
 ///
 /// - The Intake reports a verified result (status 0, non-zero result hash, non-empty URI) at or before the
 ///   order's `deliverBy` deadline: anyone may call `settle`, which sends 0.250 IMD to the burn address and
@@ -56,16 +61,19 @@ contract ImdPicksEscrow {
     /// @dev The string job.open + at sign + job-1, right-padded to 32 bytes.
     bytes32 public constant ACTION = "job.open@job-1";
 
-    uint256 public constant PRICE = 1e18; // 1.000 IMD
-    uint256 public constant SWARM_SHARE = 5e17; // 0.500 IMD
-    uint256 public constant BURN_SHARE = 25e16; // 0.250 IMD
-    uint256 public constant WALLET_SHARE = 125e15; // 0.125 IMD each
-    uint256 public constant ESCROW_SHARE = PRICE - SWARM_SHARE; // 0.500 IMD held until the outcome
+    /// @notice V9 price tiers (IMD has 18 decimals, verified on chain).
+    uint256 public constant PRICE_TIER_1 = 1e18; // 1-4 events: 1.0 IMD
+    uint256 public constant PRICE_TIER_2 = 15e17; // 5-9 events: 1.5 IMD
+    uint256 public constant PRICE_TIER_3 = 2e18; // 10-14 events: 2.0 IMD
+    uint256 public constant TIER_2_MIN_EVENTS = 5;
+    uint256 public constant TIER_3_MIN_EVENTS = 10;
+    /// @notice The smallest Swarm share any tier pays (tier 1: 0.5 IMD). The Intake's price must fit inside it.
+    uint256 public constant MIN_SWARM_SHARE = PRICE_TIER_1 / 2;
 
     uint256 public constant MAX_EVENTS = 14;
     uint256 public constant MAX_BODY_BYTES = 16_384; // the Intake's own limit
-    /// @notice Payment engine revision (V8: per-order delivery deadline, late reports refunded, artifact checks).
-    uint256 public constant ENGINE_VERSION = 8;
+    /// @notice Payment engine revision (V9: tiered pricing; V8: per-order deadline, late reports refunded, artifact checks).
+    uint256 public constant ENGINE_VERSION = 9;
     /// @notice The shortest delivery window a payment may declare (the 1-3 event target is 20 minutes before start).
     uint256 public constant MIN_DELIVERY_WINDOW = 10 minutes;
     /// @notice The longest delivery window: a refund always opens no later than this after payment.
@@ -96,7 +104,7 @@ contract ImdPicksEscrow {
         uint40 deliverBy; // V8: the report must be reported by the Intake at or before this time to settle
         uint40 reportedAt; // V8: when the Intake's callback arrived (0 if none)
         uint40 finalizedAt; // V8: when settle or refund ran (0 while open)
-        uint96 escrow; // IMD still held for this order, in wei (0.5e18 while open, 0 once final)
+        uint96 escrow; // IMD still held for this order, in wei (price / 2 while open, 0 once final)
         bytes32 requestId; // the order's Intake request id (persistent Swarm task id)
         bytes32 bodyHash; // keccak256 of the job body submitted
         bytes32 resultHash; // hash of the delivered report (Intake's resultHash)
@@ -104,6 +112,7 @@ contract ImdPicksEscrow {
         bytes32 lateResultHash; // V8: a result reported after deliverBy (Late) or after a timeout refund
         uint40 verifiedAt; // V8.1: when the verifier attested the retrieved artifacts (0 = not verified)
         bytes32 artifactsHash; // V8.1: keccak256 of the verifier's canonical list of verified artifact hashes
+        uint96 price; // V9: the tier price charged for this order (1, 1.5 or 2 IMD), fixed at payment
     }
 
     mapping(bytes32 orderId => Order) private _orders;
@@ -113,7 +122,7 @@ contract ImdPicksEscrow {
     /// @notice Total IMD this contract owes (escrow of open orders). balanceOf(this) >= totalEscrowed.
     uint256 public totalEscrowed;
     /// @notice Lifetime totals, in wei. They reconcile exactly: see the invariant tests.
-    /// totalPaid is exactly 1 IMD per order: no order is ever charged a second time.
+    /// totalPaid is exactly priceFor(events) per order: no order is ever charged a second time.
     uint256 public totalPaid;
     uint256 public totalSwarmFunded;
     uint256 public totalBurned;
@@ -124,6 +133,8 @@ contract ImdPicksEscrow {
     uint256 public ordersSettled;
     uint256 public ordersRefunded;
     uint256 public lateReports;
+    /// @notice V9: orders paid per tier (index 1, 2, 3; index 0 unused).
+    uint256[4] public ordersByTier;
 
     uint256 private _lock = 1;
 
@@ -136,7 +147,8 @@ contract ImdPicksEscrow {
         bytes32 clientOrderId,
         uint8 events,
         bytes32 bodyHash,
-        uint40 deliverBy
+        uint40 deliverBy,
+        uint256 price
     );
     event OrderDelivered(bytes32 indexed orderId, bytes32 indexed requestId, bytes32 resultHash, string uri);
     /// @notice V8: a report arrived after the order's deadline. It is kept for the customer, labelled late, and the
@@ -172,6 +184,7 @@ contract ImdPicksEscrow {
     error VerifyWindowClosed();
     error BadArtifacts();
     error ZeroVerifier();
+    error PriceMismatch(uint256 expected, uint256 price);
 
     /// @param verifier The archive keeper's address (V8.1 artifact gate). Required; it holds no funds and no other power.
     constructor(address verifier) {
@@ -194,6 +207,32 @@ contract ImdPicksEscrow {
         return keccak256(abi.encode(block.chainid, address(this), payer, clientOrderId));
     }
 
+    /// @notice V9: the price of an analysis of `events` events. Reverts outside 1..14.
+    function priceFor(uint256 events) public pure returns (uint256) {
+        if (events == 0 || events > MAX_EVENTS) revert BadEventCount(events);
+        if (events >= TIER_3_MIN_EVENTS) return PRICE_TIER_3;
+        if (events >= TIER_2_MIN_EVENTS) return PRICE_TIER_2;
+        return PRICE_TIER_1;
+    }
+
+    /// @notice V9: the tier (1, 2 or 3) of an analysis of `events` events.
+    function tierOf(uint256 events) public pure returns (uint8) {
+        uint256 p = priceFor(events);
+        return p == PRICE_TIER_3 ? 3 : p == PRICE_TIER_2 ? 2 : 1;
+    }
+
+    /// @notice V9: the exact split of a price: 50% Swarm, 25% burn, 12.5% to each wallet. Exact in wei for every tier.
+    function splitOf(uint256 price)
+        public
+        pure
+        returns (uint256 swarm, uint256 burn, uint256 wallet1, uint256 wallet2)
+    {
+        swarm = price / 2;
+        burn = price / 4;
+        wallet1 = price / 8;
+        wallet2 = price - swarm - burn - wallet1;
+    }
+
     function getOrder(bytes32 orderId) external view returns (Order memory) {
         return _orders[orderId];
     }
@@ -212,21 +251,23 @@ contract ImdPicksEscrow {
 
     // ---------------------------------------------------------------- customer
 
-    /// @notice Pays 1 IMD for one analysis and submits the Swarm job, atomically. Approve this
-    /// contract for exactly 1 IMD first. Reverts (and charges nothing) if the order id was used,
-    /// the input is invalid, or the Intake's price exceeds the 0.5 IMD Swarm share.
+    /// @notice Pays the tier price for one analysis and submits the Swarm job, atomically. Approve this contract
+    /// for exactly `priceFor(events)` first. Reverts (and charges nothing) if the order id was used, the input is
+    /// invalid, `expectedPrice` is not the tier price, or the Intake's price exceeds the order's Swarm share.
     /// @param clientOrderId The client's unique id for this order (the SDK derives it from the
     /// sorted event selection and an attempt number, so the same selection cannot be paid twice).
     /// @param events Number of events in the body, 1 to 14.
     /// @param deliverBy Unix time by which the report must be delivered to settle (the dynamic research deadline:
     /// before the earliest selected event starts). Must lie MIN_DELIVERY_WINDOW..MAX_DELIVERY_WINDOW after now.
+    /// @param expectedPrice V9: the price the customer was shown and approved; must equal `priceFor(events)`.
     /// @param body The Swarm job body (UTF-8 JSON), emitted whole by the Intake's `Requested` event.
-    function pay(bytes32 clientOrderId, uint8 events, uint40 deliverBy, bytes calldata body)
+    function pay(bytes32 clientOrderId, uint8 events, uint40 deliverBy, uint256 expectedPrice, bytes calldata body)
         external
         nonReentrant
         returns (bytes32 orderId, bytes32 requestId)
     {
-        if (events == 0 || events > MAX_EVENTS) revert BadEventCount(events);
+        uint256 price = priceFor(events); // reverts BadEventCount outside 1..14
+        if (expectedPrice != price) revert PriceMismatch(expectedPrice, price);
         _checkBody(body);
         if (deliverBy < block.timestamp + MIN_DELIVERY_WINDOW || deliverBy > block.timestamp + MAX_DELIVERY_WINDOW) {
             revert BadDeadline(deliverBy);
@@ -236,31 +277,31 @@ contract ImdPicksEscrow {
         if (o.status != Status.None) revert OrderExists(orderId);
 
         // Effects first: the order exists before any external call.
-        bytes32 bodyHash = keccak256(body);
         o.payer = msg.sender;
         o.events = events;
         o.status = Status.Submitted;
         o.submittedAt = uint40(block.timestamp);
         o.deliverBy = deliverBy;
-        o.escrow = uint96(ESCROW_SHARE);
-        o.bodyHash = bodyHash;
-        totalPaid += PRICE;
-        totalSwarmFunded += SWARM_SHARE;
-        totalEscrowed += ESCROW_SHARE;
+        uint256 swarmShare = price / 2;
+        uint256 escrowShare = price - swarmShare;
+        o.escrow = uint96(escrowShare);
+        o.price = uint96(price);
+        o.bodyHash = keccak256(body);
+        totalPaid += price;
+        totalSwarmFunded += swarmShare;
+        totalEscrowed += escrowShare;
+        ordersByTier[tierOf(events)] += 1;
 
-        // Pull exactly 1 IMD and prove it arrived in full.
-        uint256 before = IMD.balanceOf(address(this));
-        _call(abi.encodeCall(IERC20Min.transferFrom, (msg.sender, address(this), PRICE)));
-        uint256 got = IMD.balanceOf(address(this)) - before;
-        if (got != PRICE) revert TokenTransferMismatch(PRICE, got);
+        // Pull exactly the tier price and prove it arrived in full.
+        _pull(price);
 
-        requestId = _submit(orderId, body);
+        requestId = _submit(orderId, body, swarmShare);
         o.requestId = requestId;
-        emit OrderPaid(orderId, msg.sender, requestId, clientOrderId, events, bodyHash, deliverBy);
+        _emitPaid(orderId, clientOrderId);
     }
 
-    /// @notice Returns the escrowed 0.5 IMD to the payer after a reported failure, or after
-    /// `RESULT_TIMEOUT` without any report. Anyone may call it; the IMD only ever goes to the payer.
+    /// @notice Returns the escrowed half of the price (0.5, 0.75 or 1 IMD by tier) to the payer after a reported
+    /// failure, a late report, or no report by `deliverBy`. Anyone may call it; the IMD only ever goes to the payer.
     function refund(bytes32 orderId) external nonReentrant {
         Order storage o = _orders[orderId];
         if (o.status == Status.None) revert UnknownOrder(orderId);
@@ -286,19 +327,21 @@ contract ImdPicksEscrow {
         if (o.status == Status.None) revert UnknownOrder(orderId);
         if (o.status != Status.Delivered) revert WrongStatus(o.status);
         if (o.verifiedAt == 0) revert NotVerified(); // V8.1: no burn or reward before the artifacts are verified
-        uint256 amount = o.escrow; // ESCROW_SHARE: a Delivered order always still holds its escrow
+        uint256 amount = o.escrow; // price / 2: a Delivered order always still holds its escrow
+        (, uint256 burn, uint256 w1, uint256 w2) = splitOf(o.price);
+        // burn + w1 + w2 == price - price/2 == amount, exactly, for every tier (checked by tests and invariants).
         o.escrow = 0;
         o.status = Status.Settled;
         o.finalizedAt = uint40(block.timestamp);
         ordersSettled += 1;
         totalEscrowed -= amount;
-        totalBurned += BURN_SHARE;
-        totalWallet1 += WALLET_SHARE;
-        totalWallet2 += WALLET_SHARE;
-        _send(BURN, BURN_SHARE);
-        _send(WALLET_1, WALLET_SHARE);
-        _send(WALLET_2, WALLET_SHARE);
-        emit OrderSettled(orderId, BURN_SHARE, WALLET_SHARE, WALLET_SHARE);
+        totalBurned += burn;
+        totalWallet1 += w1;
+        totalWallet2 += w2;
+        _send(BURN, burn);
+        _send(WALLET_1, w1);
+        _send(WALLET_2, w2);
+        emit OrderSettled(orderId, burn, w1, w2);
     }
 
     /// @notice V8.1: the verifier attests that every required artifact of the delivered report was retrieved and
@@ -316,7 +359,7 @@ contract ImdPicksEscrow {
     }
 
     /// @notice V8.1: the verifier reports that the delivered report cannot be retrieved or fails verification. The
-    /// order becomes Failed (unverifiable artifact) and its 0.5 IMD is refundable to the payer at once.
+    /// order becomes Failed (unverifiable artifact) and its escrowed half is refundable to the payer at once.
     function rejectDelivery(bytes32 orderId, bytes32 reason) external nonReentrant {
         if (msg.sender != VERIFIER) revert NotVerifier();
         Order storage o = _orders[orderId];
@@ -405,22 +448,36 @@ contract ImdPicksEscrow {
         if (body.length > MAX_BODY_BYTES) revert BodyTooLong(body.length);
     }
 
-    /// @dev Buys one Swarm job for exactly SWARM_SHARE, approving exactly that amount and proving
+    /// @dev Buys one Swarm job for exactly `share` (half the tier price), approving exactly that amount and proving
     /// afterwards that exactly that amount left and no allowance remains.
-    function _submit(bytes32 orderId, bytes calldata body) private returns (bytes32 requestId) {
+    function _submit(bytes32 orderId, bytes calldata body, uint256 share) private returns (bytes32 requestId) {
         uint256 price = INTAKE.priceOf(ACTION, address(IMD));
-        if (price == 0 || price > SWARM_SHARE) revert IntakePriceAboveShare(price);
+        if (price == 0 || price > share) revert IntakePriceAboveShare(price);
         uint256 before = IMD.balanceOf(address(this));
-        _call(abi.encodeCall(IERC20Min.approve, (address(INTAKE), SWARM_SHARE)));
+        _call(abi.encodeCall(IERC20Min.approve, (address(INTAKE), share)));
         requestId = INTAKE.requestWithFailure(
-            ACTION, body, IIntake.Callback(address(this), this.onResult.selector), this.onFailure.selector, address(IMD), SWARM_SHARE
+            ACTION, body, IIntake.Callback(address(this), this.onResult.selector), this.onFailure.selector, address(IMD), share
         );
         uint256 spent = before - IMD.balanceOf(address(this));
-        if (spent != SWARM_SHARE) revert TokenTransferMismatch(SWARM_SHARE, spent);
+        if (spent != share) revert TokenTransferMismatch(share, spent);
         if (IMD.allowance(address(this), address(INTAKE)) != 0) {
             _call(abi.encodeCall(IERC20Min.approve, (address(INTAKE), 0)));
         }
         orderOfRequest[requestId] = orderId;
+    }
+
+    /// @dev Emits OrderPaid from the stored order (kept apart from `pay` for stack depth).
+    function _emitPaid(bytes32 orderId, bytes32 clientOrderId) private {
+        Order storage o = _orders[orderId];
+        emit OrderPaid(orderId, o.payer, o.requestId, clientOrderId, o.events, o.bodyHash, o.deliverBy, o.price);
+    }
+
+    /// @dev Pulls exactly `amount` IMD from the caller and proves it arrived in full.
+    function _pull(uint256 amount) private {
+        uint256 before = IMD.balanceOf(address(this));
+        _call(abi.encodeCall(IERC20Min.transferFrom, (msg.sender, address(this), amount)));
+        uint256 got = IMD.balanceOf(address(this)) - before;
+        if (got != amount) revert TokenTransferMismatch(amount, got);
     }
 
     /// @dev Sends IMD and proves the recipient's balance rose by exactly `amount`.

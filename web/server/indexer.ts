@@ -48,7 +48,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { createPublicClient, createWalletClient, http as rpc, keccak256, sha256, type Hash, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { mainnet } from "viem/chains";
-import { reserveStatus, topUp, verifyReserve, TOP_UP } from "../src/engine/reserve.ts";
+import { reserveStatus, topUp, verifyReserve } from "../src/engine/reserve.ts";
 import { EXPECTED, accounting, escrowEvents, getOrder, isBytes32, parseEscrow, phaseOf, refund, rejectDelivery, settle, swarmProgress, verifyDelivery, verifyEscrow, type EscrowOrder } from "../src/engine/sdk.ts";
 import { parseBundle, validateBundle, type Report } from "../src/engine/report.ts";
 import { stringToHex } from "viem";
@@ -349,7 +349,7 @@ export async function pass(ctx: Ctx, s: State): Promise<State> {
           const t = await reserveStatus(ctx.pc, ctx.reserve, r.orderId);
           r.topUp = t.why;
           if (t.why === "eligible") {
-            if (t.available < TOP_UP) throw new Error(`reserve holds ${t.available} wei, below the 0.5 IMD top-up; will retry`);
+            if (!t.covered) throw new Error(`reserve holds ${t.available} wei, below this order's ${t.amount} wei top-up (V9: half its tier price); will retry`);
             r.toppedUpTx = await topUp(ctx.pc, ctx.keeper as never, ctx.reserve, r.orderId); r.topUp = "topped-up"; log(`topped up ${r.orderId}`);
           }
         }

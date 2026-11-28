@@ -5,6 +5,7 @@ import { eventsOf, legRequestId, objectiveOf, scanChunks } from "./swarm";
 import { cleanQuestion } from "./prefs";
 import { BRIEF_VERSION } from "./predict";
 import { REPORT_SCHEMA } from "./engine/report";
+import { imd, splitOf, tierFor } from "./engine/pricing";
 
 /** English names of the report languages, for the brief. Nigerian English is written as English with Nigerian conventions. */
 export const REPORT_LANGS: Record<string, string> = { en: "English", fr: "French", es: "Spanish", ru: "Russian", ja: "Japanese", zh: "Simplified Chinese", pt: "Portuguese", it: "Italian", th: "Thai", "en-NG": "Nigerian English", pcm: "Nigerian Pidgin" };
@@ -66,6 +67,15 @@ export const questionOf = (body: string) => new RegExp(`(?:^|\\n)${Q_PREFIX}(.+)
 const questionKey = (q: string) => (q ? [`question:${keccak256(toHex(q))}`] : []);
 
 /** The job body sent to the Swarm: the JSON the IMD Intake's door takes for job.open. It carries the current line; the selection id does not. */
+/** V9: the tier the customer pays and the research depth it funds; the Swarm job receives half the tier price. */
+function fundingLine(n: number) {
+  const t = tierFor(Math.min(Math.max(n, 1), 14));
+  const depth = t.depth === "deep" ? "deep: run every sport specialist and market model, two independent critical reviews and a full consensus round for each event"
+    : t.depth === "extended" ? "extended: run the sport specialists, the market model and an independent critical review for each event"
+    : "standard: run the sport specialist, the market model and a critical review for each event";
+  return `Funding: tier ${t.tier} (${t.min}-${t.max} events), customer paid ${imd(t.price)} IMD; this job is funded with ${imd(splitOf(t.price).swarm)} IMD. Research depth ${depth}. Never pad a report to look deeper than the evidence allows.`;
+}
+
 export function jobBody(games: Game[], question = "", feedback = "", lang = "en") {
   const q = cleanQuestion(question);
   const sorted = [...games].sort((a, b) => (a.key < b.key ? -1 : 1));
@@ -84,6 +94,7 @@ export function jobBody(games: Game[], question = "", feedback = "", lang = "en"
     "Sport-specific: NHL starting goalies, special teams, back-to-backs and travel; NFL quarterback health, offensive and defensive line matchups, weather and rest; NBA rest, back-to-backs, rotation minutes and pace; MLB starting pitchers, bullpen usage, park and weather; tennis surface, serve and return, fatigue from earlier rounds and retirements; football (soccer) expected lineups, rotation, xG trends, home advantage and fixture congestion.",
     "Markets: do not stop at the winner. Research every market with a reliable price: UFC winner, rounds, totals, KO/TKO, submission, decision, goes the distance; NHL winner, puck line, goals, scorers, assists, shots, saves; NBA winner, spread, totals, points, rebounds, assists, three-pointers; NFL winner, spread, totals, touchdowns, passing/rushing/receiving yards; MLB winner, run line, totals, hits, strikeouts, home runs; football winner, draw, goals, BTTS, scorers, assists, corners; tennis winner, sets, games, handicaps, aces, double faults. Skip a market rather than invent a price or statistic. For each, give your probability, the bookmaker's implied probability at the price you observed and the expected value. Name separately the selection with the highest probability and the one with the best value; they are often different. Compare risk, uncertainty and data quality, and flag correlated selections.",
     "Calibrate: compare your probabilities with how similar past calls resolved, without hindsight or information published after this request. For each event name the most probable winner when the evidence permits, separately from statistical value against the bookmaker. Say \"insufficient evidence\" instead of inventing certainty. Pick nothing when there is no edge. Never guarantee a result. Cite every source with URL and access time.",
+    fundingLine(sorted.length),
     ...(feedback ? [`IMD PICKS verified record so far, settled before this request (use it to correct systematic bias, never to copy): ${feedback}`] : []),
     "Report the agents that actually took part, by role; never state a count that did not run. Never favour favourites, underdogs, veterans or newcomers by default.",
     `Deliver report.md and report.json in schema ${REPORT_SCHEMA} (one report per event): {schema:"${REPORT_SCHEMA}", briefVersion:"${BRIEF_VERSION}", reports:[{schema:"${REPORT_SCHEMA}", reportId, modelVersion, createdAt, event:{id:"<sport>:espn:<espn id>", sport, name, start, participants:[{id:"<sport>:espn:<espn participant id>", name}]}, markets:[{id, kind:"moneyline"|"1x2"|"spread"|"total"|"team-total"|"btts"|"method"|"round"|"distance"|"player"|"other", label, line, settlement:"<exact settlement rule>", outcomes:[{id (participant id, "draw", "over", "under" or a stable id), label, p, interval:[low, high], price:{decimal, book, observedAt}}], mostLikely, bestValue, confidence:"low"|"medium"|"high", evidenceQuality:"weak"|"moderate"|"strong", verdict:"pick"|"lean"|"no-pick"|"probability-only", supporting[], opposing[], risks[]}], sources:[{url, fetchedAt, kind}], agents:[{role, model, participated, summary}], timing:"pre-event", disclaimer}]}. List EVERY outcome of each market so its probabilities sum to 1; give a price only when observed (never invent one); a pick needs a priced outcome with positive EV and at least moderate evidence. The site and the keeper recompute break-even (1/decimal), same-market no-vig, EV (p*decimal-1) and edge, and validate the report against the on-chain delivery time.`,

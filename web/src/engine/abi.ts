@@ -39,33 +39,7 @@ export const escrowAbi = [
  },
  {
   "type": "function",
-  "name": "BURN_SHARE",
-  "inputs": [],
-  "outputs": [
-   {
-    "name": "",
-    "type": "uint256",
-    "internalType": "uint256"
-   }
-  ],
-  "stateMutability": "view"
- },
- {
-  "type": "function",
   "name": "ENGINE_VERSION",
-  "inputs": [],
-  "outputs": [
-   {
-    "name": "",
-    "type": "uint256",
-    "internalType": "uint256"
-   }
-  ],
-  "stateMutability": "view"
- },
- {
-  "type": "function",
-  "name": "ESCROW_SHARE",
   "inputs": [],
   "outputs": [
    {
@@ -156,7 +130,7 @@ export const escrowAbi = [
  },
  {
   "type": "function",
-  "name": "PRICE",
+  "name": "MIN_SWARM_SHARE",
   "inputs": [],
   "outputs": [
    {
@@ -169,7 +143,59 @@ export const escrowAbi = [
  },
  {
   "type": "function",
-  "name": "SWARM_SHARE",
+  "name": "PRICE_TIER_1",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "PRICE_TIER_2",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "PRICE_TIER_3",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "TIER_2_MIN_EVENTS",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "TIER_3_MIN_EVENTS",
   "inputs": [],
   "outputs": [
    {
@@ -228,19 +254,6 @@ export const escrowAbi = [
     "name": "",
     "type": "address",
     "internalType": "address"
-   }
-  ],
-  "stateMutability": "view"
- },
- {
-  "type": "function",
-  "name": "WALLET_SHARE",
-  "inputs": [],
-  "outputs": [
-   {
-    "name": "",
-    "type": "uint256",
-    "internalType": "uint256"
    }
   ],
   "stateMutability": "view"
@@ -335,6 +348,11 @@ export const escrowAbi = [
       "name": "artifactsHash",
       "type": "bytes32",
       "internalType": "bytes32"
+     },
+     {
+      "name": "price",
+      "type": "uint96",
+      "internalType": "uint96"
      }
     ]
    }
@@ -460,6 +478,25 @@ export const escrowAbi = [
  },
  {
   "type": "function",
+  "name": "ordersByTier",
+  "inputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "ordersRefunded",
   "inputs": [],
   "outputs": [
@@ -504,6 +541,11 @@ export const escrowAbi = [
     "internalType": "uint40"
    },
    {
+    "name": "expectedPrice",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
     "name": "body",
     "type": "bytes",
     "internalType": "bytes"
@@ -522,6 +564,25 @@ export const escrowAbi = [
    }
   ],
   "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "priceFor",
+  "inputs": [
+   {
+    "name": "events",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "pure"
  },
  {
   "type": "function",
@@ -590,6 +651,59 @@ export const escrowAbi = [
   ],
   "outputs": [],
   "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "splitOf",
+  "inputs": [
+   {
+    "name": "price",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "swarm",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "burn",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "wallet1",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "wallet2",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "pure"
+ },
+ {
+  "type": "function",
+  "name": "tierOf",
+  "inputs": [
+   {
+    "name": "events",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint8",
+    "internalType": "uint8"
+   }
+  ],
+  "stateMutability": "pure"
  },
  {
   "type": "function",
@@ -912,6 +1026,12 @@ export const escrowAbi = [
     "type": "uint40",
     "indexed": false,
     "internalType": "uint40"
+   },
+   {
+    "name": "price",
+    "type": "uint256",
+    "indexed": false,
+    "internalType": "uint256"
    }
   ],
   "anonymous": false
@@ -1060,6 +1180,22 @@ export const escrowAbi = [
     "name": "orderId",
     "type": "bytes32",
     "internalType": "bytes32"
+   }
+  ]
+ },
+ {
+  "type": "error",
+  "name": "PriceMismatch",
+  "inputs": [
+   {
+    "name": "expected",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "price",
+    "type": "uint256",
+    "internalType": "uint256"
    }
   ]
  },

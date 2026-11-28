@@ -2,18 +2,21 @@
  * IMD PICKS payment engine SDK (ImdPicksEscrow). Framework-free: the React checkout, the admin page and the Node
  * indexer (web/server/indexer.ts) all use these functions. Only viem is required.
  *
- * Flow: approveExact (1 IMD, only if the allowance is short) -> pay (pulls 1 IMD, buys the Swarm job in the same
- * transaction) -> the Intake calls back onResult/onFailure -> settle (anyone; 0.250 burn + 0.125 + 0.125) or, after a
- * failure or a 3-day timeout, refund (0.5 IMD back to the payer). There is no paid re-run: an order is charged exactly
- * 1 IMD once, and research after a refund is a new order.
+ * V9 flow (tiered): approveExact(priceFor(events), only if the allowance is short) -> pay(..., expectedPrice) (pulls
+ * exactly the tier price: 1 IMD for 1-4 events, 1.5 for 5-9, 2 for 10-14; half buys the Swarm job in the same
+ * transaction) -> the Intake calls back onResult/onFailure -> the verifier attests the artifacts -> settle (anyone; 25%
+ * burn + 12.5% + 12.5%) or, after a failure, a late report or no report by `deliverBy`, refund (the escrowed half back
+ * to the payer). There is no paid re-run: an order is charged its tier price once, and research after a refund is a
+ * new order.
  *
  * Every event read goes through `windowed`, which reads bounded block ranges (LOG_WINDOW, halved on a refusal down to
  * 250 blocks) from the escrow's deployment block, so a provider's eth_getLogs range limit never empties a history.
  */
 import { decodeEventLog, encodeAbiParameters, getAddress, isAddress, keccak256, parseAbi, stringToHex, toHex, type Address, type Hash, type Hex, type PublicClient, type WalletClient } from "viem";
 import { escrowAbi } from "./abi.ts";
+import { PRICE_TIERS, priceFor, splitOf } from "./pricing.ts";
 
-export { escrowAbi };
+export { escrowAbi, priceFor, splitOf, PRICE_TIERS };
 
 /** The facts the escrow must report before any client trusts it. A configured address that disagrees is refused. */
 export const EXPECTED = {
@@ -22,14 +25,16 @@ export const EXPECTED = {
   BURN: "0x000000000000000000000000000000000000dEaD",
   WALLET_1: "0x83027AD9d0D5374335086c539dADD1db983441B0",
   WALLET_2: "0xA02c46e76283677Ca4cB7cf152474477C0f40A88",
-  PRICE: 10n ** 18n,
-  SWARM_SHARE: 5n * 10n ** 17n,
-  BURN_SHARE: 25n * 10n ** 16n,
-  WALLET_SHARE: 125n * 10n ** 15n,
+  PRICE_TIER_1: 10n ** 18n,
+  PRICE_TIER_2: 15n * 10n ** 17n,
+  PRICE_TIER_3: 2n * 10n ** 18n,
+  MIN_SWARM_SHARE: 5n * 10n ** 17n,
   MIN_DELIVERY_WINDOW: 600n,
   MAX_DELIVERY_WINDOW: 3n * 24n * 3600n,
-  ENGINE_VERSION: 8n,
+  ENGINE_VERSION: 9n,
 } as const;
+/** Event counts checked against the deployed `priceFor` by verifyEscrow (every tier boundary). */
+export const PRICE_BOUNDARIES = [1, 4, 5, 9, 10, 14] as const;
 /** The IdentityMD Intake's deployment block. The escrow calls the Intake, so none of its events can be older. */
 export const EARLIEST_BLOCK = 26_164_897n;
 /** Blocks per eth_getLogs request. A provider that refuses a window gets it again in halves, down to 250 blocks. */
@@ -45,6 +50,8 @@ export type EscrowOrder = {
   escrow: bigint; requestId: Hash; bodyHash: Hash; resultHash: Hash; failStatus: number;
   /** V8.1 artifact gate: when the verifier attested the retrieved artifacts (0 = not yet), and what it attested. */
   verifiedAt: number; artifactsHash: Hash;
+  /** V9: the tier price charged for this order, in wei. */
+  price: bigint;
 };
 /** ImdPicksEscrow.VERIFY_WINDOW: an unattested delivery becomes refundable this long after its callback. */
 export const VERIFY_WINDOW_S = 6 * 3600;
@@ -66,7 +73,7 @@ export async function verifyEscrow(pc: PublicClient, escrow: Address): Promise<s
   const bad: string[] = [];
   const code = await pc.getCode({ address: escrow });
   if (!code || code === "0x") return ["no contract at the configured escrow address"];
-  const read = (functionName: "IMD" | "INTAKE" | "BURN" | "WALLET_1" | "WALLET_2" | "PRICE" | "SWARM_SHARE" | "BURN_SHARE" | "WALLET_SHARE" | "MIN_DELIVERY_WINDOW" | "MAX_DELIVERY_WINDOW" | "ENGINE_VERSION") =>
+  const read = (functionName: keyof typeof EXPECTED) =>
     pc.readContract({ address: escrow, abi: escrowAbi, functionName }) as Promise<string | bigint>;
   for (const k of Object.keys(EXPECTED) as (keyof typeof EXPECTED)[]) {
     try {
@@ -74,6 +81,20 @@ export async function verifyEscrow(pc: PublicClient, escrow: Address): Promise<s
       const want = EXPECTED[k];
       if (typeof want === "bigint" ? v !== want : getAddress(v as string) !== getAddress(want)) bad.push(`${k} is ${String(v)}, expected ${String(want)}`);
     } catch { bad.push(`${k} unreadable`); }
+  }
+  // V9: the deployed tier function must agree with the client's at every boundary, and split exactly.
+  for (const n of PRICE_BOUNDARIES) {
+    try {
+      const p = (await pc.readContract({ address: escrow, abi: escrowAbi, functionName: "priceFor", args: [BigInt(n)] })) as bigint;
+      if (p !== priceFor(n)) bad.push(`priceFor(${n}) is ${p}, expected ${priceFor(n)}`);
+    } catch { bad.push(`priceFor(${n}) unreadable`); }
+  }
+  for (const t of PRICE_TIERS) {
+    try {
+      const [sw, bu, w1, w2] = (await pc.readContract({ address: escrow, abi: escrowAbi, functionName: "splitOf", args: [t.price] })) as readonly bigint[];
+      const s = splitOf(t.price);
+      if (sw !== s.swarm || bu !== s.burn || w1 !== s.wallet1 || w2 !== s.wallet2) bad.push(`splitOf(${t.price}) differs`);
+    } catch { bad.push(`splitOf(${t.price}) unreadable`); }
   }
   const dec = await pc.readContract({ address: EXPECTED.IMD, abi: erc20, functionName: "decimals" }).catch(() => -1);
   if (dec !== 18) bad.push(`IMD decimals ${dec}, expected 18`);
@@ -94,7 +115,7 @@ export const orderIdOf = (chainId: number, escrow: Address, payer: Address, cid:
 
 export async function getOrder(pc: PublicClient, escrow: Address, orderId: Hash): Promise<EscrowOrder> {
   const o = await pc.readContract({ address: escrow, abi: escrowAbi, functionName: "getOrder", args: [orderId] });
-  return { orderId, payer: o.payer, events: Number(o.events), status: STATUS[Number(o.status)] ?? "None", submittedAt: Number(o.submittedAt), deliverBy: Number(o.deliverBy), reportedAt: Number(o.reportedAt), finalizedAt: Number(o.finalizedAt), lateResultHash: o.lateResultHash, escrow: BigInt(o.escrow), requestId: o.requestId, bodyHash: o.bodyHash, resultHash: o.resultHash, failStatus: Number(o.failStatus), verifiedAt: Number((o as { verifiedAt?: number }).verifiedAt ?? 0), artifactsHash: ((o as { artifactsHash?: Hash }).artifactsHash ?? `0x${"0".repeat(64)}`) as Hash };
+  return { orderId, payer: o.payer, events: Number(o.events), status: STATUS[Number(o.status)] ?? "None", submittedAt: Number(o.submittedAt), deliverBy: Number(o.deliverBy), reportedAt: Number(o.reportedAt), finalizedAt: Number(o.finalizedAt), lateResultHash: o.lateResultHash, escrow: BigInt(o.escrow), requestId: o.requestId, bodyHash: o.bodyHash, resultHash: o.resultHash, failStatus: Number(o.failStatus), price: BigInt((o as { price?: bigint }).price ?? 0n), verifiedAt: Number((o as { verifiedAt?: number }).verifiedAt ?? 0), artifactsHash: ((o as { artifactsHash?: Hash }).artifactsHash ?? `0x${"0".repeat(64)}`) as Hash };
 }
 
 /**
@@ -120,27 +141,29 @@ export async function orderOfRequest(pc: PublicClient, escrow: Address, requestI
   return /^0x0{64}$/.test(id) ? null : getOrder(pc, escrow, id);
 }
 
-/** Balance, allowance, Intake price and a gas figure for "1 IMD plus gas". */
-export async function quote(pc: PublicClient, escrow: Address, payer: Address) {
-  const [balance, allowance, price, gasPrice] = await Promise.all([
+/** Balance, allowance, Intake price and a gas figure for "<tier price> plus gas" for an order of `events` events. */
+export async function quote(pc: PublicClient, escrow: Address, payer: Address, events: number) {
+  const price = priceFor(events), share = splitOf(price).swarm;
+  const [balance, allowance, intakePrice, gasPrice] = await Promise.all([
     pc.readContract({ address: EXPECTED.IMD, abi: erc20, functionName: "balanceOf", args: [payer] }),
     pc.readContract({ address: EXPECTED.IMD, abi: erc20, functionName: "allowance", args: [payer, escrow] }),
     pc.readContract({ address: EXPECTED.INTAKE, abi: intake, functionName: "priceOf", args: [ACTION, EXPECTED.IMD] }),
     pc.getGasPrice(),
   ]);
-  const needsApproval = allowance < EXPECTED.PRICE;
-  // Measured on a mainnet fork: approve ~46k, pay ~300k (14 events, ~7 KB body). Rounded up.
-  const gasUnits = (needsApproval ? 60_000n : 0n) + 360_000n;
-  return { balance, allowance, needsApproval, intakePrice: price, priceFits: price > 0n && price <= EXPECTED.SWARM_SHARE, enoughImd: balance >= EXPECTED.PRICE, gasPrice, gasWei: gasUnits * gasPrice };
+  const needsApproval = allowance < price;
+  // Measured on a mainnet fork (V8): approve ~50k, pay ~562k (14 events, full body). Rounded up.
+  const gasUnits = (needsApproval ? 60_000n : 0n) + 600_000n;
+  return { price, swarmShare: share, balance, allowance, needsApproval, intakePrice, priceFits: intakePrice > 0n && intakePrice <= share, enoughImd: balance >= price, shortBy: balance >= price ? 0n : price - balance, gasPrice, gasWei: gasUnits * gasPrice };
 }
 
 const chainOf = (w: WalletClient) => { if (!w.account) throw new Error("wallet has no account"); return { account: w.account, chain: w.chain }; };
 
 /**
- * Approves exactly `amount` (1 IMD, the price of one analysis) to the escrow, only when the current allowance is short.
- * Never unlimited.
+ * Approves exactly `amount` (the order's tier price) to the escrow, only when the current allowance is short.
+ * Never unlimited. An allowance above the price is left alone; the escrow only ever pulls the exact tier price.
  */
-export async function approveExact(pc: PublicClient, w: WalletClient, escrow: Address, amount: bigint = EXPECTED.PRICE): Promise<Hash | null> {
+export async function approveExact(pc: PublicClient, w: WalletClient, escrow: Address, amount: bigint): Promise<Hash | null> {
+  if (amount <= 0n || !PRICE_TIERS.some((t) => t.price === amount)) throw new Error("approval must equal a tier price");
   const { account, chain } = chainOf(w);
   const cur = await pc.readContract({ address: EXPECTED.IMD, abi: erc20, functionName: "allowance", args: [account.address, escrow] });
   if (cur >= amount) return null;
@@ -153,12 +176,15 @@ export async function approveExact(pc: PublicClient, w: WalletClient, escrow: Ad
 export type Paid = { orderId: Hash; requestId: Hash; txHash: Hash; block: bigint };
 
 /** Pays and submits in one transaction. Simulated first, so an invalid order (duplicate, price change) costs no gas. */
-export async function pay(pc: PublicClient, w: WalletClient, escrow: Address, a: { clientOrderId: Hash; events: number; deliverBy: number; body: string }): Promise<Paid> {
+export async function pay(pc: PublicClient, w: WalletClient, escrow: Address, a: { clientOrderId: Hash; events: number; deliverBy: number; body: string; expectedPrice?: bigint }): Promise<Paid> {
   const { account, chain } = chainOf(w);
   const bytes = new TextEncoder().encode(a.body);
   if (a.events < 1 || a.events > MAX_EVENTS) throw new Error(`events must be 1..${MAX_EVENTS}`);
   if (bytes.length === 0 || bytes.length > MAX_BODY_BYTES) throw new Error(`body must be 1..${MAX_BODY_BYTES} bytes`);
-  const { request } = await pc.simulateContract({ address: escrow, abi: escrowAbi, functionName: "pay", args: [a.clientOrderId, a.events, a.deliverBy, toHex(bytes)], account, chain });
+  // V9: the price the customer was shown is part of the call; the contract reverts PriceMismatch on any difference.
+  const expectedPrice = a.expectedPrice ?? priceFor(a.events);
+  if (expectedPrice !== priceFor(a.events)) throw new Error("the price shown does not match this selection's tier; nothing was sent");
+  const { request } = await pc.simulateContract({ address: escrow, abi: escrowAbi, functionName: "pay", args: [a.clientOrderId, a.events, a.deliverBy, expectedPrice, toHex(bytes)], account, chain });
   const txHash = await w.writeContract(request);
   return paidFromReceipt(pc, escrow, txHash);
 }
@@ -278,7 +304,7 @@ export type CustomerOrder = {
   requestBlock: bigint;
   txs: { name: "OrderPaid" | "OrderRefunded"; tx: Hash; block: bigint; amount: bigint }[];
 };
-type PaidLog = { orderId: Hash; requestId: Hash; clientOrderId: Hash; block: bigint; tx: Hash };
+type PaidLog = { orderId: Hash; requestId: Hash; clientOrderId: Hash; price: bigint; block: bigint; tx: Hash };
 type RefundLog = { orderId: Hash; amount: bigint; block: bigint; tx: Hash };
 /** What has been read per escrow and payer: kept across calls, so a retry continues after the last block read. */
 const payerScans = new Map<string, { to: bigint; paid: PaidLog[]; refunded: RefundLog[] }>();
@@ -309,7 +335,7 @@ export async function ordersByPayer(pc: PublicClient, escrow: Address, payer: Ad
     ]);
     sc = {
       to: t,
-      paid: [...sc.paid, ...p.map((l) => ({ orderId: l.args.orderId as Hash, requestId: l.args.requestId as Hash, clientOrderId: l.args.clientOrderId as Hash, block: l.blockNumber!, tx: l.transactionHash! }))],
+      paid: [...sc.paid, ...p.map((l) => ({ orderId: l.args.orderId as Hash, requestId: l.args.requestId as Hash, clientOrderId: l.args.clientOrderId as Hash, price: (l.args as { price?: bigint }).price ?? priceFor(Number(l.args.events ?? 1)), block: l.blockNumber!, tx: l.transactionHash! }))],
       refunded: [...sc.refunded, ...r.map((l) => ({ orderId: l.args.orderId as Hash, amount: l.args.amount as bigint, block: l.blockNumber!, tx: l.transactionHash! }))],
     };
     payerScans.set(key, sc);
@@ -318,7 +344,7 @@ export async function ordersByPayer(pc: PublicClient, escrow: Address, payer: Ad
   if (!paid.length) return [];
   const orders = await Promise.all(paid.map((l) => getOrder(pc, escrow, l.orderId)));
   return paid.map((l, i) => {
-    const txs: CustomerOrder["txs"] = [{ name: "OrderPaid", tx: l.tx, block: l.block, amount: EXPECTED.PRICE }];
+    const txs: CustomerOrder["txs"] = [{ name: "OrderPaid", tx: l.tx, block: l.block, amount: l.price }];
     for (const r of sc.refunded) if (r.orderId === l.orderId) txs.push({ name: "OrderRefunded", tx: r.tx, block: r.block, amount: r.amount });
     return { order: orders[i], clientOrderId: l.clientOrderId, paidBlock: l.block, paidTx: l.tx, requestBlock: l.block, txs };
   }).sort((a, b) => Number(b.paidBlock - a.paidBlock));
@@ -329,7 +355,7 @@ export async function requestBlockOf(pc: PublicClient, escrow: Address, o: Escro
   const hit = (await ordersByPayer(pc, escrow, o.payer, fromBlock)).find((c) => c.order.orderId === o.orderId);
   return hit?.requestBlock ?? null;
 }
-/** Net IMD a customer's escrow orders cost: 1 IMD per order minus refunds. */
+/** Net IMD a customer's escrow orders cost: each order's tier price minus refunds. */
 export const netPaid = (list: CustomerOrder[]) => list.reduce((s, c) => s + c.txs.reduce((x, t) => (t.name === "OrderRefunded" ? x - t.amount : x + t.amount), 0n), 0n);
 
 export type { Address, Hash, Hex };

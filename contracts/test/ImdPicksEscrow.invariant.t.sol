@@ -37,6 +37,13 @@ contract Handler is Base {
         imd.mint(address(this), 1_000e18);
     }
 
+    uint256 public paidTotal; // V9: sum of tier prices of all orders
+    uint256 public burnExpected; // V9: sum of price/4 over settled orders
+
+    function _price(uint256 n) internal pure returns (uint256) {
+        return n >= 10 ? 2e18 : n >= 5 ? 15e17 : 1e18;
+    }
+
     function users_(uint256 i) external view returns (address) {
         return users[i];
     }
@@ -53,12 +60,12 @@ contract Handler is Base {
         (bool ok, bytes32 id, ImdPicksEscrow.Order memory o) = _pick(i);
         if (!ok) return;
         (ImdPicksRefundReserve.Ineligible why,) = rr.eligibility(id);
-        if (why != ImdPicksRefundReserve.Ineligible.None || rr.available() < rr.TOP_UP()) {
+        if (why != ImdPicksRefundReserve.Ineligible.None || rr.available() < rr.topUpOf(id)) {
             try rr.topUp(id) { assertTrue(false, "ineligible top-up paid"); } catch {}
             return;
         }
         rr.topUp(id);
-        returnedTo[o.payer] += 5e17;
+        returnedTo[o.payer] += uint256(o.price) / 2;
         calls++;
     }
 
@@ -71,10 +78,11 @@ contract Handler is Base {
         events = uint8(bound(events, 1, 14));
         if (esc.getOrder(esc.orderIdOf(who, cid)).status != ImdPicksEscrow.Status.None) return;
         vm.startPrank(who);
-        imd.approve(address(esc), 1e18);
-        (bytes32 orderId,) = esc.pay(cid, events, uint40(block.timestamp + 1 hours), bytes("{\"events\":[]}"));
+        imd.approve(address(esc), _price(events));
+        (bytes32 orderId,) = esc.pay(cid, events, uint40(block.timestamp + 1 hours), _price(events), bytes("{\"events\":[]}"));
         vm.stopPrank();
-        paidBy[who] += 1e18;
+        paidBy[who] += _price(events);
+        paidTotal += _price(events);
         orders.push(orderId);
         calls++;
     }
@@ -114,6 +122,7 @@ contract Handler is Base {
         }
         esc.settle(id);
         settled++;
+        burnExpected += uint256(o.price) / 4;
         calls++;
     }
 
@@ -123,7 +132,7 @@ contract Handler is Base {
         (bool can,) = esc.refundable(id);
         if (!can) return;
         esc.refund(id);
-        returnedTo[esc.getOrder(id).payer] += 5e17;
+        returnedTo[esc.getOrder(id).payer] += uint256(esc.getOrder(id).price) / 2;
         calls++;
     }
 
@@ -172,14 +181,14 @@ contract ImdPicksEscrowInvariantTest is Fixture {
             esc.totalSwarmFunded() + esc.totalBurned() + esc.totalWallet1() + esc.totalWallet2() + esc.totalRefunded() + esc.totalEscrowed(),
             "paid == swarm + burn + w1 + w2 + refunds + escrow"
         );
-        assertEq(esc.totalPaid(), h.count() * 1e18, "exactly 1 IMD per order, never more");
+        assertEq(esc.totalPaid(), h.paidTotal(), "exactly the tier price per order, never more");
     }
 
     /// The developer split is exactly 50/50 and the burn is exactly the two rewards together.
     function invariant_split() public view {
         assertEq(esc.totalWallet1(), esc.totalWallet2(), "50/50");
         assertEq(esc.totalBurned(), 2 * esc.totalWallet1(), "burn == w1 + w2");
-        assertEq(esc.totalBurned(), h.settled() * 25e16, "every delivered analysis burns 0.250, re-run or not");
+        assertEq(esc.totalBurned(), h.burnExpected(), "every settled analysis burns exactly 25% of its tier price");
         assertEq(imd.balanceOf(W1), esc.totalWallet1(), "w1 balance");
         assertEq(imd.balanceOf(W2), esc.totalWallet2(), "w2 balance");
         assertEq(imd.balanceOf(BURN), esc.totalBurned(), "burn balance");
@@ -192,7 +201,7 @@ contract ImdPicksEscrowInvariantTest is Fixture {
         ImdPicksRefundReserve rr = h.rr();
         assertEq(rr.totalFunded(), h.reserveFunded(), "funded");
         assertEq(rr.available() + rr.totalToppedUp(), rr.totalFunded(), "reserve conserves value");
-        assertEq(rr.totalToppedUp(), rr.ordersToppedUp() * 5e17, "exactly 0.5 per top-up");
+        assertTrue(rr.totalToppedUp() >= rr.ordersToppedUp() * 5e17 && rr.totalToppedUp() <= rr.ordersToppedUp() * 1e18, "0.5-1 per top-up");
         assertTrue(rr.totalToppedUp() <= esc.totalRefunded(), "a top-up only follows an escrow refund");
         for (uint256 i; i < 3; i++) {
             address u = h.users_(i);

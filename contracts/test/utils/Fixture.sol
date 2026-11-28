@@ -36,7 +36,7 @@ abstract contract Fixture is Base {
     function _pay(address who, bytes32 cid) internal returns (bytes32 orderId, bytes32 requestId) {
         vm.startPrank(who);
         imd.approve(address(esc), 1e18);
-        (orderId, requestId) = esc.pay(cid, 1, uint40(block.timestamp + 1 hours), BODY);
+        (orderId, requestId) = esc.pay(cid, 1, uint40(block.timestamp + 1 hours), _p(1), BODY);
         vm.stopPrank();
     }
 
@@ -59,6 +59,19 @@ abstract contract Fixture is Base {
     function _fail(bytes32 requestId, uint8 status) internal {
         vm.prank(WRITER);
         intake.complete(requestId, status, bytes32(0), "", abi.encode(requestId, uint256(status), bytes32("no-result"), uint16(0), uint16(0), bytes("")));
+    }
+
+    /// @dev V9 tier price computed independently of the contract (so expectRevert never meets a priceFor call).
+    function _p(uint256 n) internal pure returns (uint256) {
+        return n >= 10 ? 2e18 : n >= 5 ? 15e17 : 1e18;
+    }
+
+    /// @dev Pays an order of `n` events at its tier price with an exact approval.
+    function _payN(address who, bytes32 cid, uint8 n) internal returns (bytes32 orderId, bytes32 requestId) {
+        vm.startPrank(who);
+        imd.approve(address(esc), _p(n));
+        (orderId, requestId) = esc.pay(cid, n, uint40(block.timestamp + 1 hours), _p(n), BODY);
+        vm.stopPrank();
     }
 
     function _status(bytes32 orderId) internal view returns (uint256) {

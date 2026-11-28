@@ -32,7 +32,7 @@ contract Deploy {
         (bool ok, bytes memory ret) = address(IMD).staticcall(abi.encodeWithSignature("decimals()"));
         require(ok && abi.decode(ret, (uint8)) == 18, "IMD decimals != 18");
         uint256 price = INTAKE.priceOf("job.open@job-1", address(IMD));
-        require(price > 0 && price <= 5e17, "Intake price no longer fits the 0.5 IMD Swarm share");
+        require(price > 0 && price <= 5e17, "Intake price no longer fits the tier-1 Swarm share (0.5 IMD)");
         require(INTAKE.callbackGas() >= 100_000, "Intake callback stipend too low for onResult");
         bool withReserve = vm.envOr("DEPLOY_REFUND_RESERVE", uint256(0)) == 1;
 
@@ -49,12 +49,15 @@ contract Deploy {
         require(esc.BURN() == 0x000000000000000000000000000000000000dEaD, "burn");
         require(esc.WALLET_1() == 0x83027AD9d0D5374335086c539dADD1db983441B0, "wallet 1");
         require(esc.WALLET_2() == 0xA02c46e76283677Ca4cB7cf152474477C0f40A88, "wallet 2");
-        require(esc.PRICE() == 1e18 && esc.SWARM_SHARE() == 5e17 && esc.BURN_SHARE() == 25e16, "amounts");
-        require(esc.WALLET_SHARE() == 125e15 && esc.ESCROW_SHARE() == 5e17, "amounts");
-        require(esc.MAX_DELIVERY_WINDOW() == 3 days && esc.MIN_DELIVERY_WINDOW() == 10 minutes && esc.ENGINE_VERSION() == 8 && esc.MAX_EVENTS() == 14, "limits");
+        require(esc.priceFor(1) == 1e18 && esc.priceFor(4) == 1e18, "tier 1");
+        require(esc.priceFor(5) == 15e17 && esc.priceFor(9) == 15e17, "tier 2");
+        require(esc.priceFor(10) == 2e18 && esc.priceFor(14) == 2e18, "tier 3");
+        (uint256 sw, uint256 bu, uint256 a, uint256 b) = esc.splitOf(2e18);
+        require(sw == 1e18 && bu == 5e17 && a == 25e16 && b == 25e16, "split");
+        require(esc.MAX_DELIVERY_WINDOW() == 3 days && esc.MIN_DELIVERY_WINDOW() == 10 minutes && esc.ENGINE_VERSION() == 9 && esc.MAX_EVENTS() == 14, "limits");
         require(esc.ACTION() == bytes32("job.open@job-1"), "action");
         require(esc.totalPaid() == 0 && esc.totalEscrowed() == 0, "fresh");
-        if (withReserve) require(address(reserve.ESCROW()) == address(esc) && reserve.TOP_UP() == 5e17, "reserve");
+        if (withReserve) require(address(reserve.ESCROW()) == address(esc) && reserve.MIN_TOP_UP() == 5e17 && reserve.MAX_TOP_UP() == 1e18, "reserve");
 
         emit log_named_address("ImdPicksEscrow", address(esc));
         emit log_named_uint("escrow runtime bytes", address(esc).code.length);
