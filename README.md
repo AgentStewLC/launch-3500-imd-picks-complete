@@ -23,7 +23,7 @@ What this round changed (source in `web/src`):
 
 | Area | Change | Files |
 |---|---|---|
-| **Languages** | An 11-language select replaces the EN/FR toggle: English, French, Spanish, Russian, Japanese, Chinese, Portuguese, Italian, Thai, Nigerian English, Nigerian Pidgin. The choice is stored under `imd-picks:lang`, defaults from the browser language (`pcm*` gives Pidgin, `en-NG` gives Nigerian English), sets `<html lang>` and picks the date locale. | `i18n.ts`, `i18n-langs.ts`, `main.tsx`, `games.tsx` |
+| **Languages** | An 11-language select replaces the EN/FR toggle: English, French, Spanish, Russian, Japanese, Chinese, Portuguese, Italian, Thai, Nigerian English, Nigerian Pidgin. The choice is stored under `imd-picks:lang`, defaults from the browser language (`pcm*` gives Pidgin, `en-NG` gives Nigerian English), sets `<html lang>` and picks the date locale. | `i18n.ts`, `i18n-langs.ts`, `i18n-pay.ts`, `i18n-ui/`, `main.tsx`, `games.tsx` |
 | **Report retrieval (production fix)** | On 2026-11-28, ipfs.io and dweb.link answered HTTP 429 with a "switching to a service worker gateway" notice. The gateway order is now filebase, pinata, dweb, ipfs.io. `download()` skips any gateway whose bytes do not match the expected on-chain or manifest hash. | `swarm.ts` |
 | **Recovering previous reports** | The one paid IMD PICKS analysis on chain (request `0x8d80…ba2c`, block 26,510,890, delivered at block 26,510,925) has a hash-verified `report.md` but no `report.json`. Its "Combined slip" table is now parsed into 14 structured predictions: 3 Bet, 11 No bet, plus the most probable winner and its probability for each bout. They enter the Track Record as recorded before the start (Dec 5). | `swarm.ts` (`fromSummaryTable`, `attachEvents`) |
 | **Multiple markets** | The brief asks the Swarm to evaluate every available market (moneyline/1X2, spreads, handicaps, puck and run lines, totals, team totals, scorers, touchdowns, player stats, UFC method and round, tennis sets and games). It must give its own probability, the bookmaker's, and the EV for each, and name the highest-probability and best-value selections separately. Each report card shows a market table with **Highest probability**, **Best value** and **Recommended** tags. | `orders.ts`, `pages.tsx` (`Markets`) |
@@ -79,7 +79,7 @@ What this round changed (source in `web/src`):
 - **Refunds** cannot be automatic without an escrow contract the requester deploys. The burn is irreversible. Nothing was deployed.
 - **Atomic payment**: the Intake takes one asset amount per request, so the developer and burn legs are separate transfers sent only after the Swarm request confirms. Each carries the request id, and reconciliation recovers them after an interruption. A single atomic 1 IMD split would need a requester-deployed router contract.
 - **Data providers**: ESPN's public API only, with no licensed odds, injury or lineup feed and no key provided. Expected lineups and push notifications without an open tab are not available in a static export.
-- **Translations**: French is complete. The other 8 translated languages cover 84 core strings (navigation, home, sports, selection, the checkout essentials and disclosures, notifications, tutorial titles, the market and record labels). Everything else falls back to English. Nigerian English uses the English copy with `en-NG` dates. None was reviewed by a native speaker. Full translation of reports is not possible client-side: reports are the Swarm's own text.
+- **Translations**: every string the interface passes to `t()`/`tr()` (515 English source strings, including label tables such as tutorial steps, market labels and payment-verification notes) has an entry in all 9 non-English languages. Catalogues: `i18n.ts`/`i18n-flow.ts` (French), `i18n-langs.ts` (core), `i18n-pay.ts` (checkout, wallet, tutorial) and `i18n-ui/` (everything else, revision round 5). `node web/scripts/i18n-check.mjs` enforces it. Nigerian English uses the English copy with `en-NG` dates. None was reviewed by a native speaker. Reports themselves cannot be translated client-side: they are the Swarm's own text, though every label around them is translated.
 - **Not verified**: screen-reader sessions, forced colours, physical devices, WalletConnect.
 
 ## Pages (hash routing)
@@ -150,7 +150,8 @@ The public Token Economy page is removed. `#/economy` now lands on Home.
 | File | What it does |
 |---|---|
 | `main.tsx` | Shell, navigation, language toggle, Home (hero with Next up), My Picks, routing, dock, footer. |
-| `i18n.ts` | English and French strings, keyed by the English text, so a missing entry falls back to English. |
+| `i18n.ts` | Language state, `tr()`/`hasEntry()`, and the first French table. Strings are keyed by the English text. |
+| `i18n-flow.ts`, `i18n-langs.ts`, `i18n-pay.ts`, `i18n-ui/` | The other catalogues (French flow; core, payment and remaining strings for es, pt, it, ru, ja, zh, th, pcm as arrays aligned with their key lists). |
 | `prefs.ts` | Favourites, the follow-up question, and report-ready notifications, all in localStorage. |
 | `games.tsx` | ESPN schedules for 11 leagues in 7 sports, odds parsing, no-vig, the 14-event selection, filters, event card, matchup, selection panel. |
 | `orders.ts` | Job body (the Swarm brief), duplicate key (with optional question), receipt verification, reconciliation. |
@@ -226,6 +227,48 @@ Paid checkout opens only when `PAID_RESEARCH_OPEN` in `web/src/config.ts` is set
 5. the failure paths: a rejected or reverted Swarm request (nothing else sent), a job that ends without a report (shown as ended, never pending forever), and the refund route the requester chooses for paid jobs that fail. The burn is irreversible, so any refund of it must come from the developer's share or a requester-funded escrow.
 
 None of these were recorded in this run (no funded wallet or browser extension on this machine), so the gate stays closed. The token check (18 decimals, symbol IMD) and the live Intake price check still run and are shown, as separate prerequisites.
+
+## Revision round 5 (2026-11-28): the whole interface translated in every language
+
+Finding `ad1e1b4f…` (high): outside checkout and the tutorial, Spanish, Japanese and Pidgin showed English for most of the interface. **Reproduced.** I wrote an extractor (TypeScript compiler API) for every literal passed to `t()`/`tr()` in `web/src`, plus the tables passed indirectly (`NAV`, `DAYS`, `LABEL`, `DISCARD`, `STATUS`, `RESULT`, `SPORTS`, `verifyNote`, `lineLabels`, `errText`, tutorial `k`/`body`/`act`, backtest `reason`, the swarm `why`). Of 515 strings, 376 had no entry in es, pt, it, ru, ja, zh, th and pcm, and 29 had none in French. The extractor counts more than the reviewer's 391 because it includes the indirect tables.
+
+What changed:
+- `web/src/i18n-ui/` is a third aligned catalogue. `keys.ts` holds 371 English keys, and `es.ts`, `pt.ts`, `it.ts`, `ru.ts`, `ja.ts`, `zh.ts`, `th.ts` and `pcm.ts` hold one row each. `fr.ts` adds the 29 French gaps. The five league codes (UFC, NHL, NFL, NBA, MLB) map to themselves. The checkout and payment errors come first in source order (keys 0–13).
+- `i18n.ts`: `tr()` also looks in `i18n-ui`, and the new `hasEntry(lang, key)` reports whether a language has its own entry.
+- `web/scripts/i18n-check.mjs` is a persistent test, unlike the earlier one in `test/scratch/`. It extracts the keys as above, bundles `i18n.ts` with esbuild, and fails when any of the following holds:
+  - a key has no entry in a non-English language;
+  - an entry drops a `{placeholder}`;
+  - a row of `i18n-langs`, `i18n-pay` or `i18n-ui` has the wrong length;
+  - an `i18n-ui` row's `// N` index marker is out of place.
+- Pidgin: I rewrote about 60 headings and sentences that I had first left identical to English (e.g. "No pick don settle yet.", "Our Track Record"). Technical nouns that Pidgin borrows (Balance, Network fee, Moneyline) stay as they are.
+- `main.tsx`: the bookmaker-percentages note on Home now shows only when event cards are listed. With ESPN unreachable it was explaining percentages that weren't on screen, and it pushed the 390 first screen over the probe's 60-word copy budget (62).
+
+### Validation this round
+- `cd web && npx tsc --noEmit`: pass. `npm run build`: pass (chunk-size warning only).
+- `node web/scripts/i18n-check.mjs` (run from `web/`): **PASS**, 515 strings × 9 languages, placeholders kept. Mutation check: deleting the last Spanish row made it fail with `FAIL es: 1 missing` and `FAIL i18n-ui es: 370 entries for 371 keys`. Restored afterwards.
+- The reviewer's spot checks via `tr()` with `setLang('es')`:
+  - "Search teams, fighters, players" → "Buscar equipos, luchadores, jugadores"
+  - "Remove {x}" → "Quitar {x}"
+  - "These selections cannot both win. Remove one to recalculate." → "Estas selecciones no pueden ganar ambas. Quita una para recalcular."
+  - "Earlier payments could not be checked, so nothing was charged. {e}" → "No se pudieron comprobar los pagos anteriores, así que no se cobró nada. {e}"
+  - Japanese and Pidgin give their own strings for the same keys.
+- Browser test (`test/scratch/es-ui.mjs`, Playwright Chromium headless, built `dist/` on a local server, all non-local requests aborted, 390×844). It ran for each of the 9 non-English languages on the Sports, Track Record, My Research, Swap, How It Works, My Picks and Home pages. Checks:
+  - the Sports search placeholder is translated;
+  - `<html lang>` matches the language;
+  - no catalogue string longer than 12 characters appears in English in the page text;
+  - no horizontal overflow at 390;
+  - no page errors.
+  - Result: **145 passed, 0 failed**. The first run, on es/ja/pcm only, found 4 Pidgin pages showing English-identical entries. Fixed as described above.
+- Design probe: see `artifacts/taste-results.txt`. Before the Home note fix it was 15/16 (copy budget at 390 was 62 words against a bar of 60, because ESPN is unreachable from this sandbox's browser).
+- Limitations:
+  - ESPN data was not loaded in these browser runs, so the matchup panel, report view and parlay calculator were checked through `tr()` and the coverage test, not rendered with data.
+  - Translations are the worker's own, not reviewed by native speakers.
+
+### Better Interface review of the changed parts
+- **Writing:** every visible label, error and disclosure now reads in the chosen language. Payment errors still say what was and wasn't charged.
+- **Accessibility:** `aria-label`s go through the same catalogues (e.g. "Filter by sport", "Selection panel", "Swap direction"), so screen-reader names are translated too.
+- **Layout:** no overflow at 390 in any of the 9 languages on 7 pages (measured).
+- **Typography, colors, UI:** unchanged (no new sizes, tokens or components).
 
 ## Revision round 4 (2026-11-28): release gate, share card, Home eligibility, header switch, schedule retry, French dates
 

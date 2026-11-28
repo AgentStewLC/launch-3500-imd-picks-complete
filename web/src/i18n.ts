@@ -2,11 +2,13 @@ import { useSyncExternalStore } from "react";
 import { FR_FLOW } from "./i18n-flow";
 import { DICTS, FR_NEW } from "./i18n-langs";
 import { FR_PAY, PAY_DICTS } from "./i18n-pay";
+import { FR_UI, SAME, UI_DICTS } from "./i18n-ui";
 
 /**
  * Eleven languages. Strings are written in English in the source and looked up by that text, so a missing entry
- * falls back (Nigerian Pidgin → English, others → English) instead of showing a key. French is complete across the
- * interface; the other languages cover the core interface in i18n-langs.ts. `{n}` placeholders are filled from the second argument.
+ * falls back (Nigerian Pidgin → English, others → English) instead of showing a key. Every language has an entry for every
+ * interface string: i18n-langs.ts (core), i18n-pay.ts (checkout, wallet, tutorial) and i18n-ui/ (everything else);
+ * scripts/i18n-check.mjs fails the moment a t()/tr() string lacks one. `{n}` placeholders are filled from the second argument.
  */
 export const LANGS = [
   { id: "en", label: "English", short: "EN" }, { id: "fr", label: "Français", short: "FR" }, { id: "es", label: "Español", short: "ES" },
@@ -101,8 +103,13 @@ const FR: Record<string, string> = {
   "Next up": "À suivre", "Closed": "Fermé", "Done": "Fait", "To do": "À faire", "Next step": "Étape suivante",
 };
 
+const dictsFor = (l: Lang): Record<string, string>[] =>
+  l === "fr" ? [FR, FR_FLOW, FR_NEW, FR_PAY, FR_UI, SAME] : [DICTS[l], PAY_DICTS[l], UI_DICTS[l]].filter(Boolean);
+/** True when `l` has its own entry for the English source string `s` (English and en-NG use the source text). */
+export const hasEntry = (l: Lang, s: string) => l === "en" || l === "en-NG" || dictsFor(l).some((d) => s in d);
+
 export function tr(s: string, v?: Record<string, string | number>) {
-  let out = lang === "en" || lang === "en-NG" ? s : lang === "fr" ? FR[s] ?? FR_FLOW[s] ?? FR_NEW[s] ?? FR_PAY[s] ?? s : DICTS[lang]?.[s] ?? PAY_DICTS[lang]?.[s] ?? s;
+  let out = lang === "en" || lang === "en-NG" ? s : lang === "fr" ? FR[s] ?? FR_FLOW[s] ?? FR_NEW[s] ?? FR_PAY[s] ?? FR_UI[s] ?? SAME[s] ?? s : DICTS[lang]?.[s] ?? PAY_DICTS[lang]?.[s] ?? UI_DICTS[lang]?.[s] ?? s;
   if (v) for (const k in v) out = out.split(`{${k}}`).join(String(v[k]));
   return out;
 }

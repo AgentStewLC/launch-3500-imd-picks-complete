@@ -1,0 +1,19 @@
+import { UI_KEYS } from "./keys";
+import { ES } from "./es";
+import { PT } from "./pt";
+import { IT } from "./it";
+import { RU } from "./ru";
+import { JA } from "./ja";
+import { ZH } from "./zh";
+import { TH } from "./th";
+import { PCM } from "./pcm";
+
+export { UI_KEYS };
+export { FR_UI } from "./fr";
+/** League codes are the same in every language; they still get an entry so the coverage check sees them handled. */
+export const SAME: Record<string, string> = Object.fromEntries(["UFC", "NHL", "NFL", "NBA", "MLB"].map((k) => [k, k]));
+export const UI_ROWS: Record<string, readonly string[]> = { es: ES, pt: PT, it: IT, ru: RU, ja: JA, zh: ZH, th: TH, pcm: PCM };
+/** A row shorter than UI_KEYS leaves the tail without entries (English fallback), which the coverage check reports. */
+export const UI_DICTS: Record<string, Record<string, string>> = Object.fromEntries(
+  Object.entries(UI_ROWS).map(([l, row]) => [l, { ...SAME, ...Object.fromEntries(UI_KEYS.flatMap((k, i) => (row[i] === undefined ? [] : [[k, row[i]]]))) }]),
+);
