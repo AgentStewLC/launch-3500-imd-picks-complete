@@ -50,7 +50,7 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [n, setN] = useState(0);
   useEffect(() => { setErr(null); scanAnalyses().then(setRecent).catch((e) => setErr(String(e?.message ?? e))); }, [n]);
-  const unknown = (x: string) => (recent ? x : err ? "Unknown" : "…");
+  const unknown = (x: string) => (recent ? x : err ? t("Unknown") : "…");
   const withOdds = (data?.events ?? []).filter((g) => noVig(g.odds)).slice(0, 4);
   const next = withOdds.length >= 2 ? withOdds : (data?.events ?? []).slice(0, 4);
   const delivered = recent?.filter((r) => r.outcome?.status === 0).length ?? 0;
@@ -79,7 +79,7 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
         <div className="sec-head"><h2 id="up-h">{t("Upcoming events")}</h2><a href="#/sports">{data?.events.length ? t("All {n} events", { n: data.events.length }) : t("Browse sports")}</a></div>
         {!data && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}
         <ul className="grid">{next.map((g) => <li key={g.key}><GameCard g={g} on={picked.has(g.key)} onPick={toggle} /></li>)}</ul>
-        {data && next.length === 0 && <p className="note" role="status">{data.failed.length ? "ESPN schedules could not be loaded right now. Try again in a minute." : "No upcoming events on the ESPN schedules right now."}</p>}
+        {data && next.length === 0 && <p className="note" role="status">{t(data.failed.length ? "ESPN schedules could not be loaded right now. Try again in a minute." : "No upcoming events on the ESPN schedules right now.")}</p>}
         <p className="fine">{t("Percentages beside each name are the bookmaker's no-vig probabilities from the ESPN line, not the Swarm's.")}</p>
       </section>
       <section className="stack" aria-labelledby="sp-h">
@@ -88,7 +88,7 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
           <li key={s}><a className="tile" href="#/sports"><img src={`./img/${PHOTOS[s]}.webp`} alt="" loading="lazy" width={640} height={400} /><span>{t(s)}</span></a></li>
         ))}</ul>
       </section>
-      <section className="steps three" aria-label="How it works">
+      <section className="steps three" aria-label={t("How it works")}>
         <div className="card step"><span className="step-n num">1</span><h3>{t("You select")}</h3><p>{t("Up to 14 events across UFC, NHL, NFL, NBA, MLB, tennis and football.")}</p></div>
         <div className="card step"><span className="step-n num">2</span><h3>{t("The Swarm researches")}</h3><p>{t("Specialists, a model, both sides argued and a critic. No pick when there is no edge.")}</p></div>
         <div className="card step"><span className="step-n num">3</span><h3>{t("Results stay public")}</h3><p>{t("Timestamped on Ethereum before kick-off and settled from ESPN finals, wins and losses alike.")}</p></div>
@@ -97,9 +97,9 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
         <div className="card">
           <div className="sec-head"><h2>{t("Recent research")}</h2><a href="#/research">{t("Open")}</a></div>
           {!recent && !err && <p className="muted" role="status">{t("Reading Ethereum…")}</p>}
-          {err && <ReadFailed what="Recent research" err={err} retry={() => setN((x) => x + 1)} />}
+          {err && <ReadFailed what={t("Recent research")} err={err} retry={() => setN((x) => x + 1)} />}
           {recent && recent.length === 0 && <p className="muted">{t("No paid analyses yet. Yours could be the first.")}</p>}
-          <ul className="ledger">{recent?.slice(0, 4).map((r) => <li key={r.requestId}><a href={shareHash(r)}>{r.games} events · block {r.block.toString()}</a><span className="fine">{t(r.outcome ? (r.outcome.status === 0 ? "Delivered" : "Ended") : "Researching")}</span></li>)}</ul>
+          <ul className="ledger">{recent?.slice(0, 4).map((r) => <li key={r.requestId}><a href={shareHash(r)}>{t(r.games === 1 ? "1 event · block {b}" : "{n} events · block {b}", { n: r.games, b: r.block.toString() })}</a><span className="fine">{t(r.outcome ? (r.outcome.status === 0 ? "Delivered" : "Ended") : "Researching")}</span></li>)}</ul>
           <dl className="facts">
             <div><dt>{t("Analyses paid on Ethereum")}</dt><dd className="num">{unknown(String(recent?.length))}</dd></div>
             <div><dt>{t("Reports delivered")}</dt><dd className="num">{unknown(String(delivered))}</dd></div>
@@ -126,17 +126,17 @@ function Picks({ onCheckout }: { onCheckout: () => void }) {
                 <span className="league">{g.league.name}</span><h3>{g.label}</h3>
                 <Matchup g={g} />
                 <dl className="facts sr">
-                  {g.competitors.map((c) => <div key={c.name}><dt>{c.name}{c.record ? ` (${c.record})` : ""}</dt><dd className="num">{nv && c.side ? `book ${pct(c.side === "home" ? nv.home : nv.away, 1)}` : "no line"}</dd></div>)}
-                  {nv?.draw !== undefined && <div><dt>Draw</dt><dd className="num">book {pct(nv.draw, 1)}</dd></div>}
-                  {nv && <div><dt>Bookmaker margin</dt><dd className="num">{pct(nv.margin, 1)}</dd></div>}
+                  {g.competitors.map((c) => <div key={c.name}><dt>{c.name}{c.record ? ` (${c.record})` : ""}</dt><dd className="num">{nv && c.side ? `${t("book")} ${pct(c.side === "home" ? nv.home : nv.away, 1)}` : t("no line")}</dd></div>)}
+                  {nv?.draw !== undefined && <div><dt>{t("Draw")}</dt><dd className="num">{t("book")} {pct(nv.draw, 1)}</dd></div>}
+                  {nv && <div><dt>{t("Bookmaker margin")}</dt><dd className="num">{pct(nv.margin, 1)}</dd></div>}
                 </dl>
                 <button className="btn ghost small" onClick={() => toggle(g)}>{t("Remove")}</button>
               </li>;
             })}</ul>
           )}
         </div>
-        {slip.length > 0 && <aside className="aside always" id="picks-panel" aria-label="Selection panel"><Slip onCheckout={onCheckout} /></aside>}
-        {slip.length === 0 && <aside className="aside" aria-label="Selection panel"><Slip onCheckout={onCheckout} /></aside>}
+        {slip.length > 0 && <aside className="aside always" id="picks-panel" aria-label={t("Selection panel")}><Slip onCheckout={onCheckout} /></aside>}
+        {slip.length === 0 && <aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={onCheckout} /></aside>}
       </div>
     </>
   );
@@ -157,26 +157,26 @@ function App() {
     <>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>{t("Skip to content")}</a>
       <header className="top">
-        <a className="brand" href="#/" aria-label="IMD PICKS home"><Brand /></a>
-        <nav aria-label="Main" className="nav">{NAV.slice(1).map((n) => <a key={n.hash} href={n.hash} aria-current={page === n.hash || (n.hash === "#/mine" && page === "#/research") ? "page" : undefined}>{t(n.label)}</a>)}</nav>
+        <a className="brand" href="#/" aria-label={t("IMD PICKS home")}><Brand /></a>
+        <nav aria-label={t("Main")} className="nav">{NAV.slice(1).map((n) => <a key={n.hash} href={n.hash} aria-current={page === n.hash || (n.hash === "#/mine" && page === "#/research") ? "page" : undefined}>{t(n.label)}</a>)}</nav>
         <button className="lang" onClick={() => setLang(lang === "en" ? "fr" : "en")} aria-label={lang === "en" ? "Français" : "English"} lang={lang === "en" ? "fr" : "en"}>{lang === "en" ? "FR" : "EN"}</button>
         <a className="btn ghost slip-btn" href="#/picks" aria-label={`${t("My Picks")}, ${slip.length} / 14`}>{t("Picks")} <span className="pill-n num">{slip.length}</span></a>
         <AccountControl />
       </header>
-      <nav aria-label="Sections" className="mnav">{NAV.map((n) => <a key={n.hash} href={n.hash} aria-current={page === n.hash || (n.hash === "#/mine" && page === "#/research") ? "page" : undefined}>{t(n.label)}</a>)}</nav>
+      <nav aria-label={t("Sections")} className="mnav">{NAV.map((n) => <a key={n.hash} href={n.hash} aria-current={page === n.hash || (n.hash === "#/mine" && page === "#/research") ? "page" : undefined}>{t(n.label)}</a>)}</nav>
       <main id="main" className="wrap" tabIndex={-1}>
         {page === "#/" && <Home onCheckout={checkout} />}
-        {page === "#/sports" && (<><h1 className="page-h">{t("Sports")}</h1><div className="layout"><GamesList /><aside className="aside" aria-label="Selection panel"><Slip onCheckout={checkout} /></aside></div></>)}
+        {page === "#/sports" && (<><h1 className="page-h">{t("Sports")}</h1><div className="layout"><GamesList /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={checkout} /></aside></div></>)}
         {page === "#/picks" && <Picks onCheckout={checkout} />}
         {page === "#/research" && (mine ? <MyResearch slipId={mine} /> : pub ? <ResearchView requestId={pub[1] as `0x${string}`} block={BigInt(pub[2])} /> : <ResearchIndex />)}
         {page === "#/mine" && <Dashboard />}
         {page === "#/record" && <Record />}
-        {page === "#/swap" && (<><h1 className="page-h">{t("Swap")}</h1><p className="muted lede-s">Swap between ETH, IMD, USDC and USDT from your own wallet. Quotes from the KyberSwap aggregator, with no platform fee.</p><div className="swap-wrap"><Swap /></div></>)}
+        {page === "#/swap" && (<><h1 className="page-h">{t("Swap")}</h1><p className="muted lede-s">{t("Swap between ETH, IMD, USDC and USDT from your own wallet. Quotes from the KyberSwap aggregator, with no platform fee.")}</p><div className="swap-wrap"><Swap /></div></>)}
         {page === "#/admin" && <Admin />}
         {page === "#/how" && <How />}
       </main>
       {slip.length > 0 && !pay && (
-        <div className="dock" role="region" aria-label="Selection">
+        <div className="dock" role="region" aria-label={t("Selection")}>
           {page === "#/picks" ? <button className="dock-l linkish plain" onClick={() => document.getElementById("picks-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{t("{n} selected · save", { n: slip.length })}</button>
             : <a href="#/picks" className="dock-l">{t("{n} selected · review", { n: slip.length })}</a>}
           <button className="btn primary small" onClick={checkout} disabled={!liveSlip(slip).length}>{t("Research for 1 IMD")}</button>

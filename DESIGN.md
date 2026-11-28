@@ -79,7 +79,9 @@ Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the compone
   - the follow-up card
 - **My Research** (`#/mine`): balances, saved selections, orders in this browser, analyses recovered from Ethereum logs (refreshed every 2 minutes), transactions, and a Notifications card.
 - **Interactive tutorial** (`.tut`): seven steps, each read live from the wallet, balances and selection. The current step has a `--card-2` background, `aria-current="step"` and one action button. Done steps show a mint pip.
-- **Admin** (`#/admin`): the former Token Economy accounting. It renders only when the developer wallet is connected; anyone else sees "Restricted".
+- **Admin** (`#/admin`): the former Token Economy accounting. Another address sees "Restricted". The developer address alone is not enough: the card then offers **Sign in to open accounting**, which asks for a `personal_sign` of a one-time message (operator address, origin, ISO time, 16-byte nonce). The accounting renders only after the signature verifies against the developer address, by ecrecover or by ERC-1271 for a contract wallet. The proof lasts for the session and is dropped when the account changes.
+- **Home rows** (`.steps`, `.chart-grid`): `repeat(auto-fit, minmax(min(100%, 260px|320px), 1fr))`. Empty tracks collapse, so at 1440 the three step cards and the Recent research / Verified performance pair span the full 56–1384px content row (measured).
+- **Language** (`i18n.ts`, `i18n-flow.ts`): English source strings are looked up in two French tables. `i18n.ts` holds the chrome, Home and Sports strings. `i18n-flow.ts` holds checkout, the wallet sheet and account menu, Swap, research and report pages, Track Record, My Research, How It Works and the restricted admin cards. Landmark names (`aria-label`) go through the same lookup. A missing entry falls back to English. Operator-only accounting figures stay in English.
 - **Charts** (`charts.tsx`): SVG bars, calibration, line and Swarm-vs-bookmaker. Each has a stated empty state and never shows sample data.
 
 ## Responsive behaviour

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createWalletClient, custom, formatUnits, getAddress, numberToHex, type Address, type EIP1193Provider, type WalletClient } from "viem";
 import { CHAIN, CHAIN_ID, IMD, erc20Abi, publicClient, short, errText } from "./config";
+import { tr, useT } from "./i18n";
 
 /** EIP-6963: every installed extension announces itself, so MetaMask and Rabby are listed side by side. */
 export type Announced = { info: { uuid: string; name: string; icon: string; rdns: string }; provider: EIP1193Provider };
@@ -96,12 +97,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setConnecting(w.info.uuid); setError(null);
     try {
       const acc = (await w.provider.request({ method: "eth_requestAccounts" })) as string[];
-      if (!acc[0]) throw new Error("The wallet returned no account.");
+      if (!acc[0]) throw new Error(tr("The wallet returned no account."));
       setWallet(w); setAddress(getAddress(acc[0]));
       setChainId(Number(await w.provider.request({ method: "eth_chainId" })));
       localStorage.setItem(KEY, w.info.rdns);
       openSheet(false);
-    } catch (e) { setError(`${w.info.name}: ${errText(e)}`); }
+    } catch (e) { setError(`${w.info.name}: ${tr(errText(e))}`); }
     finally { setConnecting(null); }
   }, []);
 
@@ -120,8 +121,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       if ((e as { code?: number }).code === 4902) {
         try {
           await wallet.provider.request({ method: "wallet_addEthereumChain", params: [{ chainId: numberToHex(CHAIN_ID), chainName: CHAIN.name, nativeCurrency: CHAIN.nativeCurrency, rpcUrls: ["https://ethereum-rpc.publicnode.com"], blockExplorerUrls: ["https://etherscan.io"] }] });
-        } catch (e2) { setError(errText(e2)); }
-      } else setError(errText(e));
+        } catch (e2) { setError(tr(errText(e2))); }
+      } else setError(tr(errText(e)));
     }
   }, [wallet]);
 
@@ -177,6 +178,7 @@ export function useDialog(ref: RefObject<HTMLElement>, open = true) {
 }
 
 function ConnectSheet() {
+  const t = useT();
   const { sheet, openSheet, connect, connecting, error } = useWallet();
   const announced = useAnnounced();
   const box = useRef<HTMLDivElement>(null);
@@ -193,19 +195,19 @@ function ConnectSheet() {
   return (
     <div className="sheet-bg" onClick={() => openSheet(false)}>
       <div ref={box} tabIndex={-1} className="sheet wallet-sheet" role="dialog" aria-modal="true" aria-labelledby="ws-h" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-head"><h2 id="ws-h">Connect a wallet</h2><button className="x" aria-label="Close" autoFocus onClick={() => openSheet(false)}>×</button></div>
+        <div className="sheet-head"><h2 id="ws-h">{t("Connect a wallet")}</h2><button className="x" aria-label={t("Close")} autoFocus onClick={() => openSheet(false)}>×</button></div>
         {rows.map((w) => (
           <button key={w.info.uuid} className="row wrow" onClick={() => connect(w)} disabled={!!connecting}>
             <span className="ic">{w.info.icon ? <img src={w.info.icon} width={28} height={28} alt="" /> : <span className="dot" aria-hidden="true" />}</span>
-            <span>{w.info.name}{connecting === w.info.uuid ? " · confirm in wallet…" : ""}</span>
+            <span>{w.info.name}{connecting === w.info.uuid ? ` · ${t("confirm in wallet…")}` : ""}</span>
           </button>
         ))}
         {phone && OPEN_IN.map((o) => (
-          <a key={o.id} className="row wrow" href={o.href(location.href)}><span className="ic"><span className="dot" aria-hidden="true" /></span><span>Open in {o.name}</span></a>
+          <a key={o.id} className="row wrow" href={o.href(location.href)}><span className="ic"><span className="dot" aria-hidden="true" /></span><span>{t("Open in {x}", { x: o.name })}</span></a>
         ))}
-        {!rows.length && !phone && <p className="note">No wallet extension found. Install <a href="https://metamask.io/download/" target="_blank" rel="noreferrer">MetaMask</a> or <a href="https://rabby.io/" target="_blank" rel="noreferrer">Rabby</a>, then reload.</p>}
+        {!rows.length && !phone && <p className="note">{t("No wallet extension found. Install")} <a href="https://metamask.io/download/" target="_blank" rel="noreferrer">MetaMask</a> {t("or")} <a href="https://rabby.io/" target="_blank" rel="noreferrer">Rabby</a>{t(", then reload.")}</p>}
         {error && <p className="note err" role="alert">{error}</p>}
-        <p className="fine">IMD PICKS never asks for a seed phrase or private key, and never asks for an unlimited approval.</p>
+        <p className="fine">{t("IMD PICKS never asks for a seed phrase or private key, and never asks for an unlimited approval.")}</p>
       </div>
     </div>
   );
@@ -213,10 +215,11 @@ function ConnectSheet() {
 
 /** Header control: Connect, Switch to Ethereum, or the address with balance and Disconnect. */
 export function AccountControl() {
+  const t = useT();
   const { address, chainId, balance, wallet, openSheet, disconnect, switchChain } = useWallet();
   const [menu, setMenu] = useState(false);
-  if (!address) return <button className="btn primary acct" onClick={() => openSheet(true)}>Connect</button>;
-  if (chainId !== CHAIN_ID) return <button className="btn primary acct" onClick={switchChain}>Switch to Ethereum</button>;
+  if (!address) return <button className="btn primary acct" onClick={() => openSheet(true)}>{t("Connect")}</button>;
+  if (chainId !== CHAIN_ID) return <button className="btn primary acct" onClick={switchChain}>{t("Switch to Ethereum")}</button>;
   return (
     <div className="acct-wrap">
       <button className="btn ghost acct" aria-expanded={menu} onClick={() => setMenu(!menu)}>
@@ -226,9 +229,9 @@ export function AccountControl() {
       {menu && (
         <div className="acct-menu" role="menu">
           <p className="fine">{wallet?.info.name} · Ethereum</p>
-          <a role="menuitem" href={`https://etherscan.io/address/${address}`} target="_blank" rel="noreferrer">View on Etherscan</a>
-          <button role="menuitem" className="btn ghost small" onClick={() => { setMenu(false); openSheet(true); }}>Change wallet</button>
-          <button role="menuitem" className="btn ghost small" onClick={() => { setMenu(false); disconnect(); }}>Disconnect</button>
+          <a role="menuitem" href={`https://etherscan.io/address/${address}`} target="_blank" rel="noreferrer">{t("View on Etherscan")}</a>
+          <button role="menuitem" className="btn ghost small" onClick={() => { setMenu(false); openSheet(true); }}>{t("Change wallet")}</button>
+          <button role="menuitem" className="btn ghost small" onClick={() => { setMenu(false); disconnect(); }}>{t("Disconnect")}</button>
         </div>
       )}
     </div>

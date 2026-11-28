@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { formatUnits, type Address, type Hash } from "viem";
-import { BURN, DEVELOPER, IMD, INTAKE, TOKENS, erc20Abi, etherscan, publicClient, short } from "./config";
+import { formatUnits, verifyMessage, type Address, type Hash, type Hex } from "viem";
+import { BURN, DEVELOPER, IMD, INTAKE, TOKENS, erc20Abi, errText, etherscan, publicClient, short } from "./config";
 import { deleteSaved, loadSaved, pct, useSaved, useSlip, timeFmt } from "./games";
 import { ordersOf, reconcileOrder, saveOrder, type Order } from "./orders";
 import { Bars, Calibration, Compare, Line } from "./charts";
 import { Markdown } from "./markdown";
 import { STATUS, rescan, analysisById, blockTime, eventsOf, fetchReport, normGame, parlay, scanAnalyses, scanLegs, settle, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
 import { fmt, useAnnounced, useWallet } from "./wallet";
-import { useT } from "./i18n";
+import { tr, useT } from "./i18n";
 import { enableNotifications, markSeen, notifyOnce, notifyState } from "./prefs";
 import { useSchedule, tooSoon } from "./games";
 import { useRef } from "react";
@@ -20,48 +20,52 @@ const useAsync = <T,>(fn: () => Promise<T>, deps: unknown[]) => {
   return { ...v, retry: () => setN((x) => x + 1) };
 };
 /** A chain read that failed: says so, offers Retry, and never stands in a zero. */
-export const ReadFailed = ({ what, err, retry }: { what: string; err: string; retry: () => void }) => (
-  <div className="note err" role="alert"><p>{what} could not be read from Ethereum, so totals are shown as unknown, not zero. {err}</p><button className="btn small ghost retry" onClick={() => { rescan(); resetRecord(); retry(); }}>Retry</button></div>
-);
+export const ReadFailed = ({ what, err, retry }: { what: string; err: string; retry: () => void }) => {
+  const t = useT();
+  return <div className="note err" role="alert"><p>{t("{x} could not be read from Ethereum, so totals are shown as unknown, not zero.", { x: what })} {err}</p><button className="btn small ghost retry" onClick={() => { rescan(); resetRecord(); retry(); }}>{t("Retry")}</button></div>;
+};
 const imd = (v: bigint) => Number(formatUnits(v, 18)).toLocaleString(undefined, { maximumFractionDigits: 2 });
-const Tx = ({ h, label }: { h?: string; label?: string }) => (h ? <a href={etherscan("tx", h)} target="_blank" rel="noreferrer">{label ?? short(h)}</a> : <span className="muted">not sent</span>);
+const Tx = ({ h, label }: { h?: string; label?: string }) => { const t = useT(); return h ? <a href={etherscan("tx", h)} target="_blank" rel="noreferrer">{label ?? short(h)}</a> : <span className="muted">{t("not sent")}</span>; };
 export const shareHash = (a: { requestId: string; block: bigint }) => `#/r/${a.requestId}/${a.block}`;
 
 /* ================= Swarm Research ================= */
 export function ResearchIndex() {
   const { address } = useWallet();
   const mine = address ? ordersOf(address) : [];
+  const t = useT();
   const all = useAsync(scanAnalyses, []);
   return (
     <>
-      <h1 className="page-h">Swarm Research</h1>
-      <p className="muted lede-s">Every analysis paid through the IdentityMD Intake since it was deployed, read from public Ethereum logs. Open one to follow its progress and results.</p>
-      {mine.length > 0 && <section className="stack"><h2>Yours in this browser</h2><OrderList list={mine} /></section>}
+      <h1 className="page-h">{t("Swarm Research")}</h1>
+      <p className="muted lede-s">{t("Every analysis paid through the IdentityMD Intake since it was deployed, read from public Ethereum logs. Open one to follow its progress and results.")}</p>
+      {mine.length > 0 && <section className="stack"><h2>{t("Yours in this browser")}</h2><OrderList list={mine} /></section>}
       <section className="stack">
-        <h2>All IMD PICKS analyses</h2>
-        {all.loading && <p className="muted" role="status">Reading the Intake's logs on Ethereum…</p>}
-        {all.err && <ReadFailed what="The analysis archive" err={all.err} retry={all.retry} />}
-        {all.data && !all.err && all.data.length === 0 && <div className="card empty"><p>No paid analyses yet. The first one will appear here as soon as its payment confirms.</p><a className="btn primary" href="#/sports">Select events</a></div>}
+        <h2>{t("All IMD PICKS analyses")}</h2>
+        {all.loading && <p className="muted" role="status">{t("Reading the Intake's logs on Ethereum…")}</p>}
+        {all.err && <ReadFailed what={t("The analysis archive")} err={all.err} retry={all.retry} />}
+        {all.data && !all.err && all.data.length === 0 && <div className="card empty"><p>{t("No paid analyses yet. The first one will appear here as soon as its payment confirms.")}</p><a className="btn primary" href="#/sports">{t("Select events")}</a></div>}
         <ul className="history">{all.data?.map((a) => <AnalysisRow key={a.requestId} a={a} />)}</ul>
       </section>
     </>
   );
 }
 function AnalysisRow({ a }: { a: Analysis }) {
+  const t = useT();
   const st = a.outcome ? (a.outcome.status === 0 ? ["s1", "Report delivered"] : ["s3", STATUS[a.outcome.status] ?? "Ended"]) : ["s2", "Researching"];
   return (
     <li className="hist-row card">
-      <a className="hist-main" href={shareHash(a)}><span>{a.games} event{a.games === 1 ? "" : "s"} · block {a.block.toString()}</span><span className="fine">Paid by {short(a.payer)} · {eventsOf(a.body).slice(0, 3).map((e) => e.label).join(" · ")}</span></a>
-      <span className={`badge ${st[0]}`}>{st[1]}</span>
+      <a className="hist-main" href={shareHash(a)}><span>{t(a.games === 1 ? "1 event · block {b}" : "{n} events · block {b}", { n: a.games, b: a.block.toString() })}</span><span className="fine">{t("Paid by {x}", { x: short(a.payer) })} · {eventsOf(a.body).slice(0, 3).map((e) => e.label).join(" · ")}</span></a>
+      <span className={`badge ${st[0]}`}>{t(st[1])}</span>
     </li>
   );
 }
 function OrderList({ list }: { list: Order[] }) {
+  const t = useT();
   return (
     <ul className="history">{list.map((o) => (
       <li key={o.slipId} className="hist-row card">
-        <a className="hist-main" href={`#/research/${o.slipId}`}><span>{o.games.length} event{o.games.length > 1 ? "s" : ""} · {new Date(o.createdAt).toLocaleString()}</span><span className="fine">{o.games.map((g) => g.label).join(" · ")}</span></a>
-        <span className={`badge ${o.requestOk && o.devOk && o.burnOk ? "s1" : "s4"}`}>{o.requestOk && o.devOk && o.burnOk ? "Paid 1 IMD" : o.requestTx || o.devTx || o.burnTx ? "Payment unfinished" : "Not paid"}</span>
+        <a className="hist-main" href={`#/research/${o.slipId}`}><span>{t(o.games.length === 1 ? "1 event" : "{n} events", { n: o.games.length })} · {new Date(o.createdAt).toLocaleString()}</span><span className="fine">{o.games.map((g) => g.label).join(" · ")}</span></a>
+        <span className={`badge ${o.requestOk && o.devOk && o.burnOk ? "s1" : "s4"}`}>{t(o.requestOk && o.devOk && o.burnOk ? "Paid 1 IMD" : o.requestTx || o.devTx || o.burnTx ? "Payment unfinished" : "Not paid")}</span>
       </li>))}
     </ul>
   );
@@ -69,34 +73,37 @@ function OrderList({ list }: { list: Order[] }) {
 
 /** A paid selection from this browser: resolves to the public on-chain view once the Swarm request exists. */
 export function MyResearch({ slipId }: { slipId: string }) {
+  const t = useT();
   const { address, openSheet } = useWallet();
   const o = address ? ordersOf(address).find((x) => x.slipId === slipId) : undefined;
   const block = useAsync(async () => (o?.requestTx ? (await publicClient.getTransactionReceipt({ hash: o.requestTx })).blockNumber : null), [o?.requestTx]);
-  if (!address) return <div className="card empty"><p>Connect the wallet that paid for this analysis to open it.</p><button className="btn primary" onClick={() => openSheet(true)}>Connect wallet</button></div>;
-  if (!o) return <p className="muted pad">This analysis is not saved in this browser for {short(address)}. Find it under Swarm Research.</p>;
+  if (!address) return <div className="card empty"><p>{t("Connect the wallet that paid for this analysis to open it.")}</p><button className="btn primary" onClick={() => openSheet(true)}>{t("Connect wallet")}</button></div>;
+  if (!o) return <p className="muted pad">{t("This analysis is not saved in this browser for {a}. Find it under Swarm Research.", { a: short(address) })}</p>;
   if (o.requestId && o.requestOk !== false && block.data) return <ResearchView requestId={o.requestId} block={block.data} order={o} />;
   return (
     <section className="stack">
-      <h1 className="page-h">Your analysis</h1>
+      <h1 className="page-h">{t("Your analysis")}</h1>
       <Receipt o={o} />
-      {block.loading && o.requestTx && <p className="muted" role="status">Reading the Swarm request on Ethereum…</p>}
+      {block.loading && o.requestTx && <p className="muted" role="status">{t("Reading the Swarm request on Ethereum…")}</p>}
     </section>
   );
 }
 
 function Receipt({ o }: { o: Order }) {
+  const t = useT();
   const legs: [string, string | undefined][] = [["Approval for the Swarm job", o.approveTx], ["Payment 1 of 3, opens the Swarm job", o.requestTx], ["Payment 2 of 3", o.devTx], ["Payment 3 of 3", o.burnTx]];
   return (
     <div className="card">
-      <h2>Payment receipt</h2>
-      <ul className="ledger">{legs.map(([l, tx], i) => <li key={l}><span>{l}</span><span>{tx && i > 0 && !(i === 1 ? o.requestOk : i === 2 ? o.devOk : o.burnOk) && <span className="fine">unconfirmed · </span>}<Tx h={tx} /></span></li>)}</ul>
-      <p className="fine">Total 1 IMD plus gas. Started {new Date(o.createdAt).toLocaleString()} from {short(o.payer)}. Selection id {short(o.slipId)}: the same selection is never charged twice from this wallet. Keep this page's link as your receipt; every transfer is public on Etherscan.</p>
+      <h2>{t("Payment receipt")}</h2>
+      <ul className="ledger">{legs.map(([l, tx], i) => <li key={l}><span>{t(l)}</span><span>{tx && i > 0 && !(i === 1 ? o.requestOk : i === 2 ? o.devOk : o.burnOk) && <span className="fine">{t("unconfirmed")} · </span>}<Tx h={tx} /></span></li>)}</ul>
+      <p className="fine">{t("Total 1 IMD plus gas. Started {d} from {a}. Selection id {s}: the same selection is never charged twice from this wallet. Keep this page's link as your receipt; every transfer is public on Etherscan.", { d: new Date(o.createdAt).toLocaleString(), a: short(o.payer), s: short(o.slipId) })}</p>
     </div>
   );
 }
 
 /** The public research page for one analysis, shareable by link. */
 export function ResearchView({ requestId, block, order }: { requestId: Hash; block: bigint; order?: Order }) {
+  const t = useT();
   const [tick, setTick] = useState(0);
   useEffect(() => { const t = setInterval(() => setTick((x) => x + 1), 60_000); return () => clearInterval(t); }, []);
   const a = useAsync(() => analysisById(requestId, block), [requestId, block, tick]);
@@ -108,12 +115,12 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
   useEffect(() => {
     if (!a.data) return;
     if (!a.data.outcome) sawPending.current = true;
-    else if (sawPending.current) notifyOnce(requestId, "IMD PICKS report ready", a.data.outcome.status === 0 ? "Your Swarm report was delivered." : STATUS[a.data.outcome.status]);
+    else if (sawPending.current) notifyOnce(requestId, tr("IMD PICKS report ready"), tr(a.data.outcome.status === 0 ? "Your Swarm report was delivered." : STATUS[a.data.outcome.status]));
     else markSeen(requestId);
   }, [a.data, requestId]);
-  if (a.loading && !a.data) return <p className="muted pad" role="status">Reading this analysis from Ethereum…</p>;
-  if (a.err) return <ReadFailed what={`Request ${short(requestId)}`} err={a.err} retry={a.retry} />;
-  if (!a.data) return <p className="note err">Request {short(requestId)} is not in block {block.toString()}.</p>;
+  if (a.loading && !a.data) return <p className="muted pad" role="status">{t("Reading this analysis from Ethereum…")}</p>;
+  if (a.err) return <ReadFailed what={t("Request {x}", { x: short(requestId) })} err={a.err} retry={a.retry} />;
+  if (!a.data) return <p className="note err">{t("Request {x} is not in block {b}.", { x: short(requestId), b: block.toString() })}</p>;
   const x = a.data;
   const events = eventsOf(x.body);
   const steps = [
@@ -125,59 +132,61 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
   const share = () => { navigator.clipboard?.writeText(location.href.replace(/#.*$/, "") + shareHash(x)).then(() => setCopied(true)).catch(() => setCopied(false)); };
   return (
     <section className="research stack" aria-labelledby="rs-h">
-      <div className="rc-head"><h1 id="rs-h" className="page-h">Analysis of {x.games || events.length} event{(x.games || events.length) === 1 ? "" : "s"}</h1>
-        <button className="btn ghost small" onClick={share}>{copied ? "Link copied" : "Copy share link"}</button></div>
+      <div className="rc-head"><h1 id="rs-h" className="page-h">{t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })}</h1>
+        <button className="btn ghost small" onClick={share}>{t(copied ? "Link copied" : "Copy share link")}</button></div>
       <ol className="stages progress">{steps.map((s) => (
-        <li key={s.label} className={`stage${s.done ? " done" : ""}`}><span className="pip" aria-hidden="true" /><span>{s.label}{s.done ? "" : " (waiting)"}{s.at ? ` · ${new Date(s.at).toLocaleString()}` : ""}{s.tx && <> · <Tx h={s.tx} label="tx" /></>}</span></li>
+        <li key={s.label} className={`stage${s.done ? " done" : ""}`}><span className="pip" aria-hidden="true" /><span>{t(s.label)}{s.done ? "" : ` (${t("waiting")})`}{s.at ? ` · ${new Date(s.at).toLocaleString()}` : ""}{s.tx && <> · <Tx h={s.tx} label="tx" /></>}</span></li>
       ))}</ol>
       {!x.outcome && <Waiting paidAt={paidAt.data} />}
       {x.outcome && x.outcome.status !== 0 && (
-        <div className="card callout"><h2>The Swarm did not deliver</h2>
-          <p>{STATUS[x.outcome.status]}. The rest of the payment is only sent after the Swarm request succeeds, so a request that reverts costs nothing more. Once a job is open, its share has already gone to the Swarm and burned IMD cannot return, so this site cannot refund automatically. The receipts on this page prove what was paid; keep the link and see Payment terms under How It Works.</p></div>
+        <div className="card callout"><h2>{t("The Swarm did not deliver")}</h2>
+          <p>{t(STATUS[x.outcome.status])}. {t("The rest of the payment is only sent after the Swarm request succeeds, so a request that reverts costs nothing more. Once a job is open, its share has already gone to the Swarm and burned IMD cannot return, so this site cannot refund automatically. The receipts on this page prove what was paid; keep the link and see Payment terms under How It Works.")}</p></div>
       )}
       {order && <Receipt o={order} />}
-      {rep.loading && x.outcome?.status === 0 && <p className="muted" role="status">Downloading the Swarm report…</p>}
-      {rep.err && <p className="note err">The report at {x.outcome?.uri} could not be downloaded: {rep.err}</p>}
-      {rep.err && <button className="btn ghost small" onClick={rep.retry}>Retry the download (no new payment)</button>}
-      {rep.data && <ReportView f={rep.data} events={events} title={`Analysis of ${x.games || events.length} event${(x.games || events.length) === 1 ? "" : "s"}`} requestId={requestId} />}
+      {rep.loading && x.outcome?.status === 0 && <p className="muted" role="status">{t("Downloading the Swarm report…")}</p>}
+      {rep.err && <p className="note err">{t("The report at {u} could not be downloaded: {e}", { u: x.outcome?.uri ?? "", e: rep.err })}</p>}
+      {rep.err && <button className="btn ghost small" onClick={rep.retry}>{t("Retry the download (no new payment)")}</button>}
+      {rep.data && <ReportView f={rep.data} events={events} title={t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })} requestId={requestId} />}
       <FollowUp events={events} />
-      <details className="card"><summary>Events sent to the Swarm</summary>
+      <details className="card"><summary>{t("Events sent to the Swarm")}</summary>
         <ul className="slip-list">{events.map((e) => <li key={e.label + e.start} className="slip-game"><span><span className="league">{e.league}</span><span className="block">{e.label}</span><span className="fine">{timeFmt(e.start)}</span></span></li>)}</ul>
       </details>
-      <p className="fine">Research, not advice. No result is guaranteed. 18+ only.</p>
+      <p className="fine">{t("Research, not advice. No result is guaranteed. 18+ only.")}</p>
     </section>
   );
 }
 
 /** Honest progress while the Swarm works: elapsed time from the payment block, and what to do if it runs long. */
 function Waiting({ paidAt }: { paidAt?: number }) {
+  const t = useT();
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(i); }, []);
   const h = paidAt ? (now - paidAt) / 3600_000 : 0;
   const el = paidAt ? (h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : `${h.toFixed(1)} h`) : "…";
   return (
     <div className={`note${h > 48 ? " err" : ""}`} role="status">
-      <p>Researching for {el}. The Swarm writes its answer on Ethereum when the work ends; this page checks every minute, and you can close it and come back with the share link or from My Research.</p>
-      {h > 6 && h <= 48 && <p>This is taking longer than usual. Nothing is lost: the payment and the job are on Ethereum and the report will appear here when it is written.</p>}
-      {h > 48 && <p>The Swarm has not answered in 48 hours, which is overdue. Your receipts are on this page. The job stays open on the IdentityMD Intake and can still complete; if it ends without a result this page will say so. Contact IdentityMD with the request id above; a refund cannot be automatic because part of the payment is burned.</p>}
+      <p>{t("Researching for {x}. The Swarm writes its answer on Ethereum when the work ends; this page checks every minute, and you can close it and come back with the share link or from My Research.", { x: el })}</p>
+      {h > 6 && h <= 48 && <p>{t("This is taking longer than usual. Nothing is lost: the payment and the job are on Ethereum and the report will appear here when it is written.")}</p>}
+      {h > 48 && <p>{t("The Swarm has not answered in 48 hours, which is overdue. Your receipts are on this page. The job stays open on the IdentityMD Intake and can still complete; if it ends without a result this page will say so. Contact IdentityMD with the request id above; a refund cannot be automatic because part of the payment is burned.")}</p>}
     </div>
   );
 }
 
 /** A follow-up is a new analysis: the same events (if still open) with the customer's question in the brief. */
 function FollowUp({ events }: { events: ReturnType<typeof eventsOf> }) {
+  const t = useT();
   const { data } = useSchedule();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const live = (data?.events ?? []).filter((g) => events.some((e) => e.espnId && e.espnId === g.espnId) && !tooSoon(g));
   return (
     <div className="card stack">
-      <div className="sec-head"><h2>Ask the Swarm a follow-up</h2><button className="btn ghost small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close" : "Ask a question"}</button></div>
+      <div className="sec-head"><h2>{t("Ask the Swarm a follow-up")}</h2><button className="btn ghost small" aria-expanded={open} onClick={() => setOpen(!open)}>{t(open ? "Close" : "Ask a question")}</button></div>
       {open && <>
-        <p className="muted">A follow-up is a new analysis of these events with your question in the brief: <strong>1 IMD plus gas</strong>, charged only when you confirm checkout. Events that start within 3 hours cannot be included.</p>
-        <label className="q-field"><span className="fine strong">Your question</span><textarea rows={3} maxLength={280} value={q} onChange={(e) => setQ(e.target.value)} /></label>
-        <p className="fine">{data ? `${live.length} of ${events.length} event${events.length === 1 ? "" : "s"} still open for research.` : "Loading schedules…"}</p>
-        <button className="btn primary" disabled={!q.trim() || live.length === 0} onClick={() => { loadSaved({ id: "follow-up", name: "Follow-up", savedAt: Date.now(), games: live }); setQuestion(q); location.hash = "#/picks"; }}>Load events with my question</button>
+        <p className="muted">{t("A follow-up is a new analysis of these events with your question in the brief:")} <strong>{t("1 IMD plus gas")}</strong>{t(", charged only when you confirm checkout. Events that start within 3 hours cannot be included.")}</p>
+        <label className="q-field"><span className="fine strong">{t("Your question")}</span><textarea rows={3} maxLength={280} value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        <p className="fine">{data ? t(events.length === 1 ? "{l} of 1 event still open for research." : "{l} of {n} events still open for research.", { l: live.length, n: events.length }) : t("Loading schedules…")}</p>
+        <button className="btn primary" disabled={!q.trim() || live.length === 0} onClick={() => { loadSaved({ id: "follow-up", name: "Follow-up", savedAt: Date.now(), games: live }); setQuestion(q); location.hash = "#/picks"; }}>{t("Load events with my question")}</button>
       </>}
     </div>
   );
@@ -204,10 +213,10 @@ async function shareCard(title: string, rows: { label: string; pick: string }[],
     const l = r.label.length > 44 ? r.label.slice(0, 43) + "…" : r.label; x.fillText(l, 80, y);
     x.fillStyle = "#40E5AC"; x.font = "600 26px Inter, sans-serif"; x.fillText(r.pick, 1120 - x.measureText(r.pick).width, y);
   });
-  if (rows.length > 6) { x.fillStyle = "#A9B6CA"; x.font = "400 22px Inter, sans-serif"; x.fillText(`+${rows.length - 6} more in the report`, 80, 500); }
+  if (rows.length > 6) { x.fillStyle = "#A9B6CA"; x.font = "400 22px Inter, sans-serif"; x.fillText(tr("+{n} more in the report", { n: rows.length - 6 }), 80, 500); }
   x.fillStyle = "#A9B6CA"; x.font = "400 22px Inter, sans-serif";
-  x.fillText(`Beyond the Odds. Verified on Ethereum · request ${requestId.slice(0, 10)}…`, 48, 580);
-  x.fillText("Research, not betting advice. 18+.", 48, 610);
+  x.fillText(tr("Beyond the Odds. Verified on Ethereum · request {x}…", { x: requestId.slice(0, 10) }), 48, 580);
+  x.fillText(tr("Research, not betting advice. 18+."), 48, 610);
   const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/png"));
   if (blob) download(`imd-picks-${requestId.slice(2, 10)}.png`, blob, "image/png");
 }
@@ -226,6 +235,7 @@ const verifyNote = (f: Fetched) => {
 };
 
 function ReportView({ f, events, title, requestId }: { f: Fetched; events: ReturnType<typeof eventsOf>; title: string; requestId: string }) {
+  const t = useT();
   const games = (f.json?.games ?? []).map(normGame);
   const all = games.map((g, i) => ({ i, g })).filter(({ g }) => g.verdict !== "no-pick" && g.verdict !== "insufficient-evidence" && g.pick && g.probability !== undefined).map(({ i, g }) => ({
     i, p: g.probability!, event: g.espnId ?? g.label ?? "", league: g.league ?? "", day: (g.start ?? "").slice(0, 10), g,
@@ -235,67 +245,68 @@ function ReportView({ f, events, title, requestId }: { f: Fetched; events: Retur
   const pr = legs.length > 1 ? parlay(legs) : null;
   const weak = legs.filter((l) => l.p < 0.55 || (l.g.edge !== undefined && l.g.edge < 0)).map((l) => l.g.label);
   const byP = [...all].sort((a, b) => b.p - a.p);
-  const cardRows = games.map((g) => ({ label: g.label ?? "", pick: g.verdict === "insufficient-evidence" ? "Insufficient evidence" : g.pick && g.verdict !== "no-pick" ? `${g.pick.selection ?? ""} ${pct(g.probability)}` : "No pick" }));
+  const cardRows = games.map((g) => ({ label: g.label ?? "", pick: g.verdict === "insufficient-evidence" ? t("Insufficient evidence") : g.pick && g.verdict !== "no-pick" ? `${g.pick.selection ?? ""} ${pct(g.probability)}` : t("No pick") }));
   return (
     <>
       <div className="card">
-        <h2>Swarm report</h2>
-        <p className={f.json && !f.jsonOk ? "note err" : "fine"}>{verifyNote(f)} <a href={f.url} target="_blank" rel="noreferrer">Open the original</a>{f.siblingUrl && <> · <a href={f.siblingUrl} target="_blank" rel="noreferrer">report.json</a></>}</p>
-        {f.json?.agents?.count !== undefined && <p>The Swarm reports {f.json.agents.count} agents took part{f.json.agents.roles?.length ? `: ${f.json.agents.roles.join(", ")}` : ""}.</p>}
-        {f.json?.generatedAt && <p className="fine">Generated {new Date(f.json.generatedAt).toLocaleString()}</p>}
+        <h2>{t("Swarm report")}</h2>
+        <p className={f.json && !f.jsonOk ? "note err" : "fine"}>{t(verifyNote(f))} <a href={f.url} target="_blank" rel="noreferrer">{t("Open the original")}</a>{f.siblingUrl && <> · <a href={f.siblingUrl} target="_blank" rel="noreferrer">report.json</a></>}</p>
+        {f.json?.agents?.count !== undefined && <p>{t("The Swarm reports {n} agents took part", { n: f.json.agents.count })}{f.json.agents.roles?.length ? `: ${f.json.agents.roles.join(", ")}` : ""}.</p>}
+        {f.json?.generatedAt && <p className="fine">{t("Generated {d}", { d: new Date(f.json.generatedAt).toLocaleString() })}</p>}
         <div className="row-actions wrap-row">
-          {f.text && (f.hashOk === true || f.textOk) && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.md`, f.text!, "text/markdown")}>Download report</button>}
-          {f.json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.json`, JSON.stringify(f.json, null, 2), "application/json")}>Download predictions (JSON)</button>}
-          {games.length > 0 && <button className="btn ghost small" onClick={() => shareCard(title, cardRows, requestId)}>Download share card</button>}
+          {f.text && (f.hashOk === true || f.textOk) && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.md`, f.text!, "text/markdown")}>{t("Download report")}</button>}
+          {f.json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.json`, JSON.stringify(f.json, null, 2), "application/json")}>{t("Download predictions (JSON)")}</button>}
+          {games.length > 0 && <button className="btn ghost small" onClick={() => shareCard(title, cardRows, requestId)}>{t("Download share card")}</button>}
         </div>
-        {f.json?.followUp && <div className="note"><p className="strong">Answer to the follow-up question</p><p>{f.json.followUp}</p></div>}
-        {byP.length > 1 && <dl className="facts"><div><dt>Strongest selection</dt><dd>{f.json?.strongest ?? `${byP[0].g.label} · ${pct(byP[0].p)}`}</dd></div><div><dt>Weakest selection</dt><dd>{f.json?.weakest ?? `${byP[byP.length - 1].g.label} · ${pct(byP[byP.length - 1].p)}`}</dd></div></dl>}
-        {!!f.artifacts?.length && <ul className="ledger">{f.artifacts.map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noreferrer">{x.name}</a><span className="fine">{x.ok === true ? "hash verified" : x.ok === false ? "hash does not match, not shown" : x.err ? `not downloaded: ${x.err}` : "not checked"}{x.bytes ? ` · ${x.bytes.toLocaleString()} bytes` : ""}</span></li>)}</ul>}
+        {f.json?.followUp && <div className="note"><p className="strong">{t("Answer to the follow-up question")}</p><p>{f.json.followUp}</p></div>}
+        {byP.length > 1 && <dl className="facts"><div><dt>{t("Strongest selection")}</dt><dd>{f.json?.strongest ?? `${byP[0].g.label} · ${pct(byP[0].p)}`}</dd></div><div><dt>{t("Weakest selection")}</dt><dd>{f.json?.weakest ?? `${byP[byP.length - 1].g.label} · ${pct(byP[byP.length - 1].p)}`}</dd></div></dl>}
+        {!!f.artifacts?.length && <ul className="ledger">{f.artifacts.map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noreferrer">{x.name}</a><span className="fine">{x.ok === true ? t("hash verified") : x.ok === false ? t("hash does not match, not shown") : x.err ? t("not downloaded: {e}", { e: x.err }) : t("not checked")}{x.bytes ? ` · ${t("{n} bytes", { n: x.bytes.toLocaleString() })}` : ""}</span></li>)}</ul>}
       </div>
       {games.length > 0 && <ul className="pick-list">{games.map((g, i) => <PickCard key={i} g={g} sent={events.find((e) => e.espnId === g.espnId)} />)}</ul>}
       {all.length > 1 && (
         <div className="card">
-          <h2>Parlay of {legs.length} picks</h2>
-          <fieldset className="legs"><legend className="fine">Remove a leg to recalculate</legend>{all.map((l) => (
+          <h2>{t("Parlay of {n} picks", { n: legs.length })}</h2>
+          <fieldset className="legs"><legend className="fine">{t("Remove a leg to recalculate")}</legend>{all.map((l) => (
             <label key={l.i} className="check"><input type="checkbox" checked={!off.includes(l.i)} onChange={(e) => setOff(e.target.checked ? off.filter((x) => x !== l.i) : [...off, l.i])} /> {l.g.label} · {l.g.pick?.selection} · {pct(l.p)}</label>
           ))}</fieldset>
           <dl className="facts">
-            <div><dt>If the legs were independent</dt><dd className="num">{pr ? pct(pr.independent, 2) : "needs 2 legs"}</dd></div>
-            <div><dt>Correlation-adjusted</dt><dd className="num">{pr ? pct(pr.adjusted, 2) : "needs 2 legs"}</dd></div>
-            {off.length === 0 && f.json?.parlay?.probability !== undefined && <div><dt>The Swarm's own estimate</dt><dd className="num">{pct(normGame({ probability: f.json.parlay.probability }).probability, 2)}</dd></div>}
+            <div><dt>{t("If the legs were independent")}</dt><dd className="num">{pr ? pct(pr.independent, 2) : t("needs 2 legs")}</dd></div>
+            <div><dt>{t("Correlation-adjusted")}</dt><dd className="num">{pr ? pct(pr.adjusted, 2) : t("needs 2 legs")}</dd></div>
+            {off.length === 0 && f.json?.parlay?.probability !== undefined && <div><dt>{t("The Swarm's own estimate")}</dt><dd className="num">{pct(normGame({ probability: f.json.parlay.probability }).probability, 2)}</dd></div>}
           </dl>
-          {weak.length > 0 && <p className="note err">Weak selections (under 55% or negative edge): {weak.join(", ")}. Consider leaving them out.</p>}
-          <p className="fine">Model: Gaussian copula, 40,000 fixed-seed draws. Assumed correlation 0.6 between picks on the same event, 0.1 within one league on the same day, 0 otherwise.</p>
+          {weak.length > 0 && <p className="note err">{t("Weak selections (under 55% or negative edge): {x}. Consider leaving them out.", { x: weak.join(", ") })}</p>}
+          <p className="fine">{t("Model: Gaussian copula, 40,000 fixed-seed draws. Assumed correlation 0.6 between picks on the same event, 0.1 within one league on the same day, 0 otherwise.")}</p>
         </div>
       )}
-      {f.artifacts ? (f.textOk && f.text && <div className="card report-text"><h2>Report</h2><Markdown text={f.text.slice(0, 200_000)} /></div>)
-        : f.text && (!f.json || !f.jsonOk) && <div className="card report-text"><h2>Report text</h2>{f.hashOk === true ? <Markdown text={f.text.slice(0, 200_000)} /> : <div className="pre">{f.text.slice(0, 60_000)}</div>}</div>}
+      {f.artifacts ? (f.textOk && f.text && <div className="card report-text"><h2>{t("Report")}</h2><Markdown text={f.text.slice(0, 200_000)} /></div>)
+        : f.text && (!f.json || !f.jsonOk) && <div className="card report-text"><h2>{t("Report text")}</h2>{f.hashOk === true ? <Markdown text={f.text.slice(0, 200_000)} /> : <div className="pre">{f.text.slice(0, 60_000)}</div>}</div>}
     </>
   );
 }
 
 function PickCard({ g, sent }: { g: ReturnType<typeof normGame>; sent?: { path?: string; start: string } }) {
+  const t = useT();
   const s = useAsync(() => settle(g, sent?.path, sent?.start), [g.espnId]);
   const insufficient = g.verdict === "insufficient-evidence";
   const nopick = insufficient || g.verdict === "no-pick" || !g.pick;
   return (
     <li className="card pick">
       <div className="pick-head"><span><span className="league">{g.league}</span><span className="block strong">{g.label}</span></span>
-        <span className={`badge ${nopick ? "s4" : "s1"}`}>{insufficient ? "Insufficient evidence" : nopick ? "No pick" : `${g.pick?.selection ?? ""}${g.pick?.market ? ` · ${g.pick.market}` : ""}`}</span></div>
+        <span className={`badge ${nopick ? "s4" : "s1"}`}>{insufficient ? t("Insufficient evidence") : nopick ? t("No pick") : `${g.pick?.selection ?? ""}${g.pick?.market ? ` · ${g.pick.market}` : ""}`}</span></div>
       {!nopick && <Compare swarm={g.probability} book={g.bookmakerProbability} />}
       <dl className="facts">
-        {g.likelyWinner && <div><dt>Most probable winner</dt><dd className="strong">{g.likelyWinner}</dd></div>}
-        <div><dt>Potential edge</dt><dd className="num">{g.edge !== undefined ? `${(g.edge * 100).toFixed(1)} pts` : "n/a"}</dd></div>
-        <div><dt>Confidence</dt><dd>{String(g.confidence ?? "n/a")}</dd></div>
-        <div><dt>Uncertainty</dt><dd>{String(g.uncertainty ?? "n/a")}</dd></div>
-        <div><dt>Upset risk</dt><dd>{String(g.upsetRisk ?? "n/a")}</dd></div>
-        <div><dt>Result</dt><dd>{s.loading ? "checking…" : RESULT[s.data?.result ?? "pending"]}{s.data?.final ? ` · ${s.data.final}` : ""}</dd></div>
+        {g.likelyWinner && <div><dt>{t("Most probable winner")}</dt><dd className="strong">{g.likelyWinner}</dd></div>}
+        <div><dt>{t("Potential edge")}</dt><dd className="num">{g.edge !== undefined ? t("{x} pts", { x: (g.edge * 100).toFixed(1) }) : t("n/a")}</dd></div>
+        <div><dt>{t("Confidence")}</dt><dd>{t(String(g.confidence ?? "n/a"))}</dd></div>
+        <div><dt>{t("Uncertainty")}</dt><dd>{t(String(g.uncertainty ?? "n/a"))}</dd></div>
+        <div><dt>{t("Upset risk")}</dt><dd>{t(String(g.upsetRisk ?? "n/a"))}</dd></div>
+        <div><dt>{t("Result")}</dt><dd>{s.loading ? t("checking…") : t(RESULT[s.data?.result ?? "pending"])}{s.data?.final ? ` · ${s.data.final}` : ""}</dd></div>
       </dl>
       <div className="two">
-        {!!g.supporting?.length && <div><h3>For</h3><ul className="dots">{g.supporting.map((t, i) => <li key={i}>{t}</li>)}</ul></div>}
-        {!!g.opposing?.length && <div><h3>Against</h3><ul className="dots">{g.opposing.map((t, i) => <li key={i}>{t}</li>)}</ul></div>}
+        {!!g.supporting?.length && <div><h3>{t("For")}</h3><ul className="dots">{g.supporting.map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
+        {!!g.opposing?.length && <div><h3>{t("Against")}</h3><ul className="dots">{g.opposing.map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
       </div>
-      {!!g.sources?.length && <details><summary>{g.sources.length} sources</summary><ul className="dots">{g.sources.map((src, i) => {
+      {!!g.sources?.length && <details><summary>{t("{n} sources", { n: g.sources.length })}</summary><ul className="dots">{g.sources.map((src, i) => {
         const o = typeof src === "string" ? { url: src } : src;
         return <li key={i}>{o.url ? <a href={o.url} target="_blank" rel="noreferrer">{o.title ?? o.url}</a> : o.title}{o.accessedAt ? <span className="fine"> · {o.accessedAt}</span> : null}</li>;
       })}</ul></details>}
@@ -355,26 +366,28 @@ export function summarize(preds: Settled[]) {
 
 /** Home's Verified performance: the same eligible wins, losses and accuracy as the Track Record. */
 export function HomePerformance() {
+  const t = useT();
   const r = useAsync(recordOnce, []);
   const s = summarize(r.data?.preds ?? []);
   return (
     <div className="card">
-      <div className="sec-head"><h2>Verified performance</h2><a href="#/record">Track Record</a></div>
-      {r.loading && !r.data && <p className="muted" role="status">Settling delivered reports against ESPN…</p>}
-      {r.err && <ReadFailed what="The Track Record" err={r.err} retry={r.retry} />}
-      {r.data && (s.settled.length === 0 ? <p className="muted">No verified results yet. A pick counts once its report is verified on Ethereum before the event starts and ESPN posts the final.</p> : (
+      <div className="sec-head"><h2>{t("Verified performance")}</h2><a href="#/record">{t("Track Record")}</a></div>
+      {r.loading && !r.data && <p className="muted" role="status">{t("Settling delivered reports against ESPN…")}</p>}
+      {r.err && <ReadFailed what={t("The Track Record")} err={r.err} retry={r.retry} />}
+      {r.data && (s.settled.length === 0 ? <p className="muted">{t("No verified results yet. A pick counts once its report is verified on Ethereum before the event starts and ESPN posts the final.")}</p> : (
         <dl className="facts">
-          <div><dt>Wins</dt><dd className="num">{s.won}</dd></div>
-          <div><dt>Losses</dt><dd className="num">{s.lost}</dd></div>
-          <div><dt>Single-pick accuracy</dt><dd className="num">{pct(s.accuracy!, 1)}</dd></div>
+          <div><dt>{t("Wins")}</dt><dd className="num">{s.won}</dd></div>
+          <div><dt>{t("Losses")}</dt><dd className="num">{s.lost}</dd></div>
+          <div><dt>{t("Single-pick accuracy")}</dt><dd className="num">{pct(s.accuracy!, 1)}</dd></div>
         </dl>
       ))}
-      <p className="fine">Losses are never hidden. Picks recorded after the start, or with unknown timing, are listed on the Track Record and left out.</p>
+      <p className="fine">{t("Losses are never hidden. Picks recorded after the start, or with unknown timing, are listed on the Track Record and left out.")}</p>
     </div>
   );
 }
 
 export function Record() {
+  const t = useT();
   const r = useAsync(recordOnce, []);
   const preds = r.data?.preds ?? [];
   const { late, settled, won, voids } = summarize(preds);
@@ -392,46 +405,46 @@ export function Record() {
   const par = (r.data?.parlays ?? []).filter((p) => p.eligible);
   const parSettled = par.filter((p) => p.legs.every((l) => l === "won" || l === "lost" || l === "void"));
   const parWon = parSettled.filter((p) => p.legs.every((l) => l !== "lost")).length;
-  const v = (x: string) => (r.data ? x : r.err ? "Unknown" : "…");
+  const v = (x: string) => (r.data ? x : r.err ? t("Unknown") : "…");
   return (
     <>
-      <h1 className="page-h">Track Record</h1>
-      <p className="muted lede-s">Every verified prediction the Swarm delivered for IMD PICKS since the Intake was deployed, settled automatically against ESPN final scores. Losses stay listed. Only picks recorded on Ethereum before their event started count toward performance; later ones are listed as ineligible.</p>
-      {r.loading && <p className="muted" role="status">Reading reports from Ethereum and settling them against ESPN…</p>}
-      {r.err && <ReadFailed what="The Track Record" err={r.err} retry={r.retry} />}
+      <h1 className="page-h">{t("Track Record")}</h1>
+      <p className="muted lede-s">{t("Every verified prediction the Swarm delivered for IMD PICKS since the Intake was deployed, settled automatically against ESPN final scores. Losses stay listed. Only picks recorded on Ethereum before their event started count toward performance; later ones are listed as ineligible.")}</p>
+      {r.loading && <p className="muted" role="status">{t("Reading reports from Ethereum and settling them against ESPN…")}</p>}
+      {r.err && <ReadFailed what={t("The Track Record")} err={r.err} retry={r.retry} />}
       <div className="stats">
-        <Stat k="Analyses delivered" v={v(String(r.data?.analyses))} />
-        <Stat k="Wins" v={v(String(won))} />
-        <Stat k="Losses" v={v(String(settled.length - won))} />
-        <Stat k="Voids and no-picks" v={v(String(voids))} />
-        <Stat k="Single-pick accuracy" v={r.data ? (settled.length ? pct(won / settled.length, 1) : "n/a") : v("")} />
-        <Stat k="Parlays won" v={r.data ? (parSettled.length ? `${parWon}/${parSettled.length}` : "n/a") : v("")} />
-        <Stat k="Hypothetical ROI, 1 unit per pick" v={r.data ? (roi.length ? `${roi[roi.length - 1].toFixed(2)} u` : "n/a") : v("")} />
-        <Stat k="Ineligible: recorded after start or timing unknown" v={v(String(late))} />
+        <Stat k={t("Analyses delivered")} v={v(String(r.data?.analyses))} />
+        <Stat k={t("Wins")} v={v(String(won))} />
+        <Stat k={t("Losses")} v={v(String(settled.length - won))} />
+        <Stat k={t("Voids and no-picks")} v={v(String(voids))} />
+        <Stat k={t("Single-pick accuracy")} v={r.data ? (settled.length ? pct(won / settled.length, 1) : t("n/a")) : v("")} />
+        <Stat k={t("Parlays won")} v={r.data ? (parSettled.length ? `${parWon}/${parSettled.length}` : t("n/a")) : v("")} />
+        <Stat k={t("Hypothetical ROI, 1 unit per pick")} v={r.data ? (roi.length ? `${roi[roi.length - 1].toFixed(2)} u` : t("n/a")) : v("")} />
+        <Stat k={t("Ineligible: recorded after start or timing unknown")} v={v(String(late))} />
       </div>
       <div className="chart-grid">
-        <div className="card"><h2>Accuracy by sport</h2><Bars data={bySport} max={1} empty="No settled picks yet." label="Accuracy by sport" /></div>
-        <div className="card"><h2>Probability calibration</h2><Calibration points={calib} empty="Calibration appears after the first settled picks." /></div>
-        <div className="card"><h2>Hypothetical ROI over time</h2><Line values={roi} empty="Needs at least two settled picks with a bookmaker price." label="Cumulative units" /></div>
+        <div className="card"><h2>{t("Accuracy by sport")}</h2><Bars data={bySport} max={1} empty={t("No settled picks yet.")} label={t("Accuracy by sport")} /></div>
+        <div className="card"><h2>{t("Probability calibration")}</h2><Calibration points={calib} empty={t("Calibration appears after the first settled picks.")} /></div>
+        <div className="card"><h2>{t("Hypothetical ROI over time")}</h2><Line values={roi} empty={t("Needs at least two settled picks with a bookmaker price.")} label={t("Cumulative units")} /></div>
       </div>
       <section className="stack">
-        <h2>Every prediction</h2>
-        {r.data && preds.length === 0 && <p className="muted">No verified reports delivered yet. Nothing is shown until the Swarm has actually delivered.</p>}
+        <h2>{t("Every prediction")}</h2>
+        {r.data && preds.length === 0 && <p className="muted">{t("No verified reports delivered yet. Nothing is shown until the Swarm has actually delivered.")}</p>}
         <ul className="history">{preds.map((p, i) => (
           <li key={i} className="hist-row card">
-            <a className="hist-main" href={shareHash(p)}><span>{p.g.label} · {p.g.pick?.selection ?? "No pick"}</span><span className="fine">{p.sport} · Swarm {pct(p.g.probability)} · book {pct(p.g.bookmakerProbability)} · {p.before === null ? "timing unknown, not counted" : p.before ? "recorded before start" : "recorded after start, not counted"}</span></a>
-            <span className={`badge ${p.result === "won" ? "s1" : p.result === "lost" ? "s3" : "s4"}`}>{RESULT[p.result]}</span>
+            <a className="hist-main" href={shareHash(p)}><span>{p.g.label} · {p.g.pick?.selection ?? t("No pick")}</span><span className="fine">{p.sport} · Swarm {pct(p.g.probability)} · {t("book")} {pct(p.g.bookmakerProbability)} · {t(p.before === null ? "timing unknown, not counted" : p.before ? "recorded before start" : "recorded after start, not counted")}</span></a>
+            <span className={`badge ${p.result === "won" ? "s1" : p.result === "lost" ? "s3" : "s4"}`}>{t(RESULT[p.result])}</span>
           </li>))}
         </ul>
       </section>
       {!!r.data?.unverified.length && (
         <section className="stack">
-          <h2>Delivered but not verified</h2>
-          <p className="muted">These reports are listed with their receipts and left out of every number above.</p>
+          <h2>{t("Delivered but not verified")}</h2>
+          <p className="muted">{t("These reports are listed with their receipts and left out of every number above.")}</p>
           <ul className="history">{r.data.unverified.map(({ a, why }) => (
             <li key={a.requestId} className="hist-row card">
-              <a className="hist-main" href={shareHash(a)}><span>{a.games} event{a.games === 1 ? "" : "s"} · block {a.block.toString()}</span><span className="fine">{why}</span></a>
-              <Tx h={a.outcome?.tx} label="receipt" />
+              <a className="hist-main" href={shareHash(a)}><span>{t(a.games === 1 ? "1 event · block {b}" : "{n} events · block {b}", { n: a.games, b: a.block.toString() })}</span><span className="fine">{t(why)}</span></a>
+              <Tx h={a.outcome?.tx} label={t("receipt")} />
             </li>))}
           </ul>
         </section>
@@ -443,10 +456,46 @@ const Stat = ({ k, v }: { k: string; v: string }) => <div className="stat card">
 
 /* ================= Admin (restricted) ================= */
 /** Internal accounting, shown only to the developer wallet. The figures are public chain data; the page is simply not part of the customer interface. */
+/** One-time sign-in text: names the operator address, this site's origin, the time and a random nonce. */
+export const adminMessage = (origin: string, issued: string, nonce: string) =>
+  `IMD PICKS admin sign-in\nAddress: ${DEVELOPER}\nOrigin: ${origin}\nIssued: ${issued}\nNonce: ${nonce}\n\nSigning proves you control the operator key. It sends no transaction and costs nothing.`;
+/** True only when `signature` over `message` was made by the developer key (EOA by ecrecover, or a contract wallet by ERC-1271). */
+export async function adminSignatureOk(message: string, signature: Hex) {
+  try { if (await verifyMessage({ address: DEVELOPER, message, signature })) return true; } catch { /* not a plain ECDSA signature */ }
+  try { return await publicClient.verifyMessage({ address: DEVELOPER, message, signature }); } catch { return false; }
+}
+
+/**
+ * Internal accounting, shown only after the developer key signs a one-time message in this session. The address a
+ * wallet reports proves nothing, so the page waits for a signature that verifies against DEVELOPER. The figures are
+ * public chain data; the page is simply not part of the customer interface.
+ */
 export function Admin() {
-  const { address, openSheet } = useWallet();
-  if (!address) return <div className="card empty"><h1 className="page-h">Restricted</h1><p>Connect the operator wallet to open internal accounting.</p><button className="btn primary" onClick={() => openSheet(true)}>Connect wallet</button></div>;
-  if (address.toLowerCase() !== DEVELOPER.toLowerCase()) return <div className="card empty"><h1 className="page-h">Restricted</h1><p>This page is for the IMD PICKS operator wallet only.</p><a className="btn primary" href="#/">Home</a></div>;
+  const t = useT();
+  const { address, openSheet, client } = useWallet();
+  const [proven, setProven] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { setErr(null); if (proven && proven !== address) setProven(null); }, [address]); // eslint-disable-line
+  if (!address) return <div className="card empty"><h1 className="page-h">{t("Restricted")}</h1><p>{t("Connect the operator wallet to open internal accounting.")}</p><button className="btn primary" onClick={() => openSheet(true)}>{t("Connect wallet")}</button></div>;
+  if (address.toLowerCase() !== DEVELOPER.toLowerCase()) return <div className="card empty"><h1 className="page-h">{t("Restricted")}</h1><p>{t("This page is for the IMD PICKS operator wallet only.")}</p><a className="btn primary" href="#/">{t("Home")}</a></div>;
+  if (proven !== address) {
+    const signIn = async () => {
+      if (!client) return;
+      setBusy(true); setErr(null);
+      try {
+        const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+        const message = adminMessage(location.origin, new Date().toISOString(), nonce);
+        const signature = await client.signMessage({ account: address, message });
+        if (await adminSignatureOk(message, signature)) setProven(address);
+        else setErr(t("The signature did not come from the operator key. Access stays closed."));
+      } catch (e) { setErr(t(errText(e))); }
+      finally { setBusy(false); }
+    };
+    return <div className="card empty"><h1 className="page-h">{t("Restricted")}</h1><p>{t("Sign a one-time message with the operator wallet to prove you hold its key. Signing sends no transaction and costs nothing.")}</p>
+      <button className="btn primary" disabled={busy || !client} onClick={signIn}>{t(busy ? "Confirm in your wallet…" : "Sign in to open accounting")}</button>
+      {err && <p className="note err" role="alert">{err}</p>}</div>;
+  }
   return <Economy />;
 }
 function Economy() {
@@ -516,7 +565,7 @@ export function Dashboard() {
   const [tick, setTick] = useState(0);
   useEffect(() => { const i = setInterval(() => { rescan(); setTick((x) => x + 1); }, 120_000); return () => clearInterval(i); }, []);
   useEffect(() => { if (tick) chain.retry(); }, [tick]); // eslint-disable-line
-  useEffect(() => { chain.data?.forEach((a) => a.outcome && notifyOnce(a.requestId, "IMD PICKS report ready", `${a.games} event analysis: ${a.outcome.status === 0 ? "report delivered" : STATUS[a.outcome.status]}`)); }, [chain.data]);
+  useEffect(() => { chain.data?.forEach((a) => a.outcome && notifyOnce(a.requestId, tr("IMD PICKS report ready"), `${tr(a.games === 1 ? "1 event" : "{n} events", { n: a.games })}: ${tr(a.outcome.status === 0 ? "Report delivered" : STATUS[a.outcome.status])}`)); }, [chain.data]);
   const saved = useSaved();
   const slip = useSlip();
   const bals = useAsync(async () => (address ? Promise.all(TOKENS.filter((t) => t.symbol === "USDC" || t.symbol === "USDT").map(async (t) => ({ t, v: await publicClient.readContract({ address: t.address, abi: erc20Abi, functionName: "balanceOf", args: [address as Address] }) }))) : []), [address]);
@@ -543,28 +592,28 @@ export function Dashboard() {
       )}
       <section className="stack">
         <h2>{t("Saved selections")}</h2>
-        {saved.length === 0 && <p className="muted">Nothing saved yet. Save a selection from the panel on Sports or My Picks. {slip.length ? `You have ${slip.length} selected now.` : ""}</p>}
+        {saved.length === 0 && <p className="muted">{t("Nothing saved yet. Save a selection from the panel on Sports or My Picks.")} {slip.length ? t("You have {n} selected now.", { n: slip.length }) : ""}</p>}
         <ul className="history">{saved.map((s) => (
           <li key={s.id} className="hist-row card">
-            <span className="hist-main"><span>{s.name}</span><span className="fine">{s.games.length} events · saved {new Date(s.savedAt).toLocaleDateString()}</span></span>
+            <span className="hist-main"><span>{s.name}</span><span className="fine">{t(s.games.length === 1 ? "1 event" : "{n} events", { n: s.games.length })} · {t("saved {d}", { d: new Date(s.savedAt).toLocaleDateString() })}</span></span>
             <span className="row-actions"><button className="btn ghost small" onClick={() => { loadSaved(s); location.hash = "#/picks"; }}>{t("Load")}</button><button className="btn ghost small" onClick={() => deleteSaved(s.id)} aria-label={`${t("Delete")} ${s.name}`}>{t("Delete")}</button></span>
           </li>))}
         </ul>
       </section>
       {address && (
         <>
-          <section className="stack"><h2>{t("Research")}</h2>{orders.length ? <OrderList list={orders} /> : <p className="muted">No analyses paid from {short(address)} in this browser.</p>}</section>
+          <section className="stack"><h2>{t("Research")}</h2>{orders.length ? <OrderList list={orders} /> : <p className="muted">{t("No analyses paid from {a} in this browser.", { a: short(address) })}</p>}</section>
           <section className="stack"><h2>{t("Recovered from Ethereum")}</h2>
-            <p className="muted">Every analysis this wallet paid for, read from public Intake logs, so reports survive a cleared browser, another device or a reconnected wallet. Checked again every two minutes.</p>
-            {chain.loading && !chain.data && <p className="muted" role="status">Reading the Intake's logs on Ethereum…</p>}
-            {chain.err && <ReadFailed what="Your analyses" err={chain.err} retry={chain.retry} />}
-            {chain.data && chain.data.length === 0 && <p className="muted">No analyses from {short(address)} on Ethereum yet.</p>}
+            <p className="muted">{t("Every analysis this wallet paid for, read from public Intake logs, so reports survive a cleared browser, another device or a reconnected wallet. Checked again every two minutes.")}</p>
+            {chain.loading && !chain.data && <p className="muted" role="status">{t("Reading the Intake's logs on Ethereum…")}</p>}
+            {chain.err && <ReadFailed what={t("Your analyses")} err={chain.err} retry={chain.retry} />}
+            {chain.data && chain.data.length === 0 && <p className="muted">{t("No analyses from {a} on Ethereum yet.", { a: short(address) })}</p>}
             <ul className="history">{chain.data?.map((a) => <AnalysisRow key={a.requestId} a={a} />)}</ul>
           </section>
           <section className="stack"><h2>{t("Transactions")}</h2>
-            {txs.length === 0 ? <p className="muted">No IMD PICKS transactions from this browser yet.</p> :
-              <ul className="ledger card">{txs.map((t) => <li key={t.h}><span>{t.l} · {new Date(t.at).toLocaleDateString()}</span><Tx h={t.h} /></li>)}</ul>}
-            <p className="fine">Swaps are listed on <a href={etherscan("address", address)} target="_blank" rel="noreferrer">Etherscan for {short(address)}</a>.</p>
+            {txs.length === 0 ? <p className="muted">{t("No IMD PICKS transactions from this browser yet.")}</p> :
+              <ul className="ledger card">{txs.map((x) => <li key={x.h}><span>{t(x.l)} · {new Date(x.at).toLocaleDateString()}</span><Tx h={x.h} /></li>)}</ul>}
+            <p className="fine">{t("Swaps are listed on")} <a href={etherscan("address", address)} target="_blank" rel="noreferrer">{t("Etherscan for {a}", { a: short(address) })}</a>.</p>
           </section>
         </>
       )}
@@ -579,9 +628,9 @@ function Notify() {
   const [st, setSt] = useState(notifyState());
   return (
     <section className="card stack" aria-labelledby="nt-h"><h2 id="nt-h">{t("Notifications")}</h2>
-      {st === "granted" ? <p>{t("Notifications are on for this browser.")}</p> : st === "denied" ? <p className="muted">{t("Notifications are blocked in this browser's settings.")}</p> : st === "unsupported" ? <p className="muted">This browser does not support notifications.</p>
+      {st === "granted" ? <p>{t("Notifications are on for this browser.")}</p> : st === "denied" ? <p className="muted">{t("Notifications are blocked in this browser's settings.")}</p> : st === "unsupported" ? <p className="muted">{t("This browser does not support notifications.")}</p>
         : <button className="btn ghost" onClick={() => enableNotifications().then(setSt)}>{t("Notify me when a report is ready")}</button>}
-      <p className="fine">A notification appears while IMD PICKS is open in a tab and a report you paid for, or one you are watching, is delivered or ends. Injury and lineup alerts are not offered: no licensed injury feed is connected, and ESPN's public schedule does not carry them reliably.</p>
+      <p className="fine">{t("A notification appears while IMD PICKS is open in a tab and a report you paid for, or one you are watching, is delivered or ends. Injury and lineup alerts are not offered: no licensed injury feed is connected, and ESPN's public schedule does not carry them reliably.")}</p>
     </section>
   );
 }
@@ -593,22 +642,22 @@ export function How() {
     <>
       <h1 className="page-h">{t("How It Works")}</h1>
       <Tutorial />
-      <div className="card"><h2>{t("What the Swarm does")}</h2><p>The IMD Swarm is a network of AI agents run by IdentityMD. Each analysis buys one job through the IdentityMD Intake contract. The brief gives the Swarm freedom to investigate and asks for independent sport specialists, a statistical model, an advocate for each side, a critical reviewer and a mandatory final consensus. It covers styles, momentum, injuries and health, opponent quality, competition level, experience, tactics, fatigue and recovery, coaching, motivation, travel, weather and news, and for UFC striking, wrestling, grappling, cardio, durability, fight IQ and paths to victory, without automatically favouring veterans or unbeaten prospects. It may answer "insufficient evidence" instead of inventing certainty. How many agents take part is decided by the Swarm and the budget; the page shows the count only when the report states it.</p></div>
+      <div className="card"><h2>{t("What the Swarm does")}</h2><p>{t("The IMD Swarm is a network of AI agents run by IdentityMD. Each analysis buys one job through the IdentityMD Intake contract. The brief gives the Swarm freedom to investigate and asks for independent sport specialists, a statistical model, an advocate for each side, a critical reviewer and a mandatory final consensus. It covers styles, momentum, injuries and health, opponent quality, competition level, experience, tactics, fatigue and recovery, coaching, motivation, travel, weather and news, and for UFC striking, wrestling, grappling, cardio, durability, fight IQ and paths to victory, without automatically favouring veterans or unbeaten prospects. It may answer \"insufficient evidence\" instead of inventing certainty. How many agents take part is decided by the Swarm and the budget; the page shows the count only when the report states it.")}</p></div>
       <div className="card" id="terms"><h2>{t("Payment terms and disclosures")}</h2><ul className="dots">
-        <li>The price is exactly 1 IMD per complete analysis of 1 to 14 events, plus Ethereum gas paid to the network. A follow-up question is a new analysis at the same price, disclosed before checkout.</li>
-        <li>Your wallet signs an approval and three IMD transfers. The first opens the Swarm job through the IdentityMD Intake ({short(INTAKE)}); the other two complete the payment to IMD PICKS, and part of every payment is permanently burned. Every transfer is public on Etherscan, and the token is {short(IMD)} (18 decimals).</li>
-        <li>The same selection from the same wallet is never charged twice: earlier payments are checked on Ethereum before anything is sent, and an unfinished payment resumes instead of starting again.</li>
-        <li>Refunds: if the Swarm request fails, nothing more is charged. Once the job is open, its share has gone to the Swarm and burned IMD cannot return, so a failed or overdue job cannot be refunded automatically; the research page keeps its receipts.</li>
-        <li>Reports are AI research, not financial or betting advice, and can be wrong.</li>
+        <li>{t("The price is exactly 1 IMD per complete analysis of 1 to 14 events, plus Ethereum gas paid to the network. A follow-up question is a new analysis at the same price, disclosed before checkout.")}</li>
+        <li>{t("Your wallet signs an approval and three IMD transfers. The first opens the Swarm job through the IdentityMD Intake ({i}); the other two complete the payment to IMD PICKS, and part of every payment is permanently burned. Every transfer is public on Etherscan, and the token is {k} (18 decimals).", { i: short(INTAKE), k: short(IMD) })}</li>
+        <li>{t("The same selection from the same wallet is never charged twice: earlier payments are checked on Ethereum before anything is sent, and an unfinished payment resumes instead of starting again.")}</li>
+        <li>{t("Refunds: if the Swarm request fails, nothing more is charged. Once the job is open, its share has gone to the Swarm and burned IMD cannot return, so a failed or overdue job cannot be refunded automatically; the research page keeps its receipts.")}</li>
+        <li>{t("Reports are AI research, not financial or betting advice, and can be wrong.")}</li>
       </ul></div>
       <div className="card"><h2>{t("Not available")}</h2><ul className="dots">
-        <li>Automatic refunds once a Swarm job is open. No escrow contract is deployed, so a failed job is flagged with its receipts instead.</li>
-        <li>Injury and lineup notifications. No licensed injury or lineup feed is connected; the Swarm researches injuries inside each analysis.</li>
-        <li>Athlete photos for every fighter and player. ESPN's public schedule supplies team logos and some athlete images; others show an initial.</li>
-        <li>WalletConnect and Coinbase Smart Wallet. MetaMask and Rabby connect directly; on a phone, open the site in the MetaMask or Coinbase Wallet browser.</li>
-        <li>Bookmaker odds beyond what ESPN publishes, usually one DraftKings line. Events without a line show none.</li>
-        <li>Settlement of markets other than winner picks (moneyline, match winner, match result). Handicaps, spreads, totals and props are marked for manual settlement, never guessed.</li>
-        <li>Lifetime history beyond what public RPCs serve. The archive is read from the Intake's deployment block; if a range cannot be read, the page says so and offers Retry instead of showing zero.</li>
+        <li>{t("Automatic refunds once a Swarm job is open. No escrow contract is deployed, so a failed job is flagged with its receipts instead.")}</li>
+        <li>{t("Injury and lineup notifications. No licensed injury or lineup feed is connected; the Swarm researches injuries inside each analysis.")}</li>
+        <li>{t("Athlete photos for every fighter and player. ESPN's public schedule supplies team logos and some athlete images; others show an initial.")}</li>
+        <li>{t("WalletConnect and Coinbase Smart Wallet. MetaMask and Rabby connect directly; on a phone, open the site in the MetaMask or Coinbase Wallet browser.")}</li>
+        <li>{t("Bookmaker odds beyond what ESPN publishes, usually one DraftKings line. Events without a line show none.")}</li>
+        <li>{t("Settlement of markets other than winner picks (moneyline, match winner, match result). Handicaps, spreads, totals and props are marked for manual settlement, never guessed.")}</li>
+        <li>{t("Lifetime history beyond what public RPCs serve. The archive is read from the Intake's deployment block; if a range cannot be read, the page says so and offers Retry instead of showing zero.")}</li>
       </ul></div>
       <Safe />
     </>
@@ -639,26 +688,27 @@ function Tutorial() {
         <li key={s.k} className={`tut-step${s.done ? " done" : ""}${i === cur ? " now" : ""}`} aria-current={i === cur ? "step" : undefined}>
           <span className="pip" aria-hidden="true" />
           <div className="stack tight"><h3>{t(s.k)} <span className="fine">· {t(s.done ? "Done" : "To do")}</span></h3>
-            {(i === cur || !s.done) && <p className="muted">{s.body}</p>}
+            {(i === cur || !s.done) && <p className="muted">{t(s.body)}</p>}
             {i === cur && s.act && (typeof s.act[1] === "string"
-              ? <a className="btn primary small" href={s.act[1]} {...(s.act[1].startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}>{s.act[0]}</a>
-              : <button className="btn primary small" onClick={s.act[1]}>{s.act[0]}</button>)}
+              ? <a className="btn primary small" href={s.act[1]} {...(s.act[1].startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}>{t(s.act[0])}</a>
+              : <button className="btn primary small" onClick={s.act[1]}>{t(s.act[0])}</button>)}
           </div>
         </li>))}
       </ol>
-      <p className="fine">Steps update from your wallet and selection as you go. Nothing here sends a transaction.</p>
+      <p className="fine">{t("Steps update from your wallet and selection as you go. Nothing here sends a transaction.")}</p>
     </section>
   );
 }
 
 export function Safe() {
+  const t = useT();
   return (
     <section className="stack" aria-labelledby="safe-h">
-      <h2 id="safe-h">{useT()("Play responsibly")}</h2>
-      <div className="card"><p>IMD PICKS is research, not betting advice, and it takes no bets. Probabilities are estimates and upsets happen. There is no guarantee of profit, and past results do not predict future ones. You must be 18 or older, or the legal age for sports betting where you live, and follow your local laws. Never stake money you need.</p>
-        <p>Need help? Call or text 1-800-GAMBLER (US), or visit <a href="https://www.ncpgambling.org/help-treatment/" target="_blank" rel="noreferrer">NCPG</a>, <a href="https://www.begambleaware.org/" target="_blank" rel="noreferrer">BeGambleAware</a> or <a href="https://www.gamblingtherapy.org/" target="_blank" rel="noreferrer">Gambling Therapy</a>.</p></div>
-      <div className="card"><p>Your wallet stays yours. The site never asks for a recovery phrase or private key. Approvals are for the exact amount of one payment or one swap. Revoke any approval at <a href="https://revoke.cash" target="_blank" rel="noreferrer">revoke.cash</a>.</p>
-        <p className="fine">Schedules, records, logos and odds come from ESPN's public site API and stay the property of their owners. Photos from Unsplash under the Unsplash License.</p></div>
+      <h2 id="safe-h">{t("Play responsibly")}</h2>
+      <div className="card"><p>{t("IMD PICKS is research, not betting advice, and it takes no bets. Probabilities are estimates and upsets happen. There is no guarantee of profit, and past results do not predict future ones. You must be 18 or older, or the legal age for sports betting where you live, and follow your local laws. Never stake money you need.")}</p>
+        <p>{t("Need help? Call or text 1-800-GAMBLER (US), or visit")} <a href="https://www.ncpgambling.org/help-treatment/" target="_blank" rel="noreferrer">NCPG</a>, <a href="https://www.begambleaware.org/" target="_blank" rel="noreferrer">BeGambleAware</a> {t("or")} <a href="https://www.gamblingtherapy.org/" target="_blank" rel="noreferrer">Gambling Therapy</a>.</p></div>
+      <div className="card"><p>{t("Your wallet stays yours. The site never asks for a recovery phrase or private key. Approvals are for the exact amount of one payment or one swap. Revoke any approval at")} <a href="https://revoke.cash" target="_blank" rel="noreferrer">revoke.cash</a>.</p>
+        <p className="fine">{t("Schedules, records, logos and odds come from ESPN's public site API and stay the property of their owners. Photos from Unsplash under the Unsplash License.")}</p></div>
     </section>
   );
 }

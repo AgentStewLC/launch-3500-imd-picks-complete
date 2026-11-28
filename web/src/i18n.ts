@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { FR_FLOW } from "./i18n-flow";
 
 /**
  * English and French. Strings are written in English in the source and looked up here by that text,
@@ -80,7 +81,7 @@ const FR: Record<string, string> = {
 };
 
 export function tr(s: string, v?: Record<string, string | number>) {
-  let out = lang === "fr" ? FR[s] ?? s : s;
+  let out = lang === "fr" ? FR[s] ?? FR_FLOW[s] ?? s : s;
   if (v) for (const k in v) out = out.split(`{${k}}`).join(String(v[k]));
   return out;
 }

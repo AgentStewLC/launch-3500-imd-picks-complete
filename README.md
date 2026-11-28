@@ -44,8 +44,8 @@ The public Token Economy page is removed. `#/economy` now lands on Home.
   - Closed events read "Closed".
   - See `DESIGN.md`.
 - **Navigation.** The seven requested pages, plus an **EN/FR** toggle (`i18n.ts`). The choice persists, sets `<html lang>`, and defaults from the browser language.
-  - French covers navigation, Home, Sports filters and cards, the selection panel, My Research headings, the tutorial step names and the footer.
-  - Long-form research text, checkout messages, Track Record and the report view stay in English.
+  - French covers navigation, Home, Sports, the selection panel, checkout (titles, steps, every error, the age confirmation and the payment terms), the wallet sheet and account menu, Swap, the research and report pages, Track Record, My Research, How It Works with the tutorial and disclosures, landmark names and the footer (`i18n.ts`, `i18n-flow.ts`).
+  - Still English: messages the wallet or an RPC returns verbatim (for example viem's "HTTP request failed."), league names, and the operator-only accounting on `#/admin`.
 - **Sports.**
   - Compare opens a matchup panel under each card: logos, records, a bookmaker no-vig bar, spread, total, margin, venue, local time and the research deadline.
   - Favourite teams and athletes (star) feed a Favorites filter.
@@ -142,13 +142,44 @@ Commands, from the repository root. The full record is in `artifacts/validation.
 - **Result settlement** is automatic for winner and moneyline markets only. The only delivered live report has no structured predictions, so the Track Record has no verified results yet, and it says so.
 - **Licensed sports data, injury and lineup feeds.** Schedules, logos, records and odds come from ESPN's public site API, usually one DraftKings line. No licensed feed or key was provided, so injury and lineup notifications are not offered. Athlete photos appear only where ESPN supplies them.
 - **Notifications** work only while a tab is open. There is no push server in a static export.
-- **Private admin.** A static site cannot hold secrets. `#/admin` is restricted to the developer wallet in the interface, and its figures are public chain data.
+- **Private admin.** A static site cannot hold secrets. `#/admin` opens only after the developer key signs a one-time message that verifies against `0x8302…41B0`. The figures it shows are public chain data, and anyone who reads the bundle can reproduce them.
 - **Not verified:**
-  - French copy beyond the listed surfaces
+  - French copy reviewed by a native speaker (the translations are this worker's own)
   - screen-reader session, forced colours, and native 200% zoom
   - physical-device tests (mobile checkout was emulated at 390px)
   - WalletConnect and Coinbase Smart Wallet (not wired)
 - **Alias** `imdpicksai.imd.site` was not configured, because naming is the publisher's step.
+
+## Revision round 3 (2026-11-28): French through the paid flow, admin signature, home grid
+
+Each finding was reproduced before it was changed. Answers are in `.imd-responses.json`.
+
+| Finding | Reproduced | Fix |
+|---|---|---|
+| [high] French stops at checkout, wallet sheet, swap and report pages | Yes. `checkout.tsx`, `wallet.tsx` and `swap.tsx` had no `useT`, and `pages.tsx` research, report and How text was raw English | Every visible string in those files and in `pages.tsx` (research index, receipts, research view, waiting and overdue notes, follow-up, report, pick cards, parlay, Track Record, My Research, notifications, How It Works, tutorial, responsible gambling, admin gate) now goes through `t()`. Thrown and status messages use `tr()`. The French entries are in the new `web/src/i18n-flow.ts`, merged by `tr()` after `i18n.ts`. |
+| [medium] Home rows leave empty columns at 1440 | Yes: `auto-fill` kept empty tracks | `.steps` and `.chart-grid` use `auto-fit` (`styles.css`). Measured at 1440: both rows span 56–1384. |
+| [medium] Admin gated only by the reported address | Yes: `Admin()` compared addresses only | A `personal_sign` of a one-time message (address, origin, time, nonce) must verify against `DEVELOPER` (viem `verifyMessage`, then `publicClient.verifyMessage` for ERC-1271). Until then the card stays "Restricted". |
+| [low] Landmark names English under FR | Yes | `aria-label={t(...)}` for "How it works", "Selection", "Selection panel", and also "Main", "Sections", the brand link, the sport filter, the swap selects and the close buttons. |
+
+Commands, from the repository root:
+
+- `cd web && npm run typecheck`: **pass**. `npm run build`: **pass**, with the same chunk-size warning (638 kB, 205 kB gzip, mostly viem).
+- **Browser checks** (`test/scratch/fr.mjs`: Playwright Chromium against the built `dist/`, Ethereum RPCs forced to HTTP 503, live ESPN passed through Node): **45 passed, 0 failed.**
+  - FR, 390 wide, no wallet: the home region is named "Fonctionnement". One of 155 live events added: dock "Sélection", aside "Panneau de sélection". The checkout heading reads "Payer 1 IMD pour 1 événement". The price-check failure is in French ("Le prix du Swarm n'a pas pu être lu : …"). The four steps, gas row, Connect button and terms link are French, with none of the old English left. The wallet sheet and its no-extension note are French.
+  - FR with a stub EIP-6963 wallet connected: "J'ai l'âge légal là où je vis…", "Paiement depuis Stub Wallet 0x1111…1111", "Payer 1 IMD et lancer le Swarm".
+  - FR: the Swap lede, labels, connect button and disclosure; a research page whose RPC read fails ("Demande 0xabab…abab : lecture impossible sur Ethereum…", "Réessayer"); How It Works (Swarm text, payment terms, refunds, tutorial, responsible gambling) with no English disclosure left; Track Record. Switching back to EN restores English.
+  - Admin, 1440: a stub wallet reporting the developer address shows "Restricted" and **Sign in to open accounting**, not the accounting. `personal_sign` is requested once, for a message naming the operator, origin, time and a 32-hex nonce. A signature from another key leaves the page closed with "The signature did not come from the operator key". The accounting was not opened with the real key: no developer key is on this machine.
+  - Home, 1440: the steps and the research/performance rows each span 56–1384px.
+  - No page errors.
+- **Design probe** (`taste.mjs --out test/scratch/taste`, Playwright 1.64 outside the repository): **16/16 pass**. The 390 screenshot shows the logo, FR, Connect, the section nav, "Beyond the Odds.", the slogan, one line and **Select events**. The 1440 full-page shot shows both home rows full width.
+
+Better Interface review of this round's changes:
+
+- **Accessibility:** landmark names follow the language (WCAG 3.1.2); `<html lang>` already switches. The admin sign-in error uses `role="alert"`.
+- **Writing:** French copy keeps the English structure: what happened, that nothing was charged, what to do next. Placeholders replace string concatenation, so word order can change.
+- **Layout:** `auto-fit` removes the empty tracks; no new overflow (the probe's layout check passes at 320, 390 and 1440).
+- **Typography and colours:** no new sizes or colours. **UI:** the new admin button reuses `.btn.primary` with its disabled state.
+- Not performed: a screen-reader session in French, native-speaker review, and French text length at 320 inside checkout (390 was checked).
 
 ---
 

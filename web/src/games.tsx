@@ -260,7 +260,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
       <h2 id="games-h" className={compact ? "" : "sr"}>{t("Upcoming events")}</h2>
       {!compact && (
         <div className="filters">
-          <div className="chips" role="group" aria-label="Filter by sport">
+          <div className="chips" role="group" aria-label={t("Filter by sport")}>
             {["All", ...SPORTS, "Favorites"].map((x) => (
               <button key={x} className="chip" aria-pressed={sport === x} onClick={() => { setSport(x); setLeague("all"); }}>{t(x)}{all && x !== "All" ? <span className="count num">{x === "Favorites" ? favCount : counts[x]}</span> : null}</button>
             ))}
@@ -281,7 +281,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
       {!all && !err && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}
       {data && data.failed.length > 0 && <p className="fine">ESPN did not answer for: {data.failed.join(", ")}.</p>}
       {all && sport === "Favorites" && favs.length === 0 && <p className="muted pad">{t("No favorites yet. Tap the star beside a team or athlete in a matchup.")}</p>}
-      {all && shown.length === 0 && !(sport === "Favorites" && favs.length === 0) && <p className="muted pad">No upcoming {sport === "All" ? "" : `${sport} `}events{q ? " match that search" : " in this window"}. Team sports list the next 7 days, UFC and tennis the next 30.</p>}
+      {all && shown.length === 0 && !(sport === "Favorites" && favs.length === 0) && <p className="muted pad">{t(q ? "No upcoming {s}events match that search." : "No upcoming {s}events in this window.", { s: sport === "All" ? "" : `${t(sport)} ` })} {t("Team sports list the next 7 days, UFC and tennis the next 30.")}</p>}
       <ul className="grid">
         {shown.flatMap((g) => {
           const d = dayFmt(g.start);
@@ -315,7 +315,7 @@ export function Slip({ onCheckout }: { onCheckout: () => void }) {
           </ul>
           <div className="slip-tools"><span className="fine">{t("Saved automatically in this browser.")}</span><button className="linkish plain fine" onClick={clearSlip}>{t("Clear all")}</button></div>
           <label className="q-field"><span className="fine strong">{t("Follow-up question for the Swarm (optional)")}</span>
-            <textarea rows={2} maxLength={QUESTION_MAX} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="e.g. How much does the back-to-back schedule matter?" /></label>
+            <textarea rows={2} maxLength={QUESTION_MAX} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={t("e.g. How much does the back-to-back schedule matter?")} /></label>
           {question.trim() && <p className="fine">{t("Included in the next analysis of this selection. It is part of the same 1 IMD analysis; asking about a selection already researched starts a new analysis at 1 IMD.")}</p>}
         </>
       )}
