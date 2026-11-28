@@ -3,7 +3,9 @@
  * indexer (web/server/indexer.ts) all use these functions. Only viem is required.
  *
  * Flow: approveExact (1 IMD, only if the allowance is short) -> pay (pulls 1 IMD, buys the Swarm job in the same
- * transaction) -> the Intake calls back onResult/onFailure -> settle (anyone) or refund/retry.
+ * transaction) -> the Intake calls back onResult/onFailure -> settle (anyone) or, after a failure, refund (0.5 IMD back)
+ * or retry (one re-run the customer funds with exactly 0.5 IMD; the escrowed 0.5 IMD is never spent on research, so a
+ * delivered analysis always settles as 0.250 burn + 0.125 + 0.125).
  */
 import { decodeEventLog, encodeAbiParameters, getAddress, isAddress, keccak256, parseAbi, stringToHex, toHex, type Address, type Hash, type Hex, type PublicClient, type WalletClient } from "viem";
 import { escrowAbi } from "./abi.ts";
@@ -23,6 +25,8 @@ export const EXPECTED = {
   WALLET_SHARE: 125n * 10n ** 15n,
   RESULT_TIMEOUT: 3n * 24n * 3600n,
 } as const;
+/** A re-run after a failure costs exactly the Swarm share, paid by the customer. */
+export const RERUN_PRICE = EXPECTED.SWARM_SHARE;
 export const ACTION = stringToHex("job.open@job-1", { size: 32 });
 export const MAX_EVENTS = 14;
 export const MAX_BODY_BYTES = 16_384;
@@ -115,12 +119,15 @@ export async function quote(pc: PublicClient, escrow: Address, payer: Address) {
 
 const chainOf = (w: WalletClient) => { if (!w.account) throw new Error("wallet has no account"); return { account: w.account, chain: w.chain }; };
 
-/** Approves exactly 1 IMD to the escrow, only when the current allowance is short. Never unlimited. */
-export async function approveExact(pc: PublicClient, w: WalletClient, escrow: Address): Promise<Hash | null> {
+/**
+ * Approves exactly `amount` (1 IMD for a payment, 0.5 IMD for a re-run) to the escrow, only when the current allowance
+ * is short. Never unlimited.
+ */
+export async function approveExact(pc: PublicClient, w: WalletClient, escrow: Address, amount: bigint = EXPECTED.PRICE): Promise<Hash | null> {
   const { account, chain } = chainOf(w);
   const cur = await pc.readContract({ address: EXPECTED.IMD, abi: erc20, functionName: "allowance", args: [account.address, escrow] });
-  if (cur >= EXPECTED.PRICE) return null;
-  const hash = await w.writeContract({ address: EXPECTED.IMD, abi: erc20, functionName: "approve", args: [escrow, EXPECTED.PRICE], account, chain });
+  if (cur >= amount) return null;
+  const hash = await w.writeContract({ address: EXPECTED.IMD, abi: erc20, functionName: "approve", args: [escrow, amount], account, chain });
   const r = await pc.waitForTransactionReceipt({ hash });
   if (r.status !== "success") throw new Error("approval reverted");
   return hash;
@@ -163,8 +170,13 @@ const send = async (pc: PublicClient, w: WalletClient, escrow: Address, function
 };
 export const settle = (pc: PublicClient, w: WalletClient, escrow: Address, orderId: Hash) => send(pc, w, escrow, "settle", orderId);
 export const refund = (pc: PublicClient, w: WalletClient, escrow: Address, orderId: Hash) => send(pc, w, escrow, "refund", orderId);
+/**
+ * The one re-run after a failure: approves exactly 0.5 IMD if needed, then buys the second Swarm job. The escrowed
+ * 0.5 IMD stays refundable if the re-run also fails or times out. Returns the new Swarm request id.
+ */
 export async function retry(pc: PublicClient, w: WalletClient, escrow: Address, orderId: Hash, body: string): Promise<Hash> {
   const { account, chain } = chainOf(w);
+  await approveExact(pc, w, escrow, RERUN_PRICE);
   const { request, result } = await pc.simulateContract({ address: escrow, abi: escrowAbi, functionName: "retry", args: [orderId, toHex(new TextEncoder().encode(body))], account, chain });
   const hash = await w.writeContract(request);
   const r = await pc.waitForTransactionReceipt({ hash });
@@ -191,7 +203,7 @@ export function phaseOf(o: EscrowOrder | null, nowSec = Math.floor(Date.now() / 
   }
   if (o.status === "Delivered") return "report-ready";
   if (o.status === "Settled") return "complete";
-  if (o.status === "Failed") return o.escrow > 0n ? "failed" : "refund-available";
+  if (o.status === "Failed") return o.retried ? "refund-available" : "failed";
   return "refunded";
 }
 /** Seconds until a timeout refund opens for a running order, or 0. */
@@ -199,7 +211,7 @@ export const refundOpensIn = (o: EscrowOrder, nowSec = Math.floor(Date.now() / 1
 
 /** Lifetime totals straight from the contract (developer accounting). */
 export async function accounting(pc: PublicClient, escrow: Address) {
-  const names = ["totalPaid", "totalSwarmFunded", "totalBurned", "totalWallet1", "totalWallet2", "totalRefunded", "totalEscrowed"] as const;
+  const names = ["totalPaid", "totalSwarmFunded", "totalBurned", "totalWallet1", "totalWallet2", "totalRefunded", "totalEscrowed", "totalRerunPaid"] as const;
   const vals = await Promise.all(names.map((functionName) => pc.readContract({ address: escrow, abi: escrowAbi, functionName }) as Promise<bigint>));
   const balance = await pc.readContract({ address: EXPECTED.IMD, abi: erc20, functionName: "balanceOf", args: [escrow] });
   const t = Object.fromEntries(names.map((n, i) => [n, vals[i]])) as Record<(typeof names)[number], bigint>;
@@ -207,7 +219,9 @@ export async function accounting(pc: PublicClient, escrow: Address) {
   return { ...t, balance, reconciles };
 }
 
-export type EscrowEvent = { name: string; orderId: Hash; block: bigint; tx: Hash; logIndex: number; args: Record<string, unknown> };
+/** An escrow event. `orderId` is null for CallbackIgnored, the one event that names no order. */
+export type EscrowEvent = { name: string; orderId: Hash | null; block: bigint; tx: Hash; logIndex: number; args: Record<string, unknown> };
+export const isBytes32 = (v: unknown): v is Hash => typeof v === "string" && /^0x[0-9a-fA-F]{64}$/.test(v);
 /** Every escrow event in a block range, decoded, in chain order. The indexer and the admin history use it. */
 export async function escrowEvents(pc: PublicClient, escrow: Address, fromBlock: bigint, toBlock: bigint): Promise<EscrowEvent[]> {
   const logs = await pc.getLogs({ address: escrow, fromBlock, toBlock });
@@ -216,10 +230,60 @@ export async function escrowEvents(pc: PublicClient, escrow: Address, fromBlock:
     try {
       const d = decodeEventLog({ abi: escrowAbi, data: l.data, topics: l.topics });
       const args = d.args as Record<string, unknown>;
-      out.push({ name: d.eventName, orderId: (args.orderId ?? "0x") as Hash, block: l.blockNumber!, tx: l.transactionHash!, logIndex: l.logIndex!, args });
+      out.push({ name: d.eventName, orderId: isBytes32(args.orderId) ? args.orderId : null, block: l.blockNumber!, tx: l.transactionHash!, logIndex: l.logIndex!, args });
     } catch { /* not ours */ }
   }
   return out;
 }
+
+/**
+ * The block of the Intake request an order currently points at: the OrderRetried block after a re-run, otherwise the
+ * OrderPaid block. The public research route (#/r/<requestId>/<block>) needs exactly this block.
+ */
+export async function submissionBlock(pc: PublicClient, escrow: Address, o: EscrowOrder, fromBlock = 0n): Promise<bigint | null> {
+  if (o.status === "None") return null;
+  if (o.retried) {
+    const r = await pc.getContractEvents({ address: escrow, abi: escrowAbi, eventName: "OrderRetried", args: { orderId: o.orderId }, fromBlock });
+    const hit = r.find((l) => l.args.newRequestId === o.requestId);
+    if (hit?.blockNumber != null) return hit.blockNumber;
+  }
+  const p = await pc.getContractEvents({ address: escrow, abi: escrowAbi, eventName: "OrderPaid", args: { orderId: o.orderId }, fromBlock });
+  return p[0]?.blockNumber ?? null;
+}
+
+export type CustomerOrder = {
+  order: EscrowOrder; clientOrderId: Hash; paidBlock: bigint; paidTx: Hash;
+  /** Block of the current Swarm request (the re-run's after a retry). */
+  requestBlock: bigint;
+  /** Every Swarm request of the order, oldest first, with the block it was submitted in. */
+  requests: { requestId: Hash; block: bigint }[];
+  txs: { name: "OrderPaid" | "OrderRetried" | "OrderRefunded"; tx: Hash; block: bigint; amount?: bigint }[];
+};
+/**
+ * Every escrow order a customer paid, from the escrow's own OrderPaid events (indexed by the customer's address).
+ * The Intake's Requested event names the escrow as payer, so this is the only way to find a customer's escrow orders;
+ * it needs no browser storage and works for any selection, expired or not.
+ */
+export async function ordersByPayer(pc: PublicClient, escrow: Address, payer: Address, fromBlock = 0n): Promise<CustomerOrder[]> {
+  const paid = await pc.getContractEvents({ address: escrow, abi: escrowAbi, eventName: "OrderPaid", args: { payer }, fromBlock });
+  if (!paid.length) return [];
+  const ids = paid.map((l) => l.args.orderId as Hash);
+  const [retried, refunded, orders] = await Promise.all([
+    pc.getContractEvents({ address: escrow, abi: escrowAbi, eventName: "OrderRetried", args: { orderId: ids }, fromBlock }),
+    pc.getContractEvents({ address: escrow, abi: escrowAbi, eventName: "OrderRefunded", args: { orderId: ids }, fromBlock }),
+    Promise.all(ids.map((id) => getOrder(pc, escrow, id))),
+  ]);
+  return paid.map((l, i) => {
+    const order = orders[i];
+    const requests = [{ requestId: l.args.requestId as Hash, block: l.blockNumber! }];
+    const txs: CustomerOrder["txs"] = [{ name: "OrderPaid", tx: l.transactionHash!, block: l.blockNumber!, amount: EXPECTED.PRICE }];
+    for (const r of retried) if (r.args.orderId === order.orderId) { requests.push({ requestId: r.args.newRequestId as Hash, block: r.blockNumber! }); txs.push({ name: "OrderRetried", tx: r.transactionHash!, block: r.blockNumber!, amount: RERUN_PRICE }); }
+    for (const r of refunded) if (r.args.orderId === order.orderId) txs.push({ name: "OrderRefunded", tx: r.transactionHash!, block: r.blockNumber!, amount: r.args.amount as bigint });
+    const cur = requests.find((q) => q.requestId === order.requestId) ?? requests[requests.length - 1];
+    return { order, clientOrderId: l.args.clientOrderId as Hash, paidBlock: l.blockNumber!, paidTx: l.transactionHash!, requestBlock: cur.block, requests, txs };
+  }).sort((a, b) => Number(b.paidBlock - a.paidBlock));
+}
+/** Net IMD a customer's escrow orders cost: 1 IMD per order, 0.5 per re-run, minus refunds. */
+export const netPaid = (list: CustomerOrder[]) => list.reduce((s, c) => s + c.txs.reduce((x, t) => (t.name === "OrderRefunded" ? x - (t.amount ?? 0n) : x + (t.amount ?? 0n)), 0n), 0n);
 
 export type { Address, Hash, Hex };

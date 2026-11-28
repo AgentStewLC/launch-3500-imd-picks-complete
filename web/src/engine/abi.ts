@@ -519,6 +519,19 @@ export const escrowAbi = [
  },
  {
   "type": "function",
+  "name": "totalRerunPaid",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "totalSwarmFunded",
   "inputs": [],
   "outputs": [

@@ -85,13 +85,17 @@ contract ImdPicksEscrowForkTest is Base {
         (bytes32 orderId, bytes32 first) = _pay("fork-3");
         vm.prank(writer);
         INTAKE.complete(first, 1, bytes32(0), "", abi.encode(first, uint256(1), bytes32("refused"), uint16(0), uint16(0), bytes("")));
-        vm.prank(CUSTOMER);
+        vm.startPrank(CUSTOMER);
+        IMD.approve(address(esc), 5e17);
         bytes32 second = esc.retry(orderId, bytes('{"objective":"retry"}'));
+        vm.stopPrank();
         bytes32 h = keccak256("r2");
         vm.prank(writer);
         INTAKE.complete(second, 0, h, "ipfs://r2", abi.encode(second, h, "ipfs://r2"));
+        uint256 burnBefore = IMD.balanceOf(esc.BURN());
         esc.settle(orderId);
         assertEq(uint256(esc.getOrder(orderId).status), 4, "Settled");
+        assertEq(IMD.balanceOf(esc.BURN()) - burnBefore, 25e16, "re-run delivery still burns 0.250");
         assertEq(IMD.balanceOf(address(esc)), 0, "escrow empty");
     }
 

@@ -5,10 +5,13 @@
  * 1. Reads every ImdPicksEscrow event after the stored cursor (confirmations deep), and upserts one durable record per
  *    order keyed by orderId. Each log is applied once (txHash:logIndex is remembered), so a restart or a re-read of the
  *    same range changes nothing.
- * 2. For orders whose Swarm request completed, reads the Intake's Completed event for the URI and result hash.
+ *    CallbackIgnored (a late or unknown Intake callback) names no order and is kept in `ignored`, never as an order.
+ * 2. Keeps outcome and retrieval state per Swarm request (`attempts[requestId]`): the order's current request (a re-run
+ *    after a failure gets a fresh attempt) is checked for completion through the Intake's Completed event.
  * 3. Downloads the report from IPFS (several gateways), verifies its bytes against the on-chain hash (keccak-256 or
- *    sha-256), and stores it permanently under DATA_DIR/reports/<requestId>/. Failed downloads are retried later with
- *    back-off. Retrieval never costs the customer anything.
+ *    sha-256), and, when those bytes are a delivery manifest, downloads every file it lists and checks each against
+ *    its own hash. Everything is stored under DATA_DIR/reports/<requestId>/. Storage is complete only when every
+ *    hashed file is saved; missing files are retried later with back-off. Retrieval never costs the customer anything.
  * 4. Optional keeper (only when KEEPER_PRIVATE_KEY is set; the key pays gas only and has no power over funds):
  *    settles delivered orders and refunds timed-out ones. Both calls are permissionless and can only pay the fixed
  *    recipients or the payer.
@@ -30,22 +33,55 @@ import http from "node:http";
 import { createPublicClient, createWalletClient, http as rpc, keccak256, sha256, type Hash, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { mainnet } from "viem/chains";
-import { EXPECTED, accounting, escrowEvents, getOrder, parseEscrow, phaseOf, refund, settle, swarmProgress, verifyEscrow, type EscrowOrder } from "../src/engine/sdk.ts";
+import { EXPECTED, accounting, escrowEvents, getOrder, isBytes32, parseEscrow, phaseOf, refund, settle, swarmProgress, verifyEscrow, type EscrowOrder } from "../src/engine/sdk.ts";
 
+/** One stored report file: the on-chain URI's bytes, or a file a verified manifest lists. */
+export type StoredFile = { name: string; path: string; bytes: number; hashOk: boolean | null; source: string };
+/**
+ * Report storage for one Swarm request. `complete` only when the on-chain bytes and every file the manifest hashes
+ * (the required ones) are saved and verified. `missing` lists required files still to download (free retries).
+ */
+export type StoredReport = { path: string; bytes: number; hashOk: boolean | null; source: string; at: string; manifest: boolean; files: StoredFile[]; missing: string[]; complete: boolean };
+/** Outcome and retrieval state of one Swarm request. A re-run gets its own; the earlier attempt keeps its history. */
+export type Attempt = {
+  requestId: Hash; block?: string; swarmStatus?: number; uri?: string; resultHash?: Hash; report?: StoredReport;
+  fetchAttempts: number; nextFetchAt: number; lastError?: string;
+};
 export type Rec = {
   orderId: Hash; payer?: string; events?: number; clientOrderId?: Hash; requestIds: Hash[]; paidTx?: Hash; paidBlock?: string;
-  status: string; phase?: string; resultHash?: Hash; uri?: string; swarmStatus?: number;
-  report?: { path: string; bytes: number; hashOk: boolean | null; source: string; at: string };
-  fetchAttempts: number; nextFetchAt: number; lastError?: string;
-  history: { name: string; block: string; tx: Hash }[]; settledTx?: Hash; refundedTx?: Hash; updatedAt: string;
+  status: string; phase?: string;
+  /** The current request's attempt id (o.requestId); its state is attempts[requestId]. */
+  current?: Hash;
+  attempts: Record<string, Attempt>;
+  history: { name: string; block: string; tx: Hash }[]; settledTx?: Hash; refundedTx?: Hash; retriedTx?: Hash; updatedAt: string; lastError?: string;
 };
-export type State = { cursor: string; seen: Record<string, true>; orders: Record<string, Rec> };
+export type State = { cursor: string; seen: Record<string, true>; orders: Record<string, Rec>; ignored?: { requestId: string; selector: string; block: string; tx: string }[] };
 
 export const GATEWAYS = ["https://ipfs.filebase.io", "https://gateway.pinata.cloud", "https://dweb.link", "https://ipfs.io"];
 const hashOk = (b: Uint8Array, h?: string) => (!h || /^0x0+$/.test(h) ? null : keccak256(b) === h.toLowerCase() || sha256(b) === h.toLowerCase());
 
 export function loadState(file: string, start: bigint): State {
-  try { return JSON.parse(fs.readFileSync(file, "utf8")) as State; } catch { return { cursor: (start - 1n).toString(), seen: {}, orders: {} }; }
+  let s: State;
+  try { s = JSON.parse(fs.readFileSync(file, "utf8")) as State; } catch { return { cursor: (start - 1n).toString(), seen: {}, orders: {} }; }
+  return repair(s);
+}
+/**
+ * Drops records that are not orders (an earlier version stored CallbackIgnored under "0x"), and moves records written
+ * before per-request attempts existed onto them, so an old state file keeps working.
+ */
+export function repair(s: State): State {
+  for (const [k, r] of Object.entries(s.orders)) {
+    if (!isBytes32(k)) { delete s.orders[k]; continue; }
+    const old = r as Rec & { uri?: string; swarmStatus?: number; resultHash?: Hash; report?: { path: string; bytes: number; hashOk: boolean | null; source: string; at: string }; fetchAttempts?: number; nextFetchAt?: number };
+    r.attempts ??= {};
+    r.requestIds = (r.requestIds ?? []).filter(isBytes32);
+    if ("uri" in old || "swarmStatus" in old || "report" in old || "fetchAttempts" in old) {
+      // The old flat fields cannot say which request they described (a re-run never replaced them), so they are
+      // dropped: the next pass re-reads the current request's outcome from the Intake and stores its report again.
+      delete old.uri; delete old.swarmStatus; delete old.resultHash; delete old.report; delete old.fetchAttempts; delete old.nextFetchAt;
+    }
+  }
+  return s;
 }
 export function saveState(file: string, s: State) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -72,9 +108,66 @@ export async function fetchVerified(uri: string, expect: string | undefined, fet
 
 export type Ctx = { pc: PublicClient; escrow: `0x${string}`; dataDir: string; confirmations: bigint; keeper?: ReturnType<typeof createWalletClient>; fetcher?: typeof fetch; log?: (m: string) => void };
 
+type ManifestFile = { name?: string; path?: string; url?: string; hash?: string; mediaType?: string; bytes?: number };
+/** The Swarm delivery manifest: `{ files: [{ name|path, url, hash?, mediaType?, bytes? }] }`, as the browser reads it (src/swarm.ts). */
+export function asManifest(bytes: Uint8Array): ManifestFile[] | undefined {
+  let v: unknown;
+  try { v = JSON.parse(new TextDecoder().decode(bytes)); } catch { return undefined; }
+  if (!v || typeof v !== "object" || !Array.isArray((v as { files?: unknown }).files)) return undefined;
+  return ((v as { files: unknown[] }).files.filter((f) => f && typeof f === "object") as ManifestFile[]).slice(0, 32);
+}
+const safeName = (i: number, n: string) => `${String(i).padStart(2, "0")}-${(n.split("/").pop() || "file").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 80)}`;
+
+/**
+ * Downloads (or, with `prev`, only re-downloads what is missing) one request's report: the on-chain URI's bytes and,
+ * when those are a manifest, every file it lists, each checked against its own hash. Files are written under
+ * DATA_DIR/reports/<requestId>/. A file the manifest hashes is required: storage is complete only when all of those
+ * are saved and verified. Files without a hash are saved when reachable but never block completion.
+ */
+export async function storeReport(ctx: Ctx, reqId: Hash, uri: string, resultHash: Hash | undefined, prev?: StoredReport): Promise<StoredReport> {
+  const dir = path.join(ctx.dataDir, "reports", reqId);
+  fs.mkdirSync(dir, { recursive: true });
+  let main: Omit<StoredReport, "files" | "missing" | "complete">;
+  let bytes: Uint8Array;
+  if (prev) {
+    bytes = new Uint8Array(fs.readFileSync(path.join(ctx.dataDir, prev.path)));
+    main = { path: prev.path, bytes: prev.bytes, hashOk: prev.hashOk, source: prev.source, at: prev.at, manifest: prev.manifest };
+  } else {
+    const got = await fetchVerified(uri, resultHash, ctx.fetcher);
+    bytes = got.bytes;
+    const name = path.basename(new URL(got.url).pathname).replace(/[^A-Za-z0-9._-]/g, "_") || "report";
+    fs.writeFileSync(path.join(dir, name), bytes);
+    main = { path: path.join("reports", reqId, name), bytes: bytes.length, hashOk: got.ok, source: got.url, at: new Date().toISOString(), manifest: false };
+  }
+  const files = asManifest(bytes);
+  if (!files) return { ...main, manifest: false, files: [], missing: [], complete: main.hashOk !== false };
+  const out: StoredFile[] = [];
+  const missing: string[] = [];
+  for (const [i, f] of files.entries()) {
+    const name = f.path ?? f.name ?? f.url ?? `file-${i}`;
+    const had = prev?.files.find((x) => x.name === name && (x.hashOk === true || !f.hash));
+    if (had) { out.push(had); continue; }
+    if (!f.url) { if (f.hash) missing.push(name); continue; }
+    try {
+      const got = await fetchVerified(f.url, f.hash, ctx.fetcher);
+      if (f.hash && got.ok !== true) throw new Error("hash not verifiable");
+      const file = safeName(i, name);
+      fs.writeFileSync(path.join(dir, file), got.bytes);
+      out.push({ name, path: path.join("reports", reqId, file), bytes: got.bytes.length, hashOk: got.ok, source: got.url });
+    } catch (e) {
+      if (f.hash) missing.push(name);
+      ctx.log?.(`report ${reqId}: ${name} not stored yet: ${String((e as Error).message).slice(0, 120)}`);
+    }
+  }
+  return { ...main, manifest: true, files: out, missing, complete: missing.length === 0 };
+}
+
+const fresh = (requestId: Hash, block?: string): Attempt => ({ requestId, block, fetchAttempts: 0, nextFetchAt: 0 });
+
 /** One idempotent pass. Returns the new state; the caller persists it. */
 export async function pass(ctx: Ctx, s: State): Promise<State> {
   const log = ctx.log ?? (() => {});
+  repair(s);
   const head = (await ctx.pc.getBlockNumber()) - ctx.confirmations;
   let from = BigInt(s.cursor) + 1n;
   const touched = new Set<string>();
@@ -84,11 +177,21 @@ export async function pass(ctx: Ctx, s: State): Promise<State> {
       const key = `${ev.tx}:${ev.logIndex}`;
       if (s.seen[key]) continue; // idempotent: each log applied once
       s.seen[key] = true;
-      const r: Rec = (s.orders[ev.orderId] ??= { orderId: ev.orderId, requestIds: [], status: "Submitted", fetchAttempts: 0, nextFetchAt: 0, history: [], updatedAt: "" });
-      r.history.push({ name: ev.name, block: ev.block.toString(), tx: ev.tx });
       const a = ev.args;
-      if (ev.name === "OrderPaid") { r.payer = String(a.payer); r.events = Number(a.events); r.clientOrderId = a.clientOrderId as Hash; r.paidTx = ev.tx; r.paidBlock = ev.block.toString(); if (!r.requestIds.includes(a.requestId as Hash)) r.requestIds.push(a.requestId as Hash); }
-      if (ev.name === "OrderRetried" && !r.requestIds.includes(a.newRequestId as Hash)) r.requestIds.push(a.newRequestId as Hash);
+      if (!ev.orderId) {
+        // CallbackIgnored (a late or unknown Intake callback) names no order: recorded, never turned into one.
+        (s.ignored ??= []).push({ requestId: String(a.requestId), selector: String(a.selector), block: ev.block.toString(), tx: ev.tx });
+        continue;
+      }
+      const r: Rec = (s.orders[ev.orderId] ??= { orderId: ev.orderId, requestIds: [], status: "Submitted", attempts: {}, history: [], updatedAt: "" });
+      r.history.push({ name: ev.name, block: ev.block.toString(), tx: ev.tx });
+      const addReq = (id: unknown) => {
+        if (!isBytes32(id)) return;
+        if (!r.requestIds.includes(id)) r.requestIds.push(id);
+        r.attempts[id] ??= fresh(id, ev.block.toString());
+      };
+      if (ev.name === "OrderPaid") { r.payer = String(a.payer); r.events = Number(a.events); r.clientOrderId = a.clientOrderId as Hash; r.paidTx = ev.tx; r.paidBlock = ev.block.toString(); addReq(a.requestId); }
+      if (ev.name === "OrderRetried") { r.retriedTx = ev.tx; addReq(a.newRequestId); }
       if (ev.name === "OrderSettled") r.settledTx = ev.tx;
       if (ev.name === "OrderRefunded") r.refundedTx = ev.tx;
       touched.add(ev.orderId);
@@ -99,29 +202,33 @@ export async function pass(ctx: Ctx, s: State): Promise<State> {
   const now = Date.now();
   for (const r of Object.values(s.orders)) {
     const final = r.status === "Settled" || r.status === "Refunded";
-    const needsReport = !r.report?.hashOk && r.requestIds.length > 0;
-    if (!touched.has(r.orderId) && final && !needsReport) continue;
+    const cur = r.current ? r.attempts[r.current] : undefined;
+    // A request still owes work while its outcome is unknown, or it delivered and its report is not completely stored.
+    const owes = !cur || cur.swarmStatus === undefined || (cur.swarmStatus === 0 && !cur.report?.complete);
+    if (!touched.has(r.orderId) && final && !owes) continue;
     const o: EscrowOrder = await getOrder(ctx.pc, ctx.escrow, r.orderId);
     r.status = o.status; r.phase = phaseOf(o); r.updatedAt = new Date().toISOString();
+    if (o.status === "None" || !isBytes32(o.requestId) || /^0x0{64}$/.test(o.requestId)) continue;
     const reqId = o.requestId;
-    if (!r.uri && r.paidBlock) {
-      const p = await swarmProgress(ctx.pc, reqId, BigInt(r.paidBlock));
-      if (p.completed) { r.swarmStatus = p.status; r.uri = p.uri || undefined; r.resultHash = p.resultHash; }
+    // The order's current request selects its attempt: after a re-run, a fresh one; the first keeps its own outcome.
+    if (!r.requestIds.includes(reqId)) r.requestIds.push(reqId);
+    const at: Attempt = (r.attempts[reqId] ??= fresh(reqId, reqId === r.requestIds[0] ? r.paidBlock : undefined));
+    r.current = reqId;
+    if (at.swarmStatus === undefined) {
+      const fromBlock = BigInt(at.block ?? r.paidBlock ?? "0");
+      const p = await swarmProgress(ctx.pc, reqId, fromBlock);
+      if (p.completed && p.status !== undefined) { at.swarmStatus = p.status; at.uri = p.uri || undefined; at.resultHash = p.resultHash; }
     }
-    if (r.uri && r.swarmStatus === 0 && !r.report?.hashOk && now >= r.nextFetchAt) {
+    if (at.uri && at.swarmStatus === 0 && !at.report?.complete && now >= at.nextFetchAt) {
       try {
-        const got = await fetchVerified(r.uri, r.resultHash, ctx.fetcher);
-        const dir = path.join(ctx.dataDir, "reports", reqId);
-        fs.mkdirSync(dir, { recursive: true });
-        const name = path.basename(new URL(got.url).pathname) || "report";
-        fs.writeFileSync(path.join(dir, name), got.bytes);
-        r.report = { path: path.join("reports", reqId, name), bytes: got.bytes.length, hashOk: got.ok, source: got.url, at: new Date().toISOString() };
-        r.lastError = undefined;
-        log(`report ${reqId} stored (${got.bytes.length} bytes, hash ${got.ok})`);
+        at.report = await storeReport(ctx, reqId, at.uri, at.resultHash, at.report);
+        if (!at.report.complete) throw new Error(`manifest files not stored yet: ${at.report.missing.join(", ")}`);
+        at.lastError = undefined;
+        log(`report ${reqId} stored (${at.report.bytes} bytes${at.report.manifest ? ` + ${at.report.files.length} files` : ""}, hash ${at.report.hashOk})`);
       } catch (e) {
-        r.fetchAttempts++;
-        r.nextFetchAt = now + Math.min(3_600_000, 15_000 * 2 ** Math.min(r.fetchAttempts, 8)); // free retries with back-off
-        r.lastError = String((e as Error).message).slice(0, 300);
+        at.fetchAttempts++;
+        at.nextFetchAt = now + Math.min(3_600_000, 15_000 * 2 ** Math.min(at.fetchAttempts, 8)); // free retries with back-off
+        at.lastError = String((e as Error).message).slice(0, 300);
       }
     }
     if (ctx.keeper) {
@@ -129,6 +236,7 @@ export async function pass(ctx: Ctx, s: State): Promise<State> {
         if (o.status === "Delivered") { r.settledTx = await settle(ctx.pc, ctx.keeper as never, ctx.escrow, r.orderId); log(`settled ${r.orderId}`); }
         else if (r.phase === "refund-available" && o.escrow > 0n) { r.refundedTx = await refund(ctx.pc, ctx.keeper as never, ctx.escrow, r.orderId); log(`refunded ${r.orderId}`); }
         const n = await getOrder(ctx.pc, ctx.escrow, r.orderId); r.status = n.status; r.phase = phaseOf(n);
+        r.lastError = undefined;
       } catch (e) { r.lastError = `keeper: ${String((e as Error).message).slice(0, 200)}`; }
     }
   }

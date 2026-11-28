@@ -15,6 +15,8 @@ contract Handler is Base {
     address[3] internal users = [address(0xA11CE), address(0xB0B), address(0xC4A2)];
     bytes32[] public orders;
     uint256 public calls;
+    uint256 public reruns;
+    uint256 public settled;
 
     constructor(ImdPicksEscrow e, address w) {
         esc = e;
@@ -69,6 +71,7 @@ contract Handler is Base {
         (bool ok, bytes32 id, ImdPicksEscrow.Order memory o) = _pick(i);
         if (!ok || o.status != ImdPicksEscrow.Status.Delivered) return;
         esc.settle(id);
+        settled++;
         calls++;
     }
 
@@ -84,8 +87,11 @@ contract Handler is Base {
     function retry(uint256 i) external {
         (bool ok, bytes32 id, ImdPicksEscrow.Order memory o) = _pick(i);
         if (!ok || o.status != ImdPicksEscrow.Status.Failed || o.retried) return;
-        vm.prank(o.payer);
+        vm.startPrank(o.payer);
+        imd.approve(address(esc), 5e17);
         esc.retry(id, bytes("{\"retry\":true}"));
+        vm.stopPrank();
+        reruns++;
         calls++;
     }
 
@@ -136,13 +142,15 @@ contract ImdPicksEscrowInvariantTest is Fixture {
             esc.totalSwarmFunded() + esc.totalBurned() + esc.totalWallet1() + esc.totalWallet2() + esc.totalRefunded() + esc.totalEscrowed(),
             "paid == swarm + burn + w1 + w2 + refunds + escrow"
         );
-        assertEq(esc.totalPaid(), h.count() * 1e18, "1 IMD per order");
+        assertEq(esc.totalPaid(), h.count() * 1e18 + h.reruns() * 5e17, "1 IMD per order + 0.5 per customer-paid re-run");
+        assertEq(esc.totalRerunPaid(), h.reruns() * 5e17, "re-run total");
     }
 
     /// The developer split is exactly 50/50 and the burn is exactly the two rewards together.
     function invariant_split() public view {
         assertEq(esc.totalWallet1(), esc.totalWallet2(), "50/50");
         assertEq(esc.totalBurned(), 2 * esc.totalWallet1(), "burn == w1 + w2");
+        assertEq(esc.totalBurned(), h.settled() * 25e16, "every delivered analysis burns 0.250, re-run or not");
         assertEq(imd.balanceOf(W1), esc.totalWallet1(), "w1 balance");
         assertEq(imd.balanceOf(W2), esc.totalWallet2(), "w2 balance");
         assertEq(imd.balanceOf(BURN), esc.totalBurned(), "burn balance");

@@ -220,9 +220,11 @@ contract ImdPicksEscrowTest is Fixture {
     function test_retry_onlyPayer() public {
         (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "x");
         _fail(requestId, 2);
-        vm.prank(BOB);
+        vm.startPrank(BOB);
+        imd.approve(address(esc), 5e17);
         vm.expectRevert(ImdPicksEscrow.NotPayer.selector);
         esc.retry(orderId, BODY);
+        vm.stopPrank();
     }
 
     function test_noAdminSurface() public view {
@@ -310,44 +312,87 @@ contract ImdPicksEscrowTest is Fixture {
         assertEq(imd.balanceOf(ALICE), 99e18 + 5e17, "customer protected");
     }
 
-    function test_retry_success_settlesZero() public {
-        (bytes32 orderId, bytes32 first) = _pay(ALICE, "x");
-        _fail(first, 2);
-        vm.prank(ALICE);
-        bytes32 second = esc.retry(orderId, BODY);
-        assertTrue(second != first, "new request id");
-        assertEq(esc.orderOfRequest(second), orderId, "indexed");
-        assertEq(imd.balanceOf(TREASURY), 1e18, "both halves funded the Swarm");
-        assertEq(imd.balanceOf(ALICE), 99e18, "no extra charge");
-        _deliver(first == second ? first : second);
-        assertEq(_status(orderId), 2, "Delivered");
-        esc.settle(orderId);
-        assertEq(imd.balanceOf(BURN) + imd.balanceOf(W1) + imd.balanceOf(W2), 0, "nothing left to distribute");
-        assertEq(esc.totalEscrowed(), 0, "no escrow");
+    function _rerun(address who, bytes32 orderId) internal returns (bytes32 id) {
+        vm.startPrank(who);
+        imd.approve(address(esc), 5e17);
+        id = esc.retry(orderId, BODY);
+        vm.stopPrank();
     }
 
-    function test_retry_twice_reverts_and_secondFailure_notRefundable() public {
+    function test_retry_success_keepsFullAllocation() public {
         (bytes32 orderId, bytes32 first) = _pay(ALICE, "x");
         _fail(first, 2);
-        vm.prank(ALICE);
-        bytes32 second = esc.retry(orderId, BODY);
+        bytes32 second = _rerun(ALICE, orderId);
+        assertTrue(second != first, "new request id");
+        assertEq(esc.orderOfRequest(second), orderId, "indexed");
+        assertEq(imd.balanceOf(TREASURY), 1e18, "two Swarm jobs at 0.5 each");
+        assertEq(imd.balanceOf(ALICE), 985e17, "customer paid 1 + 0.5 for the re-run");
+        assertEq(esc.totalEscrowed(), 5e17, "escrow untouched by the re-run");
+        assertEq(imd.allowance(ALICE, address(esc)), 0, "exact approval consumed");
+        _deliver(second);
+        assertEq(_status(orderId), 2, "Delivered");
+        esc.settle(orderId);
+        assertEq(imd.balanceOf(BURN), 25e16, "burn 0.250");
+        assertEq(imd.balanceOf(W1), 125e15, "w1 0.125");
+        assertEq(imd.balanceOf(W2), 125e15, "w2 0.125");
+        assertEq(esc.totalEscrowed(), 0, "no escrow");
+        assertEq(esc.totalPaid(), 15e17, "paid");
+        assertEq(esc.totalRerunPaid(), 5e17, "rerun paid");
+    }
+
+    function test_retry_unfunded_reverts_refundStays() public {
+        (bytes32 orderId, bytes32 first) = _pay(ALICE, "x");
+        _fail(first, 2);
+        vm.prank(ALICE); // no approval for the re-run
+        vm.expectRevert(ImdPicksEscrow.TokenCallFailed.selector);
+        esc.retry(orderId, BODY);
+        assertEq(_status(orderId), 3, "still Failed");
+        esc.refund(orderId);
+        assertEq(imd.balanceOf(ALICE), 99e18 + 5e17, "half refunded");
+    }
+
+    function test_retry_twice_reverts_and_secondFailure_refundable() public {
+        (bytes32 orderId, bytes32 first) = _pay(ALICE, "x");
+        _fail(first, 2);
+        bytes32 second = _rerun(ALICE, orderId);
         _fail(second, 2);
-        vm.prank(ALICE);
+        vm.startPrank(ALICE);
+        imd.approve(address(esc), 5e17);
         vm.expectRevert(ImdPicksEscrow.AlreadyRetried.selector);
         esc.retry(orderId, BODY);
-        vm.expectRevert(ImdPicksEscrow.NotRefundable.selector);
+        vm.stopPrank();
         esc.refund(orderId);
+        assertEq(imd.balanceOf(ALICE), 99e18, "1.5 paid, 0.5 escrow returned after the failed re-run");
+    }
+
+    function test_retry_timeout_refundable() public {
+        (bytes32 orderId, bytes32 first) = _pay(ALICE, "x");
+        _fail(first, 2);
+        _rerun(ALICE, orderId);
+        vm.warp(block.timestamp + 3 days + 1);
+        (bool ok, bool timedOut) = esc.refundable(orderId);
+        assertTrue(ok && timedOut, "timeout refund after re-run");
+        esc.refund(orderId);
+        assertEq(imd.balanceOf(ALICE), 985e17 + 5e17, "escrow half returned");
     }
 
     function test_staleCallback_forOldRequest_ignored() public {
         (bytes32 orderId, bytes32 first) = _pay(ALICE, "x");
         _fail(first, 2);
-        vm.prank(ALICE);
-        esc.retry(orderId, BODY);
+        _rerun(ALICE, orderId);
         // A forged/late callback for the first request cannot mark the retried order delivered.
         vm.prank(address(intake));
         esc.onResult(first, bytes32(uint256(7)), "ipfs://late");
         assertEq(_status(orderId), 1, "still Submitted on the second request");
+    }
+
+    function test_lateCallback_afterTimeoutRefund_ignored() public {
+        (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "x");
+        vm.warp(block.timestamp + 3 days + 1);
+        esc.refund(orderId);
+        vm.prank(address(intake));
+        esc.onResult(requestId, bytes32(uint256(7)), "ipfs://late");
+        assertEq(_status(orderId), 5, "still Refunded");
     }
 
     function test_unknownRequestCallback_ignored() public {

@@ -3,6 +3,7 @@
 declare const process: { env: Record<string, string | undefined>; argv: string[]; pid: number; exit(code?: number): never };
 declare module "node:fs" {
   export function readFileSync(p: string, enc: "utf8"): string;
+  export function readFileSync(p: string): Uint8Array;
   export function writeFileSync(p: string, data: string | Uint8Array): void;
   export function mkdirSync(p: string, o?: { recursive?: boolean }): void;
   export function renameSync(a: string, b: string): void;

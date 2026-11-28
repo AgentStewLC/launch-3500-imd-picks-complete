@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { backtestLine, runBacktest, type Backtest, type Snapshot } from "./backtest";
 import { formatUnits, verifyMessage, type Address, type Hash, type Hex } from "viem";
-import { BURN, DEVELOPER, IMD, INTAKE, OPERATORS, PAID_RESEARCH_OPEN, TOKENS, WALLET_2, confirmedWei, legsFor, erc20Abi, errText, etherscan, publicClient, short } from "./config";
+import { BURN, DEVELOPER, ESCROW, IMD, INTAKE, OPERATORS, PAID_RESEARCH_OPEN, TOKENS, WALLET_2, confirmedWei, legsFor, erc20Abi, errText, etherscan, publicClient, short } from "./config";
 import { dateFmt, deleteSaved, loadSaved, pct, stampFmt, useSaved, useSlip, timeFmt } from "./games";
 import { anySent, fullyPaid, hasOpenHash, okField, ordersOf, reconcileOrder, saveOrder, txField, type Order } from "./orders";
 import { Bars, Calibration, Compare, Line } from "./charts";
@@ -14,7 +14,8 @@ import { enableNotifications, markSeen, notifyOnce, notifyState } from "./prefs"
 import { useSchedule, tooSoon } from "./games";
 import { useRef } from "react";
 import { setQuestion } from "./prefs";
-import { EscrowLedger } from "./escrow";
+import { EscrowLedger, EscrowOrders, useEscrowOrders } from "./escrow";
+import { netPaid } from "./engine/sdk";
 
 const useAsync = <T,>(fn: () => Promise<T>, deps: unknown[]) => {
   const [v, setV] = useState<{ data?: T; err?: string; loading: boolean }>({ loading: true });
@@ -170,10 +171,13 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
         <li key={s.label} className={`stage${s.done ? " done" : ""}`}><span className="pip" aria-hidden="true" /><span>{t(s.label)}{s.done ? "" : ` (${t("waiting")})`}{s.at ? ` · ${stampFmt(s.at)}` : ""}{s.tx && <> · <Tx h={s.tx} label="tx" /></>}</span></li>
       ))}</ol>
       {!x.outcome && <Waiting paidAt={paidAt.data} />}
-      {x.outcome && x.outcome.status !== 0 && (
+      {x.outcome && x.outcome.status !== 0 && (ESCROW && x.payer.toLowerCase() === ESCROW.toLowerCase() ? (
+        <div className="card callout"><h2>{t("The Swarm did not deliver")}</h2>
+          <p>{t(STATUS[x.outcome.status])}. {t("This order was paid through the IMD PICKS payment contract. 0.5 IMD is refundable to the paying wallet, or the research can run once more for 0.5 IMD. Open My Research with that wallet to choose.")} <a href="#/mine">{t("My Research")}</a></p></div>
+      ) : (
         <div className="card callout"><h2>{t("The Swarm did not deliver")}</h2>
           <p>{t(STATUS[x.outcome.status])}. {t("The rest of the payment is only sent after the Swarm request succeeds, so a request that reverts costs nothing more. Once a job is open, its share has already gone to the Swarm and burned IMD cannot return, so this site cannot refund automatically. The receipts on this page prove what was paid; keep the link and see Payment terms under How It Works.")}</p></div>
-      )}
+      ))}
       {order && <Receipt o={order} />}
       {rep.loading && x.outcome?.status === 0 && <p className="muted" role="status">{t("Downloading the Swarm report…")}</p>}
       {rep.err && <p className="note err">{t("The report at {u} could not be downloaded: {e}", { u: x.outcome?.uri ?? "", e: rep.err })}</p>}
@@ -828,12 +832,17 @@ function Economy() {
 export function Dashboard() {
   const t = useT();
   const { address, openSheet, ethBalance, balance } = useWallet();
-  const chain = useAsync(async () => (address ? (await scanAnalyses()).filter((a) => a.payer.toLowerCase() === address.toLowerCase()) : []), [address]);
+  // Escrow orders name the escrow as the Intake payer; the customer is only in the escrow's OrderPaid events, so their
+  // request ids (first run and re-run) are matched here alongside the requests this wallet paid directly.
+  const esc = useEscrowOrders(address as Address | undefined);
+  const all = useAsync(async () => (address ? scanAnalyses() : []), [address]);
+  const mineIds = new Set((esc.data ?? []).flatMap((c) => c.requests.map((q) => q.requestId.toLowerCase())));
+  const chain = { ...all, data: all.data?.filter((a) => (address && a.payer.toLowerCase() === address.toLowerCase()) || mineIds.has(a.requestId.toLowerCase())) };
   const [tick, setTick] = useState(0);
   // Each read continues from the last block read, so a job completed since then appears without rereading the archive.
   useEffect(() => { const i = setInterval(() => setTick((x) => x + 1), 120_000); return () => clearInterval(i); }, []);
-  useEffect(() => { if (tick) chain.retry(); }, [tick]); // eslint-disable-line
-  useEffect(() => { chain.data?.forEach((a) => a.outcome && notifyOnce(a.requestId, tr("IMD PICKS report ready"), `${tr(a.games === 1 ? "1 event" : "{n} events", { n: a.games })}: ${tr(a.outcome.status === 0 ? "Report delivered" : STATUS[a.outcome.status])}`)); }, [chain.data]);
+  useEffect(() => { if (tick) { chain.retry(); esc.reload(); } }, [tick]); // eslint-disable-line
+  useEffect(() => { chain.data?.forEach((a) => a.outcome && notifyOnce(a.requestId, tr("IMD PICKS report ready"), `${tr(a.games === 1 ? "1 event" : "{n} events", { n: a.games })}: ${tr(a.outcome.status === 0 ? "Report delivered" : STATUS[a.outcome.status])}`)); }, [all.data, esc.data]); // eslint-disable-line
   const saved = useSaved();
   const slip = useSlip();
   const bals = useAsync(async () => (address ? Promise.all(TOKENS.filter((t) => t.symbol === "USDC" || t.symbol === "USDT").map(async (t) => ({ t, v: await publicClient.readContract({ address: t.address, abi: erc20Abi, functionName: "balanceOf", args: [address as Address] }) }))) : []), [address]);
@@ -846,8 +855,12 @@ export function Dashboard() {
   const orders = address ? ordersOf(address) : [];
   void ver;
   // Integer wei from each order's own versioned legs and their confirmation flags, shown to 3 decimals (0.125 steps).
-  const spent = orders.reduce((s, o) => s + confirmedWei(o), 0n);
-  const txs = orders.flatMap((o) => paymentRows(o, true).filter(([, h]) => h).map(([l, h]) => ({ l, h: h!, at: o.createdAt })));
+  // Escrow orders add 1 IMD each, 0.5 per re-run, minus refunds, straight from the escrow's events.
+  const spent = orders.reduce((s, o) => s + confirmedWei(o), 0n) + netPaid(esc.data ?? []);
+  const txs = [
+    ...(esc.data ?? []).flatMap((c) => c.txs.map((x) => ({ l: x.name === "OrderPaid" ? "Payment of 1 IMD" : x.name === "OrderRetried" ? "Re-run payment of 0.5 IMD" : "Refund of 0.5 IMD", h: x.tx, at: undefined as number | undefined }))),
+    ...orders.flatMap((o) => paymentRows(o, true).filter(([, h]) => h).map(([l, h]) => ({ l, h: h!, at: o.createdAt as number | undefined }))),
+  ];
   return (
     <>
       <h1 className="page-h">{t("My Research")}</h1>
@@ -871,6 +884,7 @@ export function Dashboard() {
       </section>
       {address && (
         <>
+          <EscrowOrders {...esc} />
           <section className="stack"><h2>{t("Research")}</h2>{orders.length ? <OrderList list={orders} /> : <p className="muted">{t("No analyses paid from {a} in this browser.", { a: short(address) })}</p>}</section>
           <section className="stack"><h2>{t("Recovered from Ethereum")}</h2>
             <p className="muted">{t("Every analysis this wallet paid for, read from public Intake logs, so reports survive a cleared browser, another device or a reconnected wallet. Checked again every two minutes.")}</p>
@@ -881,7 +895,7 @@ export function Dashboard() {
           </section>
           <section className="stack"><h2>{t("Transactions")}</h2>
             {txs.length === 0 ? <p className="muted">{t("No IMD PICKS transactions from this browser yet.")}</p> :
-              <ul className="ledger card">{txs.map((x) => <li key={x.h}><span>{t(x.l)} · {dateFmt(x.at)}</span><Tx h={x.h} /></li>)}</ul>}
+              <ul className="ledger card">{txs.map((x) => <li key={x.h + x.l}><span>{t(x.l)}{x.at !== undefined ? ` · ${dateFmt(x.at)}` : ""}</span><Tx h={x.h} /></li>)}</ul>}
             <p className="fine">{t("Swaps are listed on")} <a href={etherscan("address", address)} target="_blank" rel="noreferrer">{t("Etherscan for {a}", { a: short(address) })}</a>.</p>
           </section>
         </>
@@ -914,13 +928,15 @@ export function How() {
       <div className="card"><h2>{t("What the Swarm does")}</h2><p>{t("The IMD Swarm is a network of AI agents run by IdentityMD. Each analysis buys one job through the IdentityMD Intake contract. The brief gives the Swarm freedom to investigate and asks for independent sport specialists, a statistical model, an advocate for each side, a critical reviewer and a mandatory final consensus. It covers styles, momentum, injuries and health, opponent quality, competition level, experience, tactics, fatigue and recovery, coaching, motivation, travel, weather and news, and for UFC striking, wrestling, grappling, cardio, durability, fight IQ and paths to victory, without automatically favouring veterans or unbeaten prospects. It may answer \"insufficient evidence\" instead of inventing certainty. How many agents take part is decided by the Swarm and the budget; the page shows the count only when the report states it.")}</p></div>
       <div className="card" id="terms"><h2>{t("Payment terms and disclosures")}</h2><ul className="dots">
         <li>{t("The price is exactly 1 IMD per complete analysis of 1 to 14 events, plus Ethereum gas paid to the network. A follow-up question is a new analysis at the same price, disclosed before checkout.")}</li>
-        <li>{t("New orders use four payment confirmations, plus an exact approval if needed. Older orders may have three payments. The first payment opens the Swarm job through the IdentityMD Intake ({i}); the others complete the payment to IMD PICKS, and part of every payment is permanently burned. Every transfer is public on Etherscan, and the token is {k} (18 decimals).", { i: short(INTAKE), k: short(IMD) })}</li>
+        {ESCROW ? <li>{t("Approve exactly 1 IMD if needed, then confirm one payment to the IMD PICKS payment contract ({c}). The initial Swarm run costs 0.5 IMD; the remaining 0.5 IMD is refundable if that run fails or no result arrives within three days. Every transfer is public on Etherscan, and the token is {k} (18 decimals).", { c: short(ESCROW), k: short(IMD) })}</li>
+          : <li>{t("New orders use four payment confirmations, plus an exact approval if needed. Older orders may have three payments. The first payment opens the Swarm job through the IdentityMD Intake ({i}); the others complete the payment to IMD PICKS, and part of every payment is permanently burned. Every transfer is public on Etherscan, and the token is {k} (18 decimals).", { i: short(INTAKE), k: short(IMD) })}</li>}
         <li>{t("The same selection from the same wallet is never charged twice: earlier payments are checked on Ethereum before anything is sent, and an unfinished payment resumes instead of starting again.")}</li>
-        <li>{t("Refunds: if the Swarm request fails, nothing more is charged. Once the job is open, its share has gone to the Swarm and burned IMD cannot return, so a failed or overdue job cannot be refunded automatically; the research page keeps its receipts.")}</li>
+        {ESCROW ? <li>{t("If a run fails you may instead run it once more for 0.5 IMD: an exact 0.5 IMD approval, then one confirmation. The 0.5 IMD refund stays available if the second run also fails or sends nothing within three days. Orders paid before the payment contract keep the earlier four-payment terms.")}</li>
+          : <li>{t("Refunds: if the Swarm request fails, nothing more is charged. Once the job is open, its share has gone to the Swarm and burned IMD cannot return, so a failed or overdue job cannot be refunded automatically; the research page keeps its receipts.")}</li>}
         <li>{t("Reports are AI research, not financial or betting advice, and can be wrong.")}</li>
       </ul></div>
       <div className="card"><h2>{t("Not available")}</h2><ul className="dots">
-        <li>{t("Automatic refunds once a Swarm job is open. No escrow contract is deployed, so a failed job is flagged with its receipts instead.")}</li>
+        {!ESCROW && <li>{t("Automatic refunds once a Swarm job is open. No escrow contract is deployed, so a failed job is flagged with its receipts instead.")}</li>}
         <li>{t("Injury and lineup notifications. No licensed injury or lineup feed is connected; the Swarm researches injuries inside each analysis.")}</li>
         <li>{t("Athlete photos for every fighter and player. ESPN's public schedule supplies team logos and some athlete images; others show an initial.")}</li>
         <li>{t("WalletConnect and Coinbase Smart Wallet. MetaMask and Rabby connect directly; on a phone, open the site in the MetaMask or Coinbase Wallet browser.")}</li>

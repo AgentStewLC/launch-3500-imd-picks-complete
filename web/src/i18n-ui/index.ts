@@ -13,12 +13,13 @@ import { FR_UI as FR_BASE } from "./fr";
 import { V5 } from "./v5";
 import { V6 } from "./v6";
 import { V7 } from "./v7";
+import { V8 } from "./v8";
 /** French: the earlier catalogue wins where both have an entry, so existing wording is unchanged. */
-export const FR_UI: Record<string, string> = { ...V7.fr, ...V6.fr, ...V5.fr, ...FR_BASE };
+export const FR_UI: Record<string, string> = { ...V8.fr, ...V7.fr, ...V6.fr, ...V5.fr, ...FR_BASE };
 /** League codes are the same in every language; they still get an entry so the coverage check sees them handled. */
 export const SAME: Record<string, string> = Object.fromEntries(["UFC", "NHL", "NFL", "NBA", "MLB"].map((k) => [k, k]));
 export const UI_ROWS: Record<string, readonly string[]> = { es: ES, pt: PT, it: IT, ru: RU, ja: JA, zh: ZH, th: TH, pcm: PCM };
 /** A row shorter than UI_KEYS leaves the tail without entries (English fallback), which the coverage check reports. */
 export const UI_DICTS: Record<string, Record<string, string>> = Object.fromEntries(
-  Object.entries(UI_ROWS).map(([l, row]) => [l, { ...SAME, ...V7[l], ...V6[l], ...V5[l], ...Object.fromEntries(UI_KEYS.flatMap((k, i) => (row[i] === undefined ? [] : [[k, row[i]]]))) }]),
+  Object.entries(UI_ROWS).map(([l, row]) => [l, { ...SAME, ...V8[l], ...V7[l], ...V6[l], ...V5[l], ...Object.fromEntries(UI_KEYS.flatMap((k, i) => (row[i] === undefined ? [] : [[k, row[i]]]))) }]),
 );
