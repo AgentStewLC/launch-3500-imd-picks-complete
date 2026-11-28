@@ -27,11 +27,23 @@ export const leagueByName = (n: string) => LEAGUES.find((l) => l.name === n || l
  */
 let latency: LatencyStats | null = null;
 const latSubs = new Set<() => void>();
-if (ARCHIVE_URL && typeof fetch !== "undefined") {
-  fetch(`${ARCHIVE_URL}/latency`).then((r) => (r.ok ? r.json() : null)).then((j) => {
-    if (j && Array.isArray(j.samples)) { latency = { samples: j.samples, queue: Number(j.queue) || 0, measuredAt: Date.now(), source: ARCHIVE_URL! }; slip = slip.slice(); latSubs.forEach((f) => f()); }
-  }).catch(() => undefined);
+/**
+ * V8.1: the feed is re-read every minute and again at the payment action. `measuredAt` is the indexer's own last good
+ * pass, so a stalled indexer reads as stale and the deadline module reverts to the unvalidated window by itself.
+ */
+export async function refreshLatency(): Promise<LatencyStats | null> {
+  if (!ARCHIVE_URL || typeof fetch === "undefined") return latency;
+  try {
+    const r = await fetch(`${ARCHIVE_URL}/latency`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    const j = r.ok ? await r.json() : null;
+    if (j && Array.isArray(j.samples)) {
+      latency = { samples: j.samples, failures: Array.isArray(j.failures) ? j.failures : [], queue: Number(j.queue) || 0, measuredAt: typeof j.measuredAt === "number" ? j.measuredAt : undefined, source: ARCHIVE_URL! };
+      slip = slip.slice(); latSubs.forEach((f) => f());
+    }
+  } catch { /* keep the last feed; leadFor treats it as stale once it is old */ }
+  return latency;
 }
+if (ARCHIVE_URL && typeof window !== "undefined") { void refreshLatency(); setInterval(() => void refreshLatency(), 60_000); }
 export const getLatency = () => latency;
 export const useLatency = () => useSyncExternalStore((f) => (latSubs.add(f), () => latSubs.delete(f)), () => latency);
 /** Minutes before start that research closes for an order of n events (dynamic, see engine/deadline.ts). */
@@ -177,6 +189,22 @@ export function toggle(g: Game): "added" | "removed" | "full" | "too-soon" {
   if (tooSoon(g)) return "too-soon";
   setSlip([...slip, g]);
   return "added";
+}
+/**
+ * V8.1 recheck at the charge boundary: re-reads the latency/queue feed and the schedule (start times and odds), then
+ * reruns the deadline recheck at this instant. When anything the order depends on changed (an event dropped, a start
+ * time or a price moved), the slip is replaced by the revised selection and `changed` is true: the caller must stop
+ * and let the customer confirm, so the quote, order key and job body are rebuilt from the revised selection.
+ */
+export async function recheckForPayment(s: Game[], now = () => Date.now()) {
+  await Promise.all([refreshLatency(), refreshSchedule(true)]);
+  const cur = state.data?.events ?? [];
+  const fresh = s.map((g) => cur.find((x) => x.key === g.key) ?? g);
+  const r = recheck(fresh, latency, now());
+  const moved = fresh.filter((g, i) => g.start !== s[i].start || JSON.stringify(g.odds ?? null) !== JSON.stringify(s[i].odds ?? null));
+  const changed = r.eligible.length !== s.length || moved.length > 0;
+  if (changed) setSlip(r.eligible);
+  return { ...r, changed, moved };
 }
 export const removeKey = (k: string) => setSlip(slip.filter((x) => x.key !== k));
 

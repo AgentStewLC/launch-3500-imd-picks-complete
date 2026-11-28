@@ -43,7 +43,11 @@ export type OrderStatus = (typeof STATUS)[number];
 export type EscrowOrder = {
   orderId: Hash; payer: Address; events: number; status: OrderStatus; submittedAt: number; deliverBy: number; reportedAt: number; finalizedAt: number; lateResultHash: Hash;
   escrow: bigint; requestId: Hash; bodyHash: Hash; resultHash: Hash; failStatus: number;
+  /** V8.1 artifact gate: when the verifier attested the retrieved artifacts (0 = not yet), and what it attested. */
+  verifiedAt: number; artifactsHash: Hash;
 };
+/** ImdPicksEscrow.VERIFY_WINDOW: an unattested delivery becomes refundable this long after its callback. */
+export const VERIFY_WINDOW_S = 6 * 3600;
 
 const erc20 = parseAbi([
   "function balanceOf(address) view returns (uint256)",
@@ -90,7 +94,7 @@ export const orderIdOf = (chainId: number, escrow: Address, payer: Address, cid:
 
 export async function getOrder(pc: PublicClient, escrow: Address, orderId: Hash): Promise<EscrowOrder> {
   const o = await pc.readContract({ address: escrow, abi: escrowAbi, functionName: "getOrder", args: [orderId] });
-  return { orderId, payer: o.payer, events: Number(o.events), status: STATUS[Number(o.status)] ?? "None", submittedAt: Number(o.submittedAt), deliverBy: Number(o.deliverBy), reportedAt: Number(o.reportedAt), finalizedAt: Number(o.finalizedAt), lateResultHash: o.lateResultHash, escrow: BigInt(o.escrow), requestId: o.requestId, bodyHash: o.bodyHash, resultHash: o.resultHash, failStatus: Number(o.failStatus) };
+  return { orderId, payer: o.payer, events: Number(o.events), status: STATUS[Number(o.status)] ?? "None", submittedAt: Number(o.submittedAt), deliverBy: Number(o.deliverBy), reportedAt: Number(o.reportedAt), finalizedAt: Number(o.finalizedAt), lateResultHash: o.lateResultHash, escrow: BigInt(o.escrow), requestId: o.requestId, bodyHash: o.bodyHash, resultHash: o.resultHash, failStatus: Number(o.failStatus), verifiedAt: Number((o as { verifiedAt?: number }).verifiedAt ?? 0), artifactsHash: ((o as { artifactsHash?: Hash }).artifactsHash ?? `0x${"0".repeat(64)}`) as Hash };
 }
 
 /**
@@ -173,9 +177,9 @@ export async function paidFromReceipt(pc: PublicClient, escrow: Address, txHash:
   throw new Error("no OrderPaid event in this transaction");
 }
 
-const send = async (pc: PublicClient, w: WalletClient, escrow: Address, functionName: "settle" | "refund", orderId: Hash) => {
+const send = async (pc: PublicClient, w: WalletClient, escrow: Address, functionName: "settle" | "refund" | "verifyDelivery" | "rejectDelivery", orderId: Hash, extra: Hash[] = []) => {
   const { account, chain } = chainOf(w);
-  const { request } = await pc.simulateContract({ address: escrow, abi: escrowAbi, functionName, args: [orderId], account, chain });
+  const { request } = await pc.simulateContract({ address: escrow, abi: escrowAbi, functionName, args: [orderId, ...extra] as never, account, chain });
   const hash = await w.writeContract(request);
   const r = await pc.waitForTransactionReceipt({ hash });
   if (r.status !== "success") throw new Error(`${functionName} reverted`);
@@ -183,6 +187,9 @@ const send = async (pc: PublicClient, w: WalletClient, escrow: Address, function
 };
 export const settle = (pc: PublicClient, w: WalletClient, escrow: Address, orderId: Hash) => send(pc, w, escrow, "settle", orderId);
 export const refund = (pc: PublicClient, w: WalletClient, escrow: Address, orderId: Hash) => send(pc, w, escrow, "refund", orderId);
+/** V8.1 (verifier key only): attest that every required artifact was retrieved and verified, or reject the delivery. */
+export const verifyDelivery = (pc: PublicClient, w: WalletClient, escrow: Address, orderId: Hash, resultHash: Hash, artifactsHash: Hash) => send(pc, w, escrow, "verifyDelivery", orderId, [resultHash, artifactsHash]);
+export const rejectDelivery = (pc: PublicClient, w: WalletClient, escrow: Address, orderId: Hash, reason: Hash) => send(pc, w, escrow, "rejectDelivery", orderId, [reason]);
 /** The Swarm side of an order: whether the Intake has completed the request and, if so, its outcome and report URI. */
 export async function swarmProgress(pc: PublicClient, requestId: Hash, fromBlock: bigint) {
   const [, , , completed] = await pc.readContract({ address: EXPECTED.INTAKE, abi: intake, functionName: "requests", args: [requestId] });
@@ -201,7 +208,11 @@ export function phaseOf(o: EscrowOrder | null, nowSec = Math.floor(Date.now() / 
     if (o.escrow > 0n && nowSec > o.deliverBy) return "refund-available"; // V8: the order's own deadline
     return "researching";
   }
-  if (o.status === "Delivered") return "report-ready";
+  if (o.status === "Delivered") {
+    // V8.1: settlement waits for the verified-artifact attestation; without one by the verify window, it refunds.
+    if (!o.verifiedAt && o.escrow > 0n && nowSec > o.reportedAt + VERIFY_WINDOW_S) return "refund-available";
+    return "report-ready";
+  }
   if (o.status === "Settled") return "complete";
   if (o.status === "Late") return "late"; // V8: delivered after the deadline; refundable, never settled
   if (o.status === "Failed") return "failed"; // the Swarm reported a failure: the 0.5 IMD escrow is refundable now

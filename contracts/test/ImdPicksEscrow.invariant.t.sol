@@ -107,6 +107,11 @@ contract Handler is Base {
     function settle(uint256 i) external {
         (bool ok, bytes32 id, ImdPicksEscrow.Order memory o) = _pick(i);
         if (!ok || o.status != ImdPicksEscrow.Status.Delivered) return;
+        if (o.verifiedAt == 0) {
+            if (block.timestamp > uint256(o.reportedAt) + esc.VERIFY_WINDOW()) return; // refundable instead
+            vm.prank(esc.VERIFIER());
+            esc.verifyDelivery(id, o.resultHash, keccak256("artifacts"));
+        }
         esc.settle(id);
         settled++;
         calls++;

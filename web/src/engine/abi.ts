@@ -1,6 +1,17 @@
 // Generated from contracts/abi/ImdPicksEscrow.json by `node scripts/gen-abi.mjs`. Do not edit by hand.
 export const escrowAbi = [
  {
+  "type": "constructor",
+  "inputs": [
+   {
+    "name": "verifier",
+    "type": "address",
+    "internalType": "address"
+   }
+  ],
+  "stateMutability": "nonpayable"
+ },
+ {
   "type": "function",
   "name": "ACTION",
   "inputs": [],
@@ -171,6 +182,32 @@ export const escrowAbi = [
  },
  {
   "type": "function",
+  "name": "VERIFIER",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "address",
+    "internalType": "address"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "VERIFY_WINDOW",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "WALLET_1",
   "inputs": [],
   "outputs": [
@@ -286,6 +323,16 @@ export const escrowAbi = [
      },
      {
       "name": "lateResultHash",
+      "type": "bytes32",
+      "internalType": "bytes32"
+     },
+     {
+      "name": "verifiedAt",
+      "type": "uint40",
+      "internalType": "uint40"
+     },
+     {
+      "name": "artifactsHash",
       "type": "bytes32",
       "internalType": "bytes32"
      }
@@ -515,6 +562,24 @@ export const escrowAbi = [
  },
  {
   "type": "function",
+  "name": "rejectDelivery",
+  "inputs": [
+   {
+    "name": "orderId",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   },
+   {
+    "name": "reason",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   }
+  ],
+  "outputs": [],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
   "name": "settle",
   "inputs": [
    {
@@ -618,6 +683,29 @@ export const escrowAbi = [
   "stateMutability": "view"
  },
  {
+  "type": "function",
+  "name": "verifyDelivery",
+  "inputs": [
+   {
+    "name": "orderId",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   },
+   {
+    "name": "resultHash",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   },
+   {
+    "name": "artifactsHash",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   }
+  ],
+  "outputs": [],
+  "stateMutability": "nonpayable"
+ },
+ {
   "type": "event",
   "name": "CallbackIgnored",
   "inputs": [
@@ -632,6 +720,50 @@ export const escrowAbi = [
     "type": "bytes4",
     "indexed": false,
     "internalType": "bytes4"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "DeliveryRejected",
+  "inputs": [
+   {
+    "name": "orderId",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "bytes32"
+   },
+   {
+    "name": "reason",
+    "type": "bytes32",
+    "indexed": false,
+    "internalType": "bytes32"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "DeliveryVerified",
+  "inputs": [
+   {
+    "name": "orderId",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "bytes32"
+   },
+   {
+    "name": "resultHash",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "bytes32"
+   },
+   {
+    "name": "artifactsHash",
+    "type": "bytes32",
+    "indexed": false,
+    "internalType": "bytes32"
    }
   ],
   "anonymous": false
@@ -848,6 +980,11 @@ export const escrowAbi = [
  },
  {
   "type": "error",
+  "name": "BadArtifacts",
+  "inputs": []
+ },
+ {
+  "type": "error",
   "name": "BadDeadline",
   "inputs": [
    {
@@ -907,6 +1044,16 @@ export const escrowAbi = [
  },
  {
   "type": "error",
+  "name": "NotVerified",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "NotVerifier",
+  "inputs": []
+ },
+ {
+  "type": "error",
   "name": "OrderExists",
   "inputs": [
    {
@@ -955,6 +1102,11 @@ export const escrowAbi = [
  },
  {
   "type": "error",
+  "name": "VerifyWindowClosed",
+  "inputs": []
+ },
+ {
+  "type": "error",
   "name": "WrongStatus",
   "inputs": [
    {
@@ -963,5 +1115,10 @@ export const escrowAbi = [
     "internalType": "enum ImdPicksEscrow.Status"
    }
   ]
+ },
+ {
+  "type": "error",
+  "name": "ZeroVerifier",
+  "inputs": []
  }
 ] as const;

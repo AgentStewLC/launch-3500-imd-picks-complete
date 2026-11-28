@@ -30,7 +30,7 @@ contract ImdPicksEscrowForkTest is Base {
         if (blk == 0) vm.createSelectFork(url);
         else vm.createSelectFork(url, blk);
         on = true;
-        esc = new ImdPicksEscrow();
+        esc = new ImdPicksEscrow(address(this));
         treasury = INTAKE.payTo();
         writer = INTAKE.writer();
         // Fund a fresh customer with 3 IMD from the Swarm treasury (fork-local impersonation).
@@ -65,6 +65,7 @@ contract ImdPicksEscrowForkTest is Base {
         assertEq(uint256(o.status), 2, "Delivered through the real Intake callback and stipend");
         assertEq(o.resultHash, h, "result hash");
 
+        esc.verifyDelivery(orderId, h, keccak256("artifacts")); // this test contract is the verifier
         esc.settle(orderId);
         assertEq(IMD.balanceOf(BURN), b0 + 25e16, "burn +0.25");
         assertEq(IMD.balanceOf(W1), w10 + 125e15, "w1 +0.125");
@@ -186,6 +187,9 @@ contract ImdPicksEscrowForkTest is Base {
         g = gasleft();
         INTAKE.complete(requestId, 0, h, "ipfs://bafyreport", abi.encode(requestId, h, "ipfs://bafyreport"));
         emit log_named_uint("gas Intake.complete incl. onResult (paid by the Swarm writer)", g - gasleft());
+        g = gasleft();
+        esc.verifyDelivery(orderId, h, keccak256("artifacts"));
+        emit log_named_uint("gas verifyDelivery (keeper)", g - gasleft());
         g = gasleft();
         esc.settle(orderId);
         emit log_named_uint("gas settle (keeper)", g - gasleft());

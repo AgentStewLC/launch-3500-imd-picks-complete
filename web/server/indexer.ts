@@ -13,8 +13,11 @@
  *    delivery manifest, downloads every file it lists and checks each against its own hash. Everything is stored under
  *    DATA_DIR/reports/<requestId>/ with an index.json describing it. Storage is complete only when every hashed file is
  *    saved; missing files are retried later with back-off. Retrieval never costs the customer anything.
- * 4. Optional keeper (only when KEEPER_PRIVATE_KEY is set; the key pays gas only and has no power over funds):
- *    settles delivered orders, refunds failed and timed-out ones (audit V-2: failed orders used to wait for the
+ * 4. Optional keeper (only when KEEPER_PRIVATE_KEY is set; the key pays gas only and has no power over funds; it must be
+ *    the escrow's immutable VERIFIER to attest deliveries): V8.1 gate: a Delivered order is attested (verifyDelivery)
+ *    only after every hashed artifact is stored and verified and report.json validates as imd-picks.report/3 against
+ *    the chain's delivery time, and only then settled; an invalid report is rejected (refundable now); a delivery
+ *    whose artifacts cannot be retrieved within the escrow's VERIFY_WINDOW is refunded. It also refunds failed and timed-out ones (audit V-2: failed orders used to wait for the
  *    customer), and, when RESERVE_ADDRESS names a deployed ImdPicksRefundReserve, tops refunded failed/timed-out
  *    orders up to the full 1 IMD. Every call is permissionless and can only pay the fixed recipients or the payer.
  * 5. Optional read-only HTTP API (PORT): /health (503 when the last good pass is older than HEALTH_STALE_MS, with
@@ -34,6 +37,7 @@
  *   DATA_DIR         default ./imd-picks-data
  *   CONFIRMATIONS    default 3;  INTERVAL_MS default 30000;  PORT optional;  KEEPER_PRIVATE_KEY optional
  *   RESERVE_ADDRESS  optional deployed ImdPicksRefundReserve (verified against ESCROW_ADDRESS at start)
+ *   KNOWLEDGE_DB     optional knowledge DB file: verified on-time reports are registered there as immutable predictions
  *   HEALTH_STALE_MS  default 600000: /health answers 503 when no pass succeeded for this long
  *   --once           run a single pass and exit
  *   --accounting     print the escrow's lifetime accounting (operator console only) and exit
@@ -45,7 +49,11 @@ import { createPublicClient, createWalletClient, http as rpc, keccak256, sha256,
 import { privateKeyToAccount } from "viem/accounts";
 import { mainnet } from "viem/chains";
 import { reserveStatus, topUp, verifyReserve, TOP_UP } from "../src/engine/reserve.ts";
-import { EXPECTED, accounting, escrowEvents, getOrder, isBytes32, parseEscrow, phaseOf, refund, settle, swarmProgress, verifyEscrow, type EscrowOrder } from "../src/engine/sdk.ts";
+import { EXPECTED, accounting, escrowEvents, getOrder, isBytes32, parseEscrow, phaseOf, refund, rejectDelivery, settle, swarmProgress, verifyDelivery, verifyEscrow, type EscrowOrder } from "../src/engine/sdk.ts";
+import { parseBundle, validateBundle, type Report } from "../src/engine/report.ts";
+import { stringToHex } from "viem";
+import type { Db } from "./knowledge/store.ts";
+import { registerReport } from "./knowledge/track.ts";
 
 /** One stored report file: the on-chain URI's bytes, or a file a verified manifest lists. */
 export type StoredFile = { name: string; path: string; bytes: number; hashOk: boolean | null; source: string; hash?: string };
@@ -70,12 +78,28 @@ export type Rec = {
   toppedUpTx?: Hash; topUp?: string;
   /** V8: measured latency (seconds from payment to the Intake callback), the order's deadline, and a late report's hash. */
   latencySec?: number; reportedAt?: number; deliverBy?: number; lateReport?: string;
+  /**
+   * V8.1 verified-artifact gate: `verification` is "verified" once every required artifact is stored with its hash
+   * checked AND report.json validates as imd-picks.report/3 against the chain's delivery time; "invalid" when the
+   * bytes are stored but fail the schema (the keeper then rejects the delivery, which refunds the payer).
+   */
+  verification?: "pending" | "verified" | "invalid"; schemaErrors?: string[]; artifactsHash?: Hash; verifiedTx?: Hash; rejectedTx?: Hash;
+  /** Predictions registered in the knowledge DB from this verified, on-time report (KNOWLEDGE_DB). */
+  registered?: number;
 };
-/** V8: measured delivery latency per order (successful, failed and late callbacks all count) and the open queue. */
+/**
+ * V8.1 latency feed. `samples` are VERIFIED, on-time deliveries only (artifacts retrieved and verified, settled or
+ * attested); failures, refusals, unverifiable artifacts, late reports and timeouts are listed in `failures` and can
+ * never validate a deadline target. `measuredAt` is the last good pass, so a stalled indexer reads as a stale feed.
+ */
 export function latencyOf(s: State) {
   const recs = Object.values(s.orders);
-  const samples = recs.filter((r) => typeof r.latencySec === "number" && r.latencySec > 0 && r.reportedAt).map((r) => ({ events: r.events ?? 1, seconds: r.latencySec as number, at: (r.reportedAt as number) * 1000 }));
-  return { samples, queue: recs.filter((r) => r.status === "Submitted").length, generatedAt: new Date().toISOString(), source: "ImdPicksEscrow.getOrder submittedAt/reportedAt" };
+  const verified = recs.filter((r) => typeof r.latencySec === "number" && r.latencySec > 0 && r.reportedAt && r.verification === "verified" && (r.status === "Delivered" || r.status === "Settled"));
+  const samples = verified.map((r) => ({ events: r.events ?? 1, seconds: r.latencySec as number, at: (r.reportedAt as number) * 1000 }));
+  const failures = recs.filter((r) => !verified.includes(r) && (r.status === "Failed" || r.status === "Late" || r.status === "Refunded" || r.phase === "refund-available" || r.verification === "invalid"))
+    .map((r) => ({ events: r.events ?? 1, at: (r.reportedAt || r.deliverBy || 0) * 1000, kind: r.status === "Late" || r.lateReport ? "late" : r.verification === "invalid" ? "invalid-report" : r.status === "Failed" ? "failed" : "timeout" }));
+  const measuredAt = s.lastPassAt ? Date.parse(s.lastPassAt) : null;
+  return { samples, failures, queue: recs.filter((r) => r.status === "Submitted").length, measuredAt, generatedAt: new Date().toISOString(), source: "ImdPicksEscrow.getOrder submittedAt/reportedAt, verified deliveries only" };
 }
 export type State = { cursor: string; seen: Record<string, true>; orders: Record<string, Rec>; ignored?: { requestId: string; selector: string; block: string; tx: string }[]; lastPassAt?: string; head?: string };
 
@@ -139,7 +163,7 @@ export async function fetchVerified(uri: string, expect: string | undefined, fet
   throw new Error(errs.join("; "));
 }
 
-export type Ctx = { pc: PublicClient; escrow: `0x${string}`; reserve?: `0x${string}`; dataDir: string; confirmations: bigint; keeper?: ReturnType<typeof createWalletClient>; fetcher?: typeof fetch; log?: (m: string) => void };
+export type Ctx = { db?: Db; pc: PublicClient; escrow: `0x${string}`; reserve?: `0x${string}`; dataDir: string; confirmations: bigint; keeper?: ReturnType<typeof createWalletClient>; fetcher?: typeof fetch; log?: (m: string) => void };
 
 type ManifestFile = { name?: string; path?: string; url?: string; hash?: string; mediaType?: string; bytes?: number };
 /** The Swarm delivery manifest: `{ files: [{ name|path, url, hash?, mediaType?, bytes? }] }`, as the browser reads it (src/swarm.ts). */
@@ -202,6 +226,25 @@ function index(dir: string, r: StoredReport): StoredReport {
   fs.writeFileSync(tmp, JSON.stringify(r, null, 1));
   fs.renameSync(tmp, path.join(dir, "index.json"));
   return r;
+}
+
+/** keccak256 of the canonical list of verified artifacts: the on-chain result hash, then every stored file's name and hash. */
+export const artifactsHashOf = (r: StoredReport, resultHash: string) =>
+  keccak256(stringToHex(JSON.stringify([resultHash.toLowerCase(), ...r.files.map((f) => [f.name, f.hash ? normHash(f.hash) : null, f.hashOk])])));
+/**
+ * The schema half of the gate: finds report.json (the on-chain file itself, or the manifest's report.json) in the
+ * verified archive and validates it as imd-picks.report/3 against the chain's delivery time and the order's deadline.
+ */
+export function verifyArchived(dataDir: string, r: StoredReport, o: { reportedAt: number; deliverBy: number; events: number }): { ok: boolean; errors: string[]; reports: Report[] } {
+  const read = (p: string) => { try { return JSON.parse(fs.readFileSync(path.join(dataDir, p), "utf8")) as unknown; } catch { return undefined; } };
+  const cands = [r.path, ...r.files.filter((f) => /report\.json$/i.test(f.name) && f.hashOk !== false).map((f) => f.path)];
+  for (const p of cands) {
+    const b = parseBundle(read(p));
+    if (!b) continue;
+    const v = validateBundle(b, o.reportedAt * 1000, { deliverByMs: o.deliverBy * 1000, maxEvents: o.events });
+    return { ok: v.errors.length === 0, errors: v.errors, reports: v.reports };
+  }
+  return { ok: false, errors: ["no imd-picks.report/3 report.json among the verified artifacts"], reports: [] };
 }
 
 const fresh = (requestId: Hash, block?: string): Attempt => ({ requestId, block, fetchAttempts: 0, nextFetchAt: 0 });
@@ -278,9 +321,27 @@ export async function pass(ctx: Ctx, s: State): Promise<State> {
         at.lastError = String((e as Error).message).slice(0, 300);
       }
     }
+    // V8.1 gate, step 1: retrieval complete (every hashed artifact stored and verified) -> schema and timing check.
+    if ((o.status === "Delivered" || o.status === "Settled") && at.report?.complete && at.resultHash && r.verification !== "verified") {
+      const v = verifyArchived(ctx.dataDir, at.report, o);
+      r.verification = v.ok ? "verified" : "invalid"; r.schemaErrors = v.ok ? undefined : v.errors.slice(0, 20);
+      r.artifactsHash = artifactsHashOf(at.report, at.resultHash);
+      if (v.ok && ctx.db) {
+        try { r.registered = registerReport(ctx.db, v.reports, { requestId: reqId, resultHash: at.resultHash, confirmedAtMs: o.reportedAt * 1000, late: false }).inserted; }
+        catch (e) { log(`register ${reqId}: ${(e as Error).message}`); }
+      }
+    } else if (o.status === "Delivered" && r.verification === undefined) r.verification = "pending";
     if (ctx.keeper) {
       try {
-        if (o.status === "Delivered") { r.settledTx = await settle(ctx.pc, ctx.keeper as never, ctx.escrow, r.orderId); log(`settled ${r.orderId}`); }
+        if (o.status === "Delivered") {
+          // V8.1 gate, step 2: settle ONLY after the verified-artifact attestation. A pending retrieval waits (the escrow
+          // refunds it after VERIFY_WINDOW); an invalid report is rejected, which makes the 0.5 IMD refundable now.
+          if (!o.verifiedAt && r.verification === "verified" && r.artifactsHash) { r.verifiedTx = await verifyDelivery(ctx.pc, ctx.keeper as never, ctx.escrow, r.orderId, o.resultHash, r.artifactsHash); log(`verified ${r.orderId}`); }
+          else if (!o.verifiedAt && r.verification === "invalid") { r.rejectedTx = await rejectDelivery(ctx.pc, ctx.keeper as never, ctx.escrow, r.orderId, stringToHex("report-schema-invalid", { size: 32 })); log(`rejected ${r.orderId}: ${r.schemaErrors?.[0]}`); }
+          const m = await getOrder(ctx.pc, ctx.escrow, r.orderId);
+          if (m.status === "Delivered" && m.verifiedAt > 0) { r.settledTx = await settle(ctx.pc, ctx.keeper as never, ctx.escrow, r.orderId); log(`settled ${r.orderId}`); }
+          else if (m.status === "Failed" || phaseOf(m) === "refund-available") { r.refundedTx = await refund(ctx.pc, ctx.keeper as never, ctx.escrow, r.orderId); log(`refunded ${r.orderId} (delivery not verifiable)`); }
+        }
         // Failed (the Swarm reported no result) or timed out: the escrowed 0.5 IMD goes back to the payer automatically.
         else if ((o.status === "Failed" || o.status === "Late" || r.phase === "refund-available") && o.escrow > 0n) { r.refundedTx = await refund(ctx.pc, ctx.keeper as never, ctx.escrow, r.orderId); log(`refunded ${r.orderId}`); }
         const n = await getOrder(ctx.pc, ctx.escrow, r.orderId); r.status = n.status; r.phase = phaseOf(n);
@@ -336,6 +397,8 @@ export function healthOf(s: State, staleMs: number, nowMs = Date.now()) {
     ok: !stale, stale, lastPassAt: s.lastPassAt ?? null, cursor: s.cursor, head: s.head ?? null, orders: recs.length,
     researching: recs.filter((r) => r.status === "Submitted" && r.phase !== "refund-available").length,
     deliveredUnsettled: recs.filter((r) => r.status === "Delivered").length,
+    verificationPending: recs.filter((r) => r.status === "Delivered" && r.verification !== "verified").length,
+    invalidReports: recs.filter((r) => r.verification === "invalid").length,
     refundDue: recs.filter((r) => r.status === "Failed" || r.status === "Late" || r.phase === "refund-available").length,
     late: recs.filter((r) => r.status === "Late" || !!r.lateReport).length,
     reportsPending: recs.filter((r) => cur(r)?.swarmStatus === 0 && !cur(r)?.report?.complete).length,
@@ -398,7 +461,9 @@ async function main() {
   const file = path.join(dataDir, "state.json");
   const key = process.env.KEEPER_PRIVATE_KEY as `0x${string}` | undefined;
   const keeper = key ? createWalletClient({ account: privateKeyToAccount(key), chain: mainnet, transport: rpc(process.env.RPC_URL ?? "https://ethereum-rpc.publicnode.com") }) : undefined;
-  const ctx: Ctx = { pc, escrow, reserve: reserve ?? undefined, dataDir, confirmations: BigInt(process.env.CONFIRMATIONS ?? 3), keeper, log: (m) => console.log(new Date().toISOString(), m) };
+  // Optional: register verified on-time reports as immutable predictions in the knowledge DB (track record).
+  const db = process.env.KNOWLEDGE_DB ? (await import("./knowledge/store.ts")).openDb(path.resolve(process.env.KNOWLEDGE_DB)) : undefined;
+  const ctx: Ctx = { db, pc, escrow, reserve: reserve ?? undefined, dataDir, confirmations: BigInt(process.env.CONFIRMATIONS ?? 3), keeper, log: (m) => console.log(new Date().toISOString(), m) };
   let s = loadState(file, BigInt(process.env.START_BLOCK ?? 0));
   saveState(file, s);
   if (process.env.PORT) serve(Number(process.env.PORT), file, dataDir);

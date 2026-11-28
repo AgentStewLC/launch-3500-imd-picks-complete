@@ -357,3 +357,18 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 /* V8 dynamic research deadlines: live countdown next to each deadline */
 .countdown{color:var(--mint);white-space:nowrap;font-variant-numeric:tabular-nums}
 .countdown.closed{color:var(--muted)}
+
+/* V8.1 long translated labels (Russian, Thai, Pidgin) at 320px: actions wrap inside their minimum height, the hero track
+   can shrink, and the selection dock puts its action on a second row instead of pushing the page wider. */
+.btn{white-space:normal;text-align:center;line-height:1.2;padding-block:6px;overflow-wrap:anywhere}
+.top>*{min-width:0}
+.top .btn{max-width:42vw}
+.hero{grid-template-columns:minmax(0,1fr)}
+.hero-copy{min-width:0}
+.hero h1,.hero-line,.lede{overflow-wrap:break-word;hyphens:auto}
+.dock{flex-wrap:wrap}
+.dock-l{min-width:0;flex:1 1 12ch;overflow-wrap:anywhere}
+.dock .btn{flex:1 1 auto}
+.report-alt{display:grid;gap:var(--s3)}
+.report-alt table{width:100%;border-collapse:collapse}
+.report-alt th,.report-alt td{text-align:start;padding:var(--s1) var(--s2);border-bottom:1px solid var(--line);vertical-align:top}

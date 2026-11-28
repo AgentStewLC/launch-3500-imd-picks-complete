@@ -16,6 +16,14 @@ import { useRef } from "react";
 import { setQuestion } from "./prefs";
 import { EscrowAttemptStatus, EscrowLedger, EscrowOrders, useEscrowOrders } from "./escrow";
 import { netPaid } from "./engine/sdk";
+import * as sdk from "./engine/sdk";
+import { validateBundle } from "./engine/report";
+/** V8.1: the escrow order behind a public report (by request id), so its on-chain deadline and Late outcome are shown. */
+function useEscrowOrderOf(requestId: string) {
+  const [data, setData] = useState<sdk.EscrowOrder | null>(null);
+  useEffect(() => { if (ESCROW && /^0x[0-9a-fA-F]{64}$/.test(requestId)) sdk.orderOfRequest(publicClient, ESCROW, requestId as Hash).then(setData, () => setData(null)); }, [requestId]);
+  return { data };
+}
 
 const useAsync = <T,>(fn: () => Promise<T>, deps: unknown[]) => {
   const [v, setV] = useState<{ data?: T; err?: string; loading: boolean }>({ loading: true });
@@ -127,6 +135,7 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
   const a = useAsync(() => analysisById(requestId, block), [requestId, block, tick]);
   const paidAt = useAsync(() => blockTime(block), [block]);
   const doneAt = useAsync(async () => (a.data?.outcome ? blockTime(a.data.outcome.block) : null), [a.data?.outcome?.block]);
+  const escrowOrder = useEscrowOrderOf(requestId);
   const rep0 = useAsync(async () => (a.data?.outcome?.status === 0 && a.data.outcome.uri ? fetchReport(a.data.outcome.uri, a.data.outcome.resultHash, requestId) : null), [a.data?.outcome?.uri]);
   // Files a verified manifest lists that did not download: retried on their own (button, and each minute's poll), reusing
   // the verified manifest and every file already verified. A retry is a download, never a new payment.
@@ -155,10 +164,11 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
   if (!a.data) return <p className="note err">{t("Request {x} is not in block {b}.", { x: short(requestId), b: block.toString() })}</p>;
   const x = a.data;
   const events = eventsOf(x.body);
+  const late = !!escrowOrder.data && (escrowOrder.data.status === "Late" || !/^0x0{64}$/.test(escrowOrder.data.lateResultHash));
   const steps = [
     { label: "Paid on Ethereum", done: true, at: paidAt.data, tx: x.tx },
     { label: "Swarm researching", done: !!x.outcome, at: undefined, tx: undefined },
-    { label: x.outcome && x.outcome.status !== 0 ? STATUS[x.outcome.status] : "Report delivered", done: !!x.outcome, at: doneAt.data ?? undefined, tx: x.outcome?.tx },
+    { label: x.outcome && x.outcome.status !== 0 ? STATUS[x.outcome.status] : late ? "Report delivered after the deadline: marked late, not a pre-event prediction. 0.5 IMD is refundable." : "Report delivered", done: !!x.outcome, at: doneAt.data ?? undefined, tx: x.outcome?.tx },
     ...(rep.data?.manifest ? [
       { label: "Delivery manifest verified", done: rep.data.hashOk === true, at: undefined, tx: undefined },
       { label: "Report files verified", done: !rep.data.missing?.length, at: undefined, tx: undefined },
@@ -187,7 +197,7 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
       {!!rep.data?.missing?.length && <div className="note err" role="alert">
         <p>{t("The delivery manifest verified, but these report files are not downloaded yet: {x}. Files that verified are shown below.", { x: rep.data.missing.join(", ") })}</p>
         <button className="btn ghost small" onClick={retryFiles} disabled={retrying}>{t(retrying ? "Downloading the Swarm report…" : "Retry the download (no new payment)")}</button></div>}
-      {rep.data && <ReportView f={rep.data} events={events} title={t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })} requestId={requestId} onchain={x.outcome} reportLang={reportLangOf(x.body)} />}
+      {rep.data && <ReportView f={rep.data} events={events} title={t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })} requestId={requestId} onchain={x.outcome} reportLang={reportLangOf(x.body)} deliveredAtMs={typeof doneAt.data === "number" ? doneAt.data : undefined} />}
       <FollowUp events={events} />
       <details className="card"><summary>{t("Events sent to the Swarm")}</summary>
         <ul className="slip-list">{events.map((e) => <li key={e.label + e.start} className="slip-game"><span><span className="league">{e.league}</span><span className="block">{e.label}</span><span className="fine">{timeFmt(e.start)}</span></span></li>)}</ul>
@@ -277,7 +287,7 @@ const verifyNote = (f: Fetched) => {
 
 /** The language a paid brief asked the report in ("Report language: Japanese (ja)"); English for every earlier brief. */
 export const reportLangOf = (body: string) => /Report language: [^(\n]+\(([a-zA-Z-]+)\)/.exec(body)?.[1] ?? "en";
-export function ReportView({ f, events, title, requestId, onchain, reportLang = "en" }: { f: Fetched; events: ReturnType<typeof eventsOf>; title: string; requestId: string; onchain?: { resultHash: string; uri: string }; reportLang?: string }) {
+export function ReportView({ f, events, title, requestId, onchain, reportLang = "en", deliveredAtMs }: { f: Fetched; events: ReturnType<typeof eventsOf>; title: string; requestId: string; onchain?: { resultHash: string; uri: string }; reportLang?: string; deliveredAtMs?: number }) {
   const t = useT();
   const lang = useLang();
   // The report prose is shown as delivered. When it is not in the reader's language, say so and mark its language.
@@ -294,6 +304,16 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   const v2 = useMemo(() => toV2(f.json?.v2 ?? f.json ?? { games: [] }, { origin: f.json?.v2 ? "swarm-v2" : f.json?.recoveredFrom ? "recovered-summary-table" : "swarm-json", requestId, resultHash: onchain?.resultHash, uri: onchain?.uri ?? f.url, url: f.url, verified: f.jsonOk, events, originalText: f.json?.recoveredFrom && f.text ? f.text : undefined }), [f, events, requestId, onchain]);
   const errs = v2.validation.filter((x) => x.level === "error"), warns = v2.validation.filter((x) => x.level === "warning");
   const sm = v2.summary;
+  // V8.1: v3 bundles are validated against the confirmed (on-chain) delivery time when it is known.
+  const v3 = useMemo(() => (f.json?.v3 ? validateBundle(f.json.v3, deliveredAtMs ?? Date.parse(f.json.v3.reports[0]?.deliveredAt ?? "") ?? Date.now()) : { errors: [], reports: [] }), [f, deliveredAtMs]);
+  // V8.1 localized report view: built from the verified structured predictions in the reader's language. Names,
+  // prices, probabilities, source links and source times are copied unchanged; only labels, dates and verdicts localize.
+  const localRows = games.map((g, i) => ({ label: g.label ?? "", start: g.start ? timeFmt(g.start) : "—", winner: (g as { likelyWinner?: string }).likelyWinner ?? "—",
+    p: g.probability !== undefined ? pct(g.probability) : "—", verdict: g.verdict === "insufficient-evidence" ? t("Insufficient evidence") : g.pick && g.verdict !== "no-pick" ? `${t("Pick")}: ${g.pick.market ?? ""} · ${g.pick.selection ?? ""}` : t("No pick"),
+    odds: v2.events[i]?.markets?.flatMap((m) => m.outcomes.filter((o) => o.odds?.decimal).map((o) => `${o.label} ${o.odds!.decimal}${o.odds!.sportsbook ? ` (${o.odds!.sportsbook}${o.odds!.observedAt ? `, ${o.odds!.observedAt}` : ""})` : ""}`)).join("; ") || "—",
+    sources: (v2.events[i]?.sources ?? []).map((x) => `${x.url}${x.accessedAt ? ` (${x.accessedAt})` : ""}`) }));
+  const localMd = [`# ${title}`, "", t("Generated from the verified structured predictions in your language. Names, prices, probabilities, source links and times are unchanged; the original report below is the verified text."), "",
+    ...localRows.flatMap((r) => [`## ${r.label}`, `- ${t("Starts")}: ${r.start}`, `- ${t("Likely winner")}: ${r.winner} (${r.p})`, `- ${t("Verdict")}: ${r.verdict}`, `- ${t("Odds")}: ${r.odds}`, ...(r.sources.length ? [`- ${t("Sources")}: ${r.sources.join(", ")}`] : []), ""])].join("\n");
   const cardRows = games.map((g) => ({ label: g.label ?? "", pick: g.verdict === "insufficient-evidence" ? t("Insufficient evidence") : g.pick && g.verdict !== "no-pick" ? `${g.pick.selection ?? ""} ${pct(g.probability)}` : t("No pick") }));
   return (
     <>
@@ -306,7 +326,9 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
         <div className="row-actions wrap-row">
           {f.text && (f.hashOk === true || f.textOk) && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.md`, f.text!, "text/markdown")}>{t("Download report")}</button>}
           {f.json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.json`, JSON.stringify(f.json, null, 2), "application/json")}>{t("Download predictions (JSON)")}</button>}
-          {f.json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.v2.json`, JSON.stringify(v2, null, 2), "application/json")}>{t("Download structured report (schema 2)")}</button>}
+          {f.json?.v3 ? <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.v3.json`, JSON.stringify({ ...f.json!.v3, reports: v3.reports, validation: v3.errors }, null, 2), "application/json")}>{t("Download structured report (schema 3)")}</button>
+            : f.json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.v2.json`, JSON.stringify(v2, null, 2), "application/json")}>{t("Download structured report (schema 2)")}</button>}
+          {foreign && games.length > 0 && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.${lang}.md`, localMd, "text/markdown")}>{t("Download localized summary")}</button>}
           {f.jsonOk && games.length > 0 && <button className="btn ghost small" onClick={() => shareCard(title, cardRows, requestId)}>{t("Download share card")}</button>}
         </div>
         {f.json?.followUp && <div className="note"><p className="strong">{t("Answer to the follow-up question")}</p><p>{f.json.followUp}</p></div>}
@@ -338,6 +360,12 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
           <p className="fine">{t("Model: Gaussian copula, 40,000 fixed-seed draws, for picks on different events. Assumed correlation 0.1 within one league on the same day, 0 otherwise. Opposing winner picks on one event cannot both win; other same-event combinations are not priced.")}</p>
         </div>
       )}
+      {foreign && games.length > 0 && <div className="card report-alt" lang={lang}><h2>{t("Localized summary")}</h2>
+        <p className="fine">{t("Generated from the verified structured predictions in your language. Names, prices, probabilities, source links and times are unchanged; the original report below is the verified text.")}</p>
+        <div className="table-scroll"><table><thead><tr><th scope="col">{t("Event")}</th><th scope="col">{t("Starts")}</th><th scope="col">{t("Likely winner")}</th><th scope="col">{t("Verdict")}</th><th scope="col">{t("Odds")}</th></tr></thead>
+          <tbody>{localRows.map((r, i) => <tr key={i}><td>{r.label}</td><td className="num">{r.start}</td><td>{r.winner} <span className="num">{r.p}</span></td><td>{r.verdict}</td><td className="num">{r.odds}</td></tr>)}</tbody></table></div>
+        {localRows.some((r) => r.sources.length) && <details><summary>{t("Sources")}</summary><ul className="dots">{[...new Set(localRows.flatMap((r) => r.sources))].map((u) => <li key={u} lang="en"><span className="fine">{u}</span></li>)}</ul></details>}
+      </div>}
       {f.artifacts ? (f.textOk && f.text && <div className="card report-text"><h2>{t("Report")}</h2>{foreign && <OriginalNote l={reportLang} />}<div lang={reportLang}><Markdown text={f.text.slice(0, 200_000)} /></div></div>)
         : f.text && (!f.json || !f.jsonOk) && <div className="card report-text"><h2>{t("Report text")}</h2>{foreign && <OriginalNote l={reportLang} />}<div lang={reportLang}>{f.hashOk === true ? <Markdown text={f.text.slice(0, 200_000)} /> : <div className="pre">{f.text.slice(0, 60_000)}</div>}</div></div>}
     </>
@@ -476,9 +504,13 @@ async function loadRecord() {
     const res = await Promise.all(games.map((g) => settle(g, sent(g)?.path, sent(g)?.start).catch(() => ({ result: "pending" as Settlement }))));
     // The most probable winner is scored on its own, apart from the value pick, so probability and value can be judged separately.
     const win = await Promise.all(games.map((g) => g.likelyWinner ? settle({ ...g, verdict: "pick", pick: { market: "moneyline", selection: g.likelyWinner, side: null } }, sent(g)?.path, sent(g)?.start).then((x) => x.result, () => "pending" as Settlement) : Promise.resolve(null)));
+    // V8.1: an escrow order is pre-event only when the escrow did not mark it Late and its report landed by its own
+    // on-chain deadline AND before the start; earlier orders (no escrow deadline) keep the start-time rule.
+    const eo = ESCROW ? await sdk.orderOfRequest(publicClient, ESCROW, a.requestId).catch(() => null) : null;
+    const escrowLate = !!eo && (eo.status === "Late" || !/^0x0{64}$/.test(eo.lateResultHash) || (eo.reportedAt > 0 && eo.reportedAt > eo.deliverBy));
     games.forEach((g, i) => {
       const start = Date.parse(sent(g)?.start ?? "");
-      out.push({ g, result: res[i].result, winner: win[i], market: marketName(g.pick?.market), sport: g.league ?? "Other", before: Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt, start: Number.isFinite(start) ? start : undefined, odds: priceOf(g) });
+      out.push({ g, result: res[i].result, winner: win[i], market: marketName(g.pick?.market), sport: g.league ?? "Other", before: escrowLate ? false : Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt, start: Number.isFinite(start) ? start : undefined, odds: priceOf(g) });
     });
     const idx = games.map((g, i) => i).filter((i) => games[i].pick && games[i].verdict !== "no-pick");
     if (idx.length > 1) parlays.push({ requestId: a.requestId, legs: idx.map((i) => res[i].result), eligible: idx.every((i) => out[out.length - games.length + i].before === true) });
@@ -930,11 +962,10 @@ export function How() {
       <div className="card"><h2>{t("What the Swarm does")}</h2><p>{t("The IMD Swarm is a network of AI agents run by IdentityMD. Each analysis buys one job through the IdentityMD Intake contract. The brief gives the Swarm freedom to investigate and asks for independent sport specialists, a statistical model, an advocate for each side, a critical reviewer and a mandatory final consensus. It covers styles, momentum, injuries and health, opponent quality, competition level, experience, tactics, fatigue and recovery, coaching, motivation, travel, weather and news, and for UFC striking, wrestling, grappling, cardio, durability, fight IQ and paths to victory, without automatically favouring veterans or unbeaten prospects. It may answer \"insufficient evidence\" instead of inventing certainty. How many agents take part is decided by the Swarm and the budget; the page shows the count only when the report states it.")}</p></div>
       <div className="card" id="terms"><h2>{t("Payment terms and disclosures")}</h2><ul className="dots">
         <li>{t("The price is exactly 1 IMD per complete analysis of 1 to 14 events, plus Ethereum gas paid to the network. A follow-up question is a new analysis at the same price, disclosed before checkout.")}</li>
-        {ESCROW ? <li>{t("Approve exactly 1 IMD if needed, then confirm one payment to the IMD PICKS payment contract ({c}). The initial Swarm run costs 0.5 IMD; the remaining 0.5 IMD is refundable if that run fails or no result arrives within three days. Every transfer is public on Etherscan, and the token is {k} (18 decimals).", { c: short(ESCROW), k: short(IMD) })}</li>
-          : <li>{t("New orders use four payment confirmations, plus an exact approval if needed. Older orders may have three payments. The first payment opens the Swarm job through the IdentityMD Intake ({i}); the others complete the payment to IMD PICKS, and part of every payment is permanently burned. Every transfer is public on Etherscan, and the token is {k} (18 decimals).", { i: short(INTAKE), k: short(IMD) })}</li>}
+        <li>{t("Approve exactly 1 IMD if needed, then confirm one payment to the IMD PICKS payment contract ({c}). 0.5 IMD pays the Swarm job. The other 0.5 IMD is refundable if the job fails, if the report is not delivered by the deadline shown at checkout (before your earliest event starts), or if its files cannot be verified within 6 hours. Every transfer is public on Etherscan, and the token is {k} (18 decimals).", { c: ESCROW ? short(ESCROW) : t("not deployed yet"), k: short(IMD) })}</li>
+        <li>{t("The refund reserve is funded separately and is not part of your payment. While it holds funds it adds the other 0.5 IMD after a Swarm failure, an unverifiable report or no report by the deadline; refusals and late reports are not topped up.")}</li>
         <li>{t("The same selection from the same wallet is never charged twice: earlier payments are checked on Ethereum before anything is sent, and an unfinished payment resumes instead of starting again.")}</li>
-        {ESCROW ? <li>{t("There is no paid re-run: each order is charged 1 IMD once. After a refund, a new analysis is a new 1 IMD order. Orders paid before the payment contract keep the earlier four-payment terms.")}</li>
-          : <li>{t("Refunds: if the Swarm request fails, nothing more is charged. Once the job is open, its share has gone to the Swarm and burned IMD cannot return, so a failed or overdue job cannot be refunded automatically; the research page keeps its receipts.")}</li>}
+        <li>{t("There is no paid re-run: each order is charged 1 IMD once. After a refund, a new analysis is a new 1 IMD order. Orders paid before the payment contract keep the earlier four-payment terms.")}</li>
         <li>{t("Reports are AI research, not financial or betting advice, and can be wrong.")}</li>
       </ul></div>
       <div className="card"><h2>{t("Not available")}</h2><ul className="dots">

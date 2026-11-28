@@ -15,7 +15,13 @@
  * Pure functions, no DOM: used by the site, the checkout recheck, the SDK (deliverBy) and the tests.
  */
 export type LatencySample = { events: number; seconds: number; at: number /* unix ms of completion */ };
-export type LatencyStats = { samples: LatencySample[]; queue?: number; measuredAt?: number; source?: string };
+/**
+ * `samples` are VERIFIED report deliveries only (report retrieved, hashes and schema verified, on time); failures,
+ * refusals, timeouts and late reports are counted separately in `failures` and can never validate a target.
+ * `measuredAt` is the feed's own timestamp (the indexer's last good pass); a feed older than FEED_STALE_MS, or one
+ * without a timestamp, is treated as no measurement at all.
+ */
+export type LatencyStats = { samples: LatencySample[]; failures?: { events: number; at: number; kind: string }[]; queue?: number; measuredAt?: number; source?: string };
 export type Tier = { maxEvents: number; targetMin: number; fallbackMin: number };
 
 export const TIERS: readonly Tier[] = [
@@ -27,6 +33,8 @@ export const MIN_SAMPLES = 20; // deliveries per tier before a target can be val
 export const WINDOW_MS = 30 * 864e5; // only the last 30 days of measurements count
 export const REFRESH_MIN = 5; // final refresh of lineups, injuries, goalies and odds before the Swarm finalizes
 export const SAFETY_MIN = 5;
+export const FEED_STALE_MS = 10 * 60_000; // a latency/queue feed older than this reverts to the unvalidated window
+export const MAX_FAILURE_SHARE = 0.1; // a tier whose recent attempts fail more often than this is not validated
 export const PARALLEL = 4; // Swarm jobs assumed to run concurrently when converting queue depth to wait time
 export const DELIVERY_MARGIN_MS = 2 * 60_000; // the report must land this long before the earliest start
 export const MIN_DELIVERY_WINDOW_S = 600; // ImdPicksEscrow.MIN_DELIVERY_WINDOW
@@ -48,7 +56,8 @@ export type Lead = {
 };
 
 /** Lead time for an order of `n` events. */
-export function leadFor(n: number, stats: LatencyStats | null | undefined, now = Date.now()): Lead {
+export function leadFor(n: number, feed: LatencyStats | null | undefined, now = Date.now()): Lead {
+  const stats = feed && typeof feed.measuredAt === "number" && now - feed.measuredAt <= FEED_STALE_MS ? feed : null;
   const tier = tierOf(Math.max(1, n));
   const lo = TIERS.indexOf(tier) === 0 ? 1 : TIERS[TIERS.indexOf(tier) - 1].maxEvents + 1;
   const recent = (stats?.samples ?? []).filter((s) => now - s.at <= WINDOW_MS && s.seconds > 0 && s.events >= lo && s.events <= tier.maxEvents);
@@ -58,7 +67,9 @@ export function leadFor(n: number, stats: LatencyStats | null | undefined, now =
   const med = all.length ? quantile(all.map((s) => s.seconds), 0.5) / 60 : null;
   const estimate = p95 === null ? null : p95 + (queue * (med ?? p95)) / PARALLEL + REFRESH_MIN + SAFETY_MIN;
   const base = { events: n, targetMin: tier.targetMin, samples: recent.length, p95Min: p95 === null ? null : round1(p95), queue, estimateMin: estimate === null ? null : round1(estimate) };
-  if (estimate !== null && recent.length >= MIN_SAMPLES) {
+  const failed = (stats?.failures ?? []).filter((f) => now - f.at <= WINDOW_MS && f.events >= lo && f.events <= tier.maxEvents).length;
+  const reliable = failed / Math.max(1, failed + recent.length) <= MAX_FAILURE_SHARE;
+  if (estimate !== null && recent.length >= MIN_SAMPLES && reliable) {
     if (estimate <= tier.targetMin) return { ...base, leadMin: tier.targetMin, validated: true, basis: "validated-target", estimatedDeliveryMin: Math.ceil(estimate - SAFETY_MIN) };
     return { ...base, leadMin: Math.ceil(estimate), validated: false, basis: "measured-estimate", estimatedDeliveryMin: Math.ceil(estimate - SAFETY_MIN) };
   }

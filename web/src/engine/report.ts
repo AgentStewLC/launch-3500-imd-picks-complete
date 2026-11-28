@@ -109,3 +109,32 @@ export function roi(xs: { decimal: number; result: "win" | "loss" | "void" }[]) 
 }
 /** Leakage guard: a training row is usable only if its result was known strictly before the cutoff. */
 export const leakFree = <T extends { recordedAt: number; knownAt?: number }>(rows: T[], cutoff: number) => rows.filter((r) => r.recordedAt < cutoff && r.knownAt !== undefined && r.knownAt < cutoff);
+
+/**
+ * A delivered v3 report file (report.json): one Report per selected event, `{ schema, reports: Report[] }`, or a
+ * single Report for a one-event order. Each report is validated against the CONFIRMED delivery time (the chain's
+ * reportedAt), never the time the report claims for itself: a report confirmed at or after its event's start, or after
+ * the order's escrow deadline, must say timing "late" and is never pre-event.
+ */
+export type Bundle = { schema: typeof REPORT_SCHEMA; requestId?: string; reports: Report[] };
+export function parseBundle(v: unknown): Bundle | null {
+  if (!v || typeof v !== "object") return null;
+  const x = v as Partial<Bundle> & Partial<Report>;
+  if (x.schema !== REPORT_SCHEMA) return null;
+  if (Array.isArray(x.reports)) return x as Bundle;
+  if (x.event && Array.isArray(x.markets)) return { schema: REPORT_SCHEMA, reports: [x as Report] };
+  return null;
+}
+export function validateBundle(b: Bundle, confirmedAtMs: number, opts: { deliverByMs?: number; maxEvents?: number } = {}): { errors: string[]; reports: Report[] } {
+  const errors: string[] = [];
+  if (!b.reports.length) errors.push("the bundle has no reports");
+  if (opts.maxEvents && b.reports.length > opts.maxEvents) errors.push(`the bundle has ${b.reports.length} reports for ${opts.maxEvents} events`);
+  const reports = b.reports.map((r) => {
+    const late = confirmedAtMs >= Date.parse(r?.event?.start ?? "") || (opts.deliverByMs !== undefined && confirmedAtMs > opts.deliverByMs);
+    const fixed = { ...r, deliveredAt: new Date(confirmedAtMs).toISOString() } as Report;
+    if (late && r.timing !== "late") errors.push(`${r?.event?.id ?? "?"}: confirmed at ${fixed.deliveredAt}, after the deadline or start, but not labelled late`);
+    for (const e of validate(fixed)) errors.push(`${r?.event?.id ?? "?"}: ${e}`);
+    return late ? { ...fixed, timing: "late" as const } : fixed;
+  });
+  return { errors, reports };
+}

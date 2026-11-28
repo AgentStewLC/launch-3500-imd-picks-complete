@@ -30,6 +30,14 @@ import {IERC20Min, IIntake} from "./Interfaces.sol";
 /// escrowed 0.500 IMD can only become exactly 0.250 burn + 0.125 + 0.125 (on delivery) or a refund
 /// to the payer (after a failure or timeout).
 ///
+/// V8.1 (verified-artifact gate): a Delivered order settles only after the immutable `VERIFIER` (the archive keeper,
+/// fixed at deployment) has attested that every required report artifact was retrieved and matched its hash and the
+/// report schema (`verifyDelivery`). The verifier can only choose between the two outcomes the order already allows:
+/// attest (-> `settle`, fixed recipients) or reject (-> refund to the payer). It can never move funds elsewhere.
+/// A delivery that is neither attested nor rejected within VERIFY_WINDOW of the callback becomes refundable, so an
+/// archive outage or a silent verifier never strands the customer's 0.5 IMD. Attestation is only possible inside
+/// the window and refund of an unverified delivery only after it, so settle and refund still never race.
+///
 /// There is no owner, no admin, no upgrade, no pause, no withdraw and no setter. Recipients,
 /// amounts, token, Intake and action are compile-time constants. The only external parties that
 /// can change an order's state are the payer (pay) and the
@@ -62,6 +70,11 @@ contract ImdPicksEscrow {
     uint256 public constant MIN_DELIVERY_WINDOW = 10 minutes;
     /// @notice The longest delivery window: a refund always opens no later than this after payment.
     uint256 public constant MAX_DELIVERY_WINDOW = 3 days;
+    /// @notice V8.1: how long after a delivery callback the verifier has to attest or reject the artifacts. After it,
+    /// an unattested delivery is refundable to the payer (timedOut = true, failStatus 3: unverifiable artifact).
+    uint256 public constant VERIFY_WINDOW = 6 hours;
+    /// @notice V8.1: the only address that may attest or reject a delivered report's artifacts. Set once at deployment.
+    address public immutable VERIFIER;
 
     // ---------------------------------------------------------------- state
 
@@ -89,6 +102,8 @@ contract ImdPicksEscrow {
         bytes32 resultHash; // hash of the delivered report (Intake's resultHash)
         uint8 failStatus; // Intake failure status (1 refused, 2 failed, 3 unverifiable artifact), 0 otherwise
         bytes32 lateResultHash; // V8: a result reported after deliverBy (Late) or after a timeout refund
+        uint40 verifiedAt; // V8.1: when the verifier attested the retrieved artifacts (0 = not verified)
+        bytes32 artifactsHash; // V8.1: keccak256 of the verifier's canonical list of verified artifact hashes
     }
 
     mapping(bytes32 orderId => Order) private _orders;
@@ -132,6 +147,10 @@ contract ImdPicksEscrow {
     event OrderRefunded(bytes32 indexed orderId, address indexed payer, uint256 amount, bool timedOut);
     /// @notice A callback for a request this contract does not know or no longer acts on. Recorded, never reverted.
     event CallbackIgnored(bytes32 indexed requestId, bytes4 selector);
+    /// @notice V8.1: every required artifact of the delivered report was retrieved and verified; settle may run.
+    event DeliveryVerified(bytes32 indexed orderId, bytes32 indexed resultHash, bytes32 artifactsHash);
+    /// @notice V8.1: the delivered report could not be retrieved or verified; the order is refundable.
+    event DeliveryRejected(bytes32 indexed orderId, bytes32 reason);
 
     // ---------------------------------------------------------------- errors
 
@@ -148,6 +167,17 @@ contract ImdPicksEscrow {
     error NotIntake();
     error NotRefundable();
     error BadDeadline(uint256 deliverBy);
+    error NotVerifier();
+    error NotVerified();
+    error VerifyWindowClosed();
+    error BadArtifacts();
+    error ZeroVerifier();
+
+    /// @param verifier The archive keeper's address (V8.1 artifact gate). Required; it holds no funds and no other power.
+    constructor(address verifier) {
+        if (verifier == address(0)) revert ZeroVerifier();
+        VERIFIER = verifier;
+    }
 
     modifier nonReentrant() {
         if (_lock != 1) revert Reentrancy();
@@ -174,6 +204,9 @@ contract ImdPicksEscrow {
         if (o.escrow == 0) return (false, false);
         if (o.status == Status.Failed || o.status == Status.Late) return (true, false);
         if (o.status == Status.Submitted && block.timestamp > o.deliverBy) return (true, true);
+        if (o.status == Status.Delivered && o.verifiedAt == 0 && block.timestamp > uint256(o.reportedAt) + VERIFY_WINDOW) {
+            return (true, true);
+        }
         return (false, false);
     }
 
@@ -234,6 +267,8 @@ contract ImdPicksEscrow {
         (bool ok, bool timedOut) = refundable(orderId);
         if (!ok) revert NotRefundable();
         uint256 amount = o.escrow;
+        // An unverified delivery that timed out is refunded as an unverifiable artifact (reserve-eligible).
+        if (o.status == Status.Delivered) o.failStatus = 3;
         o.escrow = 0;
         o.status = Status.Refunded;
         o.finalizedAt = uint40(block.timestamp);
@@ -250,6 +285,7 @@ contract ImdPicksEscrow {
         Order storage o = _orders[orderId];
         if (o.status == Status.None) revert UnknownOrder(orderId);
         if (o.status != Status.Delivered) revert WrongStatus(o.status);
+        if (o.verifiedAt == 0) revert NotVerified(); // V8.1: no burn or reward before the artifacts are verified
         uint256 amount = o.escrow; // ESCROW_SHARE: a Delivered order always still holds its escrow
         o.escrow = 0;
         o.status = Status.Settled;
@@ -263,6 +299,32 @@ contract ImdPicksEscrow {
         _send(WALLET_1, WALLET_SHARE);
         _send(WALLET_2, WALLET_SHARE);
         emit OrderSettled(orderId, BURN_SHARE, WALLET_SHARE, WALLET_SHARE);
+    }
+
+    /// @notice V8.1: the verifier attests that every required artifact of the delivered report was retrieved and
+    /// matched its declared hash and the report schema. Only inside VERIFY_WINDOW after the callback.
+    function verifyDelivery(bytes32 orderId, bytes32 resultHash, bytes32 artifactsHash) external nonReentrant {
+        if (msg.sender != VERIFIER) revert NotVerifier();
+        Order storage o = _orders[orderId];
+        if (o.status == Status.None) revert UnknownOrder(orderId);
+        if (o.status != Status.Delivered || o.verifiedAt != 0) revert WrongStatus(o.status);
+        if (block.timestamp > uint256(o.reportedAt) + VERIFY_WINDOW) revert VerifyWindowClosed();
+        if (resultHash != o.resultHash || artifactsHash == bytes32(0)) revert BadArtifacts();
+        o.verifiedAt = uint40(block.timestamp);
+        o.artifactsHash = artifactsHash;
+        emit DeliveryVerified(orderId, resultHash, artifactsHash);
+    }
+
+    /// @notice V8.1: the verifier reports that the delivered report cannot be retrieved or fails verification. The
+    /// order becomes Failed (unverifiable artifact) and its 0.5 IMD is refundable to the payer at once.
+    function rejectDelivery(bytes32 orderId, bytes32 reason) external nonReentrant {
+        if (msg.sender != VERIFIER) revert NotVerifier();
+        Order storage o = _orders[orderId];
+        if (o.status == Status.None) revert UnknownOrder(orderId);
+        if (o.status != Status.Delivered || o.verifiedAt != 0) revert WrongStatus(o.status);
+        o.status = Status.Failed;
+        o.failStatus = 3;
+        emit DeliveryRejected(orderId, reason);
     }
 
     // ---------------------------------------------------------------- Intake callbacks

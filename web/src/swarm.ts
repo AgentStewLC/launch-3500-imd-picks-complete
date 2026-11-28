@@ -1,3 +1,4 @@
+import { parseBundle, type Bundle } from "./engine/report";
 import { hexToString, keccak256, sha256, type Address, type Hash } from "viem";
 import { ARCHIVE_URL, BURN, BURN_SHARE, DEV_SHARE_V1, IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, LEGS_V2, WALLET_1, WALLET_2, W1_SHARE, W2_SHARE, erc20Abi, intakeAbi, publicClient, type LegTag } from "./config";
 import { leagueByName, LEAGUES } from "./games";
@@ -23,7 +24,7 @@ export type MarketCall = {
   market?: string; type?: MarketType; selection?: string; line?: number | string; sportsbook?: string; observedAt?: string; odds?: number | string; probability?: number; bookmakerProbability?: number;
   value?: number; confidence?: number | string; uncertainty?: number | string; dataQuality?: number | string; correlation?: string; recommended?: boolean;
 };
-export type Report = { /** The Swarm's own schema-2 report, when it delivered one; the fields beside it are flattened from it. */ v2?: ReportV2; /** Set when the predictions were parsed from report.md's summary table. */ recoveredFrom?: "summary-table"; generatedAt?: string; agents?: { count?: number; roles?: string[] }; games?: ReportGame[]; parlay?: { probability?: number; correlationNote?: string; weakest?: string }; strongest?: string; weakest?: string; followUp?: string };
+export type Report = { /** V8.1: the Swarm's own imd-picks.report/3 bundle, when it delivered one. */ v3?: Bundle; /** The Swarm's own schema-2 report, when it delivered one; the fields beside it are flattened from it. */ v2?: ReportV2; /** Set when the predictions were parsed from report.md's summary table. */ recoveredFrom?: "summary-table"; generatedAt?: string; agents?: { count?: number; roles?: string[] }; games?: ReportGame[]; parlay?: { probability?: number; correlationNote?: string; weakest?: string }; strongest?: string; weakest?: string; followUp?: string };
 /** One file a delivery manifest lists, and whether its bytes match the hash the (verified) manifest declares. */
 export type Artifact = { name: string; url: string; mediaType?: string; bytes?: number; ok: boolean | null; err?: string };
 /**
@@ -194,8 +195,20 @@ export function attachEvents<G extends ReportGame>(games: G[], events: { label: 
     return e ? { ...g, espnId: e.espnId, league: g.league ?? e.league, start: g.start ?? e.start } : g;
   });
 }
+/** A v3 bundle flattened to the games the existing views read; the bundle itself is kept whole for export. */
+const legacyFromV3 = (b: Bundle): Report => ({ v3: b, generatedAt: b.reports[0]?.createdAt, agents: { count: undefined, roles: [...new Set(b.reports.flatMap((r) => r.agents.filter((a) => a.participated).map((a) => a.role)))] },
+  games: b.reports.map((r) => {
+    const w = r.markets.find((m) => ["moneyline", "1x2", "winner"].includes(m.kind)) ?? r.markets[0];
+    const top = w?.outcomes.find((x) => x.id === w.mostLikely);
+    const pickM = r.markets.find((m) => m.verdict === "pick" && m.bestValue);
+    const pick = pickM?.outcomes.find((x) => x.id === pickM.bestValue);
+    return { espnId: r.event.id.split(":").pop(), league: r.event.sport, label: r.event.name, start: r.event.start, verdict: pickM ? "pick" : "no-pick", likelyWinner: top?.label,
+      probability: pick ? pick.p : top?.p, pick: pickM && pick ? { market: pickM.label, selection: pick.label, side: null } : null, risks: w?.risks } as ReportGame;
+  }) });
 const asReport = (v: unknown): Report | undefined => {
   if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const b3 = parseBundle(v);
+  if (b3) { try { return legacyFromV3(b3); } catch { return undefined; } }
   const x = v as ReportV2;
   if (typeof x.schema === "string" && x.schema.startsWith("imd-picks.prediction/2") && Array.isArray(x.events)) {
     try { return { ...legacyFromV2(x), v2: x }; } catch { return undefined; }

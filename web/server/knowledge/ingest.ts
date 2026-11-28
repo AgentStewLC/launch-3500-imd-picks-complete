@@ -8,6 +8,7 @@
 import http from "node:http";
 import { openDb, upsertSource, upsertParticipant, upsertEvent, observe, freshness, type Db } from "./store.ts";
 import { LEAGUES, SOURCES, espnScoreboardUrl, parseEspn, type League } from "./sources.ts";
+import { evaluateModels, settlePredictions } from "./track.ts";
 
 export async function fetchJson(url: string, fetcher: typeof fetch = fetch, attempts = 3) {
   let last: unknown;
@@ -28,6 +29,8 @@ export async function ingestLeague(db: Db, l: League, fetcher: typeof fetch = fe
   try {
     const { json, attempts } = await fetchJson(url, fetcher);
     const p = parseEspn(json, l);
+    // Events present but none parsed is a feed-shape failure, not an empty schedule: the run is recorded as failed.
+    if (p.shape === "unsupported") throw Object.assign(new Error(`unsupported scoreboard shape: ${p.envelopes} envelopes, 0 competitions parsed`), { attempts });
     let inserted = 0, dup = 0;
     db.exec("BEGIN");
     for (const e of p.events) {
@@ -44,7 +47,7 @@ export async function ingestLeague(db: Db, l: League, fetcher: typeof fetch = fe
     }
     db.exec("COMMIT");
     db.prepare("UPDATE ingest_runs SET finished_at = ?, ok = 1, attempts = ?, inserted = ?, duplicates = ? WHERE id = ?").run(Date.now(), attempts, inserted, dup, runId);
-    return { league: l.league, ok: true, events: p.events.length, inserted, duplicates: dup };
+    return { league: l.league, ok: true, shape: p.shape, events: p.events.length, inserted, duplicates: dup };
   } catch (e) {
     try { db.exec("ROLLBACK"); } catch { /* no open transaction */ }
     db.prepare("UPDATE ingest_runs SET finished_at = ?, ok = 0, attempts = ?, error = ? WHERE id = ?").run(Date.now(), (e as { attempts?: number }).attempts ?? 1, String((e as Error).message), runId);
@@ -56,7 +59,11 @@ export async function pass(db: Db, fetcher: typeof fetch = fetch, leagues = LEAG
   for (const s of SOURCES) upsertSource(db, s);
   const out = [];
   for (const l of leagues) out.push(await ingestLeague(db, l, fetcher));
-  return out;
+  // Continuous learning: settle registered predictions against the provenance-stamped results just ingested, then
+  // evaluate every model version chronologically (cutoff = now) and persist the decision.
+  const settled = settlePredictions(db, Date.now());
+  const evaluated = evaluateModels(db, Date.now());
+  return Object.assign(out, { settled, evaluated });
 }
 
 export function api(db: Db) {

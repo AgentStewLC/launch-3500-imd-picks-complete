@@ -24,6 +24,9 @@ export const espnScoreboardUrl = (l: League, ymd?: string) => `https://site.api.
 
 type Json = Record<string, any>;
 export type Parsed = {
+  /** "ok": events parsed; "empty": the provider returned no events (a real empty scoreboard); "unsupported": the
+   *  provider returned events but none had a recognised competition shape (ingestion health must flag it). */
+  shape: "ok" | "empty" | "unsupported"; envelopes: number;
   events: { key: string; name: string; startAt: number; status: string; venue?: string;
     sides: { key: string; name: string; short?: string; kind: string; side: string; record?: string; score?: string; winner?: boolean }[];
     odds?: Json; final: boolean }[];
@@ -31,8 +34,14 @@ export type Parsed = {
 /** ESPN scoreboard JSON -> normalized events. Team sports and individual sports (UFC cards, tennis draws) alike. */
 export function parseEspn(j: Json, l: League): Parsed {
   const out: Parsed["events"] = [];
-  for (const ev of j?.events ?? []) {
-    const comps = ev.competitions?.length ? ev.competitions : [ev];
+  const seen = new Set<string>();
+  const envelopes: Json[] = Array.isArray(j?.events) ? j.events : [];
+  for (const ev of envelopes) {
+    // Team sports and UFC cards carry event.competitions; ESPN's ATP/WTA tournaments carry their matches in
+    // event.groupings[].competitions (one grouping per draw: singles, doubles...). Read both.
+    const grouped: Json[] = (Array.isArray(ev.groupings) ? ev.groupings : []).flatMap((g: Json) => (Array.isArray(g?.competitions) ? g.competitions : []));
+    const direct: Json[] = Array.isArray(ev.competitions) ? ev.competitions : [];
+    const comps = direct.length || grouped.length ? [...direct, ...grouped] : [ev];
     for (const c of comps) {
       const sides = (c.competitors ?? []).map((x: Json, i: number) => {
         const who = x.team ?? x.athlete ?? {};
@@ -41,9 +50,14 @@ export function parseEspn(j: Json, l: League): Parsed {
       });
       if (sides.length < 2) continue;
       const st = c.status?.type ?? ev.status?.type ?? {};
-      out.push({ key: String(comps.length > 1 ? `${ev.id}-${c.id}` : ev.id), name: sides.map((s: { name: string }) => s.name).join(" vs "), startAt: Date.parse(c.date ?? ev.date),
+      // Deduplicated by provider, tournament (envelope) and competition id.
+      const key = String(comps.length > 1 || (c.id !== undefined && String(c.id) !== String(ev.id)) ? `${ev.id}-${c.id}` : ev.id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ key, name: sides.map((s: { name: string }) => s.name).join(" vs "), startAt: Date.parse(c.date ?? ev.date),
         status: String(st.name ?? "unknown"), venue: c.venue?.fullName, sides, odds: c.odds?.[0], final: !!st.completed });
     }
   }
-  return { events: out.filter((e) => Number.isFinite(e.startAt)) };
+  const events = out.filter((e) => Number.isFinite(e.startAt));
+  return { events, envelopes: envelopes.length, shape: events.length ? "ok" : envelopes.length ? "unsupported" : "empty" };
 }

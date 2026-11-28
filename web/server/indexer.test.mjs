@@ -11,6 +11,8 @@ import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, keccak256, 
 import { escrowAbi } from "../src/engine/abi.ts";
 import { EXPECTED, ordersByPayer, resetPayerScans } from "../src/engine/sdk.ts";
 import { handler, hashOk, healthOf, latencyOf, loadState, pass, saveState, storeReport } from "./indexer.ts";
+import { leadFor } from "../src/engine/deadline.ts";
+const NOW_MS = Date.parse("2027-01-15T08:20:00Z");
 
 const ESCROW = "0x1000000000000000000000000000000000000001";
 const CUSTOMER = "0x2000000000000000000000000000000000000002";
@@ -55,7 +57,7 @@ function chain({ head = 20n, logs = [], orders = {}, completed = {} }) {
   };
   return { pc, calls };
 }
-const order = (o) => ({ payer: CUSTOMER, events: 2, retried: false, submittedAt: 1_800_000_000, deliverBy: 1_800_003_600, reportedAt: 0, finalizedAt: 0, lateResultHash: id(0), escrow: EXPECTED.PRICE - EXPECTED.SWARM_SHARE, bodyHash: id(9), resultHash: id(0), failStatus: 0, ...o });
+const order = (o) => ({ verifiedAt: 0, artifactsHash: id(0), payer: CUSTOMER, events: 2, retried: false, submittedAt: 1_800_000_000, deliverBy: 1_800_003_600, reportedAt: 0, finalizedAt: 0, lateResultHash: id(0), escrow: EXPECTED.PRICE - EXPECTED.SWARM_SHARE, bodyHash: id(9), resultHash: id(0), failStatus: 0, ...o });
 
 /** Serves bytes by the path after /ipfs/ (any gateway) or by full URL; records every requested URL. */
 function fetcher(files, fail = new Set()) {
@@ -284,16 +286,18 @@ function keeperOn(pc, orders, reserve = {}) {
       writes.push([req.address, req.functionName, req.args[0]]);
       const o = orders[req.args[0]];
       if (req.functionName === "refund") { o.status = STATUS.Refunded; o.escrow = 0n; }
-      if (req.functionName === "settle") { o.status = STATUS.Settled; o.escrow = 0n; }
+      if (req.functionName === "settle") { if (!o.verifiedAt) throw new Error("NotVerified"); o.status = STATUS.Settled; o.escrow = 0n; }
+      if (req.functionName === "verifyDelivery") o.verifiedAt = 1_800_000_700;
+      if (req.functionName === "rejectDelivery") { o.status = STATUS.Failed; o.failStatus = 3; }
       if (req.functionName === "topUp") reserve.available -= 5n * 10n ** 17n;
       return id(0xee00 + writes.length);
     } };
   return { w, writes };
 }
 
-test("V-2: the keeper refunds a FAILED order without the customer, and settles a delivered one", async () => {
+test("V8.1 gate: the keeper refunds a FAILED order and does NOT settle a delivered order whose report is not retrieved", async () => {
   const failedOid = id(0x61), failedReq = id(0x21), delOid = id(0x62), delReq = id(0x22);
-  const orders = { [failedOid]: order({ status: STATUS.Failed, requestId: failedReq, failStatus: 2 }), [delOid]: order({ status: STATUS.Delivered, requestId: delReq }) };
+  const orders = { [failedOid]: order({ status: STATUS.Failed, requestId: failedReq, failStatus: 2 }), [delOid]: order({ status: STATUS.Delivered, requestId: delReq, reportedAt: 1_800_000_600, resultHash: id(0x77) }) };
   const logs = [
     escrowLog("OrderPaid", { orderId: failedOid, payer: CUSTOMER, requestId: failedReq, clientOrderId: id(1), events: 1, bodyHash: id(9), deliverBy: 1_800_003_600 }, 5),
     escrowLog("OrderPaid", { orderId: delOid, payer: CUSTOMER, requestId: delReq, clientOrderId: id(2), events: 14, bodyHash: id(9), deliverBy: 1_800_003_600 }, 6),
@@ -301,9 +305,42 @@ test("V-2: the keeper refunds a FAILED order without the customer, and settles a
   const { pc } = chain({ head: 20n, logs, orders, completed: { [failedReq]: { status: 2, resultHash: id(0), uri: "", delivered: true } } });
   const { w, writes } = keeperOn(pc, orders);
   const s = await pass({ ...ctxOf(pc, tmp(), fetcher({}).f), keeper: w }, { cursor: "0", seen: {}, orders: {} });
-  assert.deepEqual(writes.map((x) => x[1]).sort(), ["refund", "settle"]);
+  assert.deepEqual(writes.map((x) => x[1]), ["refund"], "no settlement call for an unverified delivery");
   assert.equal(s.orders[failedOid].status, "Refunded");
-  assert.equal(s.orders[delOid].status, "Settled");
+  assert.equal(s.orders[delOid].status, "Delivered");
+  assert.equal(s.orders[delOid].verification, "pending");
+});
+
+const v3 = (start, extra = {}) => ({ schema: "imd-picks.report/3", reportId: "r1", modelVersion: "swarm-2026.11", createdAt: "2027-01-15T08:00:00Z",
+  event: { id: "nba:espn:401", sport: "nba", name: "A at B", start, participants: [{ id: "nba:espn:1", name: "A" }, { id: "nba:espn:2", name: "B" }] },
+  markets: [{ id: "ml", kind: "moneyline", label: "Winner", settlement: "official result incl. OT", outcomes: [{ id: "nba:espn:1", label: "A", p: 0.6, interval: [0.5, 0.7] }, { id: "nba:espn:2", label: "B", p: 0.4, interval: [0.3, 0.5] }],
+    mostLikely: "nba:espn:1", bestValue: null, confidence: "medium", evidenceQuality: "moderate", verdict: "probability-only", supporting: ["form"], opposing: ["travel"], risks: ["injury"] }],
+  sources: [{ url: "https://site.api.espn.com/x", fetchedAt: "2027-01-15T07:00:00Z", kind: "schedule" }], agents: [{ role: "critic", model: "m", participated: true }], timing: "pre-event", disclaimer: "No guaranteed wins.", ...extra });
+async function deliveredOrder(reportJson, o = {}) {
+  const oid = id(0x71), req = id(0x31);
+  const bytes = stringToBytes(JSON.stringify(reportJson));
+  const h = keccak256(bytes);
+  const orders = { [oid]: order({ status: STATUS.Delivered, requestId: req, events: 1, reportedAt: 1_800_000_600, deliverBy: 1_800_003_600, resultHash: h, ...o }) };
+  const logs = [escrowLog("OrderPaid", { orderId: oid, payer: CUSTOMER, requestId: req, clientOrderId: id(3), events: 1, bodyHash: id(9), deliverBy: 1_800_003_600 }, 5)];
+  const { pc } = chain({ head: 20n, logs, orders, completed: { [req]: { status: 0, resultHash: h, uri: "ipfs://bafyv3", delivered: true } } });
+  const { w, writes } = keeperOn(pc, orders);
+  const s = await pass({ ...ctxOf(pc, tmp(), fetcher({ bafyv3: bytes }).f), keeper: w }, { cursor: "0", seen: {}, orders: {} });
+  return { s, writes, oid, orders };
+}
+test("V8.1 gate: a retrieved, hash-verified, schema-valid v3 report is attested, then settled", async () => {
+  const { s, writes, oid } = await deliveredOrder(v3("2027-01-15T12:00:00Z"));
+  assert.deepEqual(writes.map((x) => x[1]), ["verifyDelivery", "settle"]);
+  assert.equal(s.orders[oid].verification, "verified");
+  assert.equal(s.orders[oid].status, "Settled");
+});
+test("V8.1 gate: a stored report that fails the v3 schema is rejected and refunded, never settled", async () => {
+  const { s, writes, oid } = await deliveredOrder({ schema: "imd-picks.prediction/2.0.0", events: [] });
+  assert.deepEqual(writes.map((x) => x[1]), ["rejectDelivery", "refund"]);
+  assert.equal(s.orders[oid].verification, "invalid");
+});
+test("V8.1 gate: a report confirmed after the event start but labelled pre-event is invalid", async () => {
+  const { writes } = await deliveredOrder(v3("2027-01-15T08:05:00Z")); // reportedAt 1_800_000_600 = 2027-01-15T08:10:00Z
+  assert.deepEqual(writes.map((x) => x[1]), ["rejectDelivery", "refund"]);
 });
 
 test("reserve: a refunded failed order is topped up once; a refusal never; an empty reserve retries later", async () => {
@@ -347,15 +384,28 @@ test("health: 503 when stale, and the counts a monitor alerts on", async () => {
   assert.equal(healthOf({ ...s, lastPassAt: undefined }, 600_000, now).stale, true);
 });
 
-test("V8 /latency: measured samples from reportedAt - submittedAt, open orders as the queue", () => {
-  const s = { cursor: "0", seen: {}, orders: {
-    a: { orderId: id(1), requestIds: [], status: "Settled", attempts: {}, history: [], updatedAt: "", latencySec: 900, events: 2, reportedAt: 1_800_000_900 },
+test("V8.1 /latency: only verified deliveries are samples; failures are counted apart and cannot validate", () => {
+  const s = { cursor: "0", seen: {}, lastPassAt: new Date(NOW_MS).toISOString(), orders: {
+    a: { orderId: id(1), requestIds: [], status: "Settled", verification: "verified", attempts: {}, history: [], updatedAt: "", latencySec: 900, events: 2, reportedAt: 1_800_000_900 },
     b: { orderId: id(2), requestIds: [], status: "Late", attempts: {}, history: [], updatedAt: "", latencySec: 4000, events: 9, reportedAt: 1_800_004_000, lateReport: id(7) },
     c: { orderId: id(3), requestIds: [], status: "Submitted", attempts: {}, history: [], updatedAt: "" },
   } };
   const l = latencyOf(s);
-  assert.equal(l.samples.length, 2);
+  assert.equal(l.samples.length, 1);
   assert.deepEqual(l.samples[0], { events: 2, seconds: 900, at: 1_800_000_900_000 });
-  assert.equal(l.queue, 1);
+  assert.equal(l.failures.length, 1); assert.equal(l.failures[0].kind, "late");
+  assert.equal(l.queue, 1); assert.equal(l.measuredAt, NOW_MS);
   assert.equal(healthOf(s, 1e12).late ?? healthOf(s, 1e12).counts?.late, 1);
+  // The reviewer's reproduction: 20 fast FAILED one-event orders.
+  const now = Date.now();
+  const failedOnly = { cursor: "0", seen: {}, lastPassAt: new Date(now).toISOString(), orders: Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`f${i}`,
+    { orderId: id(100 + i), requestIds: [], status: "Failed", attempts: {}, history: [], updatedAt: "", latencySec: 60, events: 1, reportedAt: Math.floor(now / 1000) - i * 120 }])) };
+  const f = latencyOf(failedOnly);
+  assert.equal(f.samples.length, 0); assert.equal(f.failures.length, 20);
+  const lead = leadFor(1, f, now);
+  assert.equal(lead.validated, false); assert.equal(lead.leadMin, 60); assert.equal(lead.basis, "unvalidated-fallback");
+  // A stale feed (no good pass for over 10 min) reverts to the unvalidated window even with good samples.
+  const good = { measuredAt: now - 11 * 60_000, queue: 0, samples: Array.from({ length: 25 }, (_, i) => ({ events: 1, seconds: 300, at: now - i * 60_000 })) };
+  assert.equal(leadFor(1, good, now).leadMin, 60);
+  assert.equal(leadFor(1, { ...good, measuredAt: now }, now).leadMin, 20);
 });

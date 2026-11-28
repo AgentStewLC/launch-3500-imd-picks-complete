@@ -14,13 +14,14 @@ abstract contract Fixture is Base {
     address internal constant WRITER = address(0x3217E2);
     address internal constant ALICE = address(0xA11CE);
     address internal constant BOB = address(0xB0B);
+    address internal constant VERIFIER = address(0x7E21F1E2);
     address internal constant BURN = 0x000000000000000000000000000000000000dEaD;
     address internal constant W1 = 0x83027AD9d0D5374335086c539dADD1db983441B0;
     address internal constant W2 = 0xA02c46e76283677Ca4cB7cf152474477C0f40A88;
     bytes internal constant BODY = bytes('{"objective":"IMD PICKS analysis","events":[{"label":"A vs B"}]}');
 
     function setUp() public virtual {
-        esc = new ImdPicksEscrow();
+        esc = new ImdPicksEscrow(VERIFIER);
         vm.etch(address(esc.IMD()), type(MockIMD).runtimeCode);
         vm.etch(address(esc.INTAKE()), type(MockIntake).runtimeCode);
         imd = MockIMD(address(esc.IMD()));
@@ -39,7 +40,18 @@ abstract contract Fixture is Base {
         vm.stopPrank();
     }
 
+    /// @dev Intake delivery followed by the verifier's artifact attestation (the V8.1 gate), when the order is Delivered.
     function _deliver(bytes32 requestId) internal {
+        _deliverUnverified(requestId);
+        bytes32 orderId = esc.orderOfRequest(requestId);
+        ImdPicksEscrow.Order memory o = esc.getOrder(orderId);
+        if (o.status == ImdPicksEscrow.Status.Delivered && o.verifiedAt == 0) {
+            vm.prank(VERIFIER);
+            esc.verifyDelivery(orderId, o.resultHash, keccak256("artifacts"));
+        }
+    }
+
+    function _deliverUnverified(bytes32 requestId) internal {
         vm.prank(WRITER);
         intake.complete(requestId, 0, keccak256("report"), "ipfs://bafyreport", abi.encode(requestId, keccak256("report"), "ipfs://bafyreport"));
     }

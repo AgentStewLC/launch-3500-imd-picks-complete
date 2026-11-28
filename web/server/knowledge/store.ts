@@ -36,11 +36,12 @@ export function upsertSource(db: Db, s: { id: string; name: string; url: string;
     .run(s.id, s.name, s.url, s.permission, s.needsKey ? 1 : 0);
 }
 export function upsertParticipant(db: Db, p: { sport: string; source: string; key: string; kind: string; name: string; short?: string }, now: number) {
-  const alias = db.prepare("SELECT participant_id FROM participant_aliases WHERE source_id = ? AND source_key = ?").get(p.source, p.key) as { participant_id: string } | undefined;
+  // Scoped by sport and kind (migration 002): providers reuse numeric ids across leagues.
+  const alias = db.prepare("SELECT participant_id FROM participant_aliases WHERE source_id = ? AND sport = ? AND kind = ? AND source_key = ?").get(p.source, p.sport, p.kind, p.key) as { participant_id: string } | undefined;
   const id = alias?.participant_id ?? `${p.sport}:${p.source}:${p.key}`;
   db.prepare("INSERT INTO participants (id, sport, kind, name, short_name, first_seen, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, short_name=excluded.short_name, last_seen=excluded.last_seen")
     .run(id, p.sport, p.kind, p.name, p.short ?? null, now, now);
-  db.prepare("INSERT OR IGNORE INTO participant_aliases VALUES (?, ?, ?)").run(p.source, p.key, id);
+  db.prepare("INSERT OR IGNORE INTO participant_aliases (source_id, sport, kind, source_key, participant_id) VALUES (?, ?, ?, ?, ?)").run(p.source, p.sport, p.kind, p.key, id);
   return id;
 }
 /** Upserts an event; a start time that differs from another source's record of the same id is logged as a conflict. */
@@ -52,19 +53,27 @@ export function upsertEvent(db: Db, e: { id: string; sport: string; league: stri
   db.prepare("INSERT INTO events (id, sport, league, name, start_at, status, venue, source_id, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, start_at=excluded.start_at, status=excluded.status, venue=excluded.venue, source_id=excluded.source_id, fetched_at=excluded.fetched_at")
     .run(e.id, e.sport, e.league, e.name, e.startAt, e.status, e.venue ?? null, e.source, now);
 }
-/** Stores one observation once (same kind/entity/source/content = duplicate). Returns whether it was new. */
+/**
+ * Stores one observation once (same kind/entity/source/content = duplicate). Returns whether it was new.
+ * A duplicate is not a new row, but it IS a confirmation: the first fetch time stays as history (fetched_at) and the
+ * latest successful confirmation (confirmed_at) and the freshness horizon move forward.
+ */
 export function observe(db: Db, o: { kind: string; eventId?: string; participantId?: string; source: string; url: string; observedAt?: number; payload: unknown }, now: number): boolean {
   const h = hashOf(o.payload);
-  const r = db.prepare("INSERT OR IGNORE INTO observations (kind, event_id, participant_id, source_id, source_url, observed_at, fetched_at, stale_after, payload, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(o.kind, o.eventId ?? "", o.participantId ?? "", o.source, o.url, o.observedAt ?? now, now, now + (STALE_MS[o.kind] ?? 3600_000), JSON.stringify(o.payload), h);
-  return Number(r.changes) > 0;
+  const until = now + (STALE_MS[o.kind] ?? 3600_000);
+  const r = db.prepare("INSERT OR IGNORE INTO observations (kind, event_id, participant_id, source_id, source_url, observed_at, fetched_at, stale_after, payload, hash, confirmed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(o.kind, o.eventId ?? "", o.participantId ?? "", o.source, o.url, o.observedAt ?? now, now, until, JSON.stringify(o.payload), h, now);
+  if (Number(r.changes) > 0) return true;
+  db.prepare("UPDATE observations SET confirmed_at = MAX(COALESCE(confirmed_at, fetched_at), ?), stale_after = MAX(stale_after, ?) WHERE kind = ? AND event_id = ? AND participant_id = ? AND source_id = ? AND hash = ?")
+    .run(now, until, o.kind, o.eventId ?? "", o.participantId ?? "", o.source, h);
+  return false;
 }
 /** Per upcoming event: which kinds are present, their latest fetch time, and which are missing or stale. */
 export function freshness(db: Db, now: number, horizonMs = 7 * 864e5) {
   const evs = db.prepare("SELECT id, sport, name, start_at FROM events WHERE start_at > ? AND start_at < ? ORDER BY start_at").all(now, now + horizonMs) as { id: string; sport: string; name: string; start_at: number }[];
   const want = ["schedule", "odds", "injury", "lineup", "stats"];
   return evs.map((e) => {
-    const rows = db.prepare("SELECT kind, MAX(fetched_at) AS at, MAX(stale_after) AS until FROM observations WHERE event_id = ? GROUP BY kind").all(e.id) as { kind: string; at: number; until: number }[];
+    const rows = db.prepare("SELECT kind, MAX(COALESCE(confirmed_at, fetched_at)) AS at, MAX(stale_after) AS until FROM observations WHERE event_id = ? GROUP BY kind").all(e.id) as { kind: string; at: number; until: number }[];
     const by = Object.fromEntries(rows.map((r) => [r.kind, r]));
     return { ...e, missing: want.filter((k) => !by[k]), stale: rows.filter((r) => r.until < now).map((r) => r.kind), latest: Object.fromEntries(rows.map((r) => [r.kind, r.at])) };
   });

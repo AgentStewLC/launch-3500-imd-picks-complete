@@ -8,7 +8,8 @@ declare module "node:fs" {
   export function mkdirSync(p: string, o?: { recursive?: boolean }): void;
   export function renameSync(a: string, b: string): void;
   export function existsSync(p: string): boolean;
-  const fs: { readFileSync: typeof readFileSync; writeFileSync: typeof writeFileSync; mkdirSync: typeof mkdirSync; renameSync: typeof renameSync; existsSync: typeof existsSync };
+  export function readdirSync(p: string): string[];
+  const fs: { readFileSync: typeof readFileSync; writeFileSync: typeof writeFileSync; mkdirSync: typeof mkdirSync; renameSync: typeof renameSync; existsSync: typeof existsSync; readdirSync: typeof readdirSync };
   export default fs;
 }
 declare module "node:path" {
@@ -20,4 +21,11 @@ declare module "node:http" {
   export type ServerResponse = { writeHead(code: number, h: Record<string, string | number>): void; end(body?: string | Uint8Array): void };
   const http: { createServer(fn: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>): { listen(port: number): void } };
   export default http;
+}
+declare module "node:crypto" {
+  export function createHash(alg: string): { update(s: string): { digest(enc: "hex"): string } };
+}
+declare module "node:sqlite" {
+  type Stmt = { run(...a: unknown[]): { changes: number | bigint; lastInsertRowid: number | bigint }; get(...a: unknown[]): unknown; all(...a: unknown[]): unknown[] };
+  export class DatabaseSync { constructor(file: string); exec(sql: string): void; prepare(sql: string): Stmt; close(): void }
 }

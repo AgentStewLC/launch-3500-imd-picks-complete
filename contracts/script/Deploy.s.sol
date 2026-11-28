@@ -36,8 +36,11 @@ contract Deploy {
         require(INTAKE.callbackGas() >= 100_000, "Intake callback stipend too low for onResult");
         bool withReserve = vm.envOr("DEPLOY_REFUND_RESERVE", uint256(0)) == 1;
 
+        // V8.1 artifact gate: the keeper address that attests verified report artifacts. Required, no default.
+        address verifier = vm.envOr("VERIFIER_ADDRESS", address(0));
+        require(verifier != address(0), "set VERIFIER_ADDRESS (the archive keeper that attests artifacts)");
         vm.startBroadcast();
-        esc = new ImdPicksEscrow();
+        esc = new ImdPicksEscrow(verifier);
         if (withReserve) reserve = new ImdPicksRefundReserve(address(esc));
         vm.stopBroadcast();
 

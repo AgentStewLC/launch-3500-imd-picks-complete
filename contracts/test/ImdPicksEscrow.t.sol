@@ -92,7 +92,7 @@ contract ImdPicksEscrowTest is Fixture {
 
     function test_orderId_includesChainAndContract() public {
         bytes32 here = esc.orderIdOf(ALICE, "x");
-        ImdPicksEscrow other = new ImdPicksEscrow();
+        ImdPicksEscrow other = new ImdPicksEscrow(VERIFIER);
         assertTrue(other.orderIdOf(ALICE, "x") != here, "other deployment differs");
     }
 
@@ -565,5 +565,83 @@ contract ImdPicksEscrowTest is Fixture {
         intake.complete(requestId, 0, keccak256("r"), string(uri), abi.encode(requestId, keccak256("r"), string(uri)));
         assertTrue(intake.lastDelivered(), "delivered under a 100k stipend with a 2 KB uri");
         assertEq(_status(orderId), 2, "Delivered");
+    }
+
+    // ------------------------------------------------------------ V8.1 verified-artifact gate
+
+    function test_V81_settle_requiresVerifiedArtifacts() public {
+        (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "gate");
+        _deliverUnverified(requestId);
+        vm.expectRevert(ImdPicksEscrow.NotVerified.selector);
+        esc.settle(orderId);
+        (bool ok,) = esc.refundable(orderId);
+        assertTrue(!ok, "not refundable inside the verify window");
+        vm.prank(VERIFIER);
+        esc.verifyDelivery(orderId, keccak256("report"), keccak256("artifacts"));
+        esc.settle(orderId);
+        assertEq(imd.balanceOf(BURN), 25e16, "burn after verification only");
+    }
+
+    function test_V81_onlyVerifier_rightHash_insideWindow() public {
+        (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "gate2");
+        _deliverUnverified(requestId);
+        vm.prank(ALICE);
+        vm.expectRevert(ImdPicksEscrow.NotVerifier.selector);
+        esc.verifyDelivery(orderId, keccak256("report"), keccak256("artifacts"));
+        vm.startPrank(VERIFIER);
+        vm.expectRevert(ImdPicksEscrow.BadArtifacts.selector);
+        esc.verifyDelivery(orderId, keccak256("other"), keccak256("artifacts"));
+        vm.expectRevert(ImdPicksEscrow.BadArtifacts.selector);
+        esc.verifyDelivery(orderId, keccak256("report"), bytes32(0));
+        vm.warp(uint256(esc.getOrder(orderId).reportedAt) + esc.VERIFY_WINDOW() + 1);
+        vm.expectRevert(ImdPicksEscrow.VerifyWindowClosed.selector);
+        esc.verifyDelivery(orderId, keccak256("report"), keccak256("artifacts"));
+        vm.stopPrank();
+    }
+
+    function test_V81_unverifiedDelivery_refundableAfterWindow_reserveEligible() public {
+        (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "gate3");
+        _deliverUnverified(requestId);
+        uint256 b = imd.balanceOf(ALICE);
+        vm.warp(uint256(esc.getOrder(orderId).reportedAt) + esc.VERIFY_WINDOW());
+        vm.expectRevert(ImdPicksEscrow.NotRefundable.selector);
+        esc.refund(orderId);
+        vm.warp(block.timestamp + 1);
+        vm.prank(BOB);
+        esc.refund(orderId);
+        assertEq(imd.balanceOf(ALICE), b + 5e17, "payer refunded");
+        assertEq(esc.getOrder(orderId).failStatus, 3, "unverifiable artifact");
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.WrongStatus.selector, ImdPicksEscrow.Status.Refunded));
+        esc.settle(orderId);
+    }
+
+    function test_V81_reject_refundsAtOnce_neverSettles() public {
+        (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "gate4");
+        _deliverUnverified(requestId);
+        vm.prank(BOB);
+        vm.expectRevert(ImdPicksEscrow.NotVerifier.selector);
+        esc.rejectDelivery(orderId, "x");
+        vm.prank(VERIFIER);
+        esc.rejectDelivery(orderId, "hash-mismatch");
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.WrongStatus.selector, ImdPicksEscrow.Status.Failed));
+        esc.settle(orderId);
+        esc.refund(orderId);
+        assertEq(uint256(esc.getOrder(orderId).status), 5, "refunded");
+    }
+
+    function test_V81_verifiedDelivery_neverRefundable() public {
+        (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "gate5");
+        _deliver(requestId);
+        vm.warp(block.timestamp + 30 days);
+        (bool ok,) = esc.refundable(orderId);
+        assertTrue(!ok, "verified delivery settles, never refunds");
+        vm.prank(VERIFIER);
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.WrongStatus.selector, ImdPicksEscrow.Status.Delivered));
+        esc.rejectDelivery(orderId, "late-reject");
+    }
+
+    function test_V81_zeroVerifier_rejected() public {
+        vm.expectRevert(ImdPicksEscrow.ZeroVerifier.selector);
+        new ImdPicksEscrow(address(0));
     }
 }

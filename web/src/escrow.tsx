@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatEther, type Address, type Hash } from "viem";
 import { CHAIN_ID, ESCROW, ESCROW_FROM_BLOCK, PAID_RESEARCH_OPEN, errText, etherscan, publicClient, short } from "./config";
 import * as sdk from "./engine/sdk";
-import { getLatency, liveSlip, useSlip, timeFmt } from "./games";
+import { getLatency, liveSlip, recheckForPayment, useSlip, timeFmt } from "./games";
 import { deliverByFor, leadFor } from "./engine/deadline";
 import { useQuestion } from "./prefs";
 import { getFeedback } from "./swarm";
@@ -55,7 +55,9 @@ export function EscrowStatus({ v, busy, onRefund, onOpen }: { v: View; busy: boo
 export function EscrowCheckout({ onClose }: { onClose: () => void }) {
   const t = useT();
   const escrow = ESCROW as Address;
-  const slip = liveSlip(useSlip());
+  const rawSlip = useSlip();
+  const slip = liveSlip(rawSlip);
+  const [revised, setRevised] = useState<number | null>(null);
   const { address, chainId, balance, client, openSheet, switchChain, refresh } = useWallet();
   const question = useQuestion();
   const job = jobBody(slip, question, getFeedback(), getLang());
@@ -128,9 +130,19 @@ export function EscrowCheckout({ onClose }: { onClose: () => void }) {
             <label className="check"><input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> {t("I am of legal age where I live and understand the report is analysis, not a guarantee.")}</label>
             {q?.needsApproval
               ? <button className="btn primary block" disabled={!canPay || !!busy} onClick={() => client && act("approve", () => sdk.approveExact(publicClient, client, escrow))}>{t(busy === "approve" ? "Waiting for your wallet…" : "Allow exactly 1 IMD for this payment")}</button>
-              : <button className="btn primary block" disabled={!canPay || !!busy} onClick={() => client && found && act("pay", async () => { const deliverBy = deliverByFor(slip); if (!deliverBy) throw new Error(t("This event is past its research deadline for a selection of this size.")); const p = await sdk.pay(publicClient, client, escrow, { clientOrderId: found.nextClientOrderId, events: slip.length, deliverBy, body: job.body }); setReqAt({ requestId: p.requestId, block: p.block }); })}>{t(busy === "pay" ? "Waiting for your wallet…" : "Pay 1 IMD and start the Swarm")}</button>}
+              : <button className="btn primary block" disabled={!canPay || !!busy} onClick={() => client && found && act("pay", async () => {
+                // V8.1: eligibility, schedule and odds are rechecked HERE, at the charge boundary, not from the last render.
+                const chk = await recheckForPayment(rawSlip);
+                if (chk.changed || !chk.eligible.length) { setRevised(chk.excluded.length + chk.moved.length); return; }
+                const deliverBy = deliverByFor(chk.eligible);
+                if (!deliverBy) throw new Error(t("This event is past its research deadline for a selection of this size."));
+                const body = jobBody(chk.eligible, question, getFeedback(), getLang());
+                const p = await sdk.pay(publicClient, client, escrow, { clientOrderId: found.nextClientOrderId, events: chk.eligible.length, deliverBy, body: body.body });
+                setReqAt({ requestId: p.requestId, block: p.block }); })}>{t(busy === "pay" ? "Waiting for your wallet…" : "Pay 1 IMD and start the Swarm")}</button>}
           </>}
+        {revised !== null && <p className="note err" role="alert">{t("Your selection changed while checkout was open (start times, prices or research deadlines). Review the revised selection above, then confirm again.")}</p>}
         {msg && <p className="note err" role="alert">{t(msg)}</p>}
+        <p className="fine">{t("Settlement waits until every report file is retrieved and its hash and format are verified; a delivery that cannot be verified within 6 hours is refundable.")}</p>
         <p className="fine">{t("If the Swarm fails or the report is not delivered by {x}, 0.5 IMD is refundable. A late report stays available, marked late, and is never charged as on time. The other 0.5 IMD pays the Swarm job; the separately funded reserve can return it after a failure or a missing report while it holds funds.", { x: (() => { const d = deliverByFor(slip); return d ? timeFmt(new Date(d * 1000).toISOString()) : "—"; })() })} {slip.length > 0 && t("Estimated delivery about {m} min after payment", { m: leadFor(slip.length, getLatency()).estimatedDeliveryMin })} <a href={etherscan("address", escrow ?? "")} target="_blank" rel="noreferrer">{short(escrow ?? "0x0000000000")}</a></p>
       </div>
     </div>
@@ -251,5 +263,40 @@ export function EscrowLedger() {
         <ul className="history">{d.events.slice().reverse().map((e) => <li key={`${e.tx}:${e.logIndex}`} className="hist-row card"><span className="hist-main"><span>{e.name.replace(/^Order/, "")} · {e.orderId ? short(e.orderId) : `request ${short(String(e.args.requestId) as Hash)}`}</span><span className="fine">block {e.block.toString()}</span></span><a href={etherscan("tx", e.tx)} target="_blank" rel="noreferrer">Etherscan</a></li>)}</ul>
       </>}
     </section>
+  );
+}
+
+/**
+ * V8.1 paused preview of the escrow checkout, shown while no payment contract is deployed: the same single 1 IMD payment,
+ * deadline, escrow refund and reserve disclosures a customer will see, with nothing payable.
+ */
+export function EscrowPreview({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const slip = liveSlip(useSlip());
+  const box = useRef<HTMLDivElement>(null);
+  useDialog(box);
+  useEffect(() => { const k = (e: KeyboardEvent) => e.key === "Escape" && onClose(); addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [onClose]);
+  const by = deliverByFor(slip);
+  const due = by ? timeFmt(new Date(by * 1000).toISOString()) : "—";
+  return (
+    <div className="sheet-bg" onClick={onClose}>
+      <div ref={box} tabIndex={-1} className="sheet wide" role="dialog" aria-modal="true" aria-labelledby="esc-pv" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-head"><h2 id="esc-pv">{t("Checkout preview")}</h2><button className="x" aria-label={t("Close")} onClick={onClose}>×</button></div>
+        <p className="note err" role="alert">{t("Paid research is paused while we verify report delivery and recovery.")} {t("Nothing can be charged. Your selection stays saved in this browser.")}</p>
+        <section aria-labelledby="esc-pv-sel"><h3 id="esc-pv-sel">{t("Selected events")}</h3>
+          <ul className="sel-list">{slip.map((g) => <li key={g.key}>{g.label} · <span className="fine">{timeFmt(g.start)}</span></li>)}</ul></section>
+        <dl className="facts">
+          <div><dt>{t(slip.length === 1 ? "Complete analysis of 1 event" : "Complete analysis of {n} events", { n: slip.length })}</dt><dd className="num">1 IMD</dd></div>
+          <div><dt>{t("Ethereum gas, estimated, paid to the network")}</dt><dd>{t("shown by your wallet")}</dd></div>
+          <div><dt>{t("Report due by")}</dt><dd className="num">{due}</dd></div>
+          {slip.length > 0 && <div><dt>{t("Estimated delivery about {m} min after payment", { m: leadFor(slip.length, getLatency()).estimatedDeliveryMin })}</dt><dd /></div>}
+        </dl>
+        <p>{t("One payment of 1 IMD plus Ethereum gas, to the IMD PICKS payment contract, after an exact 1 IMD approval if needed.")}</p>
+        <p className="fine">{t("If the Swarm fails or the report is not delivered by {x}, 0.5 IMD is refundable. A late report stays available, marked late, and is never charged as on time. The other 0.5 IMD pays the Swarm job; the separately funded reserve can return it after a failure or a missing report while it holds funds.", { x: due })}</p>
+        <p className="fine">{t("Settlement waits until every report file is retrieved and its hash and format are verified; a delivery that cannot be verified within 6 hours is refundable.")}</p>
+        <p className="fine">{t("The refund reserve is funded separately and is not part of your payment. While it holds funds it adds the other 0.5 IMD after a Swarm failure, an unverifiable report or no report by the deadline; refusals and late reports are not topped up.")}</p>
+        <button className="btn primary block" disabled>{t("Pay 1 IMD and start the Swarm")}</button>
+      </div>
+    </div>
   );
 }

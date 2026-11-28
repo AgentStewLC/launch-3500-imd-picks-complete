@@ -5,7 +5,7 @@ import { ESCROW, IMD, PAID_RESEARCH_OPEN, etherscan, short } from "./config";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
 import { GameCard, GamesList, Matchup, Slip, SPORTS, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
 import { Checkout } from "./checkout";
-import { EscrowCheckout } from "./escrow";
+import { EscrowCheckout, EscrowPreview } from "./escrow";
 import { Swap } from "./swap";
 import { Admin, Dashboard, HomePerformance, How, MyResearch, ReadFailed, Record, ResearchIndex, ResearchView, shareHash } from "./pages";
 import { scanAnalyses, type Analysis } from "./swarm";
@@ -197,7 +197,7 @@ function App() {
         <div className="foot-brand"><Brand /><p className="fine">{t("Research, not betting advice. No profit is guaranteed. 18+ or the legal age where you live. Help: 1-800-GAMBLER.")}</p></div>
         <p className="fine">{t("1 IMD per analysis plus Ethereum gas, paid in the IMD token {token} on Ethereum Mainnet. Every payment is public on Etherscan.", { token: short(IMD) })} <a href={etherscan("token", IMD)} target="_blank" rel="noreferrer">Etherscan</a> · <a href="#/how">{t("Payment terms and disclosures")}</a></p>
       </footer>
-      {pay && (ESCROW ? <EscrowCheckout onClose={() => setPay(false)} /> : <Checkout onClose={() => setPay(false)} onPaid={(id) => { setPay(false); location.hash = `#/research/${id}`; }} />)}
+      {pay && (ESCROW ? <EscrowCheckout onClose={() => setPay(false)} /> : !PAID_RESEARCH_OPEN ? <EscrowPreview onClose={() => setPay(false)} /> : <Checkout onClose={() => setPay(false)} onPaid={(id) => { setPay(false); location.hash = `#/research/${id}`; }} />)}
     </>
   );
 }

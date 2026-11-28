@@ -19,17 +19,17 @@ test("deadline: no measurements -> conservative unvalidated fallback, never the 
   }
 });
 test("deadline: targets 20/30/45 used only when measured p95 fits (validated)", () => {
-  const stats = { samples: [...samples(25, 2, 300), ...samples(25, 6, 600), ...samples(25, 12, 1200)], queue: 0 };
+  const stats = { measuredAt: NOW, samples: [...samples(25, 2, 300), ...samples(25, 6, 600), ...samples(25, 12, 1200)], queue: 0 };
   assert.deepEqual([1, 5, 14].map((n) => leadFor(n, stats, NOW).leadMin), [20, 30, 45]);
   assert.ok([1, 5, 14].every((n) => leadFor(n, stats, NOW).validated));
 });
 test("deadline: slow measured Swarm or a long queue lengthens the lead instead of validating the target", () => {
-  const slow = { samples: samples(25, 2, 1800), queue: 0 };
+  const slow = { measuredAt: NOW, samples: samples(25, 2, 1800), queue: 0 };
   const l = leadFor(2, slow, NOW);
   assert.equal(l.basis, "measured-estimate"); assert.ok(l.leadMin > 20 && !l.validated);
-  const queued = { samples: samples(25, 2, 300), queue: 12 };
+  const queued = { measuredAt: NOW, samples: samples(25, 2, 300), queue: 12 };
   assert.ok(leadFor(2, queued, NOW).leadMin > 20);
-  const old = { samples: samples(25, 2, 300).map((s) => ({ ...s, at: NOW - 40 * 864e5 })) };
+  const old = { measuredAt: NOW, samples: samples(25, 2, 300).map((s) => ({ ...s, at: NOW - 40 * 864e5 })) };
   assert.equal(leadFor(2, old, NOW).basis, "unvalidated-fallback", "measurements older than 30 days do not validate");
 });
 test("deadline recheck before charging: 1, 5 and 14 events, exclusions converge", () => {
@@ -92,10 +92,10 @@ test("knowledge store: migrations, dedupe, conflicts, immutable pre-event predic
   assert.equal(observe(db, { kind: "odds", eventId: "e1", source: "a", url: "u", payload: { ml: 1 } }, NOW + 1), false, "duplicate");
   upsertEvent(db, { id: "e1", sport: "nhl", league: "NHL", name: "x", startAt: NOW + 3600_000, status: "pre", source: "b" }, NOW);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM conflicts").get().n, 1);
-  db.prepare("INSERT INTO predictions VALUES ('p1','e1','ml','a',0.6,'m1','h',?,?)").run(NOW - 1, NOW);
+  db.prepare("INSERT INTO predictions (id, event_id, market, outcome, probability, model_version, report_hash, recorded_at, event_start) VALUES ('p1','e1','ml','a',0.6,'m1','h',?,?)").run(NOW - 1, NOW);
   assert.throws(() => db.prepare("UPDATE predictions SET probability = 0.9").run(), /immutable/);
   assert.throws(() => db.prepare("DELETE FROM predictions").run(), /immutable/);
-  assert.throws(() => db.prepare("INSERT INTO predictions VALUES ('p2','e1','ml','a',0.6,'m1','h',?,?)").run(NOW + 1, NOW), /CHECK/);
+  assert.throws(() => db.prepare("INSERT INTO predictions (id, event_id, market, outcome, probability, model_version, report_hash, recorded_at, event_start) VALUES ('p2','e1','ml','a',0.6,'m1','h',?,?)").run(NOW + 1, NOW), /CHECK/);
   let calls = 0;
   const flaky = async () => { calls++; if (calls < 2) throw new Error("ECONNRESET"); return { ok: true, json: async () => ({ events: [{ id: "9", date: "2026-12-02T00:00Z", competitions: [{ id: "9", date: "2026-12-02T00:00Z", status: { type: { name: "STATUS_SCHEDULED" } }, competitors: [{ homeAway: "home", team: { id: "1", displayName: "H" } }, { homeAway: "away", team: { id: "2", displayName: "A" } }] }] }] }) }; };
   const r = await pass(db, flaky, [{ sport: "nhl", league: "NHL", path: "hockey/nhl" }]);
