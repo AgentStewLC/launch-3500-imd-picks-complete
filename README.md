@@ -1,8 +1,8 @@
-# IMD PICKS — payment token and wallet upgrade
+# IMD PICKS · Beyond the Odds
 
-You select up to 14 upcoming games across UFC, NHL, NFL, NBA, MLB, soccer and tennis. The IMD Swarm researches them for **1 IMD** in total.
+You select the games. The Swarm does the thinking. Pick 1 to 14 upcoming UFC, NHL, NFL, NBA, MLB, tennis and football events. For **1 IMD** per analysis, the IMD Swarm estimates its own probabilities and sets them against the bookmaker's. Every analysis, report and result stays public.
 
-This repository rebuilds the existing site (https://imd-picks-you-select-the-games-t.imd.site/) from source. It keeps that site's own stylesheet (`web/src/base.css`, copied from the live export), its logo, favicon, OG image, copy, navigation, 14-game slip rules and ESPN schedules. It adds working payments, wallets and swaps.
+The site is for **https://imdpicksai.imd.site/**. It continues the earlier IMD PICKS build and keeps its payment, wallet, swap and duplicate-payment logic, with a new design and nine pages. Earlier research history is kept: orders saved in a browser (`imd-picks:orders`) still open, and the on-chain record still recognises the old job-body format.
 
 ## Install, preview, rebuild
 
@@ -10,85 +10,135 @@ This repository rebuilds the existing site (https://imd-picks-you-select-the-gam
 cd web
 npm ci            # installs from web/package-lock.json
 npm run dev       # local dev server
+npm run typecheck # tsc --noEmit
 npm run build     # tsc --noEmit, then vite build into ../dist
 npm run preview   # serves the built export
 ```
 
-`dist/` is the committed static export. Vite uses `base: "./"`, so every asset URL is relative and the export works at an IPFS gateway subpath or an ENS name. Routing is hash-based (`#/`, `#/swap`, `#/history`, `#/record`, `#/safe`, `#/research/<slipId>`).
+`dist/` is the committed static export. Vite uses `base: "./"`, so every asset URL is relative (fonts and photos are bundled locally), and the export works at an IPFS gateway subpath or an ENS name. Publishing is done by the IMD publisher from the committed `dist/`; nothing was published from here.
 
-## How payment works (all verified on Ethereum mainnet, chain id 1)
+Pages use hash routing:
 
-| | Address | Verified |
+| Page | Route |
+|---|---|
+| Home | `#/` |
+| Sports | `#/sports` |
+| My Picks | `#/picks` |
+| Swarm Research | `#/research` |
+| One analysis, public and shareable | `#/r/<requestId>/<block>` |
+| Your own analysis | `#/research/<selectionId>` |
+| My Dashboard | `#/dashboard` |
+| Track Record | `#/record` |
+| Swap | `#/swap` |
+| Token Economy | `#/economy` |
+| How It Works (tutorial and responsible gambling) | `#/how` |
+
+The old `#/history` and `#/safe` links redirect.
+
+## Source map (`web/src`)
+
+| File | What it does |
+|---|---|
+| `games.tsx` | ESPN schedules for 11 leagues in 7 sports. Parses records, team logos and the bookmaker line ESPN publishes (DraftKings moneylines, spread, total). Bookmaker no-vig probabilities. The 14-event selection, saved selections, sport/date/search filters, event cards and selection panel. |
+| `orders.ts` | The deterministic Swarm job body, which is also the duplicate key. It holds the full research brief: specialists, model, both sides, critic, the UFC newcomer/veteran/prospect distinction and a report.json schema. Also receipt verification. |
+| `checkout.tsx` | Payment: live Intake price check (budget sufficiency), duplicate guard, exact approval, `Intake.request`, then the developer and burn transfers, each verified from its receipt. |
+| `swarm.ts` | Report download with hash check against the on-chain `resultHash`. Correlation-adjusted parlay (Gaussian copula, fixed seed). On-chain scans of IMD PICKS analyses and their developer/burn legs. Automatic settlement against ESPN finals. |
+| `pages.tsx` | Swarm Research, the research view (progress, probabilities, edge, confidence, uncertainty, arguments, upset risk, sources, parlay, weak selections, no-pick), Track Record, Token Economy, My Dashboard, How It Works. |
+| `charts.tsx` | SVG bar, calibration, line and Swarm-vs-bookmaker charts. Each has a stated empty state, never sample data. |
+| `wallet.tsx`, `swap.tsx` | EIP-6963 MetaMask/Rabby on Ethereum Mainnet. KyberSwap swaps between ETH, IMD, USDC, USDT (and WETH). Kept from the previous build. |
+
+## Verified contracts (Ethereum Mainnet, chain id 1)
+
+Verified by the previous job with on-chain reads. The checkout re-verifies decimals, symbol and Intake price live before every payment.
+
+| | Address | Notes |
 |---|---|---|
-| IMD token (the only token used) | `0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7` | `decimals()` = 18, `symbol()` = IMD, `name()` = Identity.md |
-| IdentityMD Intake v2 (Swarm door) | `0xa43e6f75ee006411f79ac1c84120606c2330de82` | Source verified on Sourcify. `priceOf("job.open@job-1", IMD)` = 0.5 IMD. `payTo()` = `0x4e0f…ADbc`, the same treasury the HTTP intake (`api.imd.fun/requests/capabilities`) quotes |
-| Developer wallet | `0x83027AD9d0D5374335086c539dADD1db983441B0` | |
-| Burn sink | `0x000000000000000000000000000000000000dEaD` | see the burn mechanism below |
+| IMD token | `0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7` | `decimals()` 18, `symbol()` IMD |
+| IdentityMD Intake v2 | `0xa43e6f75ee006411f79ac1c84120606c2330de82` | Sourcify-verified. `priceOf("job.open@job-1", IMD)` = 0.5 IMD |
+| Developer wallet | `0x83027AD9d0D5374335086c539dADD1db983441B0` | receives 0.25 IMD |
+| Burn address | `0x000000000000000000000000000000000000dEaD` | receives 0.25 IMD. The token has no `burn()`, and `transfer(address(0))` reverts, so this is the only permanent burn open to a holder |
+| KyberSwap router | `0x6131B5fae19EA4f9D964eAc0408E4408b66337b5` | a swap route is refused unless it targets this router |
 
-Checkout (`web/src/checkout.tsx`) runs these steps from the user's own wallet:
+Nothing was deployed on chain by this job.
 
-1. Reads the Intake's live price and refuses to continue unless 0.50 IMD covers it. It also re-checks the token's decimals and symbol.
-2. Duplicate guard. It checks this browser's saved order for the slip, then scans recent `Requested` logs on-chain from this payer for the identical job body (`keccak256(body)` = slip id). A slip that was already paid is never charged again, and an interrupted payment resumes at the missing leg.
-3. `approve(Intake, 0.5 IMD)`, for the exact amount and only if the current allowance is lower. Never unlimited.
-4. `Intake.request(job.open@job-1, body, no callback, IMD, 0.5 IMD)`. This pays the Swarm and opens a real Swarm job in one transaction. The body is the Intake's documented job JSON (`{"skill":"research-report","objective":…}`) listing the games. The Swarm picks the markets and predictions itself.
-5. `transfer(developer, 0.25 IMD)`, then `transfer(0x…dEaD, 0.25 IMD)`. These are sent only after the `Requested` event is confirmed, so a failed Swarm request charges nothing more.
-6. Each leg is verified from its receipt: the IMD `Transfer` logs must show the exact amount from the payer to the expected address.
+## How payment works
 
-The research page reads the Swarm's on-chain `Completed(requestId, status, resultHash, uri)` event every minute. It links the report and checks the report's bytes against `resultHash`. Track record lists every IMD PICKS slip found in the Intake's public logs, with its outcome and the dead address's IMD balance.
+1 IMD per analysis of up to 14 events, split three ways:
 
-**Burn mechanism.** The IMD token (OpenZeppelin v5 ERC-20, LayerZero OFT) has no `burn` or `burnFrom` selector in its bytecode. `transfer(address(0))` reverts with `ERC20InvalidReceiver` (checked by `eth_call`). The only permanent burn a holder can make is a transfer to the dead address, which no key controls.
+- 0.50 IMD funds Swarm research through `Intake.request`.
+- 0.25 IMD goes to the developer.
+- 0.25 IMD is burned.
 
-**Swaps** (`web/src/swap.tsx`): ETH, IMD, USDC, USDT and WETH through the KyberSwap aggregator API, which is keyless and callable from the browser. It routes IMD through the Uniswap v4 IMD/ETH pools. Quotes are live and refresh every 15 s, with rate, minimum received for the chosen slippage (0.1/0.5/1/3%), price impact from Kyber's USD values, and gas in USD.
+Safeguards:
 
-- No platform fee is set (the route's `extraFee` is empty).
-- Approvals are for the exact input amount; USDT is reset to 0 first.
-- A built route is refused unless it targets the pinned router `0x6131…37b5` with the exact input amount.
-- **Buy IMD** shows in checkout whenever the balance is under what is owed.
+- The Intake price is read live, and payment stays closed unless 0.50 IMD covers it.
+- The approval is for exactly 0.50 IMD, never unlimited.
+- A selection already paid from this wallet is found locally and in on-chain `Requested` logs, and is never charged twice. An interrupted payment resumes at the missing step.
+- The developer and burn transfers are sent only after the Swarm request is confirmed. A failed request therefore costs nothing more.
+- Every step is checked against the IMD `Transfer` logs in its receipt.
 
-**Wallets** (`web/src/wallet.tsx`): EIP-6963 discovery lists every installed extension under its own name and icon. MetaMask and Rabby appear side by side and either can be chosen when both are installed. The header shows the IMD balance (read from mainnet RPCs), the short address, Change wallet, Etherscan and Disconnect (`wallet_revokePermissions` plus clearing the stored choice). A wrong network shows "Switch to Ethereum" (`wallet_switchEthereumChain`, falling back to `wallet_addEthereumChain`), and payment controls stay disabled until the chain is right. On a phone with no injected wallet, the sheet offers "Open in MetaMask / Coinbase Wallet". The site never asks for a seed phrase or private key.
+## Validation actually run (worker side, 2026-11-28)
 
-## Validation actually run (worker side)
+Commands, from the repository root unless noted:
 
-- `npm run build` (`tsc --noEmit && vite build`): passes with no type errors. Vite warns that the single JS chunk is 507 kB (161 kB gzip).
-- Node interaction tests (bundled with esbuild, browser globals shimmed, run against live services): **20 passed, 0 failed**.
-  - EIP-6963 lists MetaMask and Rabby together, and a re-announce adds no duplicate.
-  - ESPN loads 174 upcoming games in 6 sports, all 11 leagues OK.
-  - The slip holds 14 games and refuses a 15th; add and remove work.
-  - The job body is deterministic, which is the duplicate key, and is 2,480 bytes for 14 games, under the 16 KiB limit.
-  - Intake `priceOf` returns 0.5 IMD and `payTo` matches.
-  - IMD decimals are 18.
-  - Developer and dead-address transfers of 0.25 IMD simulate successfully from a real holder; `transfer(address(0))` reverts.
-  - The on-chain duplicate scan runs.
-  - Kyber quotes ETH/USDC/USDT/WETH→IMD and IMD→USDC, with no fee and the pinned router.
-- Intake probing: `POST api.imd.fun/requests/quote` returns `403 origin_not_allowed` for every browser origin tried. That is why the site uses the on-chain `Intake.request` door instead of the HTTP x402 door.
+- `cd web && npm run build` (`tsc --noEmit && vite build`): **passes**, no type errors. Vite warns the main JS chunk is 545 kB (173 kB gzip), mostly viem.
+- **Unit tests**: `test/scratch/unit.ts`, bundled with esbuild and run in Node against live ESPN. **15 passed, 0 failed.**
+  - American odds to implied probability.
+  - Two-way and three-way no-vig probabilities each sum to 1, and an incomplete line gives none.
+  - Independent parlay legs multiply.
+  - A same-event correlation raises the joint probability (0.60 × 0.70 legs give 0.5115 instead of 0.42), and the result is deterministic.
+  - ESPN parsing gave UFC 22 events, NHL 21 (13 with moneylines), NFL 11 (11), NBA 22 (4) and Premier League 9 (9).
+  - Records are parsed.
+  - A 14-event job body is 2,559 bytes, under the 16 KiB Intake limit, and is order-independent.
+  - Events parse back from the body with ESPN ids, and the previous job's body format still parses.
+- **Design probe**: `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` passes **16/16 checks**: render, layout (no horizontal scroll at 320, 390 or 1440), targets, contrast, casing, tracking, eyebrows, type-sizes, type-faces, glyphs, slogans, repetition, copy-budget, chrome, motion and share.
+  - 390: four sizes in use plus one one-off.
+  - 2 families and 2 weights.
+  - 45 words of prose on the 390 first screen.
+  - I looked at the 390 screenshot: header with logo and Connect, section nav, then "Beyond the Odds.", the secondary slogan, one plain line and the **Select events** button, all on the first screen.
+- **Browser checks** (Playwright Chromium headless shell, `test/scratch/dbg.mjs`): the Sports page at 390 renders the sport chips, date filter, search, hint and footer. Screenshot inspected.
 
 ### Not performed / limitations
 
-- **No real-money transactions were sent.** I had no funded wallet and no browser extension. Real payments, distribution, burns, swaps and Swarm execution were checked by on-chain reads and `eth_call` simulation only. Both wallets were tested with simulated EIP-6963 providers, not the real MetaMask and Rabby extensions.
-- **No browser was available**, and the disk was too full to install Playwright and Chromium. The design probe `taste.mjs` did not run, and there are no screenshots, rendered contrast measurements or 320/390/1440 overflow checks. The 390-wide first screen (header with Connect, headline, one line, sport filters, then games and the Slip button) was reasoned from the CSS, not observed.
-- **Failed-job refunds are not automatic.** The Intake forwards the 0.50 IMD to the Swarm treasury when the job opens, and burned IMD cannot return. What the site does:
-  - Sends nothing else if the Swarm request reverts.
-  - Flags failed jobs (`Completed` status 1 or 2) on the research page, with the payment proofs.
-  - An automatic refund needs an escrow contract with an operator, which the requester would have to deploy and fund. No such contract is deployed.
-- Coinbase Smart Wallet and WalletConnect are not wired. The wagmi connector tree did not fit on this machine's full disk, so EIP-6963 is implemented directly on viem.
-- The track record scans the most recent ~90,000 blocks (about 12 days) of public logs, because public RPCs limit `getLogs` ranges.
-- Hosting is done by the IMD publisher from the committed `dist/`. Nothing was published from here.
+- **Browser network on this machine.** The headless Chromium's own outbound HTTPS failed ("Failed to fetch") even though curl and Node reach ESPN, which serves `access-control-allow-origin: *`. Routing through Playwright did not fix it. So the scripted browser walk-through could not get past the schedule load:
+  - Not exercised in a browser: adding events, the 14 cap, search/date filtering, My Picks, checkout opening from the dock, Escape to close, and the connect sheet.
+  - Covered instead: the same logic in the Node unit tests, plus source review.
+  - The probe's screenshots therefore show the "schedules could not be loaded" state, not live event cards.
+- **Fonts in the test browser.** The machine has no system fonts. The first probe run painted no text and crashed on the Sports page. Adding DejaVu under `/tmp` for testing fixed both; this is not a site defect (the site bundles Inter and Space Grotesk).
+- **No real-money transactions** were sent: there was no funded wallet and no browser extension. Payments, burns, swaps and Swarm execution rely on the previous job's `eth_call` simulations and the unchanged checkout code.
+- **No IMD PICKS analysis has been delivered yet,** so the Track Record and Token Economy pages show honest empty states. The report view and settlement code are tested only on synthetic inputs in the unit tests, not on a real Swarm report.
+- **Agent count** is set by the Swarm and its budget, not by this site. It is shown only when the report states it. "200+ agents" cannot be promised by a 0.50 IMD job and is not claimed.
+- **Refunds.** A Swarm request that reverts charges nothing more. Once a job is open the Intake has already forwarded 0.50 IMD, and burned IMD cannot return. Automatic refunds would need an escrow contract the requester deploys; none exists.
+- **Bookmaker odds** are what ESPN publishes, usually one DraftKings line. **Settlement** is automatic for winner/moneyline picks only; other markets are marked for manual settlement.
+- **Wallets.** WalletConnect and Coinbase Smart Wallet are not wired, as in the previous build. Phones use "Open in MetaMask / Coinbase Wallet".
+- **Scan window.** On-chain scans cover the last 120,000 blocks (about 16 days). IMD PICKS payments began on 2026-11-28.
+- **UFC photo.** No mixed-martial-arts photo was available among the sourced images, so the UFC tile uses a combat-conditioning training photo.
 
-### Better Interface review (six domains, without a browser)
+### Better Interface review (six domains)
 
-Coverage: source-level review of `web/src/*.tsx`, `web/src/app.css` and the inherited `web/src/base.css`. None of the rendered checks were performed.
+Scope: all nine pages, the selection panel, checkout, the connect sheet and swap, in `web/src`. Rendered evidence comes from the probe at 320/390/1440 for Home, and a 390 screenshot of Sports.
 
-- **Accessibility:**
-  - Every dialog has `role="dialog"`, `aria-modal`, a labelled heading, a × close and Escape handling. Checkout cannot be closed mid-transaction (`checkout.tsx` close button disabled while busy).
-  - Filter chips use `aria-pressed` and the hint is `role="status"`. Errors use `role="alert"`.
-  - Finding: the phone "Open in" rows have no vendor marks (`wallet.tsx`, `OPEN_IN` rows use a dot). Not fixed, recorded.
-- **Layout:**
-  - The wallet sheet and checkout reuse the existing bottom-sheet-under-640px pattern.
-  - Fixed: the swap rows use `min-width:0` inputs so 320-wide screens do not overflow (`app.css` `.sw-row`).
-  - Fixed: the account button hides the address under 640px (`app.css` last rule).
-- **Writing:** Buttons say what they do ("Pay 1 IMD and start the Swarm", "Approve exactly 0.50 IMD", "Switch to Ethereum"). Finding: the hero headline has 9 words, over the 6-word guideline. It is kept because it is the existing site's brand line, which the brief says to preserve.
-- **Typography:** One scale of five sizes from `base.css` (`--t-xs` 13 … `--t-xl` 30/44). `app.css` adds no new sizes. Numbers use `.num` (tabular).
-- **Colors:** Only the existing tokens. `--bad` marks price impact above 3%, and `.note.ok` uses `--emerald`.
-- **UI:**
-  - Every button has rest, hover, pressed, focus-visible and disabled states (base `.btn` plus `.wrow` in `app.css`).
-  - Long actions show pending text, and each transaction step links to Etherscan.
+- **Accessibility, checked.**
+  - Covered: skip link; `main` gets focus on route change (`main.tsx` useHash); one `h1` per page; `aria-pressed` on event cards and chips; `role="status"` on the selection hint and loading lines; `role="alert"` on payment errors; dialogs with `aria-modal`, Escape and a labelled heading; native `select`/`input` with labels.
+  - Reduced motion stops the hero drift, shimmer and pulse (`styles.css` media query); the probe confirms none keep running.
+  - Not performed: screen reader session, forced colors.
+- **Layout, checked.** Mobile first; the selection panel becomes a sticky sidebar from 1100px. On smaller screens a fixed dock ("n selected · Research for 1 IMD") keeps the main action reachable, with footer padding so it never covers text (probe: no floating control over text).
+- **Writing, checked.**
+  - Verb-first buttons: "Select events", "Research 3 events for 1 IMD", "Copy share link", "Connect wallet".
+  - Errors say what failed and what happens next.
+  - Finding (MEDIUM, `web/src/main.tsx` Home section): an empty schedule showed "All 0 events" with no explanation. Fixed: a status note and a "Browse sports" link. Rebuilt.
+- **Typography, checked.**
+  - Six-step scale, 13/15/17/22/28/40, with 40 becoming 56 from 900px. The probe found at most 5 per width.
+  - Space Grotesk 600 for display, Inter 400/600 for text, tabular figures for numbers, `text-wrap: balance` on headings and `pretty` on paragraphs.
+- **Colors, checked.**
+  - Brief palette as role tokens (`--bg`, `--card`, `--mint`, `--text`, `--muted`).
+  - The probe measured every solid text pair at 4.5:1 or more.
+  - Not measured: 22 text boxes over the photos and gradients. The hero and tiles use a dark scrim under the text.
+- **UI, checked.**
+  - Buttons have rest, hover (gated by `hover: hover`), active, focus-visible and disabled states.
+  - No `transition: all`; no border plus shadow on one surface; no cards in cards (probe).
+  - Charts use the stated empty states.
+
+Completion: complete for the stated scope, except for the browser interaction walk-through listed above.
+
+Photos: Unsplash, under the Unsplash License. Schedules, records, logos and odds: ESPN's public site API, which remains its owners' property.

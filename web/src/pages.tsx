@@ -1,134 +1,396 @@
-import { useEffect, useState } from "react";
-import { hexToString, keccak256, sha256, type Hash } from "viem";
-import { BURN, DEVELOPER, IMD, INTAKE, JOB_ACTION, erc20Abi, etherscan, intakeAbi, publicClient, short } from "./config";
-import { ordersOf, outcomeOf, STATUS, type Order, type Outcome } from "./orders";
+import { useEffect, useMemo, useState } from "react";
+import { formatUnits, type Address, type Hash } from "viem";
+import { BURN, DEVELOPER, IMD, INTAKE, TOKENS, erc20Abi, etherscan, publicClient, short } from "./config";
+import { deleteSaved, loadSaved, pct, useSaved, useSlip, timeFmt } from "./games";
+import { ordersOf, type Order } from "./orders";
+import { Bars, Calibration, Compare, Line } from "./charts";
+import { STATUS, analysisById, blockTime, eventsOf, fetchReport, normGame, parlay, scanAnalyses, scanLegs, settle, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
 import { fmt, useWallet } from "./wallet";
 
-export function History() {
-  const { address, openSheet } = useWallet();
-  if (!address) return <div className="empty card"><p>Connect the wallet that paid to see its slips.</p><button className="btn primary" onClick={() => openSheet(true)}>Connect</button></div>;
-  const list = ordersOf(address);
-  if (!list.length) return <div className="empty card"><p>No slips paid from {short(address)} in this browser yet.</p><a className="btn primary" href="#/">Pick games</a></div>;
+const useAsync = <T,>(fn: () => Promise<T>, deps: unknown[]) => {
+  const [v, setV] = useState<{ data?: T; err?: string; loading: boolean }>({ loading: true });
+  useEffect(() => { let live = true; setV({ loading: true }); fn().then((data) => live && setV({ data, loading: false })).catch((e) => live && setV({ err: String(e?.shortMessage ?? e?.message ?? e), loading: false })); return () => { live = false; }; }, deps); // eslint-disable-line
+  return v;
+};
+const imd = (v: bigint) => Number(formatUnits(v, 18)).toLocaleString(undefined, { maximumFractionDigits: 2 });
+const Tx = ({ h, label }: { h?: string; label?: string }) => (h ? <a href={etherscan("tx", h)} target="_blank" rel="noreferrer">{label ?? short(h)}</a> : <span className="muted">not sent</span>);
+export const shareHash = (a: { requestId: string; block: bigint }) => `#/r/${a.requestId}/${a.block}`;
+
+/* ================= Swarm Research ================= */
+export function ResearchIndex() {
+  const { address } = useWallet();
+  const mine = address ? ordersOf(address) : [];
+  const all = useAsync(scanAnalyses, []);
+  return (
+    <>
+      <h1 className="page-h">Swarm Research</h1>
+      <p className="muted lede-s">Every analysis paid through the IdentityMD Intake, read from public Ethereum logs. Open one to follow its progress and results.</p>
+      {mine.length > 0 && <section className="stack"><h2>Yours in this browser</h2><OrderList list={mine} /></section>}
+      <section className="stack">
+        <h2>All IMD PICKS analyses</h2>
+        {all.loading && <p className="muted" role="status">Reading the Intake's logs on Ethereum…</p>}
+        {all.err && <p className="note err">Could not read the chain: {all.err}</p>}
+        {all.data && all.data.length === 0 && <div className="card empty"><p>No paid analyses in the last ~16 days yet. The first one will appear here as soon as its payment confirms.</p><a className="btn primary" href="#/sports">Select events</a></div>}
+        <ul className="history">{all.data?.map((a) => <AnalysisRow key={a.requestId} a={a} />)}</ul>
+      </section>
+    </>
+  );
+}
+function AnalysisRow({ a }: { a: Analysis }) {
+  const st = a.outcome ? (a.outcome.status === 0 ? ["s1", "Report delivered"] : ["s3", STATUS[a.outcome.status] ?? "Ended"]) : ["s2", "Researching"];
+  return (
+    <li className="hist-row card">
+      <a className="hist-main" href={shareHash(a)}><span>{a.games} event{a.games === 1 ? "" : "s"} · block {a.block.toString()}</span><span className="fine">Paid by {short(a.payer)} · {eventsOf(a.body).slice(0, 3).map((e) => e.label).join(" · ")}</span></a>
+      <span className={`badge ${st[0]}`}>{st[1]}</span>
+    </li>
+  );
+}
+function OrderList({ list }: { list: Order[] }) {
   return (
     <ul className="history">{list.map((o) => (
       <li key={o.slipId} className="hist-row card">
-        <a className="hist-main" href={`#/research/${o.slipId}`}><span>{o.games.length} game{o.games.length > 1 ? "s" : ""} · {new Date(o.createdAt).toLocaleString()}</span><span className="fine">{o.games.map((g) => g.label).join(" · ")}</span></a>
+        <a className="hist-main" href={`#/research/${o.slipId}`}><span>{o.games.length} event{o.games.length > 1 ? "s" : ""} · {new Date(o.createdAt).toLocaleString()}</span><span className="fine">{o.games.map((g) => g.label).join(" · ")}</span></a>
         <span className={`badge ${o.burnTx ? "s1" : "s4"}`}>{o.burnTx ? "Paid 1 IMD" : o.requestTx ? "Payment unfinished" : "Not paid"}</span>
       </li>))}
     </ul>
   );
 }
 
-/** One slip: its on-chain payment legs and the Swarm's on-chain answer. */
-export function Research({ slipId }: { slipId: string }) {
-  const { address } = useWallet();
-  const o: Order | undefined = address ? ordersOf(address).find((x) => x.slipId === slipId) : undefined;
-  const [out, setOut] = useState<Outcome | undefined>(undefined);
-  const [verified, setVerified] = useState<boolean | null>(null);
-  useEffect(() => {
-    if (!o?.requestId) return;
-    let live = true;
-    const poll = async () => {
-      const r = await outcomeOf(o.requestId as Hash).catch(() => null);
-      if (!live) return;
-      setOut(r);
-      if (r?.uri && r.resultHash !== `0x${"0".repeat(64)}`) {
-        try {
-          const b = new Uint8Array(await (await fetch(r.uri)).arrayBuffer());
-          setVerified(keccak256(b) === r.resultHash || sha256(b) === r.resultHash);
-        } catch { setVerified(null); }
-      }
-    };
-    poll();
-    const t = setInterval(poll, 60_000);
-    return () => { live = false; clearInterval(t); };
-  }, [o?.requestId]);
-  if (!address) return <p className="muted pad">Connect the wallet that paid for this slip to open its research.</p>;
-  if (!o) return <p className="muted pad">This slip is not in this browser for {short(address)}.</p>;
-  const legs: [string, string | undefined][] = [["Swarm job, 0.50 IMD", o.requestTx], ["Developer, 0.25 IMD", o.devTx], ["Burn, 0.25 IMD", o.burnTx]];
+/** A paid selection from this browser: resolves to the public on-chain view once the Swarm request exists. */
+export function MyResearch({ slipId }: { slipId: string }) {
+  const { address, openSheet } = useWallet();
+  const o = address ? ordersOf(address).find((x) => x.slipId === slipId) : undefined;
+  const block = useAsync(async () => (o?.requestTx ? (await publicClient.getTransactionReceipt({ hash: o.requestTx })).blockNumber : null), [o?.requestTx]);
+  if (!address) return <div className="card empty"><p>Connect the wallet that paid for this analysis to open it.</p><button className="btn primary" onClick={() => openSheet(true)}>Connect wallet</button></div>;
+  if (!o) return <p className="muted pad">This analysis is not saved in this browser for {short(address)}. Find it under Swarm Research.</p>;
+  if (o.requestId && block.data) return <ResearchView requestId={o.requestId} block={block.data} order={o} />;
   return (
-    <section className="research" aria-labelledby="rs-h">
-      <div className="rc-head"><h1 id="rs-h" className="page-h">Your research</h1><span className={`badge ${out ? (out.status === 0 ? "s1" : "s3") : "s2"}`}>{out ? STATUS[out.status] ?? `Status ${out.status}` : o.requestId ? "Swarm is researching" : "Not started"}</span></div>
-      <ul className="slip-list">{o.games.map((g) => <li key={g.key} className="slip-game"><span><span className="league">{g.league}</span><span className="block">{g.label}</span></span></li>)}</ul>
-      <div className="card">
-        <h2>Payment, verified on Ethereum</h2>
-        <ul className="ledger">{legs.map(([l, tx]) => <li key={l}><span>{l}</span>{tx ? <a href={etherscan("tx", tx)} target="_blank" rel="noreferrer">{short(tx)}</a> : <span className="muted">not sent</span>}</li>)}</ul>
-        {o.requestId && <p className="fine">Intake request {short(o.requestId)}. The Swarm writes its answer on-chain when the work ends; this page checks every minute.</p>}
-      </div>
-      {out && out.status === 0 && (
-        <div className="card report">
-          <h2>Report</h2>
-          <p><a className="btn primary" href={out.uri} target="_blank" rel="noreferrer">Open the Swarm report</a></p>
-          <p className="fine">{verified === true ? "The report's hash matches the one the Swarm wrote on-chain." : verified === false ? "Warning: the report does not match its on-chain hash." : "Hash check pending."} <a href={etherscan("tx", out.tx)} target="_blank" rel="noreferrer">Completion transaction</a></p>
-          <p className="fine">Analysis, not a guarantee. Bet only what you can afford to lose.</p>
-        </div>
-      )}
-      {out && out.status !== 0 && (
-        <div className="card callout">
-          <h2>The Swarm did not deliver</h2>
-          <p>{STATUS[out.status]}. Its on-chain record is <a href={etherscan("tx", out.tx)} target="_blank" rel="noreferrer">here</a>. The Intake forwards the 0.50 IMD Swarm share when the job opens and burned IMD cannot return, so this site cannot refund automatically. Keep this page: the transactions above prove what you paid, to the Swarm and to the developer wallet {short(DEVELOPER)}.</p>
-        </div>
-      )}
+    <section className="stack">
+      <h1 className="page-h">Your analysis</h1>
+      <Receipt o={o} />
+      {block.loading && o.requestTx && <p className="muted" role="status">Reading the Swarm request on Ethereum…</p>}
     </section>
   );
 }
 
-type Row = { requestId: Hash; payer: string; tx: Hash; block: bigint; games: number; status?: number; uri?: string };
-/** Every IMD PICKS slip ever paid through the Intake, read from public Ethereum logs, with its outcome. */
-export function Record() {
-  const [rows, setRows] = useState<Row[] | null>(null);
-  const [burned, setBurned] = useState<bigint | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    publicClient.readContract({ address: IMD, abi: erc20Abi, functionName: "balanceOf", args: [BURN] }).then(setBurned).catch(() => {});
-    (async () => {
-      const head = await publicClient.getBlockNumber();
-      const found: Row[] = [];
-      for (let to = head; to > head - 90_000n; to -= 9_000n) {
-        const logs = await publicClient.getLogs({ address: INTAKE, event: intakeAbi[4], args: { action: JOB_ACTION }, fromBlock: to - 8_999n, toBlock: to }).catch(() => []);
-        for (const l of logs) {
-          let text = ""; try { text = hexToString(l.args.body!); } catch { continue; }
-          if (!text.includes("IMD PICKS slip")) continue;
-          found.push({ requestId: l.args.requestId as Hash, payer: l.args.payer!, tx: l.transactionHash, block: l.blockNumber, games: (text.match(/\n\d+\. \[/g) ?? []).length });
-        }
-      }
-      await Promise.all(found.map(async (r) => { const o = await outcomeOf(r.requestId, r.block).catch(() => null); if (o) { r.status = o.status; r.uri = o.uri; } }));
-      setRows(found);
-    })().catch((e) => setErr(String(e)));
-  }, []);
-  const done = rows?.filter((r) => r.status === 0).length ?? 0;
+function Receipt({ o }: { o: Order }) {
+  const legs: [string, string | undefined][] = [["Approval, exactly 0.50 IMD", o.approveTx], ["Swarm research, 0.50 IMD", o.requestTx], ["Developer, 0.25 IMD", o.devTx], ["Burn, 0.25 IMD", o.burnTx]];
+  return (
+    <div className="card">
+      <h2>Payment receipt</h2>
+      <ul className="ledger">{legs.map(([l, tx]) => <li key={l}><span>{l}</span><Tx h={tx} /></li>)}</ul>
+      <p className="fine">Started {new Date(o.createdAt).toLocaleString()} from {short(o.payer)}. Selection id {short(o.slipId)}: the same selection is never charged twice from this wallet.</p>
+    </div>
+  );
+}
+
+/** The public research page for one analysis, shareable by link. */
+export function ResearchView({ requestId, block, order }: { requestId: Hash; block: bigint; order?: Order }) {
+  const [tick, setTick] = useState(0);
+  useEffect(() => { const t = setInterval(() => setTick((x) => x + 1), 60_000); return () => clearInterval(t); }, []);
+  const a = useAsync(() => analysisById(requestId, block), [requestId, block, tick]);
+  const paidAt = useAsync(() => blockTime(block), [block]);
+  const doneAt = useAsync(async () => (a.data?.outcome ? blockTime(a.data.outcome.block) : null), [a.data?.outcome?.block]);
+  const rep = useAsync(async () => (a.data?.outcome?.status === 0 && a.data.outcome.uri ? fetchReport(a.data.outcome.uri, a.data.outcome.resultHash) : null), [a.data?.outcome?.uri]);
+  const [copied, setCopied] = useState(false);
+  if (a.loading && !a.data) return <p className="muted pad" role="status">Reading this analysis from Ethereum…</p>;
+  if (a.err || !a.data) return <p className="note err">Could not find request {short(requestId)} in block {block.toString()}. {a.err}</p>;
+  const x = a.data;
+  const events = eventsOf(x.body);
+  const steps = [
+    { label: "Paid on Ethereum", done: true, at: paidAt.data, tx: x.tx },
+    { label: "Swarm researching", done: !!x.outcome, at: undefined, tx: undefined },
+    { label: x.outcome && x.outcome.status !== 0 ? STATUS[x.outcome.status] : "Report delivered", done: !!x.outcome, at: doneAt.data ?? undefined, tx: x.outcome?.tx },
+    { label: "Report matches its on-chain hash", done: rep.data?.hashOk === true, at: undefined, tx: undefined },
+  ];
+  const share = () => { navigator.clipboard?.writeText(location.href.replace(/#.*$/, "") + shareHash(x)).then(() => setCopied(true)).catch(() => setCopied(false)); };
+  return (
+    <section className="research stack" aria-labelledby="rs-h">
+      <div className="rc-head"><h1 id="rs-h" className="page-h">Analysis of {x.games || events.length} event{(x.games || events.length) === 1 ? "" : "s"}</h1>
+        <button className="btn ghost small" onClick={share}>{copied ? "Link copied" : "Copy share link"}</button></div>
+      <ol className="stages progress">{steps.map((s) => (
+        <li key={s.label} className={`stage${s.done ? " done" : ""}`}><span className="pip" aria-hidden="true" /><span>{s.label}{s.done ? "" : " (waiting)"}{s.at ? ` · ${new Date(s.at).toLocaleString()}` : ""}{s.tx && <> · <Tx h={s.tx} label="tx" /></>}</span></li>
+      ))}</ol>
+      {!x.outcome && <p className="note" role="status">The Swarm writes its answer on Ethereum when the work ends. This page checks every minute; you can close it and come back with the share link.</p>}
+      {x.outcome && x.outcome.status !== 0 && (
+        <div className="card callout"><h2>The Swarm did not deliver</h2>
+          <p>{STATUS[x.outcome.status]}. The developer and burn transfers are only sent after the Swarm request succeeds, so a request that reverts costs nothing more. Once a job is open, the Intake has already forwarded 0.50 IMD to the Swarm treasury and burned IMD cannot return, so this site cannot refund automatically. The receipts on this page prove what was paid; keep the link.</p></div>
+      )}
+      {order && <Receipt o={order} />}
+      {rep.loading && x.outcome?.status === 0 && <p className="muted" role="status">Downloading the Swarm report…</p>}
+      {rep.err && <p className="note err">The report at {x.outcome?.uri} could not be downloaded: {rep.err}</p>}
+      {rep.data && <ReportView f={rep.data} events={events} />}
+      <details className="card"><summary>Events sent to the Swarm</summary>
+        <ul className="slip-list">{events.map((e) => <li key={e.label + e.start} className="slip-game"><span><span className="league">{e.league}</span><span className="block">{e.label}</span><span className="fine">{timeFmt(e.start)}</span></span></li>)}</ul>
+      </details>
+      <p className="fine">Research, not advice. No result is guaranteed. 18+ only.</p>
+    </section>
+  );
+}
+
+function ReportView({ f, events }: { f: Fetched; events: ReturnType<typeof eventsOf> }) {
+  const games = (f.json?.games ?? []).map(normGame);
+  const legs = games.filter((g) => g.verdict !== "no-pick" && g.pick && g.probability !== undefined).map((g) => ({
+    p: g.probability!, event: g.espnId ?? g.label ?? "", league: g.league ?? "", day: (g.start ?? "").slice(0, 10), g,
+  }));
+  const pr = legs.length > 1 ? parlay(legs) : null;
+  const weak = legs.filter((l) => l.p < 0.55 || (l.g.edge !== undefined && l.g.edge < 0)).map((l) => l.g.label);
   return (
     <>
-      <h1 className="page-h">Track record</h1>
-      <p className="muted">Every IMD PICKS slip paid on Ethereum in the last ~12 days, read live from the IdentityMD Intake's public logs. Nothing here is self-reported.</p>
-      <div className="stack">
-        <dl className="facts card">
-          <div><dt>Slips paid</dt><dd className="num">{rows ? rows.length : "…"}</dd></div>
-          <div><dt>Reports delivered</dt><dd className="num">{rows ? done : "…"}</dd></div>
-          <div><dt>IMD at the burn address</dt><dd className="num">{fmt(burned, 18, 2)}</dd></div>
-        </dl>
-        {err && <p className="note err">Could not read the chain: {err}</p>}
-        {rows && rows.length === 0 && <p className="muted">No slips in this window yet.</p>}
-        <ul className="history">{rows?.map((r) => (
-          <li key={r.requestId} className="hist-row card">
-            <span className="hist-main"><span>{r.games} game{r.games === 1 ? "" : "s"} · block {r.block.toString()}</span><a className="fine" href={etherscan("tx", r.tx)} target="_blank" rel="noreferrer">Paid by {short(r.payer)}</a></span>
-            {r.uri ? <a className="badge s1" href={r.uri} target="_blank" rel="noreferrer">{STATUS[r.status!]}</a> : <span className={`badge ${r.status === undefined ? "s2" : "s3"}`}>{r.status === undefined ? "Researching" : STATUS[r.status]}</span>}
+      <div className="card">
+        <h2>Swarm report</h2>
+        <p className="fine">{f.hashOk === true ? "Verified: the report's bytes match the hash the Swarm wrote on Ethereum." : f.hashOk === false ? "Warning: the report does not match its on-chain hash." : "The Swarm wrote no hash for this report, so it could not be verified."} <a href={f.url} target="_blank" rel="noreferrer">Open the original</a></p>
+        {f.json?.agents?.count !== undefined && <p>The Swarm reports {f.json.agents.count} agents took part{f.json.agents.roles?.length ? `: ${f.json.agents.roles.join(", ")}` : ""}.</p>}
+        {f.json?.generatedAt && <p className="fine">Generated {new Date(f.json.generatedAt).toLocaleString()}</p>}
+      </div>
+      {games.length > 0 && <ul className="pick-list">{games.map((g, i) => <PickCard key={i} g={g} path={events.find((e) => e.espnId === g.espnId)?.path} />)}</ul>}
+      {pr && (
+        <div className="card">
+          <h2>Parlay of {legs.length} picks</h2>
+          <dl className="facts">
+            <div><dt>If the legs were independent</dt><dd className="num">{pct(pr.independent, 2)}</dd></div>
+            <div><dt>Correlation-adjusted</dt><dd className="num">{pct(pr.adjusted, 2)}</dd></div>
+            {f.json?.parlay?.probability !== undefined && <div><dt>The Swarm's own estimate</dt><dd className="num">{pct(normGame({ probability: f.json.parlay.probability }).probability, 2)}</dd></div>}
+          </dl>
+          {weak.length > 0 && <p className="note err">Weak selections (under 55% or negative edge): {weak.join(", ")}. Consider leaving them out.</p>}
+          <p className="fine">Model: Gaussian copula, 40,000 fixed-seed draws. Assumed correlation 0.6 between picks on the same event, 0.1 within one league on the same day, 0 otherwise.</p>
+        </div>
+      )}
+      {!f.json && f.text && <div className="card report-text"><h2>Report text</h2><div className="pre">{f.text.slice(0, 60_000)}</div></div>}
+    </>
+  );
+}
+
+function PickCard({ g, path }: { g: ReturnType<typeof normGame>; path?: string }) {
+  const s = useAsync(() => settle(g, path), [g.espnId]);
+  const nopick = g.verdict === "no-pick" || !g.pick;
+  return (
+    <li className="card pick">
+      <div className="pick-head"><span><span className="league">{g.league}</span><span className="block strong">{g.label}</span></span>
+        <span className={`badge ${nopick ? "s4" : "s1"}`}>{nopick ? "No pick" : `${g.pick?.selection ?? ""}${g.pick?.market ? ` · ${g.pick.market}` : ""}`}</span></div>
+      {!nopick && <Compare swarm={g.probability} book={g.bookmakerProbability} />}
+      <dl className="facts">
+        <div><dt>Potential edge</dt><dd className="num">{g.edge !== undefined ? `${(g.edge * 100).toFixed(1)} pts` : "n/a"}</dd></div>
+        <div><dt>Confidence</dt><dd>{String(g.confidence ?? "n/a")}</dd></div>
+        <div><dt>Uncertainty</dt><dd>{String(g.uncertainty ?? "n/a")}</dd></div>
+        <div><dt>Upset risk</dt><dd>{String(g.upsetRisk ?? "n/a")}</dd></div>
+        <div><dt>Result</dt><dd>{s.loading ? "checking…" : RESULT[s.data?.result ?? "pending"]}{s.data?.final ? ` · ${s.data.final}` : ""}</dd></div>
+      </dl>
+      <div className="two">
+        {!!g.supporting?.length && <div><h3>For</h3><ul className="dots">{g.supporting.map((t, i) => <li key={i}>{t}</li>)}</ul></div>}
+        {!!g.opposing?.length && <div><h3>Against</h3><ul className="dots">{g.opposing.map((t, i) => <li key={i}>{t}</li>)}</ul></div>}
+      </div>
+      {!!g.sources?.length && <details><summary>{g.sources.length} sources</summary><ul className="dots">{g.sources.map((src, i) => {
+        const o = typeof src === "string" ? { url: src } : src;
+        return <li key={i}>{o.url ? <a href={o.url} target="_blank" rel="noreferrer">{o.title ?? o.url}</a> : o.title}{o.accessedAt ? <span className="fine"> · {o.accessedAt}</span> : null}</li>;
+      })}</ul></details>}
+    </li>
+  );
+}
+const RESULT: Record<Settlement, string> = { won: "Won", lost: "Lost", void: "Void", pending: "Not settled yet", manual: "Needs manual settlement" };
+
+/* ================= Track Record ================= */
+type Settled = { g: ReportGame & { probability?: number; bookmakerProbability?: number }; result: Settlement; sport: string; before: boolean | null; requestId: Hash; block: bigint; at: number };
+async function loadRecord() {
+  const rows = (await scanAnalyses()).filter((a) => a.outcome?.status === 0 && a.outcome.uri);
+  const out: Settled[] = [];
+  const parlays: { requestId: Hash; legs: Settlement[] }[] = [];
+  for (const a of rows) {
+    const f = await fetchReport(a.outcome!.uri, a.outcome!.resultHash).catch(() => null);
+    const games = (f?.json?.games ?? []).map(normGame);
+    const recordedAt = await blockTime(a.outcome!.block).catch(() => 0);
+    const ev = eventsOf(a.body);
+    const res = await Promise.all(games.map((g) => settle(g, ev.find((e) => e.espnId === g.espnId)?.path).catch(() => ({ result: "pending" as Settlement }))));
+    games.forEach((g, i) => out.push({ g, result: res[i].result, sport: g.league ?? "Other", before: g.start && recordedAt ? recordedAt < Date.parse(g.start) : null, requestId: a.requestId, block: a.block, at: recordedAt }));
+    const picks = res.filter((_, i) => games[i].pick && games[i].verdict !== "no-pick").map((r) => r.result);
+    if (picks.length > 1) parlays.push({ requestId: a.requestId, legs: picks });
+  }
+  return { analyses: rows.length, preds: out.sort((a, b) => a.at - b.at), parlays };
+}
+
+export function Record() {
+  const r = useAsync(loadRecord, []);
+  const preds = r.data?.preds ?? [];
+  const picks = preds.filter((p) => p.g.pick && p.g.verdict !== "no-pick");
+  const settled = picks.filter((p) => p.result === "won" || p.result === "lost");
+  const won = settled.filter((p) => p.result === "won").length;
+  const voids = picks.filter((p) => p.result === "void").length + preds.filter((p) => !p.g.pick || p.g.verdict === "no-pick").length;
+  const bySport = useMemo(() => {
+    const m = new Map<string, { w: number; n: number }>();
+    settled.forEach((p) => { const v = m.get(p.sport) ?? { w: 0, n: 0 }; v.n++; if (p.result === "won") v.w++; m.set(p.sport, v); });
+    return [...m].map(([label, v]) => ({ label, value: v.w / v.n, note: `${v.w}/${v.n} · ${pct(v.w / v.n)}` }));
+  }, [settled]);
+  const roi = useMemo(() => { let s = 0; return settled.filter((p) => p.g.bookmakerProbability).map((p) => (s += p.result === "won" ? 1 / p.g.bookmakerProbability! - 1 : -1)); }, [settled]);
+  const calib = useMemo(() => {
+    const b = new Map<number, { s: number; w: number; n: number }>();
+    settled.filter((p) => p.g.probability !== undefined).forEach((p) => { const k = Math.min(9, Math.floor(p.g.probability! * 10)); const v = b.get(k) ?? { s: 0, w: 0, n: 0 }; v.s += p.g.probability!; v.n++; if (p.result === "won") v.w++; b.set(k, v); });
+    return [...b.values()].map((v) => ({ p: v.s / v.n, hit: v.w / v.n, n: v.n }));
+  }, [settled]);
+  const par = r.data?.parlays ?? [];
+  const parSettled = par.filter((p) => p.legs.every((l) => l === "won" || l === "lost" || l === "void"));
+  const parWon = parSettled.filter((p) => p.legs.every((l) => l !== "lost")).length;
+  return (
+    <>
+      <h1 className="page-h">Track Record</h1>
+      <p className="muted lede-s">Every prediction the Swarm delivered for IMD PICKS, settled automatically against ESPN final scores. Losses stay listed. Each report's timestamp is the Ethereum block that recorded it.</p>
+      {r.loading && <p className="muted" role="status">Reading reports from Ethereum and settling them against ESPN…</p>}
+      {r.err && <p className="note err">Could not load the record: {r.err}</p>}
+      <div className="stats">
+        <Stat k="Analyses delivered" v={r.data ? String(r.data.analyses) : "…"} />
+        <Stat k="Wins" v={r.data ? String(won) : "…"} />
+        <Stat k="Losses" v={r.data ? String(settled.length - won) : "…"} />
+        <Stat k="Voids and no-picks" v={r.data ? String(voids) : "…"} />
+        <Stat k="Single-pick accuracy" v={settled.length ? pct(won / settled.length, 1) : "n/a"} />
+        <Stat k="Parlays won" v={parSettled.length ? `${parWon}/${parSettled.length}` : "n/a"} />
+        <Stat k="Hypothetical ROI, 1 unit per pick" v={roi.length ? `${roi[roi.length - 1].toFixed(2)} u` : "n/a"} />
+      </div>
+      <div className="chart-grid">
+        <div className="card"><h2>Accuracy by sport</h2><Bars data={bySport} max={1} empty="No settled picks yet." label="Accuracy by sport" /></div>
+        <div className="card"><h2>Probability calibration</h2><Calibration points={calib} empty="Calibration appears after the first settled picks." /></div>
+        <div className="card"><h2>Hypothetical ROI over time</h2><Line values={roi} empty="Needs at least two settled picks with a bookmaker price." label="Cumulative units" /></div>
+      </div>
+      <section className="stack">
+        <h2>Every prediction</h2>
+        {r.data && preds.length === 0 && <p className="muted">No delivered reports in the scan window yet. Nothing is shown until the Swarm has actually delivered.</p>}
+        <ul className="history">{preds.map((p, i) => (
+          <li key={i} className="hist-row card">
+            <a className="hist-main" href={shareHash(p)}><span>{p.g.label} · {p.g.pick?.selection ?? "No pick"}</span><span className="fine">{p.sport} · Swarm {pct(p.g.probability)} · book {pct(p.g.bookmakerProbability)} · {p.before === null ? "timing unknown" : p.before ? "recorded before start" : "recorded after start"}</span></a>
+            <span className={`badge ${p.result === "won" ? "s1" : p.result === "lost" ? "s3" : "s4"}`}>{RESULT[p.result]}</span>
           </li>))}
         </ul>
+      </section>
+    </>
+  );
+}
+const Stat = ({ k, v }: { k: string; v: string }) => <div className="stat card"><span className="stat-v num">{v}</span><span className="fine">{k}</span></div>;
+
+/* ================= Token Economy ================= */
+export function Economy() {
+  const d = useAsync(async () => {
+    const rows = await scanAnalyses();
+    const legs = await scanLegs([...new Set(rows.map((r) => r.payer))]);
+    const dead = await publicClient.readContract({ address: IMD, abi: erc20Abi, functionName: "balanceOf", args: [BURN] });
+    return { rows, legs, dead };
+  }, []);
+  const rows = d.data?.rows ?? [];
+  const legs: LegTx[] = d.data?.legs ?? [];
+  const swarm = rows.reduce((s, r) => s + r.amount, 0n);
+  const dev = legs.filter((l) => l.to === "developer").reduce((s, l) => s + l.value, 0n);
+  const burn = legs.filter((l) => l.to === "burn").reduce((s, l) => s + l.value, 0n);
+  return (
+    <>
+      <h1 className="page-h">Token Economy</h1>
+      <p className="muted lede-s">Each analysis costs 1 IMD: 0.50 funds Swarm research, 0.25 goes to the developer and 0.25 is burned. These totals are read from Ethereum, for IMD PICKS payers in the last ~16 days.</p>
+      {d.loading && <p className="muted" role="status">Reading IMD transfers on Ethereum…</p>}
+      {d.err && <p className="note err">Could not read the chain: {d.err}</p>}
+      <div className="stats">
+        <Stat k="Analyses paid" v={d.data ? String(rows.length) : "…"} />
+        <Stat k="Completed by the Swarm" v={d.data ? String(rows.filter((r) => r.outcome?.status === 0).length) : "…"} />
+        <Stat k="IMD to Swarm research" v={d.data ? imd(swarm) : "…"} />
+        <Stat k="IMD to the developer" v={d.data ? imd(dev) : "…"} />
+        <Stat k="IMD burned by IMD PICKS" v={d.data ? imd(burn) : "…"} />
+        <Stat k="All IMD ever at the burn address" v={d.data ? imd(d.data.dead) : "…"} />
       </div>
+      <div className="card"><h2>Where 1 IMD goes</h2><Bars data={[{ label: "Swarm research", value: 50, note: "0.50 IMD" }, { label: "Developer", value: 25, note: "0.25 IMD" }, { label: "Burned", value: 25, note: "0.25 IMD" }]} max={50} empty="" label="Split of one payment" /></div>
+      <section className="stack">
+        <h2>Transfers</h2>
+        {d.data && rows.length === 0 && legs.length === 0 && <p className="muted">No IMD PICKS payments in this window yet.</p>}
+        <ul className="history">
+          {rows.map((r) => <li key={r.tx} className="hist-row card"><span className="hist-main"><span>Swarm research · {imd(r.amount)} IMD</span><span className="fine">block {r.block.toString()} · from {short(r.payer)}</span></span><Tx h={r.tx} /></li>)}
+          {legs.map((l) => <li key={l.tx + l.to} className="hist-row card"><span className="hist-main"><span>{l.to === "burn" ? "Burned" : "Developer"} · {imd(l.value)} IMD</span><span className="fine">block {l.block.toString()} · from {short(l.from)}</span></span><Tx h={l.tx} /></li>)}
+        </ul>
+      </section>
+      <div className="card">
+        <h2>Contracts and addresses</h2>
+        <dl className="facts">
+          <div><dt>IMD token, 18 decimals</dt><dd><a href={etherscan("token", IMD)} target="_blank" rel="noreferrer">{IMD}</a></dd></div>
+          <div><dt>IdentityMD Intake v2</dt><dd><a href={etherscan("address", INTAKE)} target="_blank" rel="noreferrer">{INTAKE}</a></dd></div>
+          <div><dt>Developer wallet</dt><dd><a href={etherscan("address", DEVELOPER)} target="_blank" rel="noreferrer">{DEVELOPER}</a></dd></div>
+          <div><dt>Burn address</dt><dd><a href={etherscan("address", BURN)} target="_blank" rel="noreferrer">{BURN}</a></dd></div>
+        </dl>
+        <p className="fine">The IMD token has no burn function, and a transfer to the zero address reverts. Sending to the dead address, which no key controls, is the only permanent burn open to a holder.</p>
+      </div>
+    </>
+  );
+}
+
+/* ================= My Dashboard ================= */
+export function Dashboard() {
+  const { address, openSheet, ethBalance, balance } = useWallet();
+  const saved = useSaved();
+  const slip = useSlip();
+  const bals = useAsync(async () => (address ? Promise.all(TOKENS.filter((t) => t.symbol === "USDC" || t.symbol === "USDT").map(async (t) => ({ t, v: await publicClient.readContract({ address: t.address, abi: erc20Abi, functionName: "balanceOf", args: [address as Address] }) }))) : []), [address]);
+  const orders = address ? ordersOf(address) : [];
+  const spent = orders.reduce((s, o) => s + (o.requestTx ? 50n : 0n) + (o.devTx ? 25n : 0n) + (o.burnTx ? 25n : 0n), 0n);
+  const txs = orders.flatMap((o) => ([["Approve 0.50 IMD", o.approveTx], ["Swarm 0.50 IMD", o.requestTx], ["Developer 0.25 IMD", o.devTx], ["Burn 0.25 IMD", o.burnTx]] as const).filter(([, h]) => h).map(([l, h]) => ({ l, h: h!, at: o.createdAt })));
+  return (
+    <>
+      <h1 className="page-h">My Dashboard</h1>
+      {!address ? <div className="card empty"><p>Connect MetaMask or Rabby to see balances, research and transactions. Saved selections below work without a wallet.</p><button className="btn primary" onClick={() => openSheet(true)}>Connect wallet</button></div> : (
+        <div className="stats">
+          <Stat k="ETH" v={fmt(ethBalance, 18, 4)} />
+          <Stat k="IMD" v={fmt(balance, 18, 3)} />
+          {bals.data?.map(({ t, v }) => <Stat key={t.symbol} k={t.symbol} v={fmt(v, t.decimals, 2)} />)}
+          <Stat k="Total IMD spent here" v={(Number(spent) / 100).toFixed(2)} />
+        </div>
+      )}
+      <section className="stack">
+        <h2>Saved selections</h2>
+        {saved.length === 0 && <p className="muted">Nothing saved yet. Save a selection from the panel on Sports or My Picks. {slip.length ? `You have ${slip.length} selected now.` : ""}</p>}
+        <ul className="history">{saved.map((s) => (
+          <li key={s.id} className="hist-row card">
+            <span className="hist-main"><span>{s.name}</span><span className="fine">{s.games.length} events · saved {new Date(s.savedAt).toLocaleDateString()}</span></span>
+            <span className="row-actions"><button className="btn ghost small" onClick={() => { loadSaved(s); location.hash = "#/picks"; }}>Load</button><button className="btn ghost small" onClick={() => deleteSaved(s.id)} aria-label={`Delete ${s.name}`}>Delete</button></span>
+          </li>))}
+        </ul>
+      </section>
+      {address && (
+        <>
+          <section className="stack"><h2>Research</h2>{orders.length ? <OrderList list={orders} /> : <p className="muted">No analyses paid from {short(address)} in this browser.</p>}</section>
+          <section className="stack"><h2>Transactions</h2>
+            {txs.length === 0 ? <p className="muted">No IMD PICKS transactions from this browser yet.</p> :
+              <ul className="ledger card">{txs.map((t) => <li key={t.h}><span>{t.l} · {new Date(t.at).toLocaleDateString()}</span><Tx h={t.h} /></li>)}</ul>}
+            <p className="fine">Swaps are listed on <a href={etherscan("address", address)} target="_blank" rel="noreferrer">Etherscan for {short(address)}</a>.</p>
+          </section>
+        </>
+      )}
+    </>
+  );
+}
+
+/* ================= How It Works ================= */
+export function How() {
+  return (
+    <>
+      <h1 className="page-h">How It Works</h1>
+      <div className="steps">
+        <div className="card step"><span className="step-n num">1</span><h2>Get a wallet</h2><p>Install <a href="https://metamask.io/download/" target="_blank" rel="noreferrer">MetaMask</a> or <a href="https://rabby.io/" target="_blank" rel="noreferrer">Rabby</a>. Write the recovery phrase on paper. Nobody from IMD PICKS will ever ask for it.</p></div>
+        <div className="card step"><span className="step-n num">2</span><h2>Add some ETH</h2><p>Buy ETH on an exchange and send it to your wallet on Ethereum Mainnet. ETH pays network fees, usually a few dollars per transaction.</p></div>
+        <div className="card step"><span className="step-n num">3</span><h2>Swap for IMD</h2><p>Open <a href="#/swap">Swap</a>, connect, pick ETH to IMD, check the minimum received and confirm. 1 IMD buys one analysis.</p></div>
+        <div className="card step"><span className="step-n num">4</span><h2>Select events</h2><p>On <a href="#/sports">Sports</a>, add 1 to 14 events from any sports. Filter by sport and date or search a name.</p></div>
+        <div className="card step"><span className="step-n num">5</span><h2>Pay and wait</h2><p>Confirm four wallet prompts: approve 0.50 IMD, open the Swarm job, pay the developer, burn. Research usually takes minutes to hours.</p></div>
+        <div className="card step"><span className="step-n num">6</span><h2>Read the results</h2><p>Each event gets the Swarm's own probability next to the bookmaker's, the edge, confidence, arguments for and against, and sources. Sometimes the answer is no pick.</p></div>
+      </div>
+      <div className="card"><h2>What the Swarm does</h2><p>The IMD Swarm is a network of AI agents run by IdentityMD. Your 0.50 IMD buys one job through the IdentityMD Intake contract. The brief asks for sport specialists, a statistical model, an advocate for each side and a critical reviewer, and it covers injuries, form, opponent quality, fatigue, travel, weather, tactics, coaching, motivation, news and expert opinion. How many agents take part is decided by the Swarm and the budget; the page shows the count only when the report states it.</p></div>
+      <div className="card"><h2>Not available</h2><ul className="dots">
+        <li>Automatic refunds once a Swarm job is open. No escrow contract is deployed, so a failed job is flagged with its receipts instead.</li>
+        <li>WalletConnect and Coinbase Smart Wallet. MetaMask and Rabby connect directly; on a phone, open the site in the MetaMask or Coinbase Wallet browser.</li>
+        <li>Bookmaker odds beyond what ESPN publishes, usually one DraftKings line. Events without a line show none.</li>
+        <li>Settlement of markets other than winner picks. They are marked for manual settlement, never guessed.</li>
+      </ul></div>
+      <Safe />
     </>
   );
 }
 
 export function Safe() {
   return (
-    <>
-      <h1 className="page-h">Play safe</h1>
-      <div className="stack">
-        <div className="card"><h2>Research, not a promise</h2><p>The Swarm estimates probabilities and value. Upsets happen and No bet is often the right call. Never stake money you need.</p></div>
-        <div className="card"><h2>Your wallet stays yours</h2><p>IMD PICKS never asks for a seed phrase or private key. Approvals are for the exact amount of one payment or one swap, never unlimited. Revoke any approval at <a href="https://revoke.cash" target="_blank" rel="noreferrer">revoke.cash</a>.</p></div>
-        <div className="card"><h2>Get help</h2><p>Call 1-800-GAMBLER, or visit <a href="https://www.ncpgambling.org/help-treatment/" target="_blank" rel="noreferrer">NCPG</a>, <a href="https://www.begambleaware.org/" target="_blank" rel="noreferrer">BeGambleAware</a> or <a href="https://www.gamblingtherapy.org/" target="_blank" rel="noreferrer">Gambling Therapy</a>.</p></div>
-      </div>
-    </>
+    <section className="stack" aria-labelledby="safe-h">
+      <h2 id="safe-h">Play responsibly</h2>
+      <div className="card"><p>IMD PICKS is research, not betting advice, and it takes no bets. Probabilities are estimates and upsets happen. There is no guarantee of profit, and past results do not predict future ones. You must be 18 or older, or the legal age for sports betting where you live, and follow your local laws. Never stake money you need.</p>
+        <p>Need help? Call or text 1-800-GAMBLER (US), or visit <a href="https://www.ncpgambling.org/help-treatment/" target="_blank" rel="noreferrer">NCPG</a>, <a href="https://www.begambleaware.org/" target="_blank" rel="noreferrer">BeGambleAware</a> or <a href="https://www.gamblingtherapy.org/" target="_blank" rel="noreferrer">Gambling Therapy</a>.</p></div>
+      <div className="card"><p>Your wallet stays yours. The site never asks for a recovery phrase or private key. Approvals are for the exact amount of one payment or one swap. Revoke any approval at <a href="https://revoke.cash" target="_blank" rel="noreferrer">revoke.cash</a>.</p>
+        <p className="fine">Schedules, records, logos and odds come from ESPN's public site API and stay the property of their owners. Photos from Unsplash under the Unsplash License.</p></div>
+    </section>
   );
 }

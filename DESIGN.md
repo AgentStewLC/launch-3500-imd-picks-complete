@@ -1,63 +1,85 @@
 # IMD PICKS design system (as implemented)
 
-The source is `web/src/base.css`, the existing site's stylesheet kept as is, and `web/src/app.css`, the additions for wallet, checkout and swap. The direction is dark, calm and professional, with emerald and cyan accents.
+Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the components in `web/src/*.tsx`. The direction is midnight navy, calm and cinematic. Mint is the only accent, real sports photography sits under dark scrims, and there is no casino styling.
 
-## Tokens (`:root` in base.css)
+## Tokens
 
 - **Surfaces:**
-  - `--bg` #070b10
-  - `--surface` #0d141b
-  - `--surface-2` #131d26
-  - `--surface-3` #1a2833
-- **Lines:** `--line` #233340, `--line-2` #33495a
-- **Text:** `--text` #e9f1f3, `--muted` #9db0ba
-- **Accents:**
-  - `--emerald` #2ee6a0, the primary action, with `--emerald-ink` #03140d as its text
-  - `--cyan` #46cdf2, used for links
-  - `--gold` #f2c14e
-  - `--bad` #ff8a80, used for errors and price impact above 3%
-- **Background:** two soft radial glows, cyan top-right and emerald top-left.
-- **Radius:** `--radius` 14px for cards and sheets, `--radius-s` 10px for buttons, inputs and notes.
-- **Spacing:** `--s1`–`--s7` = 4, 8, 12, 16, 24, 32, 48px.
-- **Motion:** `--ease` cubic-bezier(.2,.7,.2,1), with 120ms colour transitions.
+  - `--bg` #080E19 (midnight navy page)
+  - `--card` #111C2C (cards, panels, sheets)
+  - `--card-2` #172538 (rows inside panels, secondary buttons)
+- **Lines:** `--line` #24354D (dividers, bar tracks), `--line-2` #34496A (input and ghost-button borders)
+- **Text:** `--text` #FFFFFF, `--muted` #A9B6CA
+- **Accent:**
+  - `--mint` #40E5AC for primary actions, links, league labels and charts
+  - `--mint-ink` #03140D, text on mint
+  - `--mint-soft` #40E5AC1F, selected tints and badges
+- **Status:** `--bad` #FF8A80 (errors, losses, weak selections), `--warn` #F2C14E (researching), `--book` #7C8DA8 (bookmaker bars, kept neutral beside the Swarm's mint)
+- **Radius:** `--r` 16px (cards, hero, tiles, sheets), `--r-s` 10px (buttons, inputs, notes)
+- **Spacing:** `--s1`–`--s8` = 4, 8, 12, 16, 24, 32, 48, 72px
+- **Width:** `--wrap` 1200px, with 16px inline padding
+- **Motion:** `--ease` cubic-bezier(.2,.7,.2,1)
+  - Colour and border transitions at 150ms.
+  - Meter and bar widths animate over 250–400ms.
+  - The hero photo drifts slowly (24s, alternating).
+  - Skeleton shimmer and the active payment step pulse.
+  - All animation and transition is removed under `prefers-reduced-motion: reduce`.
 
 ## Typography
 
-- **Font:** Inter, falling back to the system UI stack. Body is 15px/1.5.
-- **Scale (five sizes):**
-  - `--t-xs` 13px, fine print and badges
+- **Faces:** both are bundled locally as variable woff2 files (`web/src/fonts`).
+  - Space Grotesk 600 for headings, the logo wordmark, the hero line, stat values and totals.
+  - Inter 400/600 for everything else.
+- **Scale (six sizes):**
+  - `--t-xs` 13px, fine print, chips, badges
   - `--t-s` 15px, body
-  - `--t-m` 17px, h3 and logo
-  - `--t-l` 22px, h2 and swap amounts
-  - `--t-xl` 30px, rising to 44px at 900px and up, for h1
-- **Headings:** weight 700, `text-wrap: balance`, h1 at -0.02em tracking.
-- **Numbers:** `.num` uses tabular figures.
+  - `--t-m` 17px, h3, logo
+  - `--t-l` 22px, h2, hero line, stat values, swap amounts
+  - `--t-xl` 28px, page titles
+  - `--t-2xl` 40px, rising to 56px from 900px, for the hero h1 only
+- **Rules:**
+  - Headings use line-height 1.15, -0.01em tracking and `text-wrap: balance`. The hero h1 runs at -0.03em.
+  - Paragraphs use `text-wrap: pretty`.
+  - Numbers use `.num` (tabular figures).
+  - No uppercase transforms or tracked small caps.
 
 ## Components
 
-- **Header (`.top`):** sticky and blurred. It holds the logo, the main nav (desktop), the Slip button (hidden at 1100px and up, where the slip is a sidebar) and the account control. Below 900px a scrolling `.mnav` row repeats the sections: Games, Swap, History, Track record, Play safe.
-- **Account control (`.acct`, `.acct-menu`):**
-  - Disconnected, it is a "Connect" primary button. On the wrong network it reads "Switch to Ethereum".
-  - Connected, it shows the wallet icon, the IMD balance and the short address. Its menu has the wallet name, Etherscan, Change wallet and Disconnect.
-- **Wallet sheet (`.sheet.wallet-sheet`):**
-  - One 48px `.row.wrow` per EIP-6963 wallet, with a 28px icon and the name, showing "· confirm in wallet…" while pending. Rows dim to 60% while another prompt is open.
-  - Errors appear as a one-line `.note.err`.
-- **Game grid (`.grid`, `.game`):** day headings, then one card per game with the sport line-art, league, time, the competitors with logos, and an Add / "On slip ✓" state through `aria-pressed`.
-- **Slip (`.slip`):** a count of n/14 with a meter, the game list with × remove, total 1 IMD, the split line, and the primary checkout button.
-- **Checkout (`.sheet.wide`, 560px):**
-  - A verification note (`.note.ok` or `.note.err`).
-  - A `dl.facts` split table plus the estimated network fee.
-  - A four-step `.stages` list: approve, Swarm, developer, burn. Each step has a pip, active/done states and a tx link.
-  - The age checkbox `.check`, the primary pay button, and Buy IMD when the balance is short.
-- **Swap (`.card.swap`):** pay and receive rows (`.sw-row`: a 52px input or output plus a token select), a flip button, slippage chips, a `dl.facts` quote table (rate, minimum received, price impact, network fee, route, platform fee 0), and an approve or swap primary button.
-- **History, Track record, Research:** `.hist-row` cards, `.badge` states (s1 delivered or paid, s2 researching, s3 failed, s4 unfinished), and a `.ledger` of payment legs.
-- **Notes and callouts:** `.note`, `.note.err`, `.note.ok` and `.callout`.
-- **Buttons (`.btn`):** at least 44px tall, in `.primary` (emerald), `.ghost` and `.small` variants. Focus is a 2px `--text` outline at a 2px offset.
+- **Logo (`Mark` in `main.tsx`, `public/favicon.svg`):** a rounded navy square holding a mint probability curve that rises past a white point (the moment beyond the odds), over a faint baseline. The wordmark is "IMD" in white and "PICKS" in mint.
+- **Header (`.top`):** sticky and blurred. It holds the logo, the full nav from 1200px, a Picks count link (hidden under 640px) and the account control (Connect, Switch to Ethereum, or balance and address with a menu).
+- **Section nav (`.mnav`):** under 1200px, a horizontally scrolling row of all nine pages that fades at the right edge. `aria-current` marks the page.
+- **Hero (`.hero`):** a photo with a vertical and horizontal navy scrim. It holds the h1 "Beyond the Odds.", the mint secondary slogan, one plain line, and the primary "Select events" button (plus "Research n for 1 IMD" when a selection exists).
+- **Event card (`.game`):**
+  - League label in mint and the local start time.
+  - Two competitor rows: logo or an initial badge, name with ellipsis, record, and bookmaker no-vig percentage.
+  - A footer with the provider, spread and draw probability, and Add / Added.
+  - Selected state: mint border plus a mint tint, through `aria-pressed`. Disabled within 3 hours of start.
+- **Filters:** sport chips with live counts (pressed state is solid mint), a Date select (Any day, Today, Tomorrow, Next 7 days, Later), and a search field.
+- **Selection panel (`.slip`):** a count of n/14 with a meter, the event list with × remove, "One analysis 1 IMD", the split line, the primary action, and a save-by-name form.
+- **Dock (`.dock`):** a fixed bottom bar under 1100px showing "n selected" and "Research for 1 IMD".
+- **Cards and notes:** `.card` (no borders or shadows), `.note` (`.err`, `.ok`), `.callout` (red-tinted failure card), `dl.facts` label/value rows with dividers.
+- **Badges:** `.badge` `s1` delivered/won (mint), `s2` researching (gold), `s3` failed/lost (red), `s4` neutral.
+- **Progress (`.stages`):** pip steps (pending, active pulse, done mint) for payment and research progress, with tx links.
+- **Charts (`charts.tsx`):**
+  - `Bars`, the horizontal mint bars.
+  - `Calibration`, an SVG scatter with a dashed diagonal.
+  - `Line`, the cumulative ROI with a dashed zero line.
+  - `Compare`, Swarm (mint) against bookmaker (slate) probability bars.
+  - Empty states: a ruled panel with a sentence.
+- **Stats (`.stats`/`.stat`):** an auto-fill grid of value-over-label cards.
+- **Sport tiles (`.tile`):** a 16:10 photo with a bottom scrim and the sport name. The photo zooms 5% on hover where hover exists.
+- **Sheets (`.sheet`):** centered dialogs with a shadow and no border. They become bottom sheets under 640px.
+- **Buttons (`.btn`):** at least 44px tall (`.small` is 36px).
+  - Variants: `.primary` (mint), `.ghost` (outlined), `.block`.
+  - Focus: a 2px mint outline at a 2px offset.
+  - Disabled: 45% opacity.
 
 ## Responsive behaviour
 
-- **Mobile first.** Under 640px, sheets are bottom sheets with rounded tops, at most 90vh, and they scroll. The account button drops the address and keeps the balance.
-- **Under 360px,** header padding tightens.
-- **From 900px,** h1 grows to 44px and the main nav shows in the header.
-- **From 1100px,** the layout becomes games plus a sticky slip sidebar (`.layout` / `.aside`), and the Slip button hides.
-- **Swap inputs** use `min-width:0`, so the row never overflows at 320px.
+- Mobile first. Grids use `auto-fill` with `minmax(min(100%, Npx), 1fr)`, so nothing overflows at 320px (the probe confirmed 320, 390 and 1440).
+- **Under 640px:** sheets become bottom sheets, the account button drops the address, the Picks link hides (the dock and nav cover it), and cards use 16px padding.
+- **From 640px:** cards use 24px padding, and the research arguments split into two columns.
+- **From 900px:** the hero grows to 460px tall with 48px padding, and the h1 grows to 56px.
+- **From 1100px:** Sports and My Picks become content plus a 340px sticky selection panel, and the dock hides.
+- **From 1200px:** the header shows the full nav and the scrolling section nav hides.
+- Safe-area insets pad the dock and the bottom sheets.

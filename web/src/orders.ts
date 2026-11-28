@@ -13,15 +13,20 @@ export const ordersOf = (payer: Address) => Object.values(all()).filter((o) => o
 export const getOrder = (slipId: string, payer: Address) => all()[`${payer.toLowerCase()}:${slipId}`];
 export const saveOrder = (o: Order) => { const a = all(); a[`${o.payer.toLowerCase()}:${o.slipId}`] = o; localStorage.setItem(KEY, JSON.stringify(a)); };
 
-/** The job body sent to the Swarm: the same JSON the IMD Intake's HTTP door takes for job.open. Deterministic per slip. */
+/** The job body sent to the Swarm: the JSON the IMD Intake's door takes for job.open. Deterministic per selection, so it doubles as the duplicate key. */
 export function jobBody(games: Game[]) {
   const sorted = [...games].sort((a, b) => (a.key < b.key ? -1 : 1));
-  const lines = sorted.map((g, i) => `${i + 1}. [${g.league.name}] ${g.label} — starts ${new Date(g.start).toISOString()} (ESPN id ${g.key})`);
+  const lines = sorted.map((g, i) => {
+    const o = g.odds;
+    const book = o && o.home !== undefined && o.away !== undefined ? ` | book ${o.provider}: away ${o.away > 0 ? "+" : ""}${o.away} home ${o.home > 0 ? "+" : ""}${o.home}${o.draw !== undefined ? ` draw ${o.draw > 0 ? "+" : ""}${o.draw}` : ""}` : "";
+    return `${i + 1}. [${g.league.name}] ${g.label} | starts ${new Date(g.start).toISOString()} | espn ${g.league.path} ${g.espnId}${book}`;
+  });
   const objective = [
-    `IMD PICKS slip of ${sorted.length} game${sorted.length > 1 ? "s" : ""}. Research each game independently online before it starts: injuries, lineups, form, schedule, travel, weather where it matters, head-to-head, market odds from several books and expert previews, citing every source with its URL.`,
-    "For each game choose the markets yourself (moneyline, spread, total, props or method of victory) and give: a win probability for each side, fair odds, the best available market odds, expected value, a confidence level, the key factors, the main risk, and a verdict of Bet or No bet. Say No bet when there is no value. Never guarantee a result.",
-    "Deliver report.md with a combined summary and one section per game, and report.json shaped {games:[{label, league, start, probabilities, fairOdds, bestMarket, marketOdds, expectedValue, confidence, recommendation, reasoning, risks, sources}]}.",
-    "Games:", ...lines,
+    `IMD PICKS slip of ${sorted.length} event${sorted.length > 1 ? "s" : ""}. Research each event independently before it starts. Estimate your own probabilities; do not copy bookmaker odds.`,
+    "Use specialist agents per sport, a statistical model, an advocate for each side and a critical reviewer. Weigh statistics, injuries and health, opponent quality, competition level, experience, tactics, fatigue, motivation, coaching, travel, weather, news and expert opinion. Explain why favourites lose and underdogs win here. For UFC separate undefeated regional newcomers from proven veterans and exceptional prospects.",
+    "Pick nothing when there is no edge. Never guarantee a result. Cite every source with URL and access time.",
+    'Deliver report.md and report.json: {generatedAt, agents:{count, roles}, games:[{espnId, league, label, start, verdict:"pick"|"no-pick", pick:{market, selection, side:"home"|"away"|"draw"|null}, probability, bookmakerProbability, edge, confidence, uncertainty, supporting[], opposing[], upsetRisk, sources:[{url, title, accessedAt}]}], parlay:{legs, probability, correlationNote, weakest}}.',
+    "Events:", ...lines,
   ].join("\n");
   const body = JSON.stringify({ skill: "research-report", objective });
   return { body, slipId: keccak256(toHex(body)), games: sorted.map((g) => ({ key: g.key, label: g.label, league: g.league.name, start: g.start })) };
