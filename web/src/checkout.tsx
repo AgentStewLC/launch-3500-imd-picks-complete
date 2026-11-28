@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { formatEther, type Hash } from "viem";
-import { BURN, BURN_SHARE, CHAIN_ID, DEVELOPER, DEV_SHARE, IMD, INTAKE, JOB_ACTION, PRICE, SWARM_SHARE, erc20Abi, errText, etherscan, intakeAbi, publicClient, short } from "./config";
+import { BURN, BURN_SHARE, CHAIN_ID, PAID_RESEARCH_OPEN, DEVELOPER, DEV_SHARE, IMD, INTAKE, JOB_ACTION, PRICE, SWARM_SHARE, erc20Abi, errText, etherscan, intakeAbi, publicClient, short } from "./config";
 import { liveSlip, useSlip, clearSlip } from "./games";
 import { setQuestion, useQuestion } from "./prefs";
 import { discardUnseen, findOnchainDuplicate, getOrder, imdMoved, jobBody, nonceOf, reconcileOrder, requestReceiptOk, requestedIn, saveOrder, type Order, type StepId } from "./orders";
@@ -20,7 +20,7 @@ export async function verifySwarmBudget(): Promise<Check> {
     if (dec !== 18 || sym !== "IMD") return { ok: false, note: "The IMD token did not verify (decimals or symbol changed). Payment is paused." };
     if (price === 0n) return { ok: false, note: "The Intake is not selling Swarm jobs for IMD right now. Payment is paused." };
     if (price > SWARM_SHARE) return { ok: false, price, note: "The Swarm Intake now charges more per job ({p} IMD) than this analysis can fund, so payment is paused and nothing can be charged.", vars: { p: formatEther(price) } };
-    return { ok: true, price, note: "Verified on Ethereum just now: the Swarm Intake accepts this job at its current price, so payment is open." };
+    return { ok: true, price, note: "Verified on Ethereum just now: the IMD token checks out and the Swarm Intake accepts this job at its current price." };
   } catch (e) { return { ok: false, note: "The Swarm price could not be read: {e}", vars: { e: tr(errText(e)) } }; }
 }
 
@@ -70,7 +70,7 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
   const pendingOf = (s: Step) => (s === "swarm" ? !!order?.requestTx && !order.requestOk : s === "dev" ? !!order?.devTx && !order.devOk : s === "burn" ? !!order?.burnTx && !order.burnOk : false);
   const doneOf = (s: Step) => s === "approve" ? !!order?.requestOk || (allowance ?? 0n) >= SWARM_SHARE : s === "swarm" ? !!order?.requestOk : s === "dev" ? !!order?.devOk : !!order?.burnOk;
   const next = steps.find((s) => !doneOf(s));
-  const blocked = !check?.ok || !address || chainId !== CHAIN_ID || short_ || !adult || slip.length === 0;
+  const blocked = !PAID_RESEARCH_OPEN || !check?.ok || !address || chainId !== CHAIN_ID || short_ || !adult || slip.length === 0;
   // Gas: approve ~46k, Intake.request ~90k + 16 gas per body byte + 2.1k per 32 bytes stored in the log, two transfers ~40k each.
   const gasUnits = (next === "approve" ? 46_000n : 0n) + (order?.requestOk ? 0n : 90_000n + BigInt(job.body.length) * 25n) + (order?.devOk ? 0n : 40_000n) + (order?.burnOk ? 0n : 40_000n);
 
@@ -89,7 +89,7 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
   const ask = (h: Hash) => (client!.request as unknown as (a: { method: string; params: unknown[] }) => Promise<unknown>)({ method: "eth_getTransactionByHash", params: [h] });
 
   async function run() {
-    if (lock.current || !client || !address) return;
+    if (!PAID_RESEARCH_OPEN || lock.current || !client || !address) return;
     lock.current = true; setMsg(null);
     let o: Order = order ?? { slipId: job.slipId, payer: address, games: job.games, createdAt: Date.now() };
     const save = (p: Partial<Order>) => { o = { ...o, ...p }; saveOrder(o); setOrder(o); };
@@ -153,6 +153,7 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
     <div className="sheet-bg" onClick={() => !busy && onClose()}>
       <div ref={box} tabIndex={-1} className="sheet wide" role="dialog" aria-modal="true" aria-labelledby="co-h" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head"><h2 id="co-h">{t(slip.length === 1 ? "Pay 1 IMD for 1 event" : "Pay 1 IMD for {n} events", { n: slip.length })}</h2><button className="x" aria-label={t("Close")} onClick={onClose} disabled={!!busy}>×</button></div>
+        {!PAID_RESEARCH_OPEN && <p className="note err" role="alert">{t("Paid research is paused while we verify report delivery and recovery.")} {t("Nothing can be charged. Your selection stays saved in this browser.")}</p>}
         <p className={`note${check ? (check.ok ? " ok" : " err") : ""}`} role="status">{check ? t(check.note, check.vars) : t("Verifying the Swarm price on Ethereum…")}</p>
         <dl className="facts">
           <div><dt>{t(slip.length === 1 ? "Complete analysis of 1 event" : "Complete analysis of {n} events", { n: slip.length })}</dt><dd className="num">1 IMD</dd></div>

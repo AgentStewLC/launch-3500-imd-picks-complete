@@ -219,7 +219,8 @@ export function AccountControl() {
   const { address, chainId, balance, wallet, openSheet, disconnect, switchChain } = useWallet();
   const [menu, setMenu] = useState(false);
   if (!address) return <button className="btn primary acct" onClick={() => openSheet(true)}>{t("Connect")}</button>;
-  if (chainId !== CHAIN_ID) return <button className="btn primary acct" onClick={switchChain}>{t("Switch to Ethereum")}</button>;
+  // Narrow headers show only "Ethereum"; the accessible name keeps the full action. Checkout and Swap keep the full label.
+  if (chainId !== CHAIN_ID) return <button className="btn primary acct" aria-label={t("Switch to Ethereum")} onClick={switchChain}><span className="acct-long" aria-hidden="true">{t("Switch to Ethereum")}</span><span className="acct-short" aria-hidden="true">Ethereum</span></button>;
   return (
     <div className="acct-wrap">
       <button className="btn ghost acct" aria-expanded={menu} onClick={() => setMenu(!menu)}>

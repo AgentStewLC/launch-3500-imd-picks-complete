@@ -150,6 +150,55 @@ Commands, from the repository root. The full record is in `artifacts/validation.
   - WalletConnect and Coinbase Smart Wallet (not wired)
 - **Alias** `imdpicksai.imd.site` was not configured, because naming is the publisher's step.
 
+## Release gate for paid research
+
+Paid checkout opens only when `PAID_RESEARCH_OPEN` in `web/src/config.ts` is set to `true` and the site is rebuilt. Before that, record here, for real runs with **1, 5 and 14** events on Ethereum Mainnet:
+
+1. the approval, `Intake.request`, developer and burn transactions confirmed, and the request id;
+2. the Swarm job delivered, the report fetched, its hash verified and the predictions parsed;
+3. the report reopened after a reload and after disconnecting and reconnecting the wallet, without a second charge;
+4. a duplicate attempt of the same selection refused on chain;
+5. the failure paths: a rejected or reverted Swarm request (nothing else sent), a job that ends without a report (shown as ended, never pending forever), and the refund route the requester chooses for paid jobs that fail. The burn is irreversible, so any refund of it must come from the developer's share or a requester-funded escrow.
+
+None of these were recorded in this run (no funded wallet or browser extension on this machine), so the gate stays closed. The token check (18 decimals, symbol IMD) and the live Intake price check still run and are shown, as separate prerequisites.
+
+## Revision round 4 (2026-11-28): release gate, share card, Home eligibility, header switch, schedule retry, French dates
+
+Each finding was reproduced (from source or in Chromium) before it was changed. Answers are in `.imd-responses.json`.
+
+| Finding | Reproduced | Fix |
+|---|---|---|
+| [high] Share card says "Verified on Ethereum" for an unverified report | Yes, from source: the button rendered whenever `games.length > 0`, regardless of `f.jsonOk` (`pages.tsx`) | **Download share card** renders only when `f.jsonOk` and at least one prediction row exists. The on-page verification warning is unchanged. |
+| [high] French network switch widens the 320 page | Yes: the header button carried the full "Passer sur Ethereum" | Under 640px the visible label is "Ethereum", the accessible name stays "Passer sur Ethereum" / "Switch to Ethereum" (`wallet.tsx`, `.acct-short`/`.acct-long`). Under 360px the header gap is 8px. Checkout and Swap keep the full label. Measured: scrollWidth 320 at 320 (right edge 304), 390 at 390 (right edge 374). |
+| [high] Home promotes closed events | Yes: Home ranked by odds without the 3-hour rule | Home filters to events open for research first, odds first, then eligible events without odds; "No events open for research right now" when none (`main.tsx`). |
+| [high] Payment opens on a price check alone | Yes: `blocked` had no workflow condition | Release gate `PAID_RESEARCH_OPEN = false` (`config.ts`), checked in `blocked` and in `run()`; checkout shows the paused alert. The price note no longer says "payment is open". |
+| [medium] Failed schedule stays cached | Yes: a resolved load with failed leagues was kept for the session | `useSchedule()` returns `retry`; `retrySchedule()` drops the shared load and every view reloads. **Retry schedules** on Home and Sports (EN/FR). A view mounted over a failed load older than 60s reloads by itself. |
+| [medium] Nested Ethereum alerts on Home | Yes: `ReadFailed` used a filled `.note.err` with the raw error inside Home cards | `ReadFailed inline` on Home: plain "Could not load from Ethereum. Totals are unavailable." with Retry below, no surface, no request details. Other pages keep the full note. |
+| [medium] French dates in English | Yes: `toLocale*String(undefined, …)` | All event, deadline and timestamp formatting uses the selected language's locale in the browser's time zone (`locale()`, `timeFmt`, `dayFmt`, `stampFmt`, `dateFmt` in `games.tsx`). |
+
+### Validation this round
+
+- `npm run build` (runs `tsc --noEmit`, then `vite build`): passes. Only the existing >500 kB chunk warning.
+- **Interaction test** (Playwright 1.64 Chromium headless outside the repository, built `dist/` on a local server; ESPN, Ethereum RPC and an EIP-6963 wallet mocked; clock fixed at 2026-11-28T14:27Z, UTC, en-US): **22/22 pass**.
+  - Home at 390, 4 NBA events with odds at +90/105/120/135 min and one without odds at +8 h: Upcoming and Next up show only the eligible fifth event. With only closed events: "No events open for research", zero cards.
+  - All ESPN calls 503 (11 requests), then restored: Home shows "ESPN schedules could not be loaded." and Retry; in FR on Sports, **Recharger les calendriers** made 11 new requests and showed 16 cards, route unchanged. Home's Retry shows the recovered events.
+  - FR at 390: day group "samedi 28 novembre", Heure locale "sam. 28 nov., 22:27", Fin des analyses "sam. 28 nov., 19:27"; back in EN "Saturday, November 28".
+  - FR, wallet on chain 137: header switch named "Passer sur Ethereum", scrollWidth 320 at 320 (right 304) and 390 at 390 (right 374).
+  - Wallet on chain 1 with 2 IMD, token IMD/18, Intake price 0.5 IMD, age box checked: for 1, 5 and 14 events the title matches the count, the paused alert shows, and **Pay 1 IMD and start the Swarm** is disabled. No page errors.
+  - Ethereum RPC failing at 1440: both Home cards show the inline error with Retry, zero nested `.note`/`.card` surfaces, and no request body or library version.
+- **Design probe** (`taste.mjs`): **16/16 pass** on the final export (51 prose words on the 390 first screen, cards inside cards 0). The 390 screenshot was viewed: logo, FR, Connect, hero with Select events, then Upcoming events.
+- **Not performed:** a browser reproduction of the share-card finding. It needs an on-chain request with a failing report hash, and that was not mocked. The fix was checked in source and by typecheck. No real transaction was sent, and paid research stays closed (see Release gate).
+
+### Better Interface review of the changed parts
+
+- **Accessibility:** the narrow switch keeps a full accessible name that contains its visible word. Load failures use `role="alert"` with a real button. The paused checkout notice is `role="alert"`.
+- **Layout:** the header fits inside its padding at 320. No new surface nests inside a card.
+- **Writing:** errors state the cause, the status of the totals and the action ("Could not load from Ethereum. Totals are unavailable." · Retry). Raw RPC dumps are gone from Home.
+- **Typography:** no new sizes (the probe counts 5 per width). Dates follow the chosen language.
+- **Colors:** the error text uses the existing `--bad` on navy. The probe's contrast check passes.
+- **UI:** a disabled pay button sits under a stated reason. The share card is offered only when its "Verified" claim is true.
+- **Not checked:** screen-reader session and forced colours.
+
 ## Revision round 3 (2026-11-28): French through the paid flow, admin signature, home grid
 
 Each finding was reproduced before it was changed. Answers are in `.imd-responses.json`.
@@ -211,7 +260,8 @@ Nothing was deployed on chain by this job.
 
 Safeguards:
 
-- The Intake price is read live, and payment stays closed unless 0.50 IMD covers it.
+- **Release gate: paid research is closed in this export.** `PAID_RESEARCH_OPEN` in `web/src/config.ts` is `false`, so checkout shows "Paid research is paused while we verify report delivery and recovery." and the pay button stays disabled for every selection size, and `run()` refuses to send anything. See "Release gate" below for what must be recorded before it is set to `true`.
+- The Intake price is read live, and payment stays closed unless 0.50 IMD covers it. This is a separate prerequisite: passing it does not open payment.
 - The approval is for exactly 0.50 IMD, never unlimited.
 - **Duplicate key.** A selection is identified by payer plus its sorted event identities (league path, ESPN id, start time). Bookmaker odds and brief wording are not part of the key, so a moved line is still the same analysis (`selectionId` in `orders.ts`).
 - **Duplicate check.** It runs locally and against every `Requested` log this payer sent since the Intake's deployment block (26,164,897). On-chain bodies are compared by their parsed events. If any log range cannot be read, checkout refuses to pay rather than risk a second charge. When an on-chain duplicate is found, the developer and burn legs already sent for it are recovered from IMD `Transfer` logs, so they are not sent again.

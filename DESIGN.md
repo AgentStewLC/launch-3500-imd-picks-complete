@@ -46,15 +46,19 @@ Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the compone
   - from 1280px, the six-link nav: Sports, My Picks, My Research, Track Record, Swap, How It Works
   - the **FR/EN language toggle** (`.lang`, 44×44, `lang` attribute set on the button)
   - the Picks count, hidden under 640px
-  - the account control
+  - the account control. On a wrong network it becomes the switch: under 640px its visible label is just "Ethereum" (`.acct-short`), with the full "Switch to Ethereum" / "Passer sur Ethereum" as its accessible name; from 640px the full label shows (`.acct-long`). Checkout and Swap always show the full label.
+  - Under 360px the header gap drops from 12px to 8px, so the logo, FR/EN and the switch fit inside the 16px side padding at 320 (measured right edge 304px).
 - **Section nav** (`.mnav`): under 1280px, a horizontally scrolling row of all seven pages that fades at the right edge. `aria-current` marks the page.
-- **Hero** (`.hero`): a photo under a navy scrim. It holds the h1 "Beyond the Odds.", the mint secondary slogan, one plain line and **Select events**. From 1100px a second column, **Next up** (`.hero-side`), lists the next three events with time and bookmaker no-vig split, each linking to Sports.
+- **Hero** (`.hero`): a photo under a navy scrim. It holds the h1 "Beyond the Odds.", the mint secondary slogan, one plain line and **Select events**. From 1100px a second column, **Next up** (`.hero-side`), lists the next three events still open for research with time and bookmaker no-vig split, each linking to Sports.
 - **Event card** (`.game`): a container with three parts.
   1. `.game-hit` button (`aria-pressed`): league, local time, two competitor rows (logo or initial, name, a star when favourited, record, no-vig %), and a footer with the line and Add / Added / Closed.
   2. **Compare** (`.game-more`, `aria-expanded`): a 44px outline button.
   3. **Matchup** (`.matchup`), shown under the card when open. It has two side tiles (44px logo, name, record, favourite star), a segmented bookmaker bar (`role="img"` with a full text label), and a facts list: provider, spread, total, margin, venue, local time, research closes.
 
   States: selected is a mint border plus mint tint (`.on`). Inside 3 hours of the start the card is `.off`: opacity .55, not selectable, reading "Closed", though Compare still works.
+- **Upcoming events on Home:** only events more than 3 hours away (still open for research). Events with a bookmaker line come first; eligible events without one fill the remaining of four slots. When none qualify it says "No events open for research right now".
+- **Load failure** (`.load-fail`, `.err-text`): plain `--bad` text with a ghost **Retry** button below it, no filled surface. Used for ESPN schedule failures on Home and Sports (**Retry schedules** starts a fresh load for every view, keeping the selection and route) and for Ethereum read failures inside Home's Recent research and Verified performance cards ("Could not load from Ethereum. Totals are unavailable."). Elsewhere a read failure is the filled `.note.err` with Retry.
+- **Dates and times:** `timeFmt`, `dayFmt`, `stampFmt` and `dateFmt` in `games.tsx` format with the selected language (`fr-FR` for FR, the browser's English locale or `en-US` for EN) in the browser's own time zone, e.g. "samedi 28 novembre" and "sam. 28 nov., 19:27".
 - **Filters:** sport chips with live counts plus a **Favorites** chip. A League select appears when the sport has more than one league (football, tennis, or All). Also a Date select and search. Under the hint line, a fixed sentence explains the 3-hour research deadline.
 - **Selection panel** (`.slip`):
   - n/14 with a meter, and the list with × remove
@@ -70,10 +74,11 @@ Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the compone
   - "Complete analysis of n events 1 IMD", a "follow-up question included" row, and estimated gas
   - four neutral steps (approval, then payments 1–3 of 3)
   - the age confirmation and the pay button
+  - while the release gate `PAID_RESEARCH_OPEN` (`config.ts`) is false: an alert "Paid research is paused while we verify report delivery and recovery." above the price check, and the pay button stays disabled whatever the price check says
   - a link to the payment terms
 - **Research view:**
   - a progress list, and a **Waiting** note with elapsed time. Past 6 hours it adds a longer-than-usual note; past 48 hours, an overdue note on `--bad`.
-  - the report card, with Download report, Download predictions (JSON) and Download share card (a 1200×630 PNG drawn on canvas in the brand colours), strongest and weakest selection, and the answer to the follow-up
+  - the report card, with Download report, Download predictions (JSON) and Download share card (a 1200×630 PNG drawn on canvas in the brand colours, offered only when the predictions verified against Ethereum and at least one prediction row exists), strongest and weakest selection, and the answer to the follow-up
   - pick cards showing the most probable winner and an "Insufficient evidence" verdict
   - a parlay card whose legs are checkboxes, so removing a leg recalculates both parlay probabilities
   - the follow-up card

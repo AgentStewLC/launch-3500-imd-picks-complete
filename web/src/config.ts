@@ -38,6 +38,13 @@ export const SWARM_SHARE = UNIT / 2n; // 0.50 IMD
 export const DEV_SHARE = UNIT / 4n; // 0.25 IMD
 export const BURN_SHARE = UNIT / 4n; // 0.25 IMD
 export const MAX_GAMES = 14;
+/**
+ * Release gate for paid research. It stays false until 1-, 5- and 14-event runs are recorded in README.md
+ * ("Release gate") through confirmed payment, Swarm delivery, report retrieval, recovery after a wallet reconnect,
+ * and the defined failure and refund paths. The live token and Intake price checks are separate prerequisites:
+ * passing them alone never opens payment.
+ */
+export const PAID_RESEARCH_OPEN = false;
 
 /** Public, keyless, CORS-open RPCs. publicnode serves recent logs only; tenderly and mevblocker serve older ranges (checked 2026-11-28). */
 export const RPCS = ["https://ethereum-rpc.publicnode.com", "https://gateway.tenderly.co/public/mainnet", "https://rpc.mevblocker.io", "https://eth.llamarpc.com", "https://cloudflare-eth.com"];

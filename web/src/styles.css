@@ -66,7 +66,11 @@ main.wrap{padding-block:var(--s5) var(--s7);display:grid;grid-template-columns:m
 .acct .muted{font-weight:400}
 .acct-menu{position:absolute;inset-inline-end:0;top:calc(100% + var(--s2));z-index:30;min-width:220px;display:grid;gap:var(--s2);padding:var(--s3);border-radius:var(--r-s);background:var(--card-2);box-shadow:0 16px 40px #000A}
 .acct-menu a{min-height:44px;display:flex;align-items:center}
-@media (max-width:639px){.acct .muted{display:none}.slip-btn{display:none}}
+.acct-short{display:none}
+@media (max-width:359px){.top{gap:var(--s2)}}
+@media (max-width:639px){.acct .muted{display:none}.slip-btn{display:none}.acct-long{display:none}.acct-short{display:inline}}
+.load-fail{display:grid;gap:var(--s2)}.load-fail .btn{justify-self:start}
+.err-text{color:var(--bad)}
 
 /* hero */
 .hero{position:relative;border-radius:var(--r);overflow:hidden;min-height:340px;display:grid;align-items:end;isolation:isolate}

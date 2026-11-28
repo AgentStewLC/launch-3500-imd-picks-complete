@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { formatUnits, verifyMessage, type Address, type Hash, type Hex } from "viem";
 import { BURN, DEVELOPER, IMD, INTAKE, TOKENS, erc20Abi, errText, etherscan, publicClient, short } from "./config";
-import { deleteSaved, loadSaved, pct, useSaved, useSlip, timeFmt } from "./games";
+import { dateFmt, deleteSaved, loadSaved, pct, stampFmt, useSaved, useSlip, timeFmt } from "./games";
 import { ordersOf, reconcileOrder, saveOrder, type Order } from "./orders";
 import { Bars, Calibration, Compare, Line } from "./charts";
 import { Markdown } from "./markdown";
@@ -20,9 +20,12 @@ const useAsync = <T,>(fn: () => Promise<T>, deps: unknown[]) => {
   return { ...v, retry: () => setN((x) => x + 1) };
 };
 /** A chain read that failed: says so, offers Retry, and never stands in a zero. */
-export const ReadFailed = ({ what, err, retry }: { what: string; err: string; retry: () => void }) => {
+export const ReadFailed = ({ what, err, retry, inline }: { what: string; err: string; retry: () => void; inline?: boolean }) => {
   const t = useT();
-  return <div className="note err" role="alert"><p>{t("{x} could not be read from Ethereum, so totals are shown as unknown, not zero.", { x: what })} {err}</p><button className="btn small ghost retry" onClick={() => { rescan(); resetRecord(); retry(); }}>{t("Retry")}</button></div>;
+  const again = () => { rescan(); resetRecord(); retry(); };
+  // Inside an existing card (Home) the error is plain text, not a second filled surface, and no raw request details.
+  if (inline) return <div className="load-fail" role="alert"><p className="err-text">{t("Could not load from Ethereum. Totals are unavailable.")}</p><button className="btn small ghost" onClick={again}>{t("Retry")}</button></div>;
+  return <div className="note err" role="alert"><p>{t("{x} could not be read from Ethereum, so totals are shown as unknown, not zero.", { x: what })} {err}</p><button className="btn small ghost retry" onClick={again}>{t("Retry")}</button></div>;
 };
 const imd = (v: bigint) => Number(formatUnits(v, 18)).toLocaleString(undefined, { maximumFractionDigits: 2 });
 const Tx = ({ h, label }: { h?: string; label?: string }) => { const t = useT(); return h ? <a href={etherscan("tx", h)} target="_blank" rel="noreferrer">{label ?? short(h)}</a> : <span className="muted">{t("not sent")}</span>; };
@@ -64,7 +67,7 @@ function OrderList({ list }: { list: Order[] }) {
   return (
     <ul className="history">{list.map((o) => (
       <li key={o.slipId} className="hist-row card">
-        <a className="hist-main" href={`#/research/${o.slipId}`}><span>{t(o.games.length === 1 ? "1 event" : "{n} events", { n: o.games.length })} · {new Date(o.createdAt).toLocaleString()}</span><span className="fine">{o.games.map((g) => g.label).join(" · ")}</span></a>
+        <a className="hist-main" href={`#/research/${o.slipId}`}><span>{t(o.games.length === 1 ? "1 event" : "{n} events", { n: o.games.length })} · {stampFmt(o.createdAt)}</span><span className="fine">{o.games.map((g) => g.label).join(" · ")}</span></a>
         <span className={`badge ${o.requestOk && o.devOk && o.burnOk ? "s1" : "s4"}`}>{t(o.requestOk && o.devOk && o.burnOk ? "Paid 1 IMD" : o.requestTx || o.devTx || o.burnTx ? "Payment unfinished" : "Not paid")}</span>
       </li>))}
     </ul>
@@ -96,7 +99,7 @@ function Receipt({ o }: { o: Order }) {
     <div className="card">
       <h2>{t("Payment receipt")}</h2>
       <ul className="ledger">{legs.map(([l, tx], i) => <li key={l}><span>{t(l)}</span><span>{tx && i > 0 && !(i === 1 ? o.requestOk : i === 2 ? o.devOk : o.burnOk) && <span className="fine">{t("unconfirmed")} · </span>}<Tx h={tx} /></span></li>)}</ul>
-      <p className="fine">{t("Total 1 IMD plus gas. Started {d} from {a}. Selection id {s}: the same selection is never charged twice from this wallet. Keep this page's link as your receipt; every transfer is public on Etherscan.", { d: new Date(o.createdAt).toLocaleString(), a: short(o.payer), s: short(o.slipId) })}</p>
+      <p className="fine">{t("Total 1 IMD plus gas. Started {d} from {a}. Selection id {s}: the same selection is never charged twice from this wallet. Keep this page's link as your receipt; every transfer is public on Etherscan.", { d: stampFmt(o.createdAt), a: short(o.payer), s: short(o.slipId) })}</p>
     </div>
   );
 }
@@ -135,7 +138,7 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
       <div className="rc-head"><h1 id="rs-h" className="page-h">{t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })}</h1>
         <button className="btn ghost small" onClick={share}>{t(copied ? "Link copied" : "Copy share link")}</button></div>
       <ol className="stages progress">{steps.map((s) => (
-        <li key={s.label} className={`stage${s.done ? " done" : ""}`}><span className="pip" aria-hidden="true" /><span>{t(s.label)}{s.done ? "" : ` (${t("waiting")})`}{s.at ? ` · ${new Date(s.at).toLocaleString()}` : ""}{s.tx && <> · <Tx h={s.tx} label="tx" /></>}</span></li>
+        <li key={s.label} className={`stage${s.done ? " done" : ""}`}><span className="pip" aria-hidden="true" /><span>{t(s.label)}{s.done ? "" : ` (${t("waiting")})`}{s.at ? ` · ${stampFmt(s.at)}` : ""}{s.tx && <> · <Tx h={s.tx} label="tx" /></>}</span></li>
       ))}</ol>
       {!x.outcome && <Waiting paidAt={paidAt.data} />}
       {x.outcome && x.outcome.status !== 0 && (
@@ -252,11 +255,11 @@ function ReportView({ f, events, title, requestId }: { f: Fetched; events: Retur
         <h2>{t("Swarm report")}</h2>
         <p className={f.json && !f.jsonOk ? "note err" : "fine"}>{t(verifyNote(f))} <a href={f.url} target="_blank" rel="noreferrer">{t("Open the original")}</a>{f.siblingUrl && <> · <a href={f.siblingUrl} target="_blank" rel="noreferrer">report.json</a></>}</p>
         {f.json?.agents?.count !== undefined && <p>{t("The Swarm reports {n} agents took part", { n: f.json.agents.count })}{f.json.agents.roles?.length ? `: ${f.json.agents.roles.join(", ")}` : ""}.</p>}
-        {f.json?.generatedAt && <p className="fine">{t("Generated {d}", { d: new Date(f.json.generatedAt).toLocaleString() })}</p>}
+        {f.json?.generatedAt && <p className="fine">{t("Generated {d}", { d: stampFmt(f.json.generatedAt) })}</p>}
         <div className="row-actions wrap-row">
           {f.text && (f.hashOk === true || f.textOk) && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.md`, f.text!, "text/markdown")}>{t("Download report")}</button>}
           {f.json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.json`, JSON.stringify(f.json, null, 2), "application/json")}>{t("Download predictions (JSON)")}</button>}
-          {games.length > 0 && <button className="btn ghost small" onClick={() => shareCard(title, cardRows, requestId)}>{t("Download share card")}</button>}
+          {f.jsonOk && games.length > 0 && <button className="btn ghost small" onClick={() => shareCard(title, cardRows, requestId)}>{t("Download share card")}</button>}
         </div>
         {f.json?.followUp && <div className="note"><p className="strong">{t("Answer to the follow-up question")}</p><p>{f.json.followUp}</p></div>}
         {byP.length > 1 && <dl className="facts"><div><dt>{t("Strongest selection")}</dt><dd>{f.json?.strongest ?? `${byP[0].g.label} · ${pct(byP[0].p)}`}</dd></div><div><dt>{t("Weakest selection")}</dt><dd>{f.json?.weakest ?? `${byP[byP.length - 1].g.label} · ${pct(byP[byP.length - 1].p)}`}</dd></div></dl>}
@@ -373,7 +376,7 @@ export function HomePerformance() {
     <div className="card">
       <div className="sec-head"><h2>{t("Verified performance")}</h2><a href="#/record">{t("Track Record")}</a></div>
       {r.loading && !r.data && <p className="muted" role="status">{t("Settling delivered reports against ESPN…")}</p>}
-      {r.err && <ReadFailed what={t("The Track Record")} err={r.err} retry={r.retry} />}
+      {r.err && <ReadFailed inline what={t("The Track Record")} err={r.err} retry={r.retry} />}
       {r.data && (s.settled.length === 0 ? <p className="muted">{t("No verified results yet. A pick counts once its report is verified on Ethereum before the event starts and ESPN posts the final.")}</p> : (
         <dl className="facts">
           <div><dt>{t("Wins")}</dt><dd className="num">{s.won}</dd></div>
@@ -595,7 +598,7 @@ export function Dashboard() {
         {saved.length === 0 && <p className="muted">{t("Nothing saved yet. Save a selection from the panel on Sports or My Picks.")} {slip.length ? t("You have {n} selected now.", { n: slip.length }) : ""}</p>}
         <ul className="history">{saved.map((s) => (
           <li key={s.id} className="hist-row card">
-            <span className="hist-main"><span>{s.name}</span><span className="fine">{t(s.games.length === 1 ? "1 event" : "{n} events", { n: s.games.length })} · {t("saved {d}", { d: new Date(s.savedAt).toLocaleDateString() })}</span></span>
+            <span className="hist-main"><span>{s.name}</span><span className="fine">{t(s.games.length === 1 ? "1 event" : "{n} events", { n: s.games.length })} · {t("saved {d}", { d: dateFmt(s.savedAt) })}</span></span>
             <span className="row-actions"><button className="btn ghost small" onClick={() => { loadSaved(s); location.hash = "#/picks"; }}>{t("Load")}</button><button className="btn ghost small" onClick={() => deleteSaved(s.id)} aria-label={`${t("Delete")} ${s.name}`}>{t("Delete")}</button></span>
           </li>))}
         </ul>
@@ -612,7 +615,7 @@ export function Dashboard() {
           </section>
           <section className="stack"><h2>{t("Transactions")}</h2>
             {txs.length === 0 ? <p className="muted">{t("No IMD PICKS transactions from this browser yet.")}</p> :
-              <ul className="ledger card">{txs.map((x) => <li key={x.h}><span>{t(x.l)} · {new Date(x.at).toLocaleDateString()}</span><Tx h={x.h} /></li>)}</ul>}
+              <ul className="ledger card">{txs.map((x) => <li key={x.h}><span>{t(x.l)} · {dateFmt(x.at)}</span><Tx h={x.h} /></li>)}</ul>}
             <p className="fine">{t("Swaps are listed on")} <a href={etherscan("address", address)} target="_blank" rel="noreferrer">{t("Etherscan for {a}", { a: short(address) })}</a>.</p>
           </section>
         </>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { MAX_GAMES } from "./config";
-import { useT } from "./i18n";
+import { getLang, useT } from "./i18n";
 import { QUESTION_MAX, setQuestion, toggleFavorite, useFavorites, useQuestion } from "./prefs";
 
 export type League = { id: number; sport: string; name: string; path: string; teams: boolean };
@@ -105,18 +105,32 @@ export async function loadGames(signal: AbortSignal) {
   return { events, failed, at: Date.now() };
 }
 
-/** One shared schedule load per page session, so Home and Sports do not fetch twice. */
-let cache: Promise<Awaited<ReturnType<typeof loadGames>>> | null = null;
+/**
+ * One shared schedule load, so Home and Sports do not fetch twice. A load with any failed league is not kept for the
+ * session: retrySchedule() starts a fresh one for every view, and a view opened a minute after a failure reloads by itself.
+ */
+type Schedule = Awaited<ReturnType<typeof loadGames>>;
+let cache: Promise<Schedule> | null = null;
+let gen = 0;
+const sched = new Set<() => void>();
+const RELOAD_AFTER_FAILURE = 60_000;
+export function retrySchedule() { cache = null; gen++; sched.forEach((f) => f()); }
 export function useSchedule() {
-  const [d, setD] = useState<Awaited<ReturnType<typeof loadGames>> | null>(null);
+  const [d, setD] = useState<Schedule | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const g = useSyncExternalStore((f) => (sched.add(f), () => sched.delete(f)), () => gen);
   useEffect(() => {
     let live = true;
-    cache ??= loadGames(new AbortController().signal);
-    cache.then((x) => live && setD(x)).catch((e) => { cache = null; if (live) setErr(String(e)); });
+    setErr(null);
+    if (!cache) setD(null);
+    const p = (cache ??= loadGames(new AbortController().signal));
+    p.then((x) => {
+      if (x.failed.length && Date.now() - x.at > RELOAD_AFTER_FAILURE && cache === p) { retrySchedule(); return; }
+      if (live) setD(x);
+    }).catch((e) => { if (cache === p) cache = null; if (live) setErr(String(e?.message ?? e)); });
     return () => { live = false; };
-  }, []);
-  return { data: d, err };
+  }, [g]);
+  return { data: d, err, retry: retrySchedule };
 }
 
 /* ---- the selection, saved in this browser ---- */
@@ -129,6 +143,7 @@ const setSlip = (s: Game[]) => { slip = s; localStorage.setItem(SLIP, JSON.strin
 export const useSlip = () => useSyncExternalStore((f) => (ls.add(f), () => ls.delete(f)), () => slip);
 export const clearSlip = () => setSlip([]);
 export const liveSlip = (s: Game[]) => s.filter((g) => new Date(g.start).getTime() - Date.now() > TOO_SOON);
+/** Open for research: starts more than 3 hours from now. */
 export const tooSoon = (g: Game) => new Date(g.start).getTime() - Date.now() < TOO_SOON;
 export function toggle(g: Game): "added" | "removed" | "full" | "too-soon" {
   if (slip.some((x) => x.key === g.key)) { setSlip(slip.filter((x) => x.key !== g.key)); return "removed"; }
@@ -148,8 +163,12 @@ export const saveSelection = (name: string) => slip.length && setSaved([{ id: St
 export const deleteSaved = (id: string) => setSaved(saved.filter((s) => s.id !== id));
 export const loadSaved = (s: Saved) => setSlip(liveSlip(s.games).slice(0, MAX_GAMES));
 
-export const dayFmt = (s: string) => new Date(s).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
-export const timeFmt = (s: string) => new Date(s).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+/** The locale of the language chosen on the site (EN or FR), in the browser's own time zone. */
+export const locale = () => getLang() === "fr" ? "fr-FR" : typeof navigator !== "undefined" && navigator.language?.toLowerCase().startsWith("en") ? navigator.language : "en-US";
+export const dayFmt = (s: string) => new Date(s).toLocaleDateString(locale(), { weekday: "long", month: "long", day: "numeric" });
+export const timeFmt = (s: string) => new Date(s).toLocaleString(locale(), { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+export const stampFmt = (v: string | number) => new Date(v).toLocaleString(locale());
+export const dateFmt = (v: string | number) => new Date(v).toLocaleDateString(locale());
 
 const DAYS = [{ id: "any", label: "Any day" }, { id: "today", label: "Today" }, { id: "tomorrow", label: "Tomorrow" }, { id: "week", label: "Next 7 days" }, { id: "later", label: "Later" }];
 const dayStart = (offset: number) => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() + offset * 864e5; };
@@ -232,7 +251,7 @@ export function GameCard({ g, on, onPick }: { g: Game; on: boolean; onPick: (g: 
 
 export function GamesList({ limit, compact }: { limit?: number; compact?: boolean }) {
   const t = useT();
-  const { data, err } = useSchedule();
+  const { data, err, retry } = useSchedule();
   const all = data?.events ?? null;
   const favs = useFavorites();
   const [sport, setSport] = useState("All");
@@ -277,9 +296,11 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
       )}
       <p className="hint" role="status">{hint ?? t("Tap an event to add it. Select 1 to {n} events from any sports.", { n: MAX_GAMES })}</p>
       {!compact && <p className="fine">{t("Research closes 3 hours before the start, so the Swarm has time to work. Events inside that window are greyed out.")}</p>}
-      {err && <p className="note err">Schedules could not load from ESPN: {err}</p>}
+      {(err || (data && data.failed.length > 0)) && (
+        <div className="load-fail" role="alert"><p className="err-text">{err || data!.failed.length === LEAGUES.length ? t("ESPN schedules could not be loaded.") : t("ESPN did not answer for: {x}.", { x: data!.failed.join(", ") })}</p>
+          <button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button></div>
+      )}
       {!all && !err && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}
-      {data && data.failed.length > 0 && <p className="fine">ESPN did not answer for: {data.failed.join(", ")}.</p>}
       {all && sport === "Favorites" && favs.length === 0 && <p className="muted pad">{t("No favorites yet. Tap the star beside a team or athlete in a matchup.")}</p>}
       {all && shown.length === 0 && !(sport === "Favorites" && favs.length === 0) && <p className="muted pad">{t(q ? "No upcoming {s}events match that search." : "No upcoming {s}events in this window.", { s: sport === "All" ? "" : `${t(sport)} ` })} {t("Team sports list the next 7 days, UFC and tennis the next 30.")}</p>}
       <ul className="grid">

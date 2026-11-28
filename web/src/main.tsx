@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { IMD, etherscan, short } from "./config";
 import { setLang, useLang, useT } from "./i18n";
-import { GameCard, GamesList, Matchup, Slip, SPORTS, liveSlip, noVig, pct, timeFmt, toggle, useSchedule, useSlip } from "./games";
+import { GameCard, GamesList, Matchup, Slip, SPORTS, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
 import { Checkout } from "./checkout";
 import { Swap } from "./swap";
 import { Admin, Dashboard, HomePerformance, How, MyResearch, ReadFailed, Record, ResearchIndex, ResearchView, shareHash } from "./pages";
@@ -43,7 +43,7 @@ const PHOTOS: Record<string, string> = { NBA: "nba", NHL: "nhl", NFL: "nfl", MLB
 
 function Home({ onCheckout }: { onCheckout: () => void }) {
   const t = useT();
-  const { data } = useSchedule();
+  const { data, retry } = useSchedule();
   const slip = useSlip();
   const picked = new Set(slip.map((g) => g.key));
   const [recent, setRecent] = useState<Analysis[] | null>(null);
@@ -51,8 +51,10 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
   const [n, setN] = useState(0);
   useEffect(() => { setErr(null); scanAnalyses().then(setRecent).catch((e) => setErr(String(e?.message ?? e))); }, [n]);
   const unknown = (x: string) => (recent ? x : err ? t("Unknown") : "…");
-  const withOdds = (data?.events ?? []).filter((g) => noVig(g.odds)).slice(0, 4);
-  const next = withOdds.length >= 2 ? withOdds : (data?.events ?? []).slice(0, 4);
+  // Only events still open for research (more than 3 hours out) are featured; those with a bookmaker line come first,
+  // and eligible events without one fill the remaining slots.
+  const open = (data?.events ?? []).filter((g) => !tooSoon(g));
+  const next = [...open.filter((g) => noVig(g.odds)), ...open.filter((g) => !noVig(g.odds))].slice(0, 4);
   const delivered = recent?.filter((r) => r.outcome?.status === 0).length ?? 0;
   return (
     <>
@@ -79,7 +81,8 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
         <div className="sec-head"><h2 id="up-h">{t("Upcoming events")}</h2><a href="#/sports">{data?.events.length ? t("All {n} events", { n: data.events.length }) : t("Browse sports")}</a></div>
         {!data && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}
         <ul className="grid">{next.map((g) => <li key={g.key}><GameCard g={g} on={picked.has(g.key)} onPick={toggle} /></li>)}</ul>
-        {data && next.length === 0 && <p className="note" role="status">{t(data.failed.length ? "ESPN schedules could not be loaded right now. Try again in a minute." : "No upcoming events on the ESPN schedules right now.")}</p>}
+        {data && data.failed.length > 0 && next.length === 0 && <div className="load-fail" role="alert"><p className="err-text">{t("ESPN schedules could not be loaded.")}</p><button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button></div>}
+        {data && data.failed.length === 0 && next.length === 0 && <p className="note" role="status">{t("No events open for research right now. Research closes 3 hours before the start.")}</p>}
         <p className="fine">{t("Percentages beside each name are the bookmaker's no-vig probabilities from the ESPN line, not the Swarm's.")}</p>
       </section>
       <section className="stack" aria-labelledby="sp-h">
@@ -97,7 +100,7 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
         <div className="card">
           <div className="sec-head"><h2>{t("Recent research")}</h2><a href="#/research">{t("Open")}</a></div>
           {!recent && !err && <p className="muted" role="status">{t("Reading Ethereum…")}</p>}
-          {err && <ReadFailed what={t("Recent research")} err={err} retry={() => setN((x) => x + 1)} />}
+          {err && <ReadFailed inline what={t("Recent research")} err={err} retry={() => setN((x) => x + 1)} />}
           {recent && recent.length === 0 && <p className="muted">{t("No paid analyses yet. Yours could be the first.")}</p>}
           <ul className="ledger">{recent?.slice(0, 4).map((r) => <li key={r.requestId}><a href={shareHash(r)}>{t(r.games === 1 ? "1 event · block {b}" : "{n} events · block {b}", { n: r.games, b: r.block.toString() })}</a><span className="fine">{t(r.outcome ? (r.outcome.status === 0 ? "Delivered" : "Ended") : "Researching")}</span></li>)}</ul>
           <dl className="facts">
