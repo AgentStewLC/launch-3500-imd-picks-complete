@@ -15,9 +15,51 @@ npm run build     # tsc --noEmit, then vite build into ../dist
 npm run preview   # serves the built export
 ```
 
+Payment engine (optional, needs Foundry; nothing is deployed):
+
+```bash
+cd contracts && ./test.sh                                                # unit, fuzz, invariant tests; refreshes abi/
+cd contracts && FORK_URL=https://ethereum-rpc.publicnode.com ./test.sh   # plus the local mainnet-fork tests
+cd web && node scripts/gen-abi.mjs && npx tsc --noEmit -p server         # TS ABI and indexer typecheck
+```
+
 `dist/` is the committed static export. Vite uses `base: "./"`, so every asset URL is relative. Fonts and photos are bundled locally, and the export works at an IPFS gateway subpath or an ENS name. Nothing was published from here.
 
-## Global Intelligence V5 (2026-11-28, this round)
+## Payment engine source & security (2026-11-28, this round)
+
+Source for a conditional-escrow payment engine. **Nothing was deployed, signed or sent.** The live site is unchanged for customers: `ESCROW` is `null` in this export, so the existing checkout stays in place, and paid research stays paused (`PAID_RESEARCH_OPEN = false`).
+
+- **Contract** `contracts/src/ImdPicksEscrow.sol`. It has no owner, no admin and only constants.
+  - In one transaction, `pay` takes exactly 1 IMD and opens the real Swarm job (`Intake.requestWithFailure`, 0.5 IMD).
+  - The other 0.5 IMD is escrowed until the Swarm reports.
+  - When the Swarm delivers, `settle` sends 0.25 IMD to the burn address and 0.125 IMD to each developer wallet.
+  - If the Swarm fails, or sends no report within 3 days, the customer gets 0.5 IMD back or a free second run.
+- **SDK** `web/src/engine/sdk.ts` (viem). **ABI**: `contracts/abi/ImdPicksEscrow.json` and `web/src/engine/abi.ts`.
+- **React**: `web/src/escrow.tsx` (escrow checkout, status view, admin ledger).
+- **Backend**: `web/server/indexer.ts`, a durable idempotent indexer that also retrieves and verifies reports and can run as a keeper.
+- **Deployment script for future authorized use**: `contracts/script/Deploy.s.sol`.
+- **Integration guide, verified facts and exact missing pieces**: [`docs/PAYMENT_ENGINE.md`](docs/PAYMENT_ENGINE.md). **Security review**: [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) (also `artifacts/audit-report.md`); raw test outputs in `docs/validation/`.
+
+### Validation this round (actual results)
+
+| Check | Command | Result |
+|---|---|---|
+| Contracts: unit, fuzz, invariant | `cd contracts && ./test.sh` | 36 unit/fuzz tests (fuzz 1000 runs each) + 4 invariants (128 runs × 60 calls, 7,680 calls, 0 reverts): **all pass** |
+| Contracts: mainnet fork | `FORK_URL=https://ethereum-rpc.publicnode.com ./test.sh` | **4/4 pass** against the real IMD and Intake: settle, failure refund, retry, token facts. 41 tests in total in that run (`artifacts/contracts-test-results.txt`) |
+| SDK + indexer end to end | anvil mainnet fork, local deploy, `test/scratch/e2e-engine.ts` | **25/25 pass** (`artifacts/engine-e2e-results.txt`), including the real IPFS report downloaded and verified against its on-chain hash, keeper settle with exact 0.125/0.125/0.25, failure, free retry, timeout refund, and duplicate refusal |
+| Escrow UI render tests | esbuild + `react-dom/server`, `test/scratch/render-escrow.tsx` | **20/20 pass** (`artifacts/render-escrow-results.txt`): every phase, 6 languages, no internal split in customer UI, `index.html` metadata and relative URLs |
+| Typecheck + build | `cd web && npm run build`; `npx tsc --noEmit -p server` | **pass** (only the existing viem chunk-size warning) |
+| Escrow-enabled build | `VITE_IMD_ESCROW=0x… npx vite build --outDir <scratch>` | **pass**: the address is compiled in; the committed `dist/` has none |
+| Translations | `node web/scripts/i18n-check.mjs` | **pass**: 598 strings × 9 languages (24 new strings) |
+| Design probe | `taste.mjs` with Playwright and locally supplied Chromium libraries (outside the repo) | **16/16 pass** after one fix (`artifacts/taste-results.txt`). The 390 screenshot was opened: the headline and "Select events" are on the first screen |
+
+Not performed:
+- No real payment from a funded wallet.
+- No MetaMask or Rabby prompt flow: there is no extension on this machine.
+- No click-through of the escrow checkout in a browser. It needs a deployed escrow, so it was covered by the fork end-to-end run and the render tests instead.
+- In the probe's browser, ESPN could not be reached, so the home page showed its schedule error state.
+
+## Global Intelligence V5 (2026-11-28, previous round)
 
 The same site, upgraded in place: same domain, design, routes, saved orders, on-chain history and the recovered report. Nothing was deployed, sent or signed.
 

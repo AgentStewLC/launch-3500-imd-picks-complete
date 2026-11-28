@@ -1,0 +1,22 @@
+PASS researching: progress and refund timer
+PASS order id and persistent Swarm task id shown
+PASS delivered: report link
+PASS settled: customer still sees the report, not the settlement
+PASS failed: refund and free retry offered
+PASS timeout: refund offered
+PASS refunded state
+PASS retry running
+PASS second failure: honest, no refund button
+PASS duplicate notice
+PASS no internal allocation in customer UI
+PASS fr: failure actions translated
+PASS ja: failure actions translated
+PASS pcm: failure actions translated
+PASS th: failure actions translated
+PASS zh: failure actions translated
+PASS ru: failure actions translated
+PASS admin ledger states the escrow is not deployed in this export
+PASS index.html: title, favicon, description, og:title, og:image
+PASS index.html: relative asset URLs
+
+20 passed, 0 failed

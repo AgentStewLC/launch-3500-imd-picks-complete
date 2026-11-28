@@ -14,6 +14,7 @@ import { enableNotifications, markSeen, notifyOnce, notifyState } from "./prefs"
 import { useSchedule, tooSoon } from "./games";
 import { useRef } from "react";
 import { setQuestion } from "./prefs";
+import { EscrowLedger } from "./escrow";
 
 const useAsync = <T,>(fn: () => Promise<T>, deps: unknown[]) => {
   const [v, setV] = useState<{ data?: T; err?: string; loading: boolean }>({ loading: true });
@@ -758,7 +759,7 @@ export function Admin() {
       <button className="btn primary" disabled={busy || !client} onClick={signIn}>{t(busy ? "Confirm in your wallet…" : "Sign in to open accounting")}</button>
       {err && <p className="note err" role="alert">{err}</p>}</div>;
   }
-  return <Economy />;
+  return <><Economy /><EscrowLedger /></>;
 }
 function Economy() {
   const d = useAsync(async () => {

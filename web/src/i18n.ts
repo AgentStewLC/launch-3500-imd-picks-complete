@@ -115,7 +115,8 @@ export function tr(s: string, v?: Record<string, string | number>) {
 }
 /** Re-renders the caller when the language changes. */
 export function useT() {
-  useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => lang);
+  // The third argument is the server snapshot, so components also render in server-side render tests.
+  useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => lang, () => lang);
   return tr;
 }
-export const useLang = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => lang);
+export const useLang = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => lang, () => lang);

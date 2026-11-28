@@ -125,3 +125,24 @@ Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the compone
 - **Checkout**: the existing `.stages` list now shows four payment steps; no new styles.
 - No new colours, fonts or type sizes. The scale stays at the five tokens `--t-xs` to `--t-xl`.
 - **Responsive behaviour**: the 8-column table scrolls horizontally inside the focusable, labelled `.mkt-wrap` region on narrow screens, so the page itself never scrolls sideways. At desktop widths it fits the report card.
+
+## Payment engine additions (`web/src/escrow.tsx`, `web/src/styles.css`)
+
+No new tokens, colours, type sizes or families. Everything below reuses the existing variables (`--mint`, `--bad`, `--muted`, `--line`, `--s1`–`--s7`) and classes.
+
+- **Escrow checkout** (`EscrowCheckout`, `web/src/escrow.tsx:104`). It reuses the existing `.sheet-bg` / `.sheet.wide` dialog with `role="dialog"`, `aria-modal`, `aria-labelledby`, the shared `useDialog` focus trap, and Escape to close unless a wallet step is in progress. The content runs top to bottom:
+  1. the paused or verification notices (`.note.err`, `role="alert"`)
+  2. **Selected events** (`h3` and `.sel-list`)
+  3. `dl.facts` with "Complete analysis of n events · 1 IMD", the estimated gas in ETH and the IMD balance (`.num`, tabular numerals)
+  4. one full-width primary button at a time ("Allow exactly 1 IMD for this payment", then "Pay 1 IMD and start the Swarm"), disabled until every condition holds
+  5. the refund disclosure in `.fine`, with an Etherscan link to the contract
+- **Status view** (`EscrowStatus`, `web/src/escrow.tsx:26`). It reuses `ol.stages` / `.stage` / `.pip` with three stages: Payment of 1 IMD, Swarm research running, Report ready.
+  - A done stage is mint, the active one pulses as before, and every stage carries a text label, so state never depends on colour alone.
+  - Phase messages use `.note.ok` (running, ready) or `.note.err` with `role="alert"` (failed, timeout).
+  - Actions are `.btn.small.primary` ("Get 0.5 IMD back") and `.btn.small.ghost` ("Run again for free") inside `.row-actions.wrap-row`.
+  - The order id and Swarm task id appear in `.fine`.
+- **Admin ledger** (`EscrowLedger`) is internal and in English. It is a `.card.stack` with a reconciliation `.note`, a `dl.facts` of eight totals, and a `ul.history` of escrow events.
+- **`.sel-list`** (`web/src/styles.css:210`): a padded list with `gap: var(--s1)`, `max-height: 12rem`, scrolling inside itself, and `overflow-wrap: anywhere`. Fourteen long matchup names therefore never push the pay button off a 390px screen or overflow at 320px.
+- **`.load-fail.spaced`** (`web/src/styles.css:72`, used at `web/src/main.tsx:86`): `margin-bottom: var(--s7)` under the home page's "ESPN schedules could not be loaded" block. Without it, the retry button sat within 40px of the next section heading and read as a kicker label.
+
+Responsive behaviour: the escrow sheet inherits the existing sheet rules (full-width bottom sheet on phones, centred wide dialog on desktop). Buttons are `.block` (full width) with a minimum height of 44px, and the facts rows wrap with `overflow-wrap: anywhere`.

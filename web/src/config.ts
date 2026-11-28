@@ -1,5 +1,6 @@
 import { createPublicClient, fallback, http, parseAbi, stringToHex, type Address } from "viem";
 import { mainnet } from "viem/chains";
+import { parseEscrow } from "./engine/sdk";
 
 /** Site metadata, the same values index.html carries. */
 export const SITE_NAME = "IMD PICKS";
@@ -90,6 +91,13 @@ if (!checkSplit(LEGS_V2) || !checkSplit(LEGS_V1)) throw new Error("IMD PICKS pay
  * passing them alone never opens payment.
  */
 export const PAID_RESEARCH_OPEN = false;
+
+/**
+ * ImdPicksEscrow (contracts/src/ImdPicksEscrow.sol). NOT DEPLOYED: null in this export, so the existing checkout is used.
+ * After a separate, authorized deployment, build with VITE_IMD_ESCROW=<address>; the checkout then verifies every
+ * constant of that contract on chain (token, Intake, recipients, amounts) and refuses it if any differs.
+ */
+export const ESCROW: Address | null = parseEscrow((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_IMD_ESCROW);
 
 /** Public, keyless, CORS-open RPCs. publicnode serves recent logs only; tenderly and mevblocker serve older ranges (checked 2026-11-28). */
 export const RPCS = ["https://ethereum-rpc.publicnode.com", "https://gateway.tenderly.co/public/mainnet", "https://rpc.mevblocker.io", "https://eth.llamarpc.com", "https://cloudflare-eth.com"];

@@ -1,3 +1,55 @@
+# Validation record: Payment engine source & security (2026-11-28)
+
+Commands were run from the repository root unless noted. Raw outputs sit next to this file. Nothing was deployed, signed or broadcast; the anvil and Foundry forks are local to this machine.
+
+| Check | Command | Result |
+|---|---|---|
+| Contract build | `cd contracts && ./test.sh` (forge 1.8.3, solc 0.8.28) | pass. ImdPicksEscrow is 7,728 bytes |
+| Unit + fuzz | same | 36 passed. Fuzz runs 1000 per test |
+| Invariant | same | 4 invariants, 128 runs × 60 depth, 0 reverts |
+| Mainnet fork | `FORK_URL=https://ethereum-rpc.publicnode.com ./test.sh` | 4/4 pass against the real IMD token and Intake v2 (`contracts-test-results.txt`) |
+| SDK + indexer end to end | anvil fork, local deploy, `node test/scratch/e2e-engine.ts` | 25/25 pass (`engine-e2e-results.txt`) |
+| Escrow UI render | esbuild + react-dom/server | 20/20 pass (`render-escrow-results.txt`) |
+| Typecheck + production build | `cd web && npm run build`; `npx tsc --noEmit -p server` | pass (only the existing chunk-size warning) |
+| Translation coverage | `node web/scripts/i18n-check.mjs` | pass: 598 strings × 9 languages |
+| Design probe | `taste.mjs` (Playwright 1.x headless shell in `$TMPDIR`; the missing libatk/libgbm/libasound/X libraries were extracted from Ubuntu .debs into `$TMPDIR`, with `LD_LIBRARY_PATH`) | first run 15/16: `eyebrows` failed because the "Retry schedules" button sat within 40px above "Seven sports, one analysis". Fixed (`web/src/main.tsx:86`, `web/src/styles.css:72`) and rebuilt. Final run **16/16** (`taste-results.txt`) |
+| 390 first screen | `test/scratch/taste/shots/390.png`, opened | The logo, language and Connect controls, "Beyond the Odds.", the one-line description and **Select events** all sit above the fold |
+
+## Better Interface review (six domains), this round's changes
+
+The review was applied while building the escrow checkout. The rendered checks came from the probe above; no manual browser session was run.
+
+- **Accessibility**
+  - The dialog has `role="dialog"`, `aria-modal` and `aria-labelledby` (`web/src/escrow.tsx:104`), with the shared focus trap (`web/src/escrow.tsx:68`).
+  - Escape closes it, except while a wallet step is in progress (`web/src/escrow.tsx:88`).
+  - Phase messages use `role="status"`/`role="alert"`.
+  - Stage dots are `aria-hidden`, and each stage has a text label (`web/src/escrow.tsx:26`).
+  - The probe reports contrast and target size passing at 390.
+- **Layout**
+  - Finding: a 14-event selection made the sheet tall enough to push the pay button far below the fold at 390. Fixed with `.sel-list` (max height 12rem, scrolls inside, `overflow-wrap: anywhere`) (`web/src/styles.css:210`).
+  - Finding: the probe's eyebrow failure in the schedule error state. Fixed as above.
+  - The probe found no horizontal scroll at 320, 390 or 1440.
+- **Writing**
+  - Actions name their outcome: "Get 0.5 IMD back", "Run again for free", "Allow exactly 1 IMD for this payment".
+  - Finding: after a failed retry, a refund button would have reverted (nothing is left in escrow). It is replaced by a plain statement that nothing more can be refunded (`web/src/escrow.tsx:45`).
+  - The required refund disclosure is one sentence. The internal split never appears in customer UI (render test).
+- **Typography**: no new sizes or families. The probe counts 4 sizes in use at 390 and 2 families. Amounts use `.num` tabular numerals.
+- **Colors**: only the existing tokens (`--mint` for ok, `--bad` for alerts, `--muted` for fine print).
+- **UI**
+  - One primary action at a time (approve, then pay), disabled until every condition holds (`web/src/escrow.tsx:126`).
+  - Busy states read "Waiting for your wallet…".
+  - Customers never see `settle`.
+
+## Not performed
+
+- No real payment, MetaMask/Rabby prompt or funded-wallet session.
+- The escrow checkout was not clicked through in a browser, because it needs a deployed escrow. It was covered by the anvil end-to-end run (SDK) and the render tests (UI).
+- In the probe's browser, ESPN was unreachable, so the home page showed its error state.
+- No screen reader, forced colours or physical devices.
+- The new translations were not reviewed by native speakers.
+
+---
+
 # Validation record: Global Intelligence V5 (2026-11-28)
 
 Commands run from the repository root unless noted. Raw outputs are next to this file.

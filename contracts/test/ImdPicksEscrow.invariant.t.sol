@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.28;
+
+import {Base} from "./utils/Base.sol";
+import {Fixture} from "./utils/Fixture.sol";
+import {MockIMD, MockIntake} from "./utils/Mocks.sol";
+import {ImdPicksEscrow} from "../src/ImdPicksEscrow.sol";
+
+/// @notice Drives random customers, Intake outcomes, settles, refunds, retries and time jumps.
+contract Handler is Base {
+    ImdPicksEscrow internal esc;
+    MockIMD internal imd;
+    MockIntake internal intake;
+    address internal writer;
+    address[3] internal users = [address(0xA11CE), address(0xB0B), address(0xC4A2)];
+    bytes32[] public orders;
+    uint256 public calls;
+
+    constructor(ImdPicksEscrow e, address w) {
+        esc = e;
+        imd = MockIMD(address(e.IMD()));
+        intake = MockIntake(address(e.INTAKE()));
+        writer = w;
+        for (uint256 i; i < 3; i++) imd.mint(users[i], 1_000e18);
+    }
+
+    function count() external view returns (uint256) {
+        return orders.length;
+    }
+
+    function pay(uint256 u, bytes32 cid, uint8 events) external {
+        address who = users[u % 3];
+        events = uint8(bound(events, 1, 14));
+        if (esc.getOrder(esc.orderIdOf(who, cid)).status != ImdPicksEscrow.Status.None) return;
+        vm.startPrank(who);
+        imd.approve(address(esc), 1e18);
+        (bytes32 orderId,) = esc.pay(cid, events, bytes("{\"events\":[]}"));
+        vm.stopPrank();
+        orders.push(orderId);
+        calls++;
+    }
+
+    function _pick(uint256 i) internal view returns (bool, bytes32, ImdPicksEscrow.Order memory o) {
+        if (orders.length == 0) return (false, bytes32(0), o);
+        bytes32 id = orders[i % orders.length];
+        return (true, id, esc.getOrder(id));
+    }
+
+    function deliver(uint256 i) external {
+        (bool ok, bytes32 id, ImdPicksEscrow.Order memory o) = _pick(i);
+        (,,, bool done) = ok ? intake.requests(o.requestId) : (address(0), address(0), bytes4(0), true);
+        if (!ok || done) return;
+        vm.prank(writer);
+        intake.complete(o.requestId, 0, keccak256(abi.encode(id)), "ipfs://r", abi.encode(o.requestId, keccak256(abi.encode(id)), "ipfs://r"));
+        calls++;
+    }
+
+    function fail(uint256 i, bool refused) external {
+        (bool ok,, ImdPicksEscrow.Order memory o) = _pick(i);
+        (,,, bool done) = ok ? intake.requests(o.requestId) : (address(0), address(0), bytes4(0), true);
+        if (!ok || done) return;
+        uint8 s = refused ? 1 : 2;
+        vm.prank(writer);
+        intake.complete(o.requestId, s, bytes32(0), "", abi.encode(o.requestId, uint256(s), bytes32(0), uint16(0), uint16(0), bytes("")));
+        calls++;
+    }
+
+    function settle(uint256 i) external {
+        (bool ok, bytes32 id, ImdPicksEscrow.Order memory o) = _pick(i);
+        if (!ok || o.status != ImdPicksEscrow.Status.Delivered) return;
+        esc.settle(id);
+        calls++;
+    }
+
+    function refund(uint256 i) external {
+        (bool ok, bytes32 id,) = _pick(i);
+        if (!ok) return;
+        (bool can,) = esc.refundable(id);
+        if (!can) return;
+        esc.refund(id);
+        calls++;
+    }
+
+    function retry(uint256 i) external {
+        (bool ok, bytes32 id, ImdPicksEscrow.Order memory o) = _pick(i);
+        if (!ok || o.status != ImdPicksEscrow.Status.Failed || o.retried) return;
+        vm.prank(o.payer);
+        esc.retry(id, bytes("{\"retry\":true}"));
+        calls++;
+    }
+
+    function wait(uint256 s) external {
+        vm.warp(block.timestamp + bound(s, 1, 4 days));
+    }
+
+    /// Attacks: each must revert. If one succeeds the handler call reverts loudly via assertTrue.
+    function attack(uint256 i, address who) external {
+        (bool ok, bytes32 id, ImdPicksEscrow.Order memory o) = _pick(i);
+        if (!ok) return;
+        vm.assume(who != address(intake));
+        vm.prank(who);
+        try esc.onResult(o.requestId, bytes32(uint256(1)), "x") {
+            assertTrue(false, "non-Intake result accepted");
+        } catch {}
+        if (who != o.payer) {
+            vm.prank(who);
+            try esc.retry(id, "x") {
+                assertTrue(false, "non-payer retry");
+            } catch {}
+        }
+    }
+}
+
+contract ImdPicksEscrowInvariantTest is Fixture {
+    Handler internal h;
+
+    function setUp() public override {
+        super.setUp();
+        h = new Handler(esc, WRITER);
+    }
+
+    function targetContracts() public view returns (address[] memory t) {
+        t = new address[](1);
+        t[0] = address(h);
+    }
+
+    /// The contract holds exactly what it owes: no IMD is ever stranded or over-spent.
+    function invariant_balanceEqualsEscrow() public view {
+        assertEq(imd.balanceOf(address(esc)), esc.totalEscrowed(), "balance == escrowed");
+    }
+
+    /// Every paid IMD is accounted for exactly once.
+    function invariant_conservation() public view {
+        assertEq(
+            esc.totalPaid(),
+            esc.totalSwarmFunded() + esc.totalBurned() + esc.totalWallet1() + esc.totalWallet2() + esc.totalRefunded() + esc.totalEscrowed(),
+            "paid == swarm + burn + w1 + w2 + refunds + escrow"
+        );
+        assertEq(esc.totalPaid(), h.count() * 1e18, "1 IMD per order");
+    }
+
+    /// The developer split is exactly 50/50 and the burn is exactly the two rewards together.
+    function invariant_split() public view {
+        assertEq(esc.totalWallet1(), esc.totalWallet2(), "50/50");
+        assertEq(esc.totalBurned(), 2 * esc.totalWallet1(), "burn == w1 + w2");
+        assertEq(imd.balanceOf(W1), esc.totalWallet1(), "w1 balance");
+        assertEq(imd.balanceOf(W2), esc.totalWallet2(), "w2 balance");
+        assertEq(imd.balanceOf(BURN), esc.totalBurned(), "burn balance");
+        assertEq(imd.balanceOf(TREASURY), esc.totalSwarmFunded(), "swarm treasury");
+    }
+
+    /// The escrow never keeps an allowance open at the Intake.
+    function invariant_noStandingApproval() public view {
+        assertEq(imd.allowance(address(esc), address(intake)), 0, "intake allowance");
+    }
+}

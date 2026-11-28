@@ -69,7 +69,7 @@ main.wrap{padding-block:var(--s5) var(--s7);display:grid;grid-template-columns:m
 .acct-short{display:none}
 @media (max-width:359px){.top{gap:var(--s2)}}
 @media (max-width:639px){.acct .muted{display:none}.slip-btn{display:none}.acct-long{display:none}.acct-short{display:inline}}
-.load-fail{display:grid;gap:var(--s2)}.load-fail .btn{justify-self:start}
+.load-fail{display:grid;gap:var(--s2)}.load-fail.spaced{margin-bottom:var(--s7)}.load-fail .btn{justify-self:start}
 .err-text{color:var(--bad)}
 
 /* hero */
@@ -207,6 +207,7 @@ a.hist-main:hover span:first-child{color:var(--mint)}
 .ledger{list-style:none;margin:0;padding:0;display:grid;gap:var(--s2)}
 .ledger li{display:flex;justify-content:space-between;gap:var(--s3);align-items:center;min-height:32px}
 .stages{list-style:none;margin:0;padding:0;display:grid;gap:var(--s2)}
+.sel-list{margin:var(--s2) 0 0;padding-inline-start:var(--s5);display:grid;gap:var(--s1);max-height:12rem;overflow:auto;overflow-wrap:anywhere}
 .stage{display:flex;gap:var(--s3);align-items:flex-start;color:var(--muted)}
 .stage .pip{flex:none;width:12px;height:12px;margin-top:6px;border-radius:50%;border:2px solid var(--line-2)}
 .stage.done{color:var(--text)}.stage.done .pip{background:var(--mint);border-color:var(--mint)}

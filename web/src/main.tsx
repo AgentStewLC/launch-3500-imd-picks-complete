@@ -1,10 +1,11 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
-import { IMD, PAID_RESEARCH_OPEN, etherscan, short } from "./config";
+import { ESCROW, IMD, PAID_RESEARCH_OPEN, etherscan, short } from "./config";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
 import { GameCard, GamesList, Matchup, Slip, SPORTS, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
 import { Checkout } from "./checkout";
+import { EscrowCheckout } from "./escrow";
 import { Swap } from "./swap";
 import { Admin, Dashboard, HomePerformance, How, MyResearch, ReadFailed, Record, ResearchIndex, ResearchView, shareHash } from "./pages";
 import { scanAnalyses, type Analysis } from "./swarm";
@@ -82,7 +83,7 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
         <div className="sec-head"><h2 id="up-h">{t("Upcoming events")}</h2><a href="#/sports">{data?.events.length ? t("All {n} events", { n: data.events.length }) : t("Browse sports")}</a></div>
         {!data && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}
         <ul className="grid">{next.map((g) => <li key={g.key}><GameCard g={g} on={picked.has(g.key)} onPick={toggle} /></li>)}</ul>
-        {data && data.failed.length > 0 && next.length === 0 && <div className="load-fail" role="alert"><p className="err-text">{t("ESPN schedules could not be loaded.")}</p><button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button></div>}
+        {data && data.failed.length > 0 && next.length === 0 && <div className="load-fail spaced" role="alert"><p className="err-text">{t("ESPN schedules could not be loaded.")}</p><button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button></div>}
         {data && data.failed.length === 0 && next.length === 0 && <p className="note" role="status">{t("No events open for research right now. Research closes 3 hours before the start.")}</p>}
         {next.length > 0 && <p className="fine">{t("Percentages beside each name are the bookmaker's no-vig probabilities from the ESPN line, not the Swarm's.")}</p>}
       </section>
@@ -196,7 +197,7 @@ function App() {
         <div className="foot-brand"><Brand /><p className="fine">{t("Research, not betting advice. No profit is guaranteed. 18+ or the legal age where you live. Help: 1-800-GAMBLER.")}</p></div>
         <p className="fine">{t("1 IMD per analysis plus Ethereum gas, paid in the IMD token {token} on Ethereum Mainnet. Every payment is public on Etherscan.", { token: short(IMD) })} <a href={etherscan("token", IMD)} target="_blank" rel="noreferrer">Etherscan</a> · <a href="#/how">{t("Payment terms and disclosures")}</a></p>
       </footer>
-      {pay && <Checkout onClose={() => setPay(false)} onPaid={(id) => { setPay(false); location.hash = `#/research/${id}`; }} />}
+      {pay && (ESCROW ? <EscrowCheckout onClose={() => setPay(false)} /> : <Checkout onClose={() => setPay(false)} onPaid={(id) => { setPay(false); location.hash = `#/research/${id}`; }} />)}
     </>
   );
 }
