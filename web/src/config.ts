@@ -63,9 +63,16 @@ export const LEGS_V1: readonly PayLeg[] = Object.freeze([
   { step: "burn", tag: "burn", to: BURN, amount: BURN_SHARE },
 ] as PayLeg[]);
 export const SPLIT_VERSION = 2;
-/** The legs an order pays: version 1 only for an order saved before this upgrade that had already sent its developer leg. */
+/**
+ * The legs an order pays. An explicit split version wins (1 = recovered or saved under the 0.25 IMD wallet-1 split,
+ * 2 = current). Only an unversioned order is inferred: version 1 when it was saved before this upgrade and had
+ * already sent its developer leg, otherwise version 2. The total is exactly 1 IMD either way (checkSplit).
+ */
 export const legsFor = (o?: { split?: number; devTx?: string; devOk?: boolean } | null): readonly PayLeg[] =>
-  o && o.split === undefined && (o.devTx || o.devOk) ? LEGS_V1 : LEGS_V2;
+  o?.split === 1 ? LEGS_V1 : o?.split === 2 ? LEGS_V2 : o && o.split === undefined && (o.devTx || o.devOk) ? LEGS_V1 : LEGS_V2;
+/** IMD confirmed on chain for an order, in wei: the Swarm share once its request verified plus every verified leg. */
+export const confirmedWei = (o: { split?: number; devTx?: string; requestOk?: boolean; devOk?: boolean; dev2Ok?: boolean; burnOk?: boolean }): bigint =>
+  (o.requestOk ? SWARM_SHARE : 0n) + legsFor(o).reduce((s, l) => s + ((l.step === "dev" ? o.devOk : l.step === "dev2" ? o.dev2Ok : o.burnOk) ? l.amount : 0n), 0n);
 /** Integer accounting: the Swarm share plus every leg is exactly 1 IMD, wallets are equal, recipients are fixed and distinct. */
 export function checkSplit(legs: readonly PayLeg[] = LEGS_V2) {
   const sum = legs.reduce((s, l) => s + l.amount, SWARM_SHARE);

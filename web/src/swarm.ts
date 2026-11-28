@@ -2,13 +2,16 @@ import { hexToString, keccak256, sha256, type Address, type Hash } from "viem";
 import { BURN, BURN_SHARE, DEV_SHARE_V1, IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, LEGS_V2, WALLET_1, WALLET_2, W1_SHARE, W2_SHARE, erc20Abi, intakeAbi, publicClient, type LegTag } from "./config";
 import { leagueByName, LEAGUES } from "./games";
 import { loadFeedback, saveFeedback } from "./backtest";
-import { legacyFromV2, type ReportV2 } from "./predict";
+import { legacyFromV2, type MarketType, type ReportV2 } from "./predict";
 
 /* ---------- Swarm report (report.json as the job brief asks for it; every field optional, nothing filled in) ---------- */
 export type Source = { url?: string; title?: string; accessedAt?: string };
 export type ReportGame = {
   espnId?: string; league?: string; label?: string; start?: string; verdict?: string;
-  pick?: { market?: string; selection?: string; side?: string | null } | null;
+  /** `type`, `line` and `participantId` are set when the pick comes from a schema-2 market; settlement then dispatches on `type`. */
+  pick?: { market?: string; selection?: string; side?: string | null; type?: MarketType; line?: number | string; participantId?: string } | null;
+  /** Risks the report names for this event (main risk, fight-week status), besides upsetRisk. */
+  risks?: string[];
   probability?: number; bookmakerProbability?: number; edge?: number; confidence?: number | string; uncertainty?: number | string;
   supporting?: string[]; opposing?: string[]; upsetRisk?: string | number; sources?: (Source | string)[]; likelyWinner?: string;
   /** The Swarm's probability for likelyWinner, kept apart from the value pick. */
@@ -17,7 +20,7 @@ export type ReportGame = {
   markets?: MarketCall[];
 };
 export type MarketCall = {
-  market?: string; selection?: string; line?: number | string; odds?: number | string; probability?: number; bookmakerProbability?: number;
+  market?: string; type?: MarketType; selection?: string; line?: number | string; sportsbook?: string; observedAt?: string; odds?: number | string; probability?: number; bookmakerProbability?: number;
   value?: number; confidence?: number | string; uncertainty?: number | string; dataQuality?: number | string; correlation?: string; recommended?: boolean;
 };
 export type Report = { /** The Swarm's own schema-2 report, when it delivered one; the fields beside it are flattened from it. */ v2?: ReportV2; /** Set when the predictions were parsed from report.md's summary table. */ recoveredFrom?: "summary-table"; generatedAt?: string; agents?: { count?: number; roles?: string[] }; games?: ReportGame[]; parlay?: { probability?: number; correlationNote?: string; weakest?: string }; strongest?: string; weakest?: string; followUp?: string };
@@ -122,9 +125,51 @@ export function fromSummaryTable(md: string): Report | undefined {
           : { market: "Moneyline", selection: n, probability: ps[k], recommended: false }),
       });
     }
-    if (games.length) return { games, recoveredFrom: "summary-table" };
+    if (games.length) return { games: enrichFromSections(md, games), recoveredFrom: "summary-table" };
   }
   return undefined;
+}
+/**
+ * Attaches what the same verified report states in each event's own section ("## 9. A vs B"): the ESPN id, the stated
+ * confidence, the best decimal price and sportsbook for each side, the evidence, assessment, main risk and fight-week
+ * status, and the section's source links. The observation window is the report's own "captures span" range, kept as an
+ * interval, never as one quote time. A price that disagrees with the summary table is not attached, and nothing a
+ * section does not state is filled in.
+ */
+export function enrichFromSections(md: string, games: ReportGame[]): ReportGame[] {
+  const norm = (x: string) => x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  const day = (s: string) => { const d = new Date(`${s} UTC`); return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10); };
+  const snap = /snapshot,\s*\**([A-Z][a-z]+ \d{1,2}, \d{4})/.exec(md)?.[1];
+  const year = snap ? snap.slice(-4) : null;
+  const span = /captures span ([A-Z][a-z]+) (\d{1,2})\s*[–-]\s*(\d{1,2})/.exec(md);
+  const from = span && year ? day(`${span[1]} ${span[2]}, ${year}`) : null, to = span && year ? day(`${span[1]} ${span[3]}, ${year}`) : null;
+  const observed = from && to ? `${from}/${to}` : undefined;
+  const sections = md.split(/^## /m).slice(1).map((s) => ({ title: norm(s.split("\n")[0].replace(/^\d+\.\s*/, "")), body: s }));
+  return games.map((g) => {
+    const sec = sections.find((s) => s.title === norm(g.label ?? ""))?.body;
+    if (!sec) return g;
+    const para = (name: string) => new RegExp(`\\*\\*${name}\\.\\*\\*\\s*([^\\n]+)`).exec(sec)?.[1]?.trim();
+    const confidence = /\*\*([A-Za-z]+(?:[ -][A-Za-z]+)?) confidence\*\*/.exec(sec)?.[1]?.toLowerCase();
+    const espnId = /ESPN ID `(?:[^`]*:)?(\d+)`/.exec(sec)?.[1];
+    const prices = new Map<string, { dec: number; book: string }>();
+    for (const m of sec.matchAll(/^\|\s*([^|]+?)\s*\|\s*[\d.]+%\s*\|\s*[\d.]+\s*\|\s*(\d+(?:\.\d+)?)\s*·\s*([^|]+?)\s*\|/gm)) prices.set(norm(m[1]), { dec: Number(m[2]), book: m[3] });
+    const sources: Source[] = [];
+    for (const m of sec.matchAll(/\[([^\]]*?·\s*[^\]]+)\]\((https?:\/\/[^)\s]+)\)/g)) if (!sources.some((x) => x.url === m[2])) sources.push({ url: m[2], title: m[1].replace(/^[^·]*·\s*/, "").trim() });
+    const evidence = para("Evidence"), assessment = para("Assessment"), risk = para("Main risk"), status = para("Head-to-head and fight-week status");
+    const markets = g.markets?.map((mk) => {
+      const p = prices.get(norm(mk.selection ?? ""));
+      if (!p || (mk.odds !== undefined && Math.abs(Number(mk.odds) - p.dec) > 0.0005)) return mk;
+      return { ...mk, odds: mk.odds ?? p.dec, bookmakerProbability: mk.bookmakerProbability ?? 1 / p.dec, sportsbook: p.book, ...(observed ? { observedAt: observed } : {}) };
+    });
+    return {
+      ...g, espnId: g.espnId ?? espnId, markets,
+      ...(confidence ? { confidence } : {}),
+      ...(evidence || assessment ? { supporting: [evidence && `Evidence: ${evidence}`, assessment && `Assessment: ${assessment}`].filter((x): x is string => !!x) } : {}),
+      ...(risk ? { opposing: [`Main risk: ${risk}`] } : {}),
+      ...(risk || status ? { risks: [risk, status && `Head-to-head and fight-week status: ${status}`].filter((x): x is string => !!x) } : {}),
+      ...(sources.length ? { sources } : {}),
+    };
+  });
 }
 /** Fills espnId, league and start from the paid job body for predictions that name the event only by its label. */
 export function attachEvents<G extends ReportGame>(games: G[], events: { label: string; league?: string; espnId?: string; start: string }[]): G[] {
@@ -315,27 +360,46 @@ const toAnalysis = (l: { args: { requestId?: Hash; payer?: Address; amount?: big
   return { requestId: l.args.requestId as Hash, payer: l.args.payer as Address, tx: l.transactionHash, block: l.blockNumber, amount: l.args.amount ?? 0n, body: text, games: eventsOf(text).length };
 };
 
+/** The last successful archive read and the block it covers up to. Only the in-flight read is shared between callers. */
+let archive: { head: bigint; rows: Map<Hash, Analysis> } | null = null;
 let scan: Promise<Analysis[]> | null = null;
+const snapshot = (a: NonNullable<typeof archive>) => [...a.rows.values()].map((r) => ({ ...r })).sort((a, b) => Number(b.block - a.block));
 /**
  * Every IMD PICKS analysis ever paid through the Intake, from its deployment block to the head, with the Swarm's
- * on-chain answer. Read from public logs only. A failed scan is not cached, so Retry reads the chain again.
+ * on-chain answer. Read from public logs only. The first call reads everything; every later call reads the head again
+ * and only the blocks after the last one read (new requests, and completions of any request still open), merged by
+ * request id, so a job that completes while a tab is open appears at the next read. A failed first read rejects
+ * (never an empty ledger) and is not cached; a failed later read keeps the last good snapshot and its cursor, so the
+ * same blocks are read again next time.
  */
 export function scanAnalyses(): Promise<Analysis[]> {
   scan ??= (async () => {
-    const head = await publicClient.getBlockNumber();
-    const req = await chunks((fromBlock, toBlock) => publicClient.getLogs({ address: INTAKE, event: intakeAbi[4], args: { action: JOB_ACTION }, fromBlock, toBlock }), INTAKE_DEPLOY_BLOCK, head);
-    const rows = req.map(toAnalysis).filter((r): r is Analysis => !!r && r.body.includes("IMD PICKS slip"));
-    if (rows.length) {
-      const first = rows.reduce((m, r) => (r.block < m ? r.block : m), head);
-      const done = await chunks((fromBlock, toBlock) => publicClient.getLogs({ address: INTAKE, event: intakeAbi[5], args: { requestId: rows.map((r) => r.requestId) }, fromBlock, toBlock }), first, head);
-      for (const c of done) { const r = rows.find((x) => x.requestId === c.args.requestId); if (r) r.outcome = { status: c.args.status!, resultHash: c.args.resultHash!, uri: c.args.uri!, tx: c.transactionHash, block: c.blockNumber }; }
+    const prev = archive;
+    try {
+      const head = await publicClient.getBlockNumber();
+      if (prev && head <= prev.head) return snapshot(prev);
+      const from = prev ? prev.head + 1n : INTAKE_DEPLOY_BLOCK;
+      const req = await chunks((fromBlock, toBlock) => publicClient.getLogs({ address: INTAKE, event: intakeAbi[4], args: { action: JOB_ACTION }, fromBlock, toBlock }), from, head);
+      const rows = new Map(prev?.rows ?? []);
+      for (const r of req.map(toAnalysis)) if (r && r.body.includes("IMD PICKS slip") && !rows.has(r.requestId)) rows.set(r.requestId, r);
+      const open = [...rows.values()].filter((r) => !r.outcome);
+      if (open.length) {
+        // A completion is never older than its request, and any completion before `from` was already read.
+        const lo = prev ? from : open.reduce((m, r) => (r.block < m ? r.block : m), head);
+        const done = await chunks((fromBlock, toBlock) => publicClient.getLogs({ address: INTAKE, event: intakeAbi[5], args: { requestId: open.map((r) => r.requestId) }, fromBlock, toBlock }), lo, head);
+        for (const c of done) { const r = rows.get(c.args.requestId as Hash); if (r && !r.outcome) rows.set(r.requestId, { ...r, outcome: { status: c.args.status!, resultHash: c.args.resultHash!, uri: c.args.uri!, tx: c.transactionHash, block: c.blockNumber } }); }
+      }
+      archive = { head, rows };
+      return snapshot(archive);
+    } catch (e) {
+      if (prev) return snapshot(prev);
+      throw e;
     }
-    return rows.sort((a, b) => Number(b.block - a.block));
-  })().catch((e) => { scan = null; throw e; });
+  })().finally(() => { scan = null; });
   return scan;
 }
-/** Forgets the session copy, so the next read goes to the chain again. */
-export const rescan = () => { scan = null; };
+/** Forgets the stored archive, so the next read starts again from the Intake's deployment block (Retry). */
+export const rescan = () => { archive = null; };
 
 export type LegTx = { to: LegTag; from: Address; value: bigint; tx: Hash; block: bigint; requestId?: Hash; why?: string };
 /**
@@ -430,7 +494,7 @@ const WINNER_MARKETS = new Set(["moneyline", "money line", "ml", "h2h", "head to
 export const winnerMarket = (m?: string) => WINNER_MARKETS.has((m ?? "moneyline").toLowerCase().replace(/\(.*?\)/g, "").replace(/[_\s]+/g, " ").trim());
 export type Settlement = "won" | "lost" | "void" | "pending" | "manual";
 type EspnCompetitor = { winner?: boolean; score?: string | { displayValue?: string }; homeAway?: string; team?: { displayName?: string }; athlete?: { displayName?: string }; linescores?: { value?: number }[] };
-type EspnCompetition = { id?: string; status?: { type?: { completed?: boolean; name?: string } }; competitors?: EspnCompetitor[] };
+type EspnCompetition = { id?: string; status?: { period?: number; type?: { completed?: boolean; name?: string; detail?: string } }; competitors?: EspnCompetitor[] };
 const ESPN = "https://site.api.espn.com/apis/site/v2/sports";
 const ymd = (t: number) => new Date(t).toISOString().slice(0, 10).replace(/-/g, "");
 /**
@@ -489,8 +553,15 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   // Fights and matches read "Winner def. Loser 6-1, 6-2"; team games list each side's score.
   const final = !lg.teams && w && l ? `${nameOf(w)} def. ${nameOf(l)}${w.linescores?.length && l.linescores?.length ? ` ${w.linescores.map((s, i) => `${s.value ?? "?"}-${l.linescores?.[i]?.value ?? "?"}`).join(", ")}` : ""}`
     : c.competitors.map((x) => `${nameOf(x) || "?"} ${scoreOf(x)}`.trim()).join(" · ");
-  if (!winnerMarket(g.pick.market)) {
-    const r = lineSettle(g.pick.market ?? "", g.pick.selection, (g.pick as { line?: number | string }).line, c.competitors, lg.teams, g.pick.side);
+  // A schema-2 pick carries its market type: dispatch on the structured rule, not on the market's wording.
+  const type = g.pick.type;
+  if (type && type !== "moneyline" && type !== "1x2") {
+    if (type === "spread" || type === "total" || type === "team-total") return { result: lineSettle(type === "team-total" ? "team total" : type, g.pick.selection, g.pick.line, c.competitors, lg.teams, g.pick.side) ?? "manual", final };
+    if (type === "btts") return { result: bttsSettle(g.pick.selection, c, lg.path) ?? "manual", final };
+    return { result: "manual", final };
+  }
+  if (!type && !winnerMarket(g.pick.market)) {
+    const r = /btts|both teams/i.test(g.pick.market ?? "") ? bttsSettle(g.pick.selection, c, lg.path) : lineSettle(g.pick.market ?? "", g.pick.selection, g.pick.line, c.competitors, lg.teams, g.pick.side);
     return { result: r ?? "manual", final };
   }
   const sel = g.pick.selection.toLowerCase();
@@ -500,6 +571,22 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   // A finished fight or match with no winner (draw, no contest) settles a winner pick as void; in team sports a draw loses a side pick.
   if (!lg.teams && !c.competitors.some((x) => x.winner)) return { result: "void", final };
   return { result: mine.winner ? "won" : "lost", final };
+}
+
+/**
+ * Both teams to score, football only, from the regulation score: ESPN's final score counts only when the match ended
+ * in regulation (period 2 or less, and the status is not after extra time or penalties). Anything else is null (manual).
+ */
+export function bttsSettle(selection: string, c: EspnCompetition, path: string): Settlement | null {
+  if (!/^soccer\//.test(path) || !c.status?.type?.completed || c.competitors?.length !== 2) return null;
+  const st = `${c.status.type.name ?? ""} ${c.status.type.detail ?? ""}`;
+  if ((c.status.period !== undefined && c.status.period > 2) || /AET|PEN|EXTRA|SHOOTOUT/i.test(st)) return null;
+  const sc = c.competitors.map((x) => Number(scoreOf(x)));
+  if (sc.some((x) => !Number.isInteger(x) || x < 0)) return null;
+  const yes = /^\s*y(es)?\s*$/i.test(selection), no = /^\s*no?\s*$/i.test(selection);
+  if (!yes && !no) return null;
+  const both = sc[0] > 0 && sc[1] > 0;
+  return yes === both ? "won" : "lost";
 }
 
 /**

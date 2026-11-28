@@ -5,6 +5,12 @@ import { eventsOf, legRequestId, objectiveOf, scanChunks } from "./swarm";
 import { cleanQuestion } from "./prefs";
 import { BRIEF_VERSION, SCHEMA } from "./predict";
 
+/** English names of the report languages, for the brief. Nigerian English is written as English with Nigerian conventions. */
+export const REPORT_LANGS: Record<string, string> = { en: "English", fr: "French", es: "Spanish", ru: "Russian", ja: "Japanese", zh: "Simplified Chinese", pt: "Portuguese", it: "Italian", th: "Thai", "en-NG": "Nigerian English", pcm: "Nigerian Pidgin" };
+/** The brief line asking for the customer's language, with the English original alongside so nothing is lost in translation. */
+export const languageLine = (lang = "en") => (lang === "en" || !REPORT_LANGS[lang] ? "" :
+  `Report language: ${REPORT_LANGS[lang]} (${lang}). Write report.md in ${REPORT_LANGS[lang]} and add report.en.md with the same content in English. Keep names, numbers, probabilities, prices, sportsbooks, dates and source links exactly as they are; translate only the prose. report.json stays in English.`);
+
 /** One paid slip. Saved per wallet so a reload resumes instead of charging twice. */
 export type Order = {
   slipId: Hash; payer: Address; games: { key: string; label: string; league: string; start: string }[]; createdAt: number;
@@ -59,7 +65,7 @@ export const questionOf = (body: string) => new RegExp(`(?:^|\\n)${Q_PREFIX}(.+)
 const questionKey = (q: string) => (q ? [`question:${keccak256(toHex(q))}`] : []);
 
 /** The job body sent to the Swarm: the JSON the IMD Intake's door takes for job.open. It carries the current line; the selection id does not. */
-export function jobBody(games: Game[], question = "", feedback = "") {
+export function jobBody(games: Game[], question = "", feedback = "", lang = "en") {
   const q = cleanQuestion(question);
   const sorted = [...games].sort((a, b) => (a.key < b.key ? -1 : 1));
   const lines = sorted.map((g, i) => {
@@ -80,6 +86,7 @@ export function jobBody(games: Game[], question = "", feedback = "") {
     ...(feedback ? [`IMD PICKS verified record so far, settled before this request (use it to correct systematic bias, never to copy): ${feedback}`] : []),
     "Report the agents that actually took part, by role; never state a count that did not run. Never favour favourites, underdogs, veterans or newcomers by default.",
     `Deliver report.md and report.json in schema ${SCHEMA}: {schema:"${SCHEMA}", briefVersion:"${BRIEF_VERSION}", modelVersion, generatedAt, agents:{reported:true, count, roles[]}, events:[{eventId:"espn:<league path>:<espn id>", espnId, league, label, start, participants:[{id, name, role:"home"|"away"|"side-a"|"side-b"}], likelyWinner:{participantId, name, probability}, verdict:"pick"|"no-pick"|"insufficient-evidence", confidence, uncertainty, evidenceQuality, supporting[], opposing[], risks[], sources:[{url, title, accessedAt}], markets:[{id, type:"moneyline"|"1x2"|"spread"|"total"|"team-total"|"btts"|"method"|"round"|"distance"|"player"|"other", label, line, outcomes:[{id, label, participantId, line, probability, interval:[low, high], odds:{decimal, american, sportsbook, observedAt}, recommended}]}]}], parlay:{legs, probability, correlationNote}, followUp}. List EVERY outcome of each market (both fighters, home/draw/away, over and under) with your probability, so the outcomes of one market sum to 1; mark at most one recommended outcome per event and only with positive EV. The site recomputes break-even (1/decimal), no-vig, EV (p*decimal-1) and edge itself.`,
+    ...(languageLine(lang) ? [languageLine(lang)] : []),
     ...(q ? [`${Q_PREFIX}${q}`, "Answer the follow-up question in report.md and in report.json as followUp."] : []),
     "Events:", ...lines,
   ].join("\n");

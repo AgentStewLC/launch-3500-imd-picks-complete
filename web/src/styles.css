@@ -89,11 +89,12 @@ main.wrap{padding-block:var(--s5) var(--s7);display:grid;grid-template-columns:m
 .hs-list{list-style:none;margin:0;padding:0;display:grid;gap:var(--s2)}
 .hs-row{display:grid;gap:2px;padding:var(--s2) var(--s3);border-radius:var(--r-s);background:var(--card-2);color:var(--text);text-decoration:none;transition:background-color .15s var(--ease)}
 @media (hover:hover){.hs-row:hover{background:var(--line);color:var(--text)}}
-.hs-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Both participants stay readable: the name wraps and the row grows, like the full event cards. */
+.hs-name{font-weight:600;overflow-wrap:anywhere}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 .page-h{font-size:var(--t-xl)}
-.sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s3)}
+.sec-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:var(--s3)}
 .sec-head a{white-space:nowrap}
 
 /* events */
@@ -301,6 +302,8 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 .lang{min-width:44px;min-height:44px;border-radius:var(--r-s);border:1px solid var(--line-2);background:none;color:var(--text);font:600 var(--t-xs)/1 var(--font-body);cursor:pointer;transition:border-color .15s var(--ease)}
 @media (hover:hover){.lang:hover{border-color:var(--mint)}}
 .wrap-row{display:flex;flex-wrap:wrap;gap:var(--s2)}
+/* Report and follow-up actions: translated labels wrap inside the card instead of widening the page. */
+.wrap-row .btn,.sec-head .btn,.rc-head .btn{white-space:normal;max-width:100%;min-width:0;line-height:1.25;padding-block:var(--s2);text-align:center;overflow-wrap:anywhere}
 .legs{border:0;margin:0;padding:0;display:grid;gap:var(--s1)}
 .legs .check{min-height:44px}
 .tut{list-style:none;margin:0;padding:0;display:grid;gap:var(--s3)}

@@ -6,7 +6,7 @@ import { setQuestion, useQuestion } from "./prefs";
 import { getFeedback } from "./swarm";
 import { anySent, hasOpenHash, okField, txField, discardUnseen, findOnchainDuplicate, needsReconciliation, getOrder, imdMoved, jobBody, nonceOf, reconcileOrder, requestReceiptOk, requestedIn, saveOrder, type Order, type StepId } from "./orders";
 import { fmt, useDialog, useWallet } from "./wallet";
-import { tr, useT } from "./i18n";
+import { getLang, tr, useT } from "./i18n";
 
 type Check = { ok: boolean; note: string; vars?: Record<string, string>; price?: bigint };
 /** Reads the Intake's live price for job.open in IMD: 0.50 IMD must cover it, or payment stays closed. */
@@ -61,7 +61,7 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
   const box = useRef<HTMLDivElement>(null);
   useDialog(box);
   const question = useQuestion();
-  const job = jobBody(slip, question, getFeedback());
+  const job = jobBody(slip, question, getFeedback(), getLang());
 
   useEffect(() => { verifySwarmBudget().then(setCheck); publicClient.getGasPrice().then(setGas).catch(() => {}); }, []);
   useEffect(() => {
@@ -181,7 +181,7 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
   return (
     <div className="sheet-bg" onClick={() => !busy && onClose()}>
       <div ref={box} tabIndex={-1} className="sheet wide" role="dialog" aria-modal="true" aria-labelledby="co-h" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-head"><h2 id="co-h">{t(slip.length === 1 ? "Pay 1 IMD for 1 event" : "Pay 1 IMD for {n} events", { n: slip.length })}</h2><button className="x" aria-label={t("Close")} onClick={onClose} disabled={!!busy}>×</button></div>
+        <div className="sheet-head"><h2 id="co-h">{!PAID_RESEARCH_OPEN ? t("Checkout preview") : t(slip.length === 1 ? "Pay 1 IMD for 1 event" : "Pay 1 IMD for {n} events", { n: slip.length })}</h2><button className="x" aria-label={t("Close")} onClick={onClose} disabled={!!busy}>×</button></div>
         {!PAID_RESEARCH_OPEN && <p className="note err" role="alert">{t("Paid research is paused while we verify report delivery and recovery.")} {t("Nothing can be charged. Your selection stays saved in this browser.")}</p>}
         <p className={`note${check ? (check.ok ? " ok" : " err") : ""}`} role="status">{check ? t(check.note, check.vars) : t("Verifying the Swarm price on Ethereum…")}</p>
         <dl className="facts">
@@ -195,7 +195,8 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
             return <li key={s} className={`stage${doneOf(s) ? " done" : busy === s ? " active" : ""}`}><span className="pip" aria-hidden="true" /><span>{t(LABEL[s])}{busy === s ? ` · ${t("confirm in your wallet, then wait for the block")}` : pendingOf(s) && busy !== s ? ` · ${t("sent, not confirmed yet")}` : ""}{tx && <> · <a href={etherscan("tx", tx)} target="_blank" rel="noreferrer">tx</a></>}</span></li>;
           })}
         </ol>
-        {!address ? <button className="btn primary block" onClick={() => openSheet(true)}>{t("Connect a wallet to pay")}</button>
+        {!PAID_RESEARCH_OPEN ? <button className="btn primary block" onClick={onClose}>{t("Close preview")}</button>
+          : !address ? <button className="btn primary block" onClick={() => openSheet(true)}>{t("Connect a wallet to pay")}</button>
           : chainId !== CHAIN_ID ? <button className="btn primary block" onClick={switchChain}>{t("Switch to Ethereum")}</button>
           : <>
             <p className="fine">{t("Paying from {w} {a}", { w: wallet?.info.name ?? "", a: short(address) })} · {t("balance")} <span className="num">{fmt(balance, 18, 3)} IMD</span></p>

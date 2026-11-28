@@ -5,12 +5,17 @@
   "modelVersion": null,
   "origin": "recovered-summary-table",
   "generatedAt": null,
-  "convertedAt": "2026-11-28T17:47:52.859Z",
+  "convertedAt": "2026-11-28T18:21:50.078Z",
   "source": {
     "requestId": "0x8d807277a9e0548416d5f6c18b45cf1bb603404ca747f9e777cee130a29fba2c",
-    "resultHash": null,
-    "uri": null,
+    "resultHash": "0x3369111b59e85a444a5d7dd11628ed56b2b980bb8bb757ad27f60c51a9b9da11",
+    "uri": "ipfs://bafybeiaaw2f5teajjrv2wujukliokhbbxpjijm5jnruo7effhefiev6uqi/result.json",
+    "url": "https://ipfs.filebase.io/ipfs/bafybeiaaw2f5teajjrv2wujukliokhbbxpjijm5jnruo7effhefiev6uqi/result.json",
     "verified": true
+  },
+  "originalReport": {
+    "mediaType": "text/markdown",
+    "text": "# IMD PICKS · UFC Fight Night Riyadh\n\nPre-fight research snapshot, **November 28, 2026**. The December 5 card yields **3 Bet** and **11 No bet** verdicts. The three qualifying prices are JunYong Park at BetVictor, Levan Chokheli at DraftKings and Yaroslav Amosov at Caesars or BetVictor. These are separate moneyline evaluations. Outcomes remain uncertain.\n\n## Combined slip\n\n| # | Bout | Win estimates in bout order | Side with higher EV and best observed decimal price | EV | Verdict |\n|---:|---|---:|---|---:|---|\n| 1 | Israel Adesanya vs Shara Magomedov | 60% / 40% | Shara Magomedov 2.500 | +0.00% | No bet |\n| 2 | Yaroslav Amosov vs Ian Machado Garry | 41% / 59% | Yaroslav Amosov 2.600 | +6.60% | Bet |\n| 3 | Serghei Spivac vs Mario Pinto | 27% / 73% | Serghei Spivac 3.800 | +2.60% | No bet |\n| 4 | Levan Chokheli vs Islam Dulatov | 42% / 58% | Levan Chokheli 2.540 | +6.68% | Bet |\n| 5 | Mairon Santos vs Akbar Abdullaev | 29% / 71% | Mairon Santos 3.600 | +4.40% | No bet |\n| 6 | Ion Cutelaba vs Magomed Tuchalov | 37% / 63% | Magomed Tuchalov 1.588 | +0.06% | No bet |\n| 7 | Bruno Silva vs Jafel Filho | 43% / 57% | Jafel Filho 1.769 | +0.85% | No bet |\n| 8 | Uran Satybaldiev vs Ivan Gnizditskiy | 54% / 46% | Uran Satybaldiev 1.800 | -2.80% | No bet |\n| 9 | JunYong Park vs Marco Tulio | 41% / 59% | JunYong Park 2.625 | +7.62% | Bet |\n| 10 | Mehemmedeli Osmanli vs Pavel Andrusca | 43% / 57% | Pavel Andrusca 1.800 | +2.60% | No bet |\n| 11 | Matthieu Letho Duclos vs Modestino Rodrigues | 56% / 44% | Modestino Rodrigues 2.300 | +1.20% | No bet |\n| 12 | Abdul Hussein vs Hecher Sosa | 61% / 39% | Abdul Hussein 1.645 | +0.35% | No bet |\n| 13 | Gabriel Santos vs Luke Riley | 45% / 55% | Gabriel Santos 2.250 | +1.25% | No bet |\n| 14 | Mateusz Rebecki vs Elves Brener | 57% / 43% | Mateusz Rebecki 1.769 | +0.85% | No bet |\n\n## Timing, availability and pricing\n\n- The UFC schedules the prelims for 15:00 UTC and the main card for 18:00 UTC at The Venue in Riyadh. The fight sections preserve the requested timestamps and identify the supplied ESPN IDs. I used UFC for schedule verification because the ESPN event page was inaccessible. UFC puts Santos–Riley in the prelims, despite the 18:00 UTC input. Broadcast starts do not establish individual walkout times. The arena is indoors, so weather has no direct fight effect in this assessment. [UFC card](https://www.ufc.com/event/ufc-fight-night-december-05-2026) · [UFC broadcast schedule](https://www.ufc.com/watch/schedule) · [Riyadh Season venue](https://riyadhseason.com/en/zones/the-venue-rs25)\n- UFC lists all 14 pairings. I reviewed public booking and injury coverage before the event. Camp bases and national affiliations describe where fighters are associated. Final weigh-ins, medical clearance and actual arrivals were unverified. EASA’s November bulletin documents an airspace issue that can affect transport planning. I assigned no fighter-specific travel or weather adjustment without itinerary evidence. [UFC announcement](https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov) · [EASA bulletin](https://www.easa.europa.eu/en/print/pdf/node/144230/281771) · [Public late-change tracker](https://bankrollszn.com/mma-injuries)\n- I chose the two-way fight-winner moneyline for every bout because it gives both fighters comparable prices across books. Odds are observed listings from the selected books in each section, including aggregator copies and BetVictor’s direct board. Source captures span November 26–28 where indicated, can disagree within the same book and are not simultaneous or verified at checkout. Earlier quotes can disappear and availability varies by region. Odds are American when signed, fractional with a slash and decimal when written with a point. A dash indicates a price was absent from that particular quote. [Action Network](https://www.actionnetwork.com/ufc/odds) · [BetVictor](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all) · [SportsLine](https://www.sportsline.com/ufc/odds/)\n- Probabilities are rounded analyst estimates conditional on a settled winner. I used the listed market as a baseline, then adjusted for recent performance, opposition, matchup and time off. Outside previews are cross-checks and sometimes disagree sharply. Confidence reflects evidence quality and uncertainty in the matchup. Fair decimal odds are 1 ÷ p. Break-even probability is 1 ÷ offered decimal odds. EV per unit at risk is p × offered decimal odds − 1, conditional on action. A void returns the stake under the assumed settlement convention. I require at least 4% estimated EV and moderate confidence for a Bet. Prices and fight terms need reconfirmation. [MMA Math preview](https://mmamath.github.io/Ufcbreakdown/next-card.html) · [Cage Nightly forecast](https://cagenightly.com/)\n\n## 1. Israel Adesanya vs Shara Magomedov\n\nListed start **Dec 5, 18:00 UTC** · **Moderate confidence** · **No bet**\n\nSupplied ESPN ID `0:600062700:401933595`\n\n| Fighter | Win probability | Fair decimal | Best decimal and book | Break-even | EV |\n|---|---:|---:|---|---:|---:|\n| Israel Adesanya | 60.00% | 1.667 | 1.645 · Hard Rock | 60.78% | -1.29% |\n| Shara Magomedov | 40.00% | 2.500 | 2.500 · BetVictor | 40.00% | +0.00% |\n\n| Sportsbook | First fighter | Second fighter | Source |\n|---|---:|---:|---|\n| Hard Rock | -155 | — | [2](https://www.probetrics.com/ufc/games/1155779) |\n| Caesars | — | +145 | [2](https://www.probetrics.com/ufc/games/1155779) |\n| DraftKings | -166 | +140 | [A](https://www.actionnetwork.com/ufc/odds) |\n| FanDuel | -178 | +138 | [A](https://www.actionnetwork.com/ufc/odds) |\n| BetVictor | 8/15 | 6/4 | [V](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all) |\n\n**Evidence.** Adesanya has four straight losses, including second-round stoppages by Imavov and Pyfer. Magomedov won decisions over Barriault and Michel Pereira after losing to Michael Page. Both fought on the February 2025 Riyadh card. The UFC lists Auckland and Moscow as their bases. [1–3] Adesanya’s departure from City Kickboxing was reported this week. Magomedov has discussed his longstanding eye injury publicly. The latter predates his recent UFC form. [7–8]\n\n**Assessment.** Adesanya’s experience managing five rounds and countering at range gives him the edge. Magomedov’s two wins since the Page fight narrow it. CageOracle also argues this is a more favorable stylistic matchup for Adesanya, while Cage Nightly slightly favors Magomedov. [4–5]\n\n**Main risk.** Recent stoppages make Adesanya’s durability the main uncertainty. His actual departure point and acclimatization are unverified.\n\n**Head-to-head and fight-week status.** No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified.\n\n**Verdict.** No bet. Neither side offers positive estimated EV at the prices compared.\n\n[1 · UFC card and listed pairings](https://www.ufc.com/event/ufc-fight-night-december-05-2026) [2 · Probetrics bout history and market snapshot](https://www.probetrics.com/ufc/games/1155779) [3 · UFC announcement](https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov) [4 · CageOracle preview](https://cageoracle.com/news/ufc-fight-night-december-05-2026-israel-adesanya-vs-shara-magomedov-preview) [5 · Cage Nightly forecast](https://cagenightly.com/) [6 · Deep Waters panel at 1:37:00](https://www.youtube.com/watch?v=6sM554MZi50) [7 · MMA Mania camp-change report](https://www.mmamania.com/upcoming-ufc-events/488712/camp-change-unlikely-save-israel-adesanyas-career-ufc-saudi-arabia-no-scenario-where-izzy-gets-better) [8 · Magomedov discusses his eye injury](https://www.youtube.com/watch?v=q0VRZRaSQtc) [A · Action Network NJ sportsbook comparison](https://www.actionnetwork.com/ufc/odds) [V · BetVictor sportsbook card](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all)\n\n## 2. Yaroslav Amosov vs Ian Machado Garry\n\nListed start **Dec 5, 18:00 UTC** · **Moderate confidence** · **Bet**\n\nSupplied ESPN ID `0:600062700:401933596`\n\n| Fighter | Win probability | Fair decimal | Best decimal and book | Break-even | EV |\n|---|---:|---:|---|---:|---:|\n| Yaroslav Amosov | 41.00% | 2.439 | 2.600 · Caesars, BetVictor | 38.46% | +6.60% |\n| Ian Machado Garry | 59.00% | 1.695 | 1.588 · DraftKings | 62.96% | -6.29% |\n\n| Sportsbook | First fighter | Second fighter | Source |\n|---|---:|---:|---|\n| Caesars | +160 | — | [2](https://www.probetrics.com/ufc/games/1155778) |\n| DraftKings | +142 | -170 | [A](https://www.actionnetwork.com/ufc/odds) |\n| FanDuel | +138 | -178 | [A](https://www.actionnetwork.com/ufc/odds) |\n| bet365 | +155 | -185 | [A](https://www.actionnetwork.com/ufc/odds) |\n| BetVictor | 8/5 | 1/2 | [V](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all) |\n\n**Evidence.** Amosov submitted Neil Magny and Joel Álvarez in his first two UFC fights. Garry beat Carlos Prates and Belal Muhammad before losing his August title challenge to Islam Makhachev. UFC’s broadcaster says five rounds, while the Probetrics and SportsLine bout labels say three. UFC lists Kyiv and Dublin by way of Belo Horizonte as the fighters’ bases. [1–4, S]\n\n**Assessment.** Garry’s range work and experience going 25 minutes make him the likelier winner. Amosov landed six takedowns against Álvarez and can win rounds through repeated control or finish by submission. MMA Math’s 57.6% Garry projection also implies a meaningful Amosov chance. [2,5–6]\n\n**Main risk.** If Garry consistently gets back to range, Amosov can lose rounds even with occasional takedowns. Confirm the five-round booking and the sportsbook’s settlement rules before using the price.\n\n**Head-to-head and fight-week status.** No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified.\n\n**Verdict.** Bet Yaroslav Amosov at 2.600 decimal, conditional on the quoted price and unchanged bout terms. The minimum price for the 4% EV rule is 2.537 decimal, rounded up to three decimals. A three-point reduction in the selection’s win probability moves its EV to -1.20%.\n\n[1 · UFC card and listed pairings](https://www.ufc.com/event/ufc-fight-night-december-05-2026) [2 · Probetrics bout history and market snapshot](https://www.probetrics.com/ufc/games/1155778) [3 · UFC announcement](https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov) [4 · UFC broadcaster confirms five rounds](https://www.youtube.com/watch?v=pzlhp41-yo8) [5 · Deep Waters panel at 1:45:10](https://www.youtube.com/watch?v=6sM554MZi50) [6 · MMA Math preliminary forecast](https://mmamath.github.io/Ufcbreakdown/next-card.html) [A · Action Network NJ sportsbook comparison](https://www.actionnetwork.com/ufc/odds) [V · BetVictor sportsbook card](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all) [S · SportsLine sportsbook comparison](https://www.sportsline.com/ufc/odds/)\n\n## 3. Serghei Spivac vs Mario Pinto\n\nListed start **Dec 5, 18:00 UTC** · **Moderate confidence** · **No bet**\n\nSupplied ESPN ID `0:600062700:401933597`\n\n| Fighter | Win probability | Fair decimal | Best decimal and book | Break-even | EV |\n|---|---:|---:|---|---:|---:|\n| Serghei Spivac | 27.00% | 3.704 | 3.800 · DraftKings, bet365 | 26.32% | +2.60% |\n| Mario Pinto | 73.00% | 1.370 | 1.323 · DraftKings | 75.61% | -3.45% |\n\n| Sportsbook | First fighter | Second fighter | Source |\n|---|---:|---:|---|\n| DraftKings | +280 | — | [2](https://www.probetrics.com/ufc/games/1192239) |\n| BetMGM | — | -325 | [2](https://www.probetrics.com/ufc/games/1192239) |\n| bet365 | +280 | -360 | [A](https://www.actionnetwork.com/ufc/odds) |\n| DraftKings | +250 | -310 | [A](https://www.actionnetwork.com/ufc/odds) |\n| FanDuel | +260 | -360 | [A](https://www.actionnetwork.com/ufc/odds) |\n| BetVictor | 27/10 | 2/7 | [V](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all) |\n\n**Evidence.** Spivac lost a decision to Vitor Petrino in August after beating Ante Delija. Pinto stopped Ryan Spann in September after landing six takedowns on seven attempts. The UFC lists Chisinau and London as their bases. [1–3]\n\n**Assessment.** Pinto’s ability to wrestle or strike gives him more paths, but Spivac’s submissions remain a real threat. MMA Math makes Pinto 64%, lower than my estimate. I give Pinto more credit for how he dictated the Spann fight. [2,4]\n\n**Main risk.** Pinto’s takedown defense against a veteran heavyweight grappler is still a small-sample question. One early scramble can flip the bout.\n\n**Head-to-head and fight-week status.** No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified.\n\n**Verdict.** No bet. The best estimated edge falls below the 4% EV threshold.\n\n[1 · UFC card and listed pairings](https://www.ufc.com/event/ufc-fight-night-december-05-2026) [2 · Probetrics bout history and market snapshot](https://www.probetrics.com/ufc/games/1192239) [3 · UFC announcement](https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov) [4 · MMA Math preliminary forecast](https://mmamath.github.io/Ufcbreakdown/next-card.html) [A · Action Network NJ sportsbook comparison](https://www.actionnetwork.com/ufc/odds) [V · BetVictor sportsbook card](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all)\n\n## 4. Levan Chokheli vs Islam Dulatov\n\nListed start **Dec 5, 18:00 UTC** · **Moderate confidence** · **Bet**\n\nSupplied ESPN ID `0:600062700:401933598`\n\n| Fighter | Win probability | Fair decimal | Best decimal and book | Break-even | EV |\n|---|---:|---:|---|---:|---:|\n| Levan Chokheli | 42.00% | 2.381 | 2.540 · DraftKings | 39.37% | +6.68% |\n| Islam Dulatov | 58.00% | 1.724 | 1.588 · Caesars | 62.96% | -7.88% |\n\n| Sportsbook | First fighter | Second fighter | Source |\n|---|---:|---:|---|\n| DraftKings | +154 | — | [2](https://www.probetrics.com/ufc/games/1192238) |\n| Caesars | — | -170 | [2](https://www.probetrics.com/ufc/games/1192238) |\n| FanDuel | +148 | -192 | [S](https://www.sportsline.com/ufc/odds/) |\n| BetMGM | +145 | -190 | [S](https://www.sportsline.com/ufc/odds/) |\n| bet365 | +150 | -180 | [A](https://www.actionnetwork.com/ufc/odds) |\n| BetVictor | 6/4 | 1/2 | [V](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all) |\n\n**Evidence.** Chokheli stopped Leon Shahbazyan in 23 seconds in June. Dulatov stopped Adam Fugitt in July 2025 and has about 16½ months between bouts. The UFC announcement lists Tbilisi and Istanbul as their bases. [1–4]\n\n**Assessment.** Dulatov’s reach and early finishing make him the favorite. Chokheli’s counter power and experience against Bellator opposition make the gap smaller than most prices suggest. MMA Math also favors a close-to-60% Dulatov win chance. [2,4–5]\n\n**Main risk.** Dulatov may control distance immediately. His layoff adds uncertainty and there is no verified basis to treat it as evidence of a current injury.\n\n**Head-to-head and fight-week status.** No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified.\n\n**Verdict.** Bet Levan Chokheli at 2.540 decimal, conditional on the quoted price and unchanged bout terms. The minimum price for the 4% EV rule is 2.477 decimal, rounded up to three decimals. A three-point reduction in the selection’s win probability moves its EV to -0.94%.\n\n[1 · UFC card and listed pairings](https://www.ufc.com/event/ufc-fight-night-december-05-2026) [2 · Probetrics bout history and market snapshot](https://www.probetrics.com/ufc/games/1192238) [3 · UFC announcement](https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov) [4 · Sherdog booking and form report](https://www.sherdog.com/news/news/23second-UFC-finisher-reportedly-draws-Islam-Dulatov-in-Saudi-Arabia-203300) [5 · MMA Math preliminary forecast](https://mmamath.github.io/Ufcbreakdown/next-card.html) [A · Action Network NJ sportsbook comparison](https://www.actionnetwork.com/ufc/odds) [V · BetVictor sportsbook card](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all) [S · SportsLine sportsbook comparison](https://www.sportsline.com/ufc/odds/)\n\n## 5. Mairon Santos vs Akbar Abdullaev\n\nListed start **Dec 5, 18:00 UTC** · **Low confidence** · **No bet**\n\nSupplied ESPN ID `0:600062700:401933599`\n\n| Fighter | Win probability | Fair decimal | Best decimal and book | Break-even | EV |\n|---|---:|---:|---|---:|---:|\n| Mairon Santos | 29.00% | 3.448 | 3.600 · BetVictor | 27.78% | +4.40% |\n| Akbar Abdullaev | 71.00% | 1.408 | 1.345 · DraftKings | 74.36% | -4.52% |\n\n| Sportsbook | First fighter | Second fighter | Source |\n|---|---:|---:|---|\n| Caesars | +245 | — | [2](https://www.probetrics.com/ufc/games/1192237) |\n| DraftKings | +235 | -290 | [A](https://www.actionnetwork.com/ufc/odds) |\n| bet365 | +250 | -310 | [A](https://www.actionnetwork.com/ufc/odds) |\n| FanDuel | +230 | -310 | [A](https://www.actionnetwork.com/ufc/odds) |\n| BetVictor | 13/5 | 3/10 | [V](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all) |\n\n**Evidence.** Santos stopped Muhammad Naimov in December 2025 after missing featherweight and now meets Abdullaev at lightweight. Abdullaev won by first-round stoppage on Contender Series in September and makes his UFC debut. UFC lists bases in Rio de Janeiro state and Osh. [1–4]\n\n**Assessment.** Santos’ UFC rounds and counterpunching keep the underdog live, but Abdullaev has demonstrated finishing ability on the feet and on the ground. MMA Math is more skeptical of Abdullaev at 63.8%. I shade toward the market because Santos returns after almost a year and the division change complicates comparison. [2,4–5]\n\n**Main risk.** Santos may carry his speed and power well at 155 lb. Abdullaev’s prior results leave substantial uncertainty about how his style transfers to UFC opposition.\n\n**Head-to-head and fight-week status.** No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified.\n\n**Verdict.** No bet. Limited matchup evidence makes the estimated edge too uncertain for the confidence rule.\n\n[1 · UFC card and listed pairings](https://www.ufc.com/event/ufc-fight-night-december-05-2026) [2 · Probetrics bout history and market snapshot](https://www.probetrics.com/ufc/games/1192237) [3 · UFC announcement](https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov) [4 · UFC 323 recap and weight miss](https://www.ufc.com/news/prelim-results-ufc-323-dvalishvili-vs-yan-2-event-tonight-recaps-highlights-interviews) [5 · MMA Math preliminary forecast](https://mmamath.github.io/Ufcbreakdown/next-card.html) [6 · UFC Brazil fighter preview](https://www.ufc.com.br/news/conheca-lutadores-brasileiros-ufc-arabia-saudita-2026) [A · Action Network NJ sportsbook comparison](https://www.actionnetwork.com/ufc/odds) [V · BetVictor sportsbook card](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all)\n\n## 6. Ion Cutelaba vs Magomed Tuchalov\n\nListed start **Dec 5, 18:00 UTC** · **Low confidence** · **No bet**\n\nSupplied ESPN ID `0:600062700:401933600`\n\n| Fighter | Win probability | Fair decimal | Best decimal and book | Break-even | EV |\n|---|---:|---:|---|---:|---:|\n| Ion Cutelaba | 37.00% | 2.703 | 2.600 · bet365 | 38.46% | -3.80% |\n| Magomed Tuchalov | 63.00% | 1.587 | 1.588 · Hard Rock | 62.96% | +0.06% |\n\n| Sportsbook | First fighter | Second fighter | Source |\n|---|---:|---:|---|\n| DraftKings | +154 | -185 | [A](https://www.actionnetwork.com/ufc/odds) |\n| bet365 | +160 | -190 | [A](https://www.actionnetwork.com/ufc/odds) |\n| FanDuel | +146 | -188 | [A](https://www.actionnetwork.com/ufc/odds) |\n| Hard Rock | — | -170 | [2](https://www.probetrics.com/ufc/games/1192236) |\n| BetVictor | 7/5 | 4/7 | [V](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all) |\n\n**Evidence.** Cutelaba submitted Oumar Sy in March and was stopped by Navajo Stirling in June. Tuchalov landed eight takedowns against Brendson Ribeiro in a July decision win. UFC lists Chisinau and Dubai as their bases. [1–4]\n\n**Assessment.** Tuchalov has the clearer sustained wrestling route if he survives the opening exchanges. MMA Math also favors him at 60.3%. Dubai is geographically closer to Riyadh, but no confirmed itinerary or arrival timing supports a separate travel adjustment. [3,5]\n\n**Main risk.** Cutelaba’s early submission threat may punish aggressive entries. Tuchalov’s UFC sample is one fight.\n\n**Head-to-head and fight-week status.** No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified.\n\n**Verdict.** No bet. The best estimated edge falls below the 4% EV threshold.\n\n[1 · UFC card and listed pairings](https://www.ufc.com/event/ufc-fight-night-december-05-2026) [2 · Probetrics bout history and market snapshot](https://www.probetrics.com/ufc/games/1192236) [3 · UFC announcement](https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov) [4 · UFC Cutelaba detailed fight history](https://www.ufc.com/athlete/ion-cutelaba?language_content_entity=ja&page=1) [5 · MMA Math preliminary forecast](https://mmamath.github.io/Ufcbreakdown/next-card.html) [A · Action Network NJ sportsbook comparison](https://www.actionnetwork.com/ufc/odds) [V · BetVictor sportsbook card](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all)\n\n## 7. Bruno Silva vs Jafel Filho\n\nListed start **Dec 5, 15:00 UTC** · **Low confidence** · **No bet**\n\nSupplied ESPN ID `0:600062700:401933601`\n\n| Fighter | Win probability | Fair decimal | Best decimal and book | Break-even | EV |\n|---|---:|---:|---|---:|---:|\n| Bruno Silva | 43.00% | 2.326 | 2.250 · BetVictor | 44.44% | -3.25% |\n| Jafel Filho | 57.00% | 1.754 | 1.769 · Caesars | 56.52% | +0.85% |\n\n| Sportsbook | First fighter | Second fighter | Source |\n|---|---:|---:|---|\n| Caesars | — | -130 | [2](https://www.probetrics.com/ufc/games/1192235) |\n| DraftKings | +120 | — | [2](https://www.probetrics.com/ufc/games/1192235) |\n| FanDuel | +118 | -150 | [A](https://www.actionnetwork.com/ufc/odds) |\n| BetMGM | +115 | -150 | [A](https://www.actionnetwork.com/ufc/odds) |\n| BetVictor | 5/4 | 4/6 | [V](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all) |\n\n**Evidence.** The booked Silva is flyweight “Bulldog,” who was submitted by Edgar Chairez in June and has lost two straight. Filho lost a decision to Cody Durden in April after submitting Clayton Carpenter. UFC lists Piracicaba and Rio de Janeiro as their bases. Probetrics intermingles a different Bruno Silva’s results. Its Silva record and metrics were excluded. [1–5]\n\n**Assessment.** Filho’s submission game is the clearest finishing route, especially after Silva’s last loss. Silva can win exchanges if he keeps the bout upright. MMA Math favors Filho by a wider margin at 61.5%. [3–6]\n\n**Main risk.** Filho can give away minutes if takedowns fail or if his control produces little offense.\n\n**Head-to-head and fight-week status.** No previous professional meeting located in the reviewed matchup material and UFC athlete history. Fight-week medical status, final weights and travel itineraries remain unverified.\n\n**Verdict.** No bet. The best estimated edge falls below the 4% EV threshold.\n\n[1 · UFC card and listed pairings](https://www.ufc.com/event/ufc-fight-night-december-05-2026) [2 · Probetrics bout history and market snapshot](https://www.probetrics.com/ufc/games/1192235) [3 · UFC Bulldog fighter profile](https://www.ufc.com/athlete/bruno-silva?language_content_entity=ko) [4 · UFC Brazil fighter preview](https://www.ufc.com.br/news/conheca-lutadores-brasileiros-ufc-arabia-saudita-2026) [5 · UFC announcement](https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov) [6 · MMA Math preliminary forecast](https://mmamath.github.io/Ufcbreakdown/next-card.html) [A · Action Network NJ sportsbook comparison](https://www.actionnetwork.com/ufc/odds) [V · BetVictor sportsbook card](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all)\n\n## 8. Uran Satybaldiev vs Ivan Gnizditskiy\n\nListed start **Dec 5, 15:00 UTC** · **Low confidence** · **No bet**\n\nSupplied ESPN ID `0:600062700:401933602`\n\n| Fighter | Win probability | Fair decimal | Best decimal and book | Break-even | EV |\n|---|---:|---:|---|---:|---:|\n| Uran Satybaldiev | 54.00% | 1.852 | 1.800 · DraftKings, Hard Rock, BetVictor | 55.56% | -2.80% |\n| Ivan Gnizditskiy | 46.00% | 2.174 | 2.050 · DraftKings | 48.78% | -5.70% |\n\n| Sportsbook | First fighter | Second fighter | Source |\n|---|---:|---:|---|\n| DraftKings | -125 | +105 | [6](https://theoddsgap.com/odds/ufc/ivan-gnizditskiy-vs-uran-satybaldiev) |\n| FanDuel | -130 | +102 | [6](https://theoddsgap.com/odds/ufc/ivan-gnizditskiy-vs-uran-satybaldiev) |\n| Hard Rock | -125 | +100 | [6](https://theoddsgap.com/odds/ufc/ivan-gnizditskiy-vs-uran-satybaldiev) |\n| BetVictor | 4/5 | 9/10 | [V](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all) |\n\n**Evidence.** Satybaldiev submitted Diyar Nurgozhay in August 2025 after a short-notice heavyweight loss to Martin Buday. Gnizditskiy is 7–0 outside the UFC and has three straight first-round striking stoppages in the reviewed history. UFC lists Osh and Belgorod as their bases. [1–4]\n\n**Assessment.** Satybaldiev has the stronger tested grappling route and a modest edge. Cage Nightly’s 55% estimate is similar. Its direction matters more here than the exact percentage given the debut and the long layoff in Satybaldiev’s UFC record. [2,4–5]\n\n**Main risk.** Gnizditskiy’s power could decide it before the grappling matters. UFC’s press release lists Satybaldiev at 10–1, while his athlete history and Probetrics show 9–1. The forecast uses the verified individual UFC results.\n\n**Head-to-head and fight-week status.** No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified.\n\n**Verdict.** No bet. Neither side offers positive estimated EV at the prices compared.\n\n[1 · UFC card and listed pairings](https://www.ufc.com/event/ufc-fight-night-december-05-2026) [2 · Probetrics bout history and market snapshot](https://www.probetrics.com/ufc/games/1192234) [3 · UFC announcement](https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov) [4 · UFC Satybaldiev athlete history](https://jp.ufc.com/athlete/uran-satybaldiev) [5 · Cage Nightly forecast](https://cagenightly.com/) [6 · The Odds Gap comparison](https://theoddsgap.com/odds/ufc/ivan-gnizditskiy-vs-uran-satybaldiev) [V · BetVictor sportsbook card](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all)\n\n## 9. JunYong Park vs Marco Tulio\n\nListed start **Dec 5, 15:00 UTC** · **Moderate confidence** · **Bet**\n\nSupplied ESPN ID `0:600062700:401933603`\n\n| Fighter | Win probability | Fair decimal | Best decimal and book | Break-even | EV |\n|---|---:|---:|---|---:|---:|\n| JunYong Park | 41.00% | 2.439 | 2.625 · BetVictor | 38.10% | +7.62% |\n| Marco Tulio | 59.00% | 1.695 | 1.588 · DraftKings | 62.96% | -6.29% |\n\n| Sportsbook | First fighter | Second fighter | Source |\n|---|---:|---:|---|\n| BetMGM | +155 | -190 | [A](https://www.actionnetwork.com/ufc/odds) |\n| bet365 | +155 | -185 | [A](https://www.actionnetwork.com/ufc/odds) |\n| FanDuel | +142 | -184 | [A](https://www.actionnetwork.com/ufc/odds) |\n| DraftKings | +142 | -170 | [A](https://www.actionnetwork.com/ufc/odds) |\n| BetVictor | 13/8 | 1/2 | [V](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all) |\n\n**Evidence.** Park last lost a decision to Ikram Aliskerov in October 2025. Tulio lost to Christian Leroy Duncan and Roman Kopylov after stopping Ihor Potieria and Tresean Gore. UFC lists Seoul and São Paulo as their respective bases. [1–4]\n\n**Assessment.** Tulio’s power keeps him favored, but Park can use clinch pressure and takedown attempts to force a closer fight. Cage Nightly is much higher on Tulio at 74%. I discount that forecast because Park has more UFC rounds and a credible second route when striking exchanges go against him. [2,4–5]\n\n**Main risk.** Park has been out for over a year. If he cannot establish the clinch or get to the hips, Tulio’s damage may win rounds clearly.\n\n**Head-to-head and fight-week status.** No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified.\n\n**Verdict.** Bet JunYong Park at 2.625 decimal, conditional on the quoted price and unchanged bout terms. The minimum price for the 4% EV rule is 2.537 decimal, rounded up to three decimals. A three-point reduction in the selection’s win probability moves its EV to -0.25%.\n\n[1 · UFC card and listed pairings](https://www.ufc.com/event/ufc-fight-night-december-05-2026) [2 · Probetrics bout history and market snapshot](https://www.probetrics.com/ufc/games/1192233) [3 · UFC announcement](https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov) [4 · UFC Park athlete history](https://www.ufc.com/athlete/jun-yong-park?page=1) [5 · Cage Nightly forecast](https://cagenightly.com/) [6 · UFC Brazil fighter preview](https://www.ufc.com.br/news/conheca-lutadores-brasileiros-ufc-arabia-saudita-2026) [A · Action Network NJ sportsbook comparison](https://www.actionnetwork.com/ufc/odds) [V · BetVictor sportsbook card](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all)\n\n## 10. Mehemmedeli Osmanli vs Pavel Andrusca\n\nListed start **Dec 5, 15:00 UTC** · **Low confidence** · **No bet**\n\nSupplied ESPN ID `0:600062700:401933604`\n\n| Fighter | Win probability | Fair decimal | Best decimal and book | Break-even | EV |\n|---|---:|---:|---|---:|---:|\n| Mehemmedeli Osmanli | 43.00% | 2.326 | 2.220 · Caesars | 45.05% | -4.54% |\n| Pavel Andrusca | 57.00% | 1.754 | 1.800 · BetMGM | 55.56% | +2.60% |\n\n| Sportsbook | First fighter | Second fighter | Source |\n|---|---:|---:|---|\n| DraftKings | +120 | -142 | [A](https://www.actionnetwork.com/ufc/odds) |\n| FanDuel | +110 | -140 | [A](https://www.actionnetwork.com/ufc/odds) |\n| BetMGM | — | -125 | [2](https://www.probetrics.com/ufc/games/1192232) |\n| Caesars | 2.22 | 1.69 | [D](https://diaryofaprogambler.com/events/ufc-fight-night-december-05-2026) |\n| BetVictor | 11/10 | 3/4 | [V](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all) |\n\n**Evidence.** Andrusca beat Nathaniel Wood on short notice up a division in September and returns to bantamweight. Osmanli lost the TUF final by disqualification and has eight recorded submission wins. UFC lists Baku and Chisinau as their bases. [1–3]\n\n**Assessment.** The Wood win gives Andrusca the clearer UFC benchmark, although the result came at a different weight. MMA Math gives him 56.6%, near my 57%. Osmanli’s submission record keeps me from making the favorite much shorter. [2,4]\n\n**Main risk.** Andrusca went four for 19 on takedowns against Wood. Repeated wrestling attempts could give Osmanli chances in scrambles, and Andrusca’s return to 135 lb adds uncertainty.\n\n**Head-to-head and fight-week status.** No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified.\n\n**Verdict.** No bet. The best estimated edge falls below the 4% EV threshold.\n\n[1 · UFC card and listed pairings](https://www.ufc.com/event/ufc-fight-night-december-05-2026) [2 · Probetrics bout history and market snapshot](https://www.probetrics.com/ufc/games/1192232) [3 · UFC announcement](https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov) [4 · MMA Math preliminary forecast](https://mmamath.github.io/Ufcbreakdown/next-card.html) [A · Action Network NJ sportsbook comparison](https://www.actionnetwork.com/ufc/odds) [D · Diary of a Pro Gambler sportsbook comparison](https://diaryofaprogambler.com/events/ufc-fight-night-december-05-2026) [V · BetVictor sportsbook card](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all)\n\n## 11. Matthieu Letho Duclos vs Modestino Rodrigues\n\nListed start **Dec 5, 15:00 UTC** · **Low confidence** · **No bet**\n\nSupplied ESPN ID `0:600062700:401933605`\n\n| Fighter | Win probability | Fair decimal | Best decimal and book | Break-even | EV |\n|---|---:|---:|---|---:|---:|\n| Matthieu Letho Duclos | 56.00% | 1.786 | 1.704 · DraftKings | 58.68% | -4.56% |\n| Modestino Rodrigues | 44.00% | 2.273 | 2.300 · Caesars | 43.48% | +1.20% |\n\n| Sportsbook | First fighter | Second fighter | Source |\n|---|---:|---:|---|\n| DraftKings | -142 | — | [2](https://www.probetrics.com/ufc/games/1192231) |\n| Caesars | — | +130 | [2](https://www.probetrics.com/ufc/games/1192231) |\n| FanDuel | 1.68 | 2.16 | [D](https://diaryofaprogambler.com/events/ufc-fight-night-december-05-2026) |\n| BetMGM | 1.67 | 2.15 | [D](https://diaryofaprogambler.com/events/ufc-fight-night-december-05-2026) |\n| BetVictor | 4/6 | 5/4 | [V](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all) |\n\n**Evidence.** Duclos stopped Luis Felipe Dias in round one in September, extending his win streak to five. Rodrigues stopped Brandon Holmes in round one on Contender Series four days earlier. UFC lists Arras and Fonte Boa in Amazonas as their bases. [1–5]\n\n**Assessment.** Duclos gets a narrow edge for the UFC win and more recorded professional rounds in the reviewed history. Rodrigues has a plausible early knockout path. Cage Nightly actually favors Rodrigues at 58%, illustrating how far estimates can move on limited evidence. [2,4–6]\n\n**Main risk.** Both men’s latest wins were short. Pace after the first round and the quality of Rodrigues’ regional opposition are hard to price.\n\n**Head-to-head and fight-week status.** No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified.\n\n**Verdict.** No bet. The best estimated edge falls below the 4% EV threshold.\n\n[1 · UFC card and listed pairings](https://www.ufc.com/event/ufc-fight-night-december-05-2026) [2 · Probetrics bout history and market snapshot](https://www.probetrics.com/ufc/games/1192231) [3 · UFC announcement](https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov) [4 · UFC Duclos athlete history](https://www.ufc.com/athlete/matthieu-letho-duclos) [5 · UFC Rodrigues athlete history](https://www.ufc.com/athlete/modestino-rodrigues) [6 · Cage Nightly forecast](https://cagenightly.com/) [D · Diary of a Pro Gambler sportsbook comparison](https://diaryofaprogambler.com/events/ufc-fight-night-december-05-2026) [V · BetVictor sportsbook card](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all)\n\n## 12. Abdul Hussein vs Hecher Sosa\n\nListed start **Dec 5, 15:00 UTC** · **Moderate confidence** · **No bet**\n\nSupplied ESPN ID `0:600062700:401933606`\n\n| Fighter | Win probability | Fair decimal | Best decimal and book | Break-even | EV |\n|---|---:|---:|---|---:|---:|\n| Abdul Hussein | 61.00% | 1.639 | 1.645 · BetMGM | 60.78% | +0.35% |\n| Hecher Sosa | 39.00% | 2.564 | 2.500 · DraftKings | 40.00% | -2.50% |\n\n| Sportsbook | First fighter | Second fighter | Source |\n|---|---:|---:|---|\n| BetMGM | -155 | — | [2](https://www.probetrics.com/ufc/games/1192230) |\n| DraftKings | -180 | +150 | [A](https://www.actionnetwork.com/ufc/odds) |\n| bet365 | -165 | +140 | [A](https://www.actionnetwork.com/ufc/odds) |\n| FanDuel | -184 | +142 | [A](https://www.actionnetwork.com/ufc/odds) |\n| BetVictor | 3/5 | 5/4 | [V](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all) |\n\n**Evidence.** Hussein submitted Cody Gibson in July. Sosa beat Luan Lacerda by decision in March. UFC lists Espoo and Lanzarote as their bases and books them at bantamweight. AS reported that the pairing moved from November 28 to December 5. [1–4]\n\n**Assessment.** Hussein’s finishing and transitional grappling are the difference in a competitive bout. Cage Nightly’s 63% Hussein forecast is close. Sosa’s output against Lacerda supports a credible decision path. [2,5]\n\n**Main risk.** Sosa’s pace can make Hussein work hard for entries. Each has a limited UFC sample, and the revised date reveals little about individual camp timing.\n\n**Head-to-head and fight-week status.** No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified.\n\n**Verdict.** No bet. The best estimated edge falls below the 4% EV threshold.\n\n[1 · UFC card and listed pairings](https://www.ufc.com/event/ufc-fight-night-december-05-2026) [2 · Probetrics bout history and market snapshot](https://www.probetrics.com/ufc/games/1192230) [3 · UFC announcement](https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov) [4 · AS report on schedule change](https://as.com/masdeporte/la-pelea-del-espanol-hecher-sosa-se-atrasa-al-5-de-diciembre-f202610-n/) [5 · Cage Nightly forecast](https://cagenightly.com/) [A · Action Network NJ sportsbook comparison](https://www.actionnetwork.com/ufc/odds) [V · BetVictor sportsbook card](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all)\n\n## 13. Gabriel Santos vs Luke Riley\n\nListed start **Dec 5, 18:00 UTC** · **Low confidence** · **No bet**\n\nSupplied ESPN ID `0:600062700:401936244`\n\n| Fighter | Win probability | Fair decimal | Best decimal and book | Break-even | EV |\n|---|---:|---:|---|---:|---:|\n| Gabriel Santos | 45.00% | 2.222 | 2.250 · BetVictor | 44.44% | +1.25% |\n| Luke Riley | 55.00% | 1.818 | 1.741 · DraftKings | 57.45% | -4.26% |\n\n| Sportsbook | First fighter | Second fighter | Source |\n|---|---:|---:|---|\n| BetMGM | +110 | -145 | [A](https://www.actionnetwork.com/ufc/odds) |\n| DraftKings | +114 | -135 | [A](https://www.actionnetwork.com/ufc/odds) |\n| bet365 | +120 | -145 | [A](https://www.actionnetwork.com/ufc/odds) |\n| FanDuel | +116 | -148 | [A](https://www.actionnetwork.com/ufc/odds) |\n| Caesars | 2.22 | 1.69 | [D](https://diaryofaprogambler.com/events/ufc-fight-night-december-05-2026) |\n| BetVictor | 5/4 | 4/6 | [V](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all) |\n| BetMGM | +130 | — | [P · superseded](https://www.probetrics.com/ufc/games/1365207) |\n\n**Evidence.** Santos submitted Jack Jenkins in February 2025. Riley stopped Kai Kamaka III in July 2026 after outpointing Michael Aswell in March. UFC lists the pairing in the prelims, despite the supplied 18:00 UTC timestamp. The official card identifies Brazil and England as their national affiliations. [1–4] Earlier reporting named Liverpool’s Next Generation MMA as Riley’s camp and discussed a possible December 12 booking. UFC’s current listing takes precedence on the date. [1,6]\n\n**Assessment.** Riley’s recent activity and striking volume make him the favorite, while Santos’ grappling can exploit Riley’s limited takedown-defense sample. MMA Math favors Riley more strongly at 62.4%. I give Santos more credit for landing four takedowns against Jenkins. [2,5]\n\n**Main risk.** Santos’ long layoff may make closing distance harder. The 10:00 a.m. ET prelim listing is a broadcast start, so his actual walkout time is still unsettled.\n\n**Head-to-head and fight-week status.** No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified.\n\n**Verdict.** No bet. The best estimated edge falls below the 4% EV threshold.\n\n[1 · UFC card and listed pairings](https://www.ufc.com/event/ufc-fight-night-december-05-2026) [2 · Probetrics bout history and market snapshot](https://www.probetrics.com/ufc/games/1365207) [3 · UFC Riley athlete history](https://www.ufc.com/athlete/luke-riley) [4 · UFC Brazil fighter preview](https://www.ufc.com.br/news/conheca-lutadores-brasileiros-ufc-arabia-saudita-2026) [5 · MMA Math preliminary forecast](https://mmamath.github.io/Ufcbreakdown/next-card.html) [6 · AgentMMA camp and earlier booking report](https://agentmma.com/news/93066-luke-riley-vs-gabriel-santos-in-the-works-for-ufc-335-on-december-12) [A · Action Network NJ sportsbook comparison](https://www.actionnetwork.com/ufc/odds) [D · Diary of a Pro Gambler sportsbook comparison](https://diaryofaprogambler.com/events/ufc-fight-night-december-05-2026) [V · BetVictor sportsbook card](https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all)\n\n## 14. Mateusz Rebecki vs Elves Brener\n\nListed start **Dec 5, 15:00 UTC** · **Low confidence** · **No bet**\n\nSupplied ESPN ID `0:600062700:401936473`\n\n| Fighter | Win probability | Fair decimal | Best decimal and book | Break-even | EV |\n|---|---:|---:|---|---:|---:|\n| Mateusz Rebecki | 57.00% | 1.754 | 1.769 · DraftKings | 56.52% | +0.85% |\n| Elves Brener | 43.00% | 2.326 | 2.200 · bet365 | 45.45% | -5.40% |\n\n| Sportsbook | First fighter | Second fighter | Source |\n|---|---:|---:|---|\n| DraftKings | -130 | +110 | [A](https://www.actionnetwork.com/ufc/odds) |\n| FanDuel | -148 | +116 | [A](https://www.actionnetwork.com/ufc/odds) |\n| bet365 | -145 | +120 | [A](https://www.actionnetwork.com/ufc/odds) |\n\n**Evidence.** Rebecki stopped Kyle Prepolec in August. Brener returned in September with a first-round knockout of Josiah Harrell after three losses. Against common opponent Myktybek Orolbai, Rebecki won a split decision and Brener lost unanimously. The UFC card identifies Poland and Brazil as their national affiliations. [1–4] MiddleEasy lists American Top Team and Chute Boxe Diego Lima as their camps. Flight origins and arrival dates remain unknown. [6]\n\n**Assessment.** Rebecki’s ability to mix wrestling and pressure gives him a narrow edge. Cage Nightly gives him 62%, but the Orolbai comparison involves separate fights under different conditions. It is weak evidence on its own. [2,5]\n\n**Main risk.** Brener’s counter power can punish Rebecki’s entries. Both are coming off short wins that offer little recent evidence about their late-round pace.\n\n**Head-to-head and fight-week status.** No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified.\n\n**Verdict.** No bet. The best estimated edge falls below the 4% EV threshold.\n\n[1 · UFC card and listed pairings](https://www.ufc.com/event/ufc-fight-night-december-05-2026) [2 · Probetrics bout history and market snapshot](https://www.probetrics.com/ufc/games/1415699) [3 · UFC Brener fight recap](https://www.ufc.com/index.php/news/scorecard-ufc-fight-night-rosas-jr-vs-barcelos) [4 · UFC Brazil fighter preview](https://www.ufc.com.br/news/conheca-lutadores-brasileiros-ufc-arabia-saudita-2026) [5 · Cage Nightly forecast](https://cagenightly.com/) [6 · MiddleEasy booking and camp report](https://middleeasy.com/mma-news/mateusz-rebecki-elves-brener-december5-riyadh/) [A · Action Network NJ sportsbook comparison](https://www.actionnetwork.com/ufc/odds)\n"
   },
   "agents": {
     "reported": false,
@@ -58,16 +63,16 @@
               "probabilitySource": "stated",
               "interval": null,
               "odds": {
-                "decimal": null,
-                "american": null,
-                "sportsbook": null,
-                "observedAt": null
+                "decimal": 1.645,
+                "american": -155,
+                "sportsbook": "Hard Rock",
+                "observedAt": "2026-11-26/2026-11-28"
               },
-              "breakEven": null,
+              "breakEven": 0.60790273556231,
               "noVig": null,
-              "ev": null,
-              "edge": null,
-              "edgeBasis": null,
+              "ev": -0.013000000000000012,
+              "edge": -0.007902735562310026,
+              "edgeBasis": "break-even",
               "statedEv": null,
               "recommended": false
             },
@@ -82,8 +87,8 @@
               "odds": {
                 "decimal": 2.5,
                 "american": 150,
-                "sportsbook": null,
-                "observedAt": null
+                "sportsbook": "BetVictor",
+                "observedAt": "2026-11-26/2026-11-28"
               },
               "breakEven": 0.4,
               "noVig": null,
@@ -107,13 +112,62 @@
         }
       ],
       "verdict": "no-pick",
-      "confidence": null,
+      "confidence": "moderate",
       "uncertainty": null,
       "evidenceQuality": null,
-      "supporting": [],
-      "opposing": [],
-      "risks": [],
-      "sources": [],
+      "supporting": [
+        "Evidence: Adesanya has four straight losses, including second-round stoppages by Imavov and Pyfer. Magomedov won decisions over Barriault and Michel Pereira after losing to Michael Page. Both fought on the February 2025 Riyadh card. The UFC lists Auckland and Moscow as their bases. [1–3] Adesanya’s departure from City Kickboxing was reported this week. Magomedov has discussed his longstanding eye injury publicly. The latter predates his recent UFC form. [7–8]",
+        "Assessment: Adesanya’s experience managing five rounds and countering at range gives him the edge. Magomedov’s two wins since the Page fight narrow it. CageOracle also argues this is a more favorable stylistic matchup for Adesanya, while Cage Nightly slightly favors Magomedov. [4–5]"
+      ],
+      "opposing": [
+        "Main risk: Recent stoppages make Adesanya’s durability the main uncertainty. His actual departure point and acclimatization are unverified."
+      ],
+      "risks": [
+        "Recent stoppages make Adesanya’s durability the main uncertainty. His actual departure point and acclimatization are unverified.",
+        "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+      ],
+      "sources": [
+        {
+          "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+          "title": "UFC card and listed pairings"
+        },
+        {
+          "url": "https://www.probetrics.com/ufc/games/1155779",
+          "title": "Probetrics bout history and market snapshot"
+        },
+        {
+          "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+          "title": "UFC announcement"
+        },
+        {
+          "url": "https://cageoracle.com/news/ufc-fight-night-december-05-2026-israel-adesanya-vs-shara-magomedov-preview",
+          "title": "CageOracle preview"
+        },
+        {
+          "url": "https://cagenightly.com/",
+          "title": "Cage Nightly forecast"
+        },
+        {
+          "url": "https://www.youtube.com/watch?v=6sM554MZi50",
+          "title": "Deep Waters panel at 1:37:00"
+        },
+        {
+          "url": "https://www.mmamania.com/upcoming-ufc-events/488712/camp-change-unlikely-save-israel-adesanyas-career-ufc-saudi-arabia-no-scenario-where-izzy-gets-better",
+          "title": "MMA Mania camp-change report"
+        },
+        {
+          "url": "https://www.youtube.com/watch?v=q0VRZRaSQtc",
+          "title": "Magomedov discusses his eye injury"
+        },
+        {
+          "url": "https://www.actionnetwork.com/ufc/odds",
+          "title": "Action Network NJ sportsbook comparison"
+        },
+        {
+          "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+          "title": "BetVictor sportsbook card"
+        }
+      ],
       "original": {
         "label": "Israel Adesanya vs Shara Magomedov",
         "verdict": "no-pick",
@@ -125,7 +179,11 @@
             "market": "Moneyline",
             "selection": "Israel Adesanya",
             "probability": 0.6,
-            "recommended": false
+            "recommended": false,
+            "odds": 1.645,
+            "bookmakerProbability": 0.60790273556231,
+            "sportsbook": "Hard Rock",
+            "observedAt": "2026-11-26/2026-11-28"
           },
           {
             "market": "Moneyline",
@@ -134,7 +192,64 @@
             "probability": 0.4,
             "bookmakerProbability": 0.4,
             "value": 0,
-            "recommended": false
+            "recommended": false,
+            "sportsbook": "BetVictor",
+            "observedAt": "2026-11-26/2026-11-28"
+          }
+        ],
+        "espnId": "401933595",
+        "confidence": "moderate",
+        "supporting": [
+          "Evidence: Adesanya has four straight losses, including second-round stoppages by Imavov and Pyfer. Magomedov won decisions over Barriault and Michel Pereira after losing to Michael Page. Both fought on the February 2025 Riyadh card. The UFC lists Auckland and Moscow as their bases. [1–3] Adesanya’s departure from City Kickboxing was reported this week. Magomedov has discussed his longstanding eye injury publicly. The latter predates his recent UFC form. [7–8]",
+          "Assessment: Adesanya’s experience managing five rounds and countering at range gives him the edge. Magomedov’s two wins since the Page fight narrow it. CageOracle also argues this is a more favorable stylistic matchup for Adesanya, while Cage Nightly slightly favors Magomedov. [4–5]"
+        ],
+        "opposing": [
+          "Main risk: Recent stoppages make Adesanya’s durability the main uncertainty. His actual departure point and acclimatization are unverified."
+        ],
+        "risks": [
+          "Recent stoppages make Adesanya’s durability the main uncertainty. His actual departure point and acclimatization are unverified.",
+          "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+        ],
+        "sources": [
+          {
+            "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+            "title": "UFC card and listed pairings"
+          },
+          {
+            "url": "https://www.probetrics.com/ufc/games/1155779",
+            "title": "Probetrics bout history and market snapshot"
+          },
+          {
+            "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+            "title": "UFC announcement"
+          },
+          {
+            "url": "https://cageoracle.com/news/ufc-fight-night-december-05-2026-israel-adesanya-vs-shara-magomedov-preview",
+            "title": "CageOracle preview"
+          },
+          {
+            "url": "https://cagenightly.com/",
+            "title": "Cage Nightly forecast"
+          },
+          {
+            "url": "https://www.youtube.com/watch?v=6sM554MZi50",
+            "title": "Deep Waters panel at 1:37:00"
+          },
+          {
+            "url": "https://www.mmamania.com/upcoming-ufc-events/488712/camp-change-unlikely-save-israel-adesanyas-career-ufc-saudi-arabia-no-scenario-where-izzy-gets-better",
+            "title": "MMA Mania camp-change report"
+          },
+          {
+            "url": "https://www.youtube.com/watch?v=q0VRZRaSQtc",
+            "title": "Magomedov discusses his eye injury"
+          },
+          {
+            "url": "https://www.actionnetwork.com/ufc/odds",
+            "title": "Action Network NJ sportsbook comparison"
+          },
+          {
+            "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+            "title": "BetVictor sportsbook card"
           }
         ]
       }
@@ -181,8 +296,8 @@
               "odds": {
                 "decimal": 2.6,
                 "american": 160,
-                "sportsbook": null,
-                "observedAt": null
+                "sportsbook": "Caesars, BetVictor",
+                "observedAt": "2026-11-26/2026-11-28"
               },
               "breakEven": 0.3846153846153846,
               "noVig": null,
@@ -201,16 +316,16 @@
               "probabilitySource": "stated",
               "interval": null,
               "odds": {
-                "decimal": null,
-                "american": null,
-                "sportsbook": null,
-                "observedAt": null
+                "decimal": 1.588,
+                "american": -170,
+                "sportsbook": "DraftKings",
+                "observedAt": "2026-11-26/2026-11-28"
               },
-              "breakEven": null,
+              "breakEven": 0.6297229219143576,
               "noVig": null,
-              "ev": null,
-              "edge": null,
-              "edgeBasis": null,
+              "ev": -0.06308000000000002,
+              "edge": -0.03972292191435767,
+              "edgeBasis": "break-even",
               "statedEv": null,
               "recommended": false
             }
@@ -228,13 +343,58 @@
         }
       ],
       "verdict": "pick",
-      "confidence": null,
+      "confidence": "moderate",
       "uncertainty": null,
       "evidenceQuality": null,
-      "supporting": [],
-      "opposing": [],
-      "risks": [],
-      "sources": [],
+      "supporting": [
+        "Evidence: Amosov submitted Neil Magny and Joel Álvarez in his first two UFC fights. Garry beat Carlos Prates and Belal Muhammad before losing his August title challenge to Islam Makhachev. UFC’s broadcaster says five rounds, while the Probetrics and SportsLine bout labels say three. UFC lists Kyiv and Dublin by way of Belo Horizonte as the fighters’ bases. [1–4, S]",
+        "Assessment: Garry’s range work and experience going 25 minutes make him the likelier winner. Amosov landed six takedowns against Álvarez and can win rounds through repeated control or finish by submission. MMA Math’s 57.6% Garry projection also implies a meaningful Amosov chance. [2,5–6]"
+      ],
+      "opposing": [
+        "Main risk: If Garry consistently gets back to range, Amosov can lose rounds even with occasional takedowns. Confirm the five-round booking and the sportsbook’s settlement rules before using the price."
+      ],
+      "risks": [
+        "If Garry consistently gets back to range, Amosov can lose rounds even with occasional takedowns. Confirm the five-round booking and the sportsbook’s settlement rules before using the price.",
+        "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+      ],
+      "sources": [
+        {
+          "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+          "title": "UFC card and listed pairings"
+        },
+        {
+          "url": "https://www.probetrics.com/ufc/games/1155778",
+          "title": "Probetrics bout history and market snapshot"
+        },
+        {
+          "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+          "title": "UFC announcement"
+        },
+        {
+          "url": "https://www.youtube.com/watch?v=pzlhp41-yo8",
+          "title": "UFC broadcaster confirms five rounds"
+        },
+        {
+          "url": "https://www.youtube.com/watch?v=6sM554MZi50",
+          "title": "Deep Waters panel at 1:45:10"
+        },
+        {
+          "url": "https://mmamath.github.io/Ufcbreakdown/next-card.html",
+          "title": "MMA Math preliminary forecast"
+        },
+        {
+          "url": "https://www.actionnetwork.com/ufc/odds",
+          "title": "Action Network NJ sportsbook comparison"
+        },
+        {
+          "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+          "title": "BetVictor sportsbook card"
+        },
+        {
+          "url": "https://www.sportsline.com/ufc/odds/",
+          "title": "SportsLine sportsbook comparison"
+        }
+      ],
       "original": {
         "label": "Yaroslav Amosov vs Ian Machado Garry",
         "verdict": "pick",
@@ -256,13 +416,70 @@
             "probability": 0.41,
             "bookmakerProbability": 0.3846153846153846,
             "value": 0.066,
-            "recommended": true
+            "recommended": true,
+            "sportsbook": "Caesars, BetVictor",
+            "observedAt": "2026-11-26/2026-11-28"
           },
           {
             "market": "Moneyline",
             "selection": "Ian Machado Garry",
             "probability": 0.59,
-            "recommended": false
+            "recommended": false,
+            "odds": 1.588,
+            "bookmakerProbability": 0.6297229219143576,
+            "sportsbook": "DraftKings",
+            "observedAt": "2026-11-26/2026-11-28"
+          }
+        ],
+        "espnId": "401933596",
+        "confidence": "moderate",
+        "supporting": [
+          "Evidence: Amosov submitted Neil Magny and Joel Álvarez in his first two UFC fights. Garry beat Carlos Prates and Belal Muhammad before losing his August title challenge to Islam Makhachev. UFC’s broadcaster says five rounds, while the Probetrics and SportsLine bout labels say three. UFC lists Kyiv and Dublin by way of Belo Horizonte as the fighters’ bases. [1–4, S]",
+          "Assessment: Garry’s range work and experience going 25 minutes make him the likelier winner. Amosov landed six takedowns against Álvarez and can win rounds through repeated control or finish by submission. MMA Math’s 57.6% Garry projection also implies a meaningful Amosov chance. [2,5–6]"
+        ],
+        "opposing": [
+          "Main risk: If Garry consistently gets back to range, Amosov can lose rounds even with occasional takedowns. Confirm the five-round booking and the sportsbook’s settlement rules before using the price."
+        ],
+        "risks": [
+          "If Garry consistently gets back to range, Amosov can lose rounds even with occasional takedowns. Confirm the five-round booking and the sportsbook’s settlement rules before using the price.",
+          "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+        ],
+        "sources": [
+          {
+            "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+            "title": "UFC card and listed pairings"
+          },
+          {
+            "url": "https://www.probetrics.com/ufc/games/1155778",
+            "title": "Probetrics bout history and market snapshot"
+          },
+          {
+            "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+            "title": "UFC announcement"
+          },
+          {
+            "url": "https://www.youtube.com/watch?v=pzlhp41-yo8",
+            "title": "UFC broadcaster confirms five rounds"
+          },
+          {
+            "url": "https://www.youtube.com/watch?v=6sM554MZi50",
+            "title": "Deep Waters panel at 1:45:10"
+          },
+          {
+            "url": "https://mmamath.github.io/Ufcbreakdown/next-card.html",
+            "title": "MMA Math preliminary forecast"
+          },
+          {
+            "url": "https://www.actionnetwork.com/ufc/odds",
+            "title": "Action Network NJ sportsbook comparison"
+          },
+          {
+            "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+            "title": "BetVictor sportsbook card"
+          },
+          {
+            "url": "https://www.sportsline.com/ufc/odds/",
+            "title": "SportsLine sportsbook comparison"
           }
         ]
       }
@@ -309,8 +526,8 @@
               "odds": {
                 "decimal": 3.8,
                 "american": 280,
-                "sportsbook": null,
-                "observedAt": null
+                "sportsbook": "DraftKings, bet365",
+                "observedAt": "2026-11-26/2026-11-28"
               },
               "breakEven": 0.2631578947368421,
               "noVig": null,
@@ -329,16 +546,16 @@
               "probabilitySource": "stated",
               "interval": null,
               "odds": {
-                "decimal": null,
-                "american": null,
-                "sportsbook": null,
-                "observedAt": null
+                "decimal": 1.323,
+                "american": -310,
+                "sportsbook": "DraftKings",
+                "observedAt": "2026-11-26/2026-11-28"
               },
-              "breakEven": null,
+              "breakEven": 0.7558578987150416,
               "noVig": null,
-              "ev": null,
-              "edge": null,
-              "edgeBasis": null,
+              "ev": -0.034210000000000074,
+              "edge": -0.025857898715041627,
+              "edgeBasis": "break-even",
               "statedEv": null,
               "recommended": false
             }
@@ -356,13 +573,46 @@
         }
       ],
       "verdict": "no-pick",
-      "confidence": null,
+      "confidence": "moderate",
       "uncertainty": null,
       "evidenceQuality": null,
-      "supporting": [],
-      "opposing": [],
-      "risks": [],
-      "sources": [],
+      "supporting": [
+        "Evidence: Spivac lost a decision to Vitor Petrino in August after beating Ante Delija. Pinto stopped Ryan Spann in September after landing six takedowns on seven attempts. The UFC lists Chisinau and London as their bases. [1–3]",
+        "Assessment: Pinto’s ability to wrestle or strike gives him more paths, but Spivac’s submissions remain a real threat. MMA Math makes Pinto 64%, lower than my estimate. I give Pinto more credit for how he dictated the Spann fight. [2,4]"
+      ],
+      "opposing": [
+        "Main risk: Pinto’s takedown defense against a veteran heavyweight grappler is still a small-sample question. One early scramble can flip the bout."
+      ],
+      "risks": [
+        "Pinto’s takedown defense against a veteran heavyweight grappler is still a small-sample question. One early scramble can flip the bout.",
+        "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+      ],
+      "sources": [
+        {
+          "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+          "title": "UFC card and listed pairings"
+        },
+        {
+          "url": "https://www.probetrics.com/ufc/games/1192239",
+          "title": "Probetrics bout history and market snapshot"
+        },
+        {
+          "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+          "title": "UFC announcement"
+        },
+        {
+          "url": "https://mmamath.github.io/Ufcbreakdown/next-card.html",
+          "title": "MMA Math preliminary forecast"
+        },
+        {
+          "url": "https://www.actionnetwork.com/ufc/odds",
+          "title": "Action Network NJ sportsbook comparison"
+        },
+        {
+          "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+          "title": "BetVictor sportsbook card"
+        }
+      ],
       "original": {
         "label": "Serghei Spivac vs Mario Pinto",
         "verdict": "no-pick",
@@ -377,13 +627,58 @@
             "probability": 0.27,
             "bookmakerProbability": 0.2631578947368421,
             "value": 0.026000000000000002,
-            "recommended": false
+            "recommended": false,
+            "sportsbook": "DraftKings, bet365",
+            "observedAt": "2026-11-26/2026-11-28"
           },
           {
             "market": "Moneyline",
             "selection": "Mario Pinto",
             "probability": 0.73,
-            "recommended": false
+            "recommended": false,
+            "odds": 1.323,
+            "bookmakerProbability": 0.7558578987150416,
+            "sportsbook": "DraftKings",
+            "observedAt": "2026-11-26/2026-11-28"
+          }
+        ],
+        "espnId": "401933597",
+        "confidence": "moderate",
+        "supporting": [
+          "Evidence: Spivac lost a decision to Vitor Petrino in August after beating Ante Delija. Pinto stopped Ryan Spann in September after landing six takedowns on seven attempts. The UFC lists Chisinau and London as their bases. [1–3]",
+          "Assessment: Pinto’s ability to wrestle or strike gives him more paths, but Spivac’s submissions remain a real threat. MMA Math makes Pinto 64%, lower than my estimate. I give Pinto more credit for how he dictated the Spann fight. [2,4]"
+        ],
+        "opposing": [
+          "Main risk: Pinto’s takedown defense against a veteran heavyweight grappler is still a small-sample question. One early scramble can flip the bout."
+        ],
+        "risks": [
+          "Pinto’s takedown defense against a veteran heavyweight grappler is still a small-sample question. One early scramble can flip the bout.",
+          "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+        ],
+        "sources": [
+          {
+            "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+            "title": "UFC card and listed pairings"
+          },
+          {
+            "url": "https://www.probetrics.com/ufc/games/1192239",
+            "title": "Probetrics bout history and market snapshot"
+          },
+          {
+            "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+            "title": "UFC announcement"
+          },
+          {
+            "url": "https://mmamath.github.io/Ufcbreakdown/next-card.html",
+            "title": "MMA Math preliminary forecast"
+          },
+          {
+            "url": "https://www.actionnetwork.com/ufc/odds",
+            "title": "Action Network NJ sportsbook comparison"
+          },
+          {
+            "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+            "title": "BetVictor sportsbook card"
           }
         ]
       }
@@ -430,8 +725,8 @@
               "odds": {
                 "decimal": 2.54,
                 "american": 154,
-                "sportsbook": null,
-                "observedAt": null
+                "sportsbook": "DraftKings",
+                "observedAt": "2026-11-26/2026-11-28"
               },
               "breakEven": 0.39370078740157477,
               "noVig": null,
@@ -450,16 +745,16 @@
               "probabilitySource": "stated",
               "interval": null,
               "odds": {
-                "decimal": null,
-                "american": null,
-                "sportsbook": null,
-                "observedAt": null
+                "decimal": 1.588,
+                "american": -170,
+                "sportsbook": "Caesars",
+                "observedAt": "2026-11-26/2026-11-28"
               },
-              "breakEven": null,
+              "breakEven": 0.6297229219143576,
               "noVig": null,
-              "ev": null,
-              "edge": null,
-              "edgeBasis": null,
+              "ev": -0.07896000000000003,
+              "edge": -0.049722921914357676,
+              "edgeBasis": "break-even",
               "statedEv": null,
               "recommended": false
             }
@@ -477,13 +772,54 @@
         }
       ],
       "verdict": "pick",
-      "confidence": null,
+      "confidence": "moderate",
       "uncertainty": null,
       "evidenceQuality": null,
-      "supporting": [],
-      "opposing": [],
-      "risks": [],
-      "sources": [],
+      "supporting": [
+        "Evidence: Chokheli stopped Leon Shahbazyan in 23 seconds in June. Dulatov stopped Adam Fugitt in July 2025 and has about 16½ months between bouts. The UFC announcement lists Tbilisi and Istanbul as their bases. [1–4]",
+        "Assessment: Dulatov’s reach and early finishing make him the favorite. Chokheli’s counter power and experience against Bellator opposition make the gap smaller than most prices suggest. MMA Math also favors a close-to-60% Dulatov win chance. [2,4–5]"
+      ],
+      "opposing": [
+        "Main risk: Dulatov may control distance immediately. His layoff adds uncertainty and there is no verified basis to treat it as evidence of a current injury."
+      ],
+      "risks": [
+        "Dulatov may control distance immediately. His layoff adds uncertainty and there is no verified basis to treat it as evidence of a current injury.",
+        "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+      ],
+      "sources": [
+        {
+          "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+          "title": "UFC card and listed pairings"
+        },
+        {
+          "url": "https://www.probetrics.com/ufc/games/1192238",
+          "title": "Probetrics bout history and market snapshot"
+        },
+        {
+          "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+          "title": "UFC announcement"
+        },
+        {
+          "url": "https://www.sherdog.com/news/news/23second-UFC-finisher-reportedly-draws-Islam-Dulatov-in-Saudi-Arabia-203300",
+          "title": "Sherdog booking and form report"
+        },
+        {
+          "url": "https://mmamath.github.io/Ufcbreakdown/next-card.html",
+          "title": "MMA Math preliminary forecast"
+        },
+        {
+          "url": "https://www.actionnetwork.com/ufc/odds",
+          "title": "Action Network NJ sportsbook comparison"
+        },
+        {
+          "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+          "title": "BetVictor sportsbook card"
+        },
+        {
+          "url": "https://www.sportsline.com/ufc/odds/",
+          "title": "SportsLine sportsbook comparison"
+        }
+      ],
       "original": {
         "label": "Levan Chokheli vs Islam Dulatov",
         "verdict": "pick",
@@ -505,13 +841,66 @@
             "probability": 0.42,
             "bookmakerProbability": 0.39370078740157477,
             "value": 0.0668,
-            "recommended": true
+            "recommended": true,
+            "sportsbook": "DraftKings",
+            "observedAt": "2026-11-26/2026-11-28"
           },
           {
             "market": "Moneyline",
             "selection": "Islam Dulatov",
             "probability": 0.58,
-            "recommended": false
+            "recommended": false,
+            "odds": 1.588,
+            "bookmakerProbability": 0.6297229219143576,
+            "sportsbook": "Caesars",
+            "observedAt": "2026-11-26/2026-11-28"
+          }
+        ],
+        "espnId": "401933598",
+        "confidence": "moderate",
+        "supporting": [
+          "Evidence: Chokheli stopped Leon Shahbazyan in 23 seconds in June. Dulatov stopped Adam Fugitt in July 2025 and has about 16½ months between bouts. The UFC announcement lists Tbilisi and Istanbul as their bases. [1–4]",
+          "Assessment: Dulatov’s reach and early finishing make him the favorite. Chokheli’s counter power and experience against Bellator opposition make the gap smaller than most prices suggest. MMA Math also favors a close-to-60% Dulatov win chance. [2,4–5]"
+        ],
+        "opposing": [
+          "Main risk: Dulatov may control distance immediately. His layoff adds uncertainty and there is no verified basis to treat it as evidence of a current injury."
+        ],
+        "risks": [
+          "Dulatov may control distance immediately. His layoff adds uncertainty and there is no verified basis to treat it as evidence of a current injury.",
+          "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+        ],
+        "sources": [
+          {
+            "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+            "title": "UFC card and listed pairings"
+          },
+          {
+            "url": "https://www.probetrics.com/ufc/games/1192238",
+            "title": "Probetrics bout history and market snapshot"
+          },
+          {
+            "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+            "title": "UFC announcement"
+          },
+          {
+            "url": "https://www.sherdog.com/news/news/23second-UFC-finisher-reportedly-draws-Islam-Dulatov-in-Saudi-Arabia-203300",
+            "title": "Sherdog booking and form report"
+          },
+          {
+            "url": "https://mmamath.github.io/Ufcbreakdown/next-card.html",
+            "title": "MMA Math preliminary forecast"
+          },
+          {
+            "url": "https://www.actionnetwork.com/ufc/odds",
+            "title": "Action Network NJ sportsbook comparison"
+          },
+          {
+            "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+            "title": "BetVictor sportsbook card"
+          },
+          {
+            "url": "https://www.sportsline.com/ufc/odds/",
+            "title": "SportsLine sportsbook comparison"
           }
         ]
       }
@@ -558,8 +947,8 @@
               "odds": {
                 "decimal": 3.6,
                 "american": 260,
-                "sportsbook": null,
-                "observedAt": null
+                "sportsbook": "BetVictor",
+                "observedAt": "2026-11-26/2026-11-28"
               },
               "breakEven": 0.2777777777777778,
               "noVig": null,
@@ -578,16 +967,16 @@
               "probabilitySource": "stated",
               "interval": null,
               "odds": {
-                "decimal": null,
-                "american": null,
-                "sportsbook": null,
-                "observedAt": null
+                "decimal": 1.345,
+                "american": -290,
+                "sportsbook": "DraftKings",
+                "observedAt": "2026-11-26/2026-11-28"
               },
-              "breakEven": null,
+              "breakEven": 0.7434944237918216,
               "noVig": null,
-              "ev": null,
-              "edge": null,
-              "edgeBasis": null,
+              "ev": -0.045050000000000034,
+              "edge": -0.03349442379182166,
+              "edgeBasis": "break-even",
               "statedEv": null,
               "recommended": false
             }
@@ -605,13 +994,54 @@
         }
       ],
       "verdict": "no-pick",
-      "confidence": null,
+      "confidence": "low",
       "uncertainty": null,
       "evidenceQuality": null,
-      "supporting": [],
-      "opposing": [],
-      "risks": [],
-      "sources": [],
+      "supporting": [
+        "Evidence: Santos stopped Muhammad Naimov in December 2025 after missing featherweight and now meets Abdullaev at lightweight. Abdullaev won by first-round stoppage on Contender Series in September and makes his UFC debut. UFC lists bases in Rio de Janeiro state and Osh. [1–4]",
+        "Assessment: Santos’ UFC rounds and counterpunching keep the underdog live, but Abdullaev has demonstrated finishing ability on the feet and on the ground. MMA Math is more skeptical of Abdullaev at 63.8%. I shade toward the market because Santos returns after almost a year and the division change complicates comparison. [2,4–5]"
+      ],
+      "opposing": [
+        "Main risk: Santos may carry his speed and power well at 155 lb. Abdullaev’s prior results leave substantial uncertainty about how his style transfers to UFC opposition."
+      ],
+      "risks": [
+        "Santos may carry his speed and power well at 155 lb. Abdullaev’s prior results leave substantial uncertainty about how his style transfers to UFC opposition.",
+        "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+      ],
+      "sources": [
+        {
+          "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+          "title": "UFC card and listed pairings"
+        },
+        {
+          "url": "https://www.probetrics.com/ufc/games/1192237",
+          "title": "Probetrics bout history and market snapshot"
+        },
+        {
+          "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+          "title": "UFC announcement"
+        },
+        {
+          "url": "https://www.ufc.com/news/prelim-results-ufc-323-dvalishvili-vs-yan-2-event-tonight-recaps-highlights-interviews",
+          "title": "UFC 323 recap and weight miss"
+        },
+        {
+          "url": "https://mmamath.github.io/Ufcbreakdown/next-card.html",
+          "title": "MMA Math preliminary forecast"
+        },
+        {
+          "url": "https://www.ufc.com.br/news/conheca-lutadores-brasileiros-ufc-arabia-saudita-2026",
+          "title": "UFC Brazil fighter preview"
+        },
+        {
+          "url": "https://www.actionnetwork.com/ufc/odds",
+          "title": "Action Network NJ sportsbook comparison"
+        },
+        {
+          "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+          "title": "BetVictor sportsbook card"
+        }
+      ],
       "original": {
         "label": "Mairon Santos vs Akbar Abdullaev",
         "verdict": "no-pick",
@@ -626,13 +1056,66 @@
             "probability": 0.29,
             "bookmakerProbability": 0.2777777777777778,
             "value": 0.044000000000000004,
-            "recommended": false
+            "recommended": false,
+            "sportsbook": "BetVictor",
+            "observedAt": "2026-11-26/2026-11-28"
           },
           {
             "market": "Moneyline",
             "selection": "Akbar Abdullaev",
             "probability": 0.71,
-            "recommended": false
+            "recommended": false,
+            "odds": 1.345,
+            "bookmakerProbability": 0.7434944237918216,
+            "sportsbook": "DraftKings",
+            "observedAt": "2026-11-26/2026-11-28"
+          }
+        ],
+        "espnId": "401933599",
+        "confidence": "low",
+        "supporting": [
+          "Evidence: Santos stopped Muhammad Naimov in December 2025 after missing featherweight and now meets Abdullaev at lightweight. Abdullaev won by first-round stoppage on Contender Series in September and makes his UFC debut. UFC lists bases in Rio de Janeiro state and Osh. [1–4]",
+          "Assessment: Santos’ UFC rounds and counterpunching keep the underdog live, but Abdullaev has demonstrated finishing ability on the feet and on the ground. MMA Math is more skeptical of Abdullaev at 63.8%. I shade toward the market because Santos returns after almost a year and the division change complicates comparison. [2,4–5]"
+        ],
+        "opposing": [
+          "Main risk: Santos may carry his speed and power well at 155 lb. Abdullaev’s prior results leave substantial uncertainty about how his style transfers to UFC opposition."
+        ],
+        "risks": [
+          "Santos may carry his speed and power well at 155 lb. Abdullaev’s prior results leave substantial uncertainty about how his style transfers to UFC opposition.",
+          "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+        ],
+        "sources": [
+          {
+            "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+            "title": "UFC card and listed pairings"
+          },
+          {
+            "url": "https://www.probetrics.com/ufc/games/1192237",
+            "title": "Probetrics bout history and market snapshot"
+          },
+          {
+            "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+            "title": "UFC announcement"
+          },
+          {
+            "url": "https://www.ufc.com/news/prelim-results-ufc-323-dvalishvili-vs-yan-2-event-tonight-recaps-highlights-interviews",
+            "title": "UFC 323 recap and weight miss"
+          },
+          {
+            "url": "https://mmamath.github.io/Ufcbreakdown/next-card.html",
+            "title": "MMA Math preliminary forecast"
+          },
+          {
+            "url": "https://www.ufc.com.br/news/conheca-lutadores-brasileiros-ufc-arabia-saudita-2026",
+            "title": "UFC Brazil fighter preview"
+          },
+          {
+            "url": "https://www.actionnetwork.com/ufc/odds",
+            "title": "Action Network NJ sportsbook comparison"
+          },
+          {
+            "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+            "title": "BetVictor sportsbook card"
           }
         ]
       }
@@ -677,16 +1160,16 @@
               "probabilitySource": "stated",
               "interval": null,
               "odds": {
-                "decimal": null,
-                "american": null,
-                "sportsbook": null,
-                "observedAt": null
+                "decimal": 2.6,
+                "american": 160,
+                "sportsbook": "bet365",
+                "observedAt": "2026-11-26/2026-11-28"
               },
-              "breakEven": null,
+              "breakEven": 0.3846153846153846,
               "noVig": null,
-              "ev": null,
-              "edge": null,
-              "edgeBasis": null,
+              "ev": -0.038000000000000034,
+              "edge": -0.014615384615384586,
+              "edgeBasis": "break-even",
               "statedEv": null,
               "recommended": false
             },
@@ -701,8 +1184,8 @@
               "odds": {
                 "decimal": 1.588,
                 "american": -170,
-                "sportsbook": null,
-                "observedAt": null
+                "sportsbook": "Hard Rock",
+                "observedAt": "2026-11-26/2026-11-28"
               },
               "breakEven": 0.6297229219143576,
               "noVig": null,
@@ -726,13 +1209,50 @@
         }
       ],
       "verdict": "no-pick",
-      "confidence": null,
+      "confidence": "low",
       "uncertainty": null,
       "evidenceQuality": null,
-      "supporting": [],
-      "opposing": [],
-      "risks": [],
-      "sources": [],
+      "supporting": [
+        "Evidence: Cutelaba submitted Oumar Sy in March and was stopped by Navajo Stirling in June. Tuchalov landed eight takedowns against Brendson Ribeiro in a July decision win. UFC lists Chisinau and Dubai as their bases. [1–4]",
+        "Assessment: Tuchalov has the clearer sustained wrestling route if he survives the opening exchanges. MMA Math also favors him at 60.3%. Dubai is geographically closer to Riyadh, but no confirmed itinerary or arrival timing supports a separate travel adjustment. [3,5]"
+      ],
+      "opposing": [
+        "Main risk: Cutelaba’s early submission threat may punish aggressive entries. Tuchalov’s UFC sample is one fight."
+      ],
+      "risks": [
+        "Cutelaba’s early submission threat may punish aggressive entries. Tuchalov’s UFC sample is one fight.",
+        "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+      ],
+      "sources": [
+        {
+          "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+          "title": "UFC card and listed pairings"
+        },
+        {
+          "url": "https://www.probetrics.com/ufc/games/1192236",
+          "title": "Probetrics bout history and market snapshot"
+        },
+        {
+          "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+          "title": "UFC announcement"
+        },
+        {
+          "url": "https://www.ufc.com/athlete/ion-cutelaba?language_content_entity=ja&page=1",
+          "title": "UFC Cutelaba detailed fight history"
+        },
+        {
+          "url": "https://mmamath.github.io/Ufcbreakdown/next-card.html",
+          "title": "MMA Math preliminary forecast"
+        },
+        {
+          "url": "https://www.actionnetwork.com/ufc/odds",
+          "title": "Action Network NJ sportsbook comparison"
+        },
+        {
+          "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+          "title": "BetVictor sportsbook card"
+        }
+      ],
       "original": {
         "label": "Ion Cutelaba vs Magomed Tuchalov",
         "verdict": "no-pick",
@@ -744,7 +1264,11 @@
             "market": "Moneyline",
             "selection": "Ion Cutelaba",
             "probability": 0.37,
-            "recommended": false
+            "recommended": false,
+            "odds": 2.6,
+            "bookmakerProbability": 0.3846153846153846,
+            "sportsbook": "bet365",
+            "observedAt": "2026-11-26/2026-11-28"
           },
           {
             "market": "Moneyline",
@@ -753,7 +1277,52 @@
             "probability": 0.63,
             "bookmakerProbability": 0.6297229219143576,
             "value": 0.0006,
-            "recommended": false
+            "recommended": false,
+            "sportsbook": "Hard Rock",
+            "observedAt": "2026-11-26/2026-11-28"
+          }
+        ],
+        "espnId": "401933600",
+        "confidence": "low",
+        "supporting": [
+          "Evidence: Cutelaba submitted Oumar Sy in March and was stopped by Navajo Stirling in June. Tuchalov landed eight takedowns against Brendson Ribeiro in a July decision win. UFC lists Chisinau and Dubai as their bases. [1–4]",
+          "Assessment: Tuchalov has the clearer sustained wrestling route if he survives the opening exchanges. MMA Math also favors him at 60.3%. Dubai is geographically closer to Riyadh, but no confirmed itinerary or arrival timing supports a separate travel adjustment. [3,5]"
+        ],
+        "opposing": [
+          "Main risk: Cutelaba’s early submission threat may punish aggressive entries. Tuchalov’s UFC sample is one fight."
+        ],
+        "risks": [
+          "Cutelaba’s early submission threat may punish aggressive entries. Tuchalov’s UFC sample is one fight.",
+          "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+        ],
+        "sources": [
+          {
+            "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+            "title": "UFC card and listed pairings"
+          },
+          {
+            "url": "https://www.probetrics.com/ufc/games/1192236",
+            "title": "Probetrics bout history and market snapshot"
+          },
+          {
+            "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+            "title": "UFC announcement"
+          },
+          {
+            "url": "https://www.ufc.com/athlete/ion-cutelaba?language_content_entity=ja&page=1",
+            "title": "UFC Cutelaba detailed fight history"
+          },
+          {
+            "url": "https://mmamath.github.io/Ufcbreakdown/next-card.html",
+            "title": "MMA Math preliminary forecast"
+          },
+          {
+            "url": "https://www.actionnetwork.com/ufc/odds",
+            "title": "Action Network NJ sportsbook comparison"
+          },
+          {
+            "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+            "title": "BetVictor sportsbook card"
           }
         ]
       }
@@ -798,16 +1367,16 @@
               "probabilitySource": "stated",
               "interval": null,
               "odds": {
-                "decimal": null,
-                "american": null,
-                "sportsbook": null,
-                "observedAt": null
+                "decimal": 2.25,
+                "american": 125,
+                "sportsbook": "BetVictor",
+                "observedAt": "2026-11-26/2026-11-28"
               },
-              "breakEven": null,
+              "breakEven": 0.4444444444444444,
               "noVig": null,
-              "ev": null,
-              "edge": null,
-              "edgeBasis": null,
+              "ev": -0.03249999999999997,
+              "edge": -0.014444444444444426,
+              "edgeBasis": "break-even",
               "statedEv": null,
               "recommended": false
             },
@@ -822,8 +1391,8 @@
               "odds": {
                 "decimal": 1.769,
                 "american": -130,
-                "sportsbook": null,
-                "observedAt": null
+                "sportsbook": "Caesars",
+                "observedAt": "2026-11-26/2026-11-28"
               },
               "breakEven": 0.5652911249293386,
               "noVig": null,
@@ -847,13 +1416,54 @@
         }
       ],
       "verdict": "no-pick",
-      "confidence": null,
+      "confidence": "low",
       "uncertainty": null,
       "evidenceQuality": null,
-      "supporting": [],
-      "opposing": [],
-      "risks": [],
-      "sources": [],
+      "supporting": [
+        "Evidence: The booked Silva is flyweight “Bulldog,” who was submitted by Edgar Chairez in June and has lost two straight. Filho lost a decision to Cody Durden in April after submitting Clayton Carpenter. UFC lists Piracicaba and Rio de Janeiro as their bases. Probetrics intermingles a different Bruno Silva’s results. Its Silva record and metrics were excluded. [1–5]",
+        "Assessment: Filho’s submission game is the clearest finishing route, especially after Silva’s last loss. Silva can win exchanges if he keeps the bout upright. MMA Math favors Filho by a wider margin at 61.5%. [3–6]"
+      ],
+      "opposing": [
+        "Main risk: Filho can give away minutes if takedowns fail or if his control produces little offense."
+      ],
+      "risks": [
+        "Filho can give away minutes if takedowns fail or if his control produces little offense.",
+        "Head-to-head and fight-week status: No previous professional meeting located in the reviewed matchup material and UFC athlete history. Fight-week medical status, final weights and travel itineraries remain unverified."
+      ],
+      "sources": [
+        {
+          "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+          "title": "UFC card and listed pairings"
+        },
+        {
+          "url": "https://www.probetrics.com/ufc/games/1192235",
+          "title": "Probetrics bout history and market snapshot"
+        },
+        {
+          "url": "https://www.ufc.com/athlete/bruno-silva?language_content_entity=ko",
+          "title": "UFC Bulldog fighter profile"
+        },
+        {
+          "url": "https://www.ufc.com.br/news/conheca-lutadores-brasileiros-ufc-arabia-saudita-2026",
+          "title": "UFC Brazil fighter preview"
+        },
+        {
+          "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+          "title": "UFC announcement"
+        },
+        {
+          "url": "https://mmamath.github.io/Ufcbreakdown/next-card.html",
+          "title": "MMA Math preliminary forecast"
+        },
+        {
+          "url": "https://www.actionnetwork.com/ufc/odds",
+          "title": "Action Network NJ sportsbook comparison"
+        },
+        {
+          "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+          "title": "BetVictor sportsbook card"
+        }
+      ],
       "original": {
         "label": "Bruno Silva vs Jafel Filho",
         "verdict": "no-pick",
@@ -865,7 +1475,11 @@
             "market": "Moneyline",
             "selection": "Bruno Silva",
             "probability": 0.43,
-            "recommended": false
+            "recommended": false,
+            "odds": 2.25,
+            "bookmakerProbability": 0.4444444444444444,
+            "sportsbook": "BetVictor",
+            "observedAt": "2026-11-26/2026-11-28"
           },
           {
             "market": "Moneyline",
@@ -874,7 +1488,56 @@
             "probability": 0.57,
             "bookmakerProbability": 0.5652911249293386,
             "value": 0.0085,
-            "recommended": false
+            "recommended": false,
+            "sportsbook": "Caesars",
+            "observedAt": "2026-11-26/2026-11-28"
+          }
+        ],
+        "espnId": "401933601",
+        "confidence": "low",
+        "supporting": [
+          "Evidence: The booked Silva is flyweight “Bulldog,” who was submitted by Edgar Chairez in June and has lost two straight. Filho lost a decision to Cody Durden in April after submitting Clayton Carpenter. UFC lists Piracicaba and Rio de Janeiro as their bases. Probetrics intermingles a different Bruno Silva’s results. Its Silva record and metrics were excluded. [1–5]",
+          "Assessment: Filho’s submission game is the clearest finishing route, especially after Silva’s last loss. Silva can win exchanges if he keeps the bout upright. MMA Math favors Filho by a wider margin at 61.5%. [3–6]"
+        ],
+        "opposing": [
+          "Main risk: Filho can give away minutes if takedowns fail or if his control produces little offense."
+        ],
+        "risks": [
+          "Filho can give away minutes if takedowns fail or if his control produces little offense.",
+          "Head-to-head and fight-week status: No previous professional meeting located in the reviewed matchup material and UFC athlete history. Fight-week medical status, final weights and travel itineraries remain unverified."
+        ],
+        "sources": [
+          {
+            "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+            "title": "UFC card and listed pairings"
+          },
+          {
+            "url": "https://www.probetrics.com/ufc/games/1192235",
+            "title": "Probetrics bout history and market snapshot"
+          },
+          {
+            "url": "https://www.ufc.com/athlete/bruno-silva?language_content_entity=ko",
+            "title": "UFC Bulldog fighter profile"
+          },
+          {
+            "url": "https://www.ufc.com.br/news/conheca-lutadores-brasileiros-ufc-arabia-saudita-2026",
+            "title": "UFC Brazil fighter preview"
+          },
+          {
+            "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+            "title": "UFC announcement"
+          },
+          {
+            "url": "https://mmamath.github.io/Ufcbreakdown/next-card.html",
+            "title": "MMA Math preliminary forecast"
+          },
+          {
+            "url": "https://www.actionnetwork.com/ufc/odds",
+            "title": "Action Network NJ sportsbook comparison"
+          },
+          {
+            "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+            "title": "BetVictor sportsbook card"
           }
         ]
       }
@@ -921,8 +1584,8 @@
               "odds": {
                 "decimal": 1.8,
                 "american": -125,
-                "sportsbook": null,
-                "observedAt": null
+                "sportsbook": "DraftKings, Hard Rock, BetVictor",
+                "observedAt": "2026-11-26/2026-11-28"
               },
               "breakEven": 0.5555555555555556,
               "noVig": null,
@@ -941,16 +1604,16 @@
               "probabilitySource": "stated",
               "interval": null,
               "odds": {
-                "decimal": null,
-                "american": null,
-                "sportsbook": null,
-                "observedAt": null
+                "decimal": 2.05,
+                "american": 105,
+                "sportsbook": "DraftKings",
+                "observedAt": "2026-11-26/2026-11-28"
               },
-              "breakEven": null,
+              "breakEven": 0.48780487804878053,
               "noVig": null,
-              "ev": null,
-              "edge": null,
-              "edgeBasis": null,
+              "ev": -0.05700000000000005,
+              "edge": -0.027804878048780513,
+              "edgeBasis": "break-even",
               "statedEv": null,
               "recommended": false
             }
@@ -968,13 +1631,50 @@
         }
       ],
       "verdict": "no-pick",
-      "confidence": null,
+      "confidence": "low",
       "uncertainty": null,
       "evidenceQuality": null,
-      "supporting": [],
-      "opposing": [],
-      "risks": [],
-      "sources": [],
+      "supporting": [
+        "Evidence: Satybaldiev submitted Diyar Nurgozhay in August 2025 after a short-notice heavyweight loss to Martin Buday. Gnizditskiy is 7–0 outside the UFC and has three straight first-round striking stoppages in the reviewed history. UFC lists Osh and Belgorod as their bases. [1–4]",
+        "Assessment: Satybaldiev has the stronger tested grappling route and a modest edge. Cage Nightly’s 55% estimate is similar. Its direction matters more here than the exact percentage given the debut and the long layoff in Satybaldiev’s UFC record. [2,4–5]"
+      ],
+      "opposing": [
+        "Main risk: Gnizditskiy’s power could decide it before the grappling matters. UFC’s press release lists Satybaldiev at 10–1, while his athlete history and Probetrics show 9–1. The forecast uses the verified individual UFC results."
+      ],
+      "risks": [
+        "Gnizditskiy’s power could decide it before the grappling matters. UFC’s press release lists Satybaldiev at 10–1, while his athlete history and Probetrics show 9–1. The forecast uses the verified individual UFC results.",
+        "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+      ],
+      "sources": [
+        {
+          "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+          "title": "UFC card and listed pairings"
+        },
+        {
+          "url": "https://www.probetrics.com/ufc/games/1192234",
+          "title": "Probetrics bout history and market snapshot"
+        },
+        {
+          "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+          "title": "UFC announcement"
+        },
+        {
+          "url": "https://jp.ufc.com/athlete/uran-satybaldiev",
+          "title": "UFC Satybaldiev athlete history"
+        },
+        {
+          "url": "https://cagenightly.com/",
+          "title": "Cage Nightly forecast"
+        },
+        {
+          "url": "https://theoddsgap.com/odds/ufc/ivan-gnizditskiy-vs-uran-satybaldiev",
+          "title": "The Odds Gap comparison"
+        },
+        {
+          "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+          "title": "BetVictor sportsbook card"
+        }
+      ],
       "original": {
         "label": "Uran Satybaldiev vs Ivan Gnizditskiy",
         "verdict": "no-pick",
@@ -989,13 +1689,62 @@
             "probability": 0.54,
             "bookmakerProbability": 0.5555555555555556,
             "value": -0.027999999999999997,
-            "recommended": false
+            "recommended": false,
+            "sportsbook": "DraftKings, Hard Rock, BetVictor",
+            "observedAt": "2026-11-26/2026-11-28"
           },
           {
             "market": "Moneyline",
             "selection": "Ivan Gnizditskiy",
             "probability": 0.46,
-            "recommended": false
+            "recommended": false,
+            "odds": 2.05,
+            "bookmakerProbability": 0.48780487804878053,
+            "sportsbook": "DraftKings",
+            "observedAt": "2026-11-26/2026-11-28"
+          }
+        ],
+        "espnId": "401933602",
+        "confidence": "low",
+        "supporting": [
+          "Evidence: Satybaldiev submitted Diyar Nurgozhay in August 2025 after a short-notice heavyweight loss to Martin Buday. Gnizditskiy is 7–0 outside the UFC and has three straight first-round striking stoppages in the reviewed history. UFC lists Osh and Belgorod as their bases. [1–4]",
+          "Assessment: Satybaldiev has the stronger tested grappling route and a modest edge. Cage Nightly’s 55% estimate is similar. Its direction matters more here than the exact percentage given the debut and the long layoff in Satybaldiev’s UFC record. [2,4–5]"
+        ],
+        "opposing": [
+          "Main risk: Gnizditskiy’s power could decide it before the grappling matters. UFC’s press release lists Satybaldiev at 10–1, while his athlete history and Probetrics show 9–1. The forecast uses the verified individual UFC results."
+        ],
+        "risks": [
+          "Gnizditskiy’s power could decide it before the grappling matters. UFC’s press release lists Satybaldiev at 10–1, while his athlete history and Probetrics show 9–1. The forecast uses the verified individual UFC results.",
+          "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+        ],
+        "sources": [
+          {
+            "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+            "title": "UFC card and listed pairings"
+          },
+          {
+            "url": "https://www.probetrics.com/ufc/games/1192234",
+            "title": "Probetrics bout history and market snapshot"
+          },
+          {
+            "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+            "title": "UFC announcement"
+          },
+          {
+            "url": "https://jp.ufc.com/athlete/uran-satybaldiev",
+            "title": "UFC Satybaldiev athlete history"
+          },
+          {
+            "url": "https://cagenightly.com/",
+            "title": "Cage Nightly forecast"
+          },
+          {
+            "url": "https://theoddsgap.com/odds/ufc/ivan-gnizditskiy-vs-uran-satybaldiev",
+            "title": "The Odds Gap comparison"
+          },
+          {
+            "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+            "title": "BetVictor sportsbook card"
           }
         ]
       }
@@ -1042,8 +1791,8 @@
               "odds": {
                 "decimal": 2.625,
                 "american": 163,
-                "sportsbook": null,
-                "observedAt": null
+                "sportsbook": "BetVictor",
+                "observedAt": "2026-11-26/2026-11-28"
               },
               "breakEven": 0.38095238095238093,
               "noVig": null,
@@ -1062,16 +1811,16 @@
               "probabilitySource": "stated",
               "interval": null,
               "odds": {
-                "decimal": null,
-                "american": null,
-                "sportsbook": null,
-                "observedAt": null
+                "decimal": 1.588,
+                "american": -170,
+                "sportsbook": "DraftKings",
+                "observedAt": "2026-11-26/2026-11-28"
               },
-              "breakEven": null,
+              "breakEven": 0.6297229219143576,
               "noVig": null,
-              "ev": null,
-              "edge": null,
-              "edgeBasis": null,
+              "ev": -0.06308000000000002,
+              "edge": -0.03972292191435767,
+              "edgeBasis": "break-even",
               "statedEv": null,
               "recommended": false
             }
@@ -1089,13 +1838,54 @@
         }
       ],
       "verdict": "pick",
-      "confidence": null,
+      "confidence": "moderate",
       "uncertainty": null,
       "evidenceQuality": null,
-      "supporting": [],
-      "opposing": [],
-      "risks": [],
-      "sources": [],
+      "supporting": [
+        "Evidence: Park last lost a decision to Ikram Aliskerov in October 2025. Tulio lost to Christian Leroy Duncan and Roman Kopylov after stopping Ihor Potieria and Tresean Gore. UFC lists Seoul and São Paulo as their respective bases. [1–4]",
+        "Assessment: Tulio’s power keeps him favored, but Park can use clinch pressure and takedown attempts to force a closer fight. Cage Nightly is much higher on Tulio at 74%. I discount that forecast because Park has more UFC rounds and a credible second route when striking exchanges go against him. [2,4–5]"
+      ],
+      "opposing": [
+        "Main risk: Park has been out for over a year. If he cannot establish the clinch or get to the hips, Tulio’s damage may win rounds clearly."
+      ],
+      "risks": [
+        "Park has been out for over a year. If he cannot establish the clinch or get to the hips, Tulio’s damage may win rounds clearly.",
+        "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+      ],
+      "sources": [
+        {
+          "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+          "title": "UFC card and listed pairings"
+        },
+        {
+          "url": "https://www.probetrics.com/ufc/games/1192233",
+          "title": "Probetrics bout history and market snapshot"
+        },
+        {
+          "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+          "title": "UFC announcement"
+        },
+        {
+          "url": "https://www.ufc.com/athlete/jun-yong-park?page=1",
+          "title": "UFC Park athlete history"
+        },
+        {
+          "url": "https://cagenightly.com/",
+          "title": "Cage Nightly forecast"
+        },
+        {
+          "url": "https://www.ufc.com.br/news/conheca-lutadores-brasileiros-ufc-arabia-saudita-2026",
+          "title": "UFC Brazil fighter preview"
+        },
+        {
+          "url": "https://www.actionnetwork.com/ufc/odds",
+          "title": "Action Network NJ sportsbook comparison"
+        },
+        {
+          "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+          "title": "BetVictor sportsbook card"
+        }
+      ],
       "original": {
         "label": "JunYong Park vs Marco Tulio",
         "verdict": "pick",
@@ -1117,13 +1907,66 @@
             "probability": 0.41,
             "bookmakerProbability": 0.38095238095238093,
             "value": 0.0762,
-            "recommended": true
+            "recommended": true,
+            "sportsbook": "BetVictor",
+            "observedAt": "2026-11-26/2026-11-28"
           },
           {
             "market": "Moneyline",
             "selection": "Marco Tulio",
             "probability": 0.59,
-            "recommended": false
+            "recommended": false,
+            "odds": 1.588,
+            "bookmakerProbability": 0.6297229219143576,
+            "sportsbook": "DraftKings",
+            "observedAt": "2026-11-26/2026-11-28"
+          }
+        ],
+        "espnId": "401933603",
+        "confidence": "moderate",
+        "supporting": [
+          "Evidence: Park last lost a decision to Ikram Aliskerov in October 2025. Tulio lost to Christian Leroy Duncan and Roman Kopylov after stopping Ihor Potieria and Tresean Gore. UFC lists Seoul and São Paulo as their respective bases. [1–4]",
+          "Assessment: Tulio’s power keeps him favored, but Park can use clinch pressure and takedown attempts to force a closer fight. Cage Nightly is much higher on Tulio at 74%. I discount that forecast because Park has more UFC rounds and a credible second route when striking exchanges go against him. [2,4–5]"
+        ],
+        "opposing": [
+          "Main risk: Park has been out for over a year. If he cannot establish the clinch or get to the hips, Tulio’s damage may win rounds clearly."
+        ],
+        "risks": [
+          "Park has been out for over a year. If he cannot establish the clinch or get to the hips, Tulio’s damage may win rounds clearly.",
+          "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+        ],
+        "sources": [
+          {
+            "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+            "title": "UFC card and listed pairings"
+          },
+          {
+            "url": "https://www.probetrics.com/ufc/games/1192233",
+            "title": "Probetrics bout history and market snapshot"
+          },
+          {
+            "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+            "title": "UFC announcement"
+          },
+          {
+            "url": "https://www.ufc.com/athlete/jun-yong-park?page=1",
+            "title": "UFC Park athlete history"
+          },
+          {
+            "url": "https://cagenightly.com/",
+            "title": "Cage Nightly forecast"
+          },
+          {
+            "url": "https://www.ufc.com.br/news/conheca-lutadores-brasileiros-ufc-arabia-saudita-2026",
+            "title": "UFC Brazil fighter preview"
+          },
+          {
+            "url": "https://www.actionnetwork.com/ufc/odds",
+            "title": "Action Network NJ sportsbook comparison"
+          },
+          {
+            "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+            "title": "BetVictor sportsbook card"
           }
         ]
       }
@@ -1168,16 +2011,16 @@
               "probabilitySource": "stated",
               "interval": null,
               "odds": {
-                "decimal": null,
-                "american": null,
-                "sportsbook": null,
-                "observedAt": null
+                "decimal": 2.22,
+                "american": 122,
+                "sportsbook": "Caesars",
+                "observedAt": "2026-11-26/2026-11-28"
               },
-              "breakEven": null,
+              "breakEven": 0.4504504504504504,
               "noVig": null,
-              "ev": null,
-              "edge": null,
-              "edgeBasis": null,
+              "ev": -0.045399999999999885,
+              "edge": -0.020450450450450408,
+              "edgeBasis": "break-even",
               "statedEv": null,
               "recommended": false
             },
@@ -1192,8 +2035,8 @@
               "odds": {
                 "decimal": 1.8,
                 "american": -125,
-                "sportsbook": null,
-                "observedAt": null
+                "sportsbook": "BetMGM",
+                "observedAt": "2026-11-26/2026-11-28"
               },
               "breakEven": 0.5555555555555556,
               "noVig": null,
@@ -1217,13 +2060,50 @@
         }
       ],
       "verdict": "no-pick",
-      "confidence": null,
+      "confidence": "low",
       "uncertainty": null,
       "evidenceQuality": null,
-      "supporting": [],
-      "opposing": [],
-      "risks": [],
-      "sources": [],
+      "supporting": [
+        "Evidence: Andrusca beat Nathaniel Wood on short notice up a division in September and returns to bantamweight. Osmanli lost the TUF final by disqualification and has eight recorded submission wins. UFC lists Baku and Chisinau as their bases. [1–3]",
+        "Assessment: The Wood win gives Andrusca the clearer UFC benchmark, although the result came at a different weight. MMA Math gives him 56.6%, near my 57%. Osmanli’s submission record keeps me from making the favorite much shorter. [2,4]"
+      ],
+      "opposing": [
+        "Main risk: Andrusca went four for 19 on takedowns against Wood. Repeated wrestling attempts could give Osmanli chances in scrambles, and Andrusca’s return to 135 lb adds uncertainty."
+      ],
+      "risks": [
+        "Andrusca went four for 19 on takedowns against Wood. Repeated wrestling attempts could give Osmanli chances in scrambles, and Andrusca’s return to 135 lb adds uncertainty.",
+        "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+      ],
+      "sources": [
+        {
+          "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+          "title": "UFC card and listed pairings"
+        },
+        {
+          "url": "https://www.probetrics.com/ufc/games/1192232",
+          "title": "Probetrics bout history and market snapshot"
+        },
+        {
+          "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+          "title": "UFC announcement"
+        },
+        {
+          "url": "https://mmamath.github.io/Ufcbreakdown/next-card.html",
+          "title": "MMA Math preliminary forecast"
+        },
+        {
+          "url": "https://www.actionnetwork.com/ufc/odds",
+          "title": "Action Network NJ sportsbook comparison"
+        },
+        {
+          "url": "https://diaryofaprogambler.com/events/ufc-fight-night-december-05-2026",
+          "title": "Diary of a Pro Gambler sportsbook comparison"
+        },
+        {
+          "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+          "title": "BetVictor sportsbook card"
+        }
+      ],
       "original": {
         "label": "Mehemmedeli Osmanli vs Pavel Andrusca",
         "verdict": "no-pick",
@@ -1235,7 +2115,11 @@
             "market": "Moneyline",
             "selection": "Mehemmedeli Osmanli",
             "probability": 0.43,
-            "recommended": false
+            "recommended": false,
+            "odds": 2.22,
+            "bookmakerProbability": 0.4504504504504504,
+            "sportsbook": "Caesars",
+            "observedAt": "2026-11-26/2026-11-28"
           },
           {
             "market": "Moneyline",
@@ -1244,7 +2128,52 @@
             "probability": 0.57,
             "bookmakerProbability": 0.5555555555555556,
             "value": 0.026000000000000002,
-            "recommended": false
+            "recommended": false,
+            "sportsbook": "BetMGM",
+            "observedAt": "2026-11-26/2026-11-28"
+          }
+        ],
+        "espnId": "401933604",
+        "confidence": "low",
+        "supporting": [
+          "Evidence: Andrusca beat Nathaniel Wood on short notice up a division in September and returns to bantamweight. Osmanli lost the TUF final by disqualification and has eight recorded submission wins. UFC lists Baku and Chisinau as their bases. [1–3]",
+          "Assessment: The Wood win gives Andrusca the clearer UFC benchmark, although the result came at a different weight. MMA Math gives him 56.6%, near my 57%. Osmanli’s submission record keeps me from making the favorite much shorter. [2,4]"
+        ],
+        "opposing": [
+          "Main risk: Andrusca went four for 19 on takedowns against Wood. Repeated wrestling attempts could give Osmanli chances in scrambles, and Andrusca’s return to 135 lb adds uncertainty."
+        ],
+        "risks": [
+          "Andrusca went four for 19 on takedowns against Wood. Repeated wrestling attempts could give Osmanli chances in scrambles, and Andrusca’s return to 135 lb adds uncertainty.",
+          "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+        ],
+        "sources": [
+          {
+            "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+            "title": "UFC card and listed pairings"
+          },
+          {
+            "url": "https://www.probetrics.com/ufc/games/1192232",
+            "title": "Probetrics bout history and market snapshot"
+          },
+          {
+            "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+            "title": "UFC announcement"
+          },
+          {
+            "url": "https://mmamath.github.io/Ufcbreakdown/next-card.html",
+            "title": "MMA Math preliminary forecast"
+          },
+          {
+            "url": "https://www.actionnetwork.com/ufc/odds",
+            "title": "Action Network NJ sportsbook comparison"
+          },
+          {
+            "url": "https://diaryofaprogambler.com/events/ufc-fight-night-december-05-2026",
+            "title": "Diary of a Pro Gambler sportsbook comparison"
+          },
+          {
+            "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+            "title": "BetVictor sportsbook card"
           }
         ]
       }
@@ -1289,16 +2218,16 @@
               "probabilitySource": "stated",
               "interval": null,
               "odds": {
-                "decimal": null,
-                "american": null,
-                "sportsbook": null,
-                "observedAt": null
+                "decimal": 1.704,
+                "american": -142,
+                "sportsbook": "DraftKings",
+                "observedAt": "2026-11-26/2026-11-28"
               },
-              "breakEven": null,
+              "breakEven": 0.5868544600938967,
               "noVig": null,
-              "ev": null,
-              "edge": null,
-              "edgeBasis": null,
+              "ev": -0.04575999999999991,
+              "edge": -0.026854460093896693,
+              "edgeBasis": "break-even",
               "statedEv": null,
               "recommended": false
             },
@@ -1313,8 +2242,8 @@
               "odds": {
                 "decimal": 2.3,
                 "american": 130,
-                "sportsbook": null,
-                "observedAt": null
+                "sportsbook": "Caesars",
+                "observedAt": "2026-11-26/2026-11-28"
               },
               "breakEven": 0.4347826086956522,
               "noVig": null,
@@ -1338,13 +2267,54 @@
         }
       ],
       "verdict": "no-pick",
-      "confidence": null,
+      "confidence": "low",
       "uncertainty": null,
       "evidenceQuality": null,
-      "supporting": [],
-      "opposing": [],
-      "risks": [],
-      "sources": [],
+      "supporting": [
+        "Evidence: Duclos stopped Luis Felipe Dias in round one in September, extending his win streak to five. Rodrigues stopped Brandon Holmes in round one on Contender Series four days earlier. UFC lists Arras and Fonte Boa in Amazonas as their bases. [1–5]",
+        "Assessment: Duclos gets a narrow edge for the UFC win and more recorded professional rounds in the reviewed history. Rodrigues has a plausible early knockout path. Cage Nightly actually favors Rodrigues at 58%, illustrating how far estimates can move on limited evidence. [2,4–6]"
+      ],
+      "opposing": [
+        "Main risk: Both men’s latest wins were short. Pace after the first round and the quality of Rodrigues’ regional opposition are hard to price."
+      ],
+      "risks": [
+        "Both men’s latest wins were short. Pace after the first round and the quality of Rodrigues’ regional opposition are hard to price.",
+        "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+      ],
+      "sources": [
+        {
+          "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+          "title": "UFC card and listed pairings"
+        },
+        {
+          "url": "https://www.probetrics.com/ufc/games/1192231",
+          "title": "Probetrics bout history and market snapshot"
+        },
+        {
+          "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+          "title": "UFC announcement"
+        },
+        {
+          "url": "https://www.ufc.com/athlete/matthieu-letho-duclos",
+          "title": "UFC Duclos athlete history"
+        },
+        {
+          "url": "https://www.ufc.com/athlete/modestino-rodrigues",
+          "title": "UFC Rodrigues athlete history"
+        },
+        {
+          "url": "https://cagenightly.com/",
+          "title": "Cage Nightly forecast"
+        },
+        {
+          "url": "https://diaryofaprogambler.com/events/ufc-fight-night-december-05-2026",
+          "title": "Diary of a Pro Gambler sportsbook comparison"
+        },
+        {
+          "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+          "title": "BetVictor sportsbook card"
+        }
+      ],
       "original": {
         "label": "Matthieu Letho Duclos vs Modestino Rodrigues",
         "verdict": "no-pick",
@@ -1356,7 +2326,11 @@
             "market": "Moneyline",
             "selection": "Matthieu Letho Duclos",
             "probability": 0.56,
-            "recommended": false
+            "recommended": false,
+            "odds": 1.704,
+            "bookmakerProbability": 0.5868544600938967,
+            "sportsbook": "DraftKings",
+            "observedAt": "2026-11-26/2026-11-28"
           },
           {
             "market": "Moneyline",
@@ -1365,7 +2339,56 @@
             "probability": 0.44,
             "bookmakerProbability": 0.4347826086956522,
             "value": 0.012,
-            "recommended": false
+            "recommended": false,
+            "sportsbook": "Caesars",
+            "observedAt": "2026-11-26/2026-11-28"
+          }
+        ],
+        "espnId": "401933605",
+        "confidence": "low",
+        "supporting": [
+          "Evidence: Duclos stopped Luis Felipe Dias in round one in September, extending his win streak to five. Rodrigues stopped Brandon Holmes in round one on Contender Series four days earlier. UFC lists Arras and Fonte Boa in Amazonas as their bases. [1–5]",
+          "Assessment: Duclos gets a narrow edge for the UFC win and more recorded professional rounds in the reviewed history. Rodrigues has a plausible early knockout path. Cage Nightly actually favors Rodrigues at 58%, illustrating how far estimates can move on limited evidence. [2,4–6]"
+        ],
+        "opposing": [
+          "Main risk: Both men’s latest wins were short. Pace after the first round and the quality of Rodrigues’ regional opposition are hard to price."
+        ],
+        "risks": [
+          "Both men’s latest wins were short. Pace after the first round and the quality of Rodrigues’ regional opposition are hard to price.",
+          "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+        ],
+        "sources": [
+          {
+            "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+            "title": "UFC card and listed pairings"
+          },
+          {
+            "url": "https://www.probetrics.com/ufc/games/1192231",
+            "title": "Probetrics bout history and market snapshot"
+          },
+          {
+            "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+            "title": "UFC announcement"
+          },
+          {
+            "url": "https://www.ufc.com/athlete/matthieu-letho-duclos",
+            "title": "UFC Duclos athlete history"
+          },
+          {
+            "url": "https://www.ufc.com/athlete/modestino-rodrigues",
+            "title": "UFC Rodrigues athlete history"
+          },
+          {
+            "url": "https://cagenightly.com/",
+            "title": "Cage Nightly forecast"
+          },
+          {
+            "url": "https://diaryofaprogambler.com/events/ufc-fight-night-december-05-2026",
+            "title": "Diary of a Pro Gambler sportsbook comparison"
+          },
+          {
+            "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+            "title": "BetVictor sportsbook card"
           }
         ]
       }
@@ -1412,8 +2435,8 @@
               "odds": {
                 "decimal": 1.645,
                 "american": -155,
-                "sportsbook": null,
-                "observedAt": null
+                "sportsbook": "BetMGM",
+                "observedAt": "2026-11-26/2026-11-28"
               },
               "breakEven": 0.60790273556231,
               "noVig": null,
@@ -1432,16 +2455,16 @@
               "probabilitySource": "stated",
               "interval": null,
               "odds": {
-                "decimal": null,
-                "american": null,
-                "sportsbook": null,
-                "observedAt": null
+                "decimal": 2.5,
+                "american": 150,
+                "sportsbook": "DraftKings",
+                "observedAt": "2026-11-26/2026-11-28"
               },
-              "breakEven": null,
+              "breakEven": 0.4,
               "noVig": null,
-              "ev": null,
-              "edge": null,
-              "edgeBasis": null,
+              "ev": -0.02499999999999991,
+              "edge": -0.010000000000000009,
+              "edgeBasis": "break-even",
               "statedEv": null,
               "recommended": false
             }
@@ -1459,13 +2482,50 @@
         }
       ],
       "verdict": "no-pick",
-      "confidence": null,
+      "confidence": "moderate",
       "uncertainty": null,
       "evidenceQuality": null,
-      "supporting": [],
-      "opposing": [],
-      "risks": [],
-      "sources": [],
+      "supporting": [
+        "Evidence: Hussein submitted Cody Gibson in July. Sosa beat Luan Lacerda by decision in March. UFC lists Espoo and Lanzarote as their bases and books them at bantamweight. AS reported that the pairing moved from November 28 to December 5. [1–4]",
+        "Assessment: Hussein’s finishing and transitional grappling are the difference in a competitive bout. Cage Nightly’s 63% Hussein forecast is close. Sosa’s output against Lacerda supports a credible decision path. [2,5]"
+      ],
+      "opposing": [
+        "Main risk: Sosa’s pace can make Hussein work hard for entries. Each has a limited UFC sample, and the revised date reveals little about individual camp timing."
+      ],
+      "risks": [
+        "Sosa’s pace can make Hussein work hard for entries. Each has a limited UFC sample, and the revised date reveals little about individual camp timing.",
+        "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+      ],
+      "sources": [
+        {
+          "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+          "title": "UFC card and listed pairings"
+        },
+        {
+          "url": "https://www.probetrics.com/ufc/games/1192230",
+          "title": "Probetrics bout history and market snapshot"
+        },
+        {
+          "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+          "title": "UFC announcement"
+        },
+        {
+          "url": "https://as.com/masdeporte/la-pelea-del-espanol-hecher-sosa-se-atrasa-al-5-de-diciembre-f202610-n/",
+          "title": "AS report on schedule change"
+        },
+        {
+          "url": "https://cagenightly.com/",
+          "title": "Cage Nightly forecast"
+        },
+        {
+          "url": "https://www.actionnetwork.com/ufc/odds",
+          "title": "Action Network NJ sportsbook comparison"
+        },
+        {
+          "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+          "title": "BetVictor sportsbook card"
+        }
+      ],
       "original": {
         "label": "Abdul Hussein vs Hecher Sosa",
         "verdict": "no-pick",
@@ -1480,13 +2540,62 @@
             "probability": 0.61,
             "bookmakerProbability": 0.60790273556231,
             "value": 0.0034999999999999996,
-            "recommended": false
+            "recommended": false,
+            "sportsbook": "BetMGM",
+            "observedAt": "2026-11-26/2026-11-28"
           },
           {
             "market": "Moneyline",
             "selection": "Hecher Sosa",
             "probability": 0.39,
-            "recommended": false
+            "recommended": false,
+            "odds": 2.5,
+            "bookmakerProbability": 0.4,
+            "sportsbook": "DraftKings",
+            "observedAt": "2026-11-26/2026-11-28"
+          }
+        ],
+        "espnId": "401933606",
+        "confidence": "moderate",
+        "supporting": [
+          "Evidence: Hussein submitted Cody Gibson in July. Sosa beat Luan Lacerda by decision in March. UFC lists Espoo and Lanzarote as their bases and books them at bantamweight. AS reported that the pairing moved from November 28 to December 5. [1–4]",
+          "Assessment: Hussein’s finishing and transitional grappling are the difference in a competitive bout. Cage Nightly’s 63% Hussein forecast is close. Sosa’s output against Lacerda supports a credible decision path. [2,5]"
+        ],
+        "opposing": [
+          "Main risk: Sosa’s pace can make Hussein work hard for entries. Each has a limited UFC sample, and the revised date reveals little about individual camp timing."
+        ],
+        "risks": [
+          "Sosa’s pace can make Hussein work hard for entries. Each has a limited UFC sample, and the revised date reveals little about individual camp timing.",
+          "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+        ],
+        "sources": [
+          {
+            "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+            "title": "UFC card and listed pairings"
+          },
+          {
+            "url": "https://www.probetrics.com/ufc/games/1192230",
+            "title": "Probetrics bout history and market snapshot"
+          },
+          {
+            "url": "https://www.ufc.com/news/ufc-returns-to-saudi-arabia-middleweight-showdown-between-israel-adesanya-shara-magomedov",
+            "title": "UFC announcement"
+          },
+          {
+            "url": "https://as.com/masdeporte/la-pelea-del-espanol-hecher-sosa-se-atrasa-al-5-de-diciembre-f202610-n/",
+            "title": "AS report on schedule change"
+          },
+          {
+            "url": "https://cagenightly.com/",
+            "title": "Cage Nightly forecast"
+          },
+          {
+            "url": "https://www.actionnetwork.com/ufc/odds",
+            "title": "Action Network NJ sportsbook comparison"
+          },
+          {
+            "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+            "title": "BetVictor sportsbook card"
           }
         ]
       }
@@ -1533,8 +2642,8 @@
               "odds": {
                 "decimal": 2.25,
                 "american": 125,
-                "sportsbook": null,
-                "observedAt": null
+                "sportsbook": "BetVictor",
+                "observedAt": "2026-11-26/2026-11-28"
               },
               "breakEven": 0.4444444444444444,
               "noVig": null,
@@ -1553,16 +2662,16 @@
               "probabilitySource": "stated",
               "interval": null,
               "odds": {
-                "decimal": null,
-                "american": null,
-                "sportsbook": null,
-                "observedAt": null
+                "decimal": 1.741,
+                "american": -135,
+                "sportsbook": "DraftKings",
+                "observedAt": "2026-11-26/2026-11-28"
               },
-              "breakEven": null,
+              "breakEven": 0.5743825387708213,
               "noVig": null,
-              "ev": null,
-              "edge": null,
-              "edgeBasis": null,
+              "ev": -0.04244999999999988,
+              "edge": -0.024382538770821305,
+              "edgeBasis": "break-even",
               "statedEv": null,
               "recommended": false
             }
@@ -1580,13 +2689,58 @@
         }
       ],
       "verdict": "no-pick",
-      "confidence": null,
+      "confidence": "low",
       "uncertainty": null,
       "evidenceQuality": null,
-      "supporting": [],
-      "opposing": [],
-      "risks": [],
-      "sources": [],
+      "supporting": [
+        "Evidence: Santos submitted Jack Jenkins in February 2025. Riley stopped Kai Kamaka III in July 2026 after outpointing Michael Aswell in March. UFC lists the pairing in the prelims, despite the supplied 18:00 UTC timestamp. The official card identifies Brazil and England as their national affiliations. [1–4] Earlier reporting named Liverpool’s Next Generation MMA as Riley’s camp and discussed a possible December 12 booking. UFC’s current listing takes precedence on the date. [1,6]",
+        "Assessment: Riley’s recent activity and striking volume make him the favorite, while Santos’ grappling can exploit Riley’s limited takedown-defense sample. MMA Math favors Riley more strongly at 62.4%. I give Santos more credit for landing four takedowns against Jenkins. [2,5]"
+      ],
+      "opposing": [
+        "Main risk: Santos’ long layoff may make closing distance harder. The 10:00 a.m. ET prelim listing is a broadcast start, so his actual walkout time is still unsettled."
+      ],
+      "risks": [
+        "Santos’ long layoff may make closing distance harder. The 10:00 a.m. ET prelim listing is a broadcast start, so his actual walkout time is still unsettled.",
+        "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+      ],
+      "sources": [
+        {
+          "url": "https://www.probetrics.com/ufc/games/1365207",
+          "title": "superseded"
+        },
+        {
+          "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+          "title": "UFC card and listed pairings"
+        },
+        {
+          "url": "https://www.ufc.com/athlete/luke-riley",
+          "title": "UFC Riley athlete history"
+        },
+        {
+          "url": "https://www.ufc.com.br/news/conheca-lutadores-brasileiros-ufc-arabia-saudita-2026",
+          "title": "UFC Brazil fighter preview"
+        },
+        {
+          "url": "https://mmamath.github.io/Ufcbreakdown/next-card.html",
+          "title": "MMA Math preliminary forecast"
+        },
+        {
+          "url": "https://agentmma.com/news/93066-luke-riley-vs-gabriel-santos-in-the-works-for-ufc-335-on-december-12",
+          "title": "AgentMMA camp and earlier booking report"
+        },
+        {
+          "url": "https://www.actionnetwork.com/ufc/odds",
+          "title": "Action Network NJ sportsbook comparison"
+        },
+        {
+          "url": "https://diaryofaprogambler.com/events/ufc-fight-night-december-05-2026",
+          "title": "Diary of a Pro Gambler sportsbook comparison"
+        },
+        {
+          "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+          "title": "BetVictor sportsbook card"
+        }
+      ],
       "original": {
         "label": "Gabriel Santos vs Luke Riley",
         "verdict": "no-pick",
@@ -1601,13 +2755,70 @@
             "probability": 0.45,
             "bookmakerProbability": 0.4444444444444444,
             "value": 0.0125,
-            "recommended": false
+            "recommended": false,
+            "sportsbook": "BetVictor",
+            "observedAt": "2026-11-26/2026-11-28"
           },
           {
             "market": "Moneyline",
             "selection": "Luke Riley",
             "probability": 0.55,
-            "recommended": false
+            "recommended": false,
+            "odds": 1.741,
+            "bookmakerProbability": 0.5743825387708213,
+            "sportsbook": "DraftKings",
+            "observedAt": "2026-11-26/2026-11-28"
+          }
+        ],
+        "espnId": "401936244",
+        "confidence": "low",
+        "supporting": [
+          "Evidence: Santos submitted Jack Jenkins in February 2025. Riley stopped Kai Kamaka III in July 2026 after outpointing Michael Aswell in March. UFC lists the pairing in the prelims, despite the supplied 18:00 UTC timestamp. The official card identifies Brazil and England as their national affiliations. [1–4] Earlier reporting named Liverpool’s Next Generation MMA as Riley’s camp and discussed a possible December 12 booking. UFC’s current listing takes precedence on the date. [1,6]",
+          "Assessment: Riley’s recent activity and striking volume make him the favorite, while Santos’ grappling can exploit Riley’s limited takedown-defense sample. MMA Math favors Riley more strongly at 62.4%. I give Santos more credit for landing four takedowns against Jenkins. [2,5]"
+        ],
+        "opposing": [
+          "Main risk: Santos’ long layoff may make closing distance harder. The 10:00 a.m. ET prelim listing is a broadcast start, so his actual walkout time is still unsettled."
+        ],
+        "risks": [
+          "Santos’ long layoff may make closing distance harder. The 10:00 a.m. ET prelim listing is a broadcast start, so his actual walkout time is still unsettled.",
+          "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+        ],
+        "sources": [
+          {
+            "url": "https://www.probetrics.com/ufc/games/1365207",
+            "title": "superseded"
+          },
+          {
+            "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+            "title": "UFC card and listed pairings"
+          },
+          {
+            "url": "https://www.ufc.com/athlete/luke-riley",
+            "title": "UFC Riley athlete history"
+          },
+          {
+            "url": "https://www.ufc.com.br/news/conheca-lutadores-brasileiros-ufc-arabia-saudita-2026",
+            "title": "UFC Brazil fighter preview"
+          },
+          {
+            "url": "https://mmamath.github.io/Ufcbreakdown/next-card.html",
+            "title": "MMA Math preliminary forecast"
+          },
+          {
+            "url": "https://agentmma.com/news/93066-luke-riley-vs-gabriel-santos-in-the-works-for-ufc-335-on-december-12",
+            "title": "AgentMMA camp and earlier booking report"
+          },
+          {
+            "url": "https://www.actionnetwork.com/ufc/odds",
+            "title": "Action Network NJ sportsbook comparison"
+          },
+          {
+            "url": "https://diaryofaprogambler.com/events/ufc-fight-night-december-05-2026",
+            "title": "Diary of a Pro Gambler sportsbook comparison"
+          },
+          {
+            "url": "https://www.betvictor.com/en-gb/sports/1327866/meetings/727389210/all",
+            "title": "BetVictor sportsbook card"
           }
         ]
       }
@@ -1654,8 +2865,8 @@
               "odds": {
                 "decimal": 1.769,
                 "american": -130,
-                "sportsbook": null,
-                "observedAt": null
+                "sportsbook": "DraftKings",
+                "observedAt": "2026-11-26/2026-11-28"
               },
               "breakEven": 0.5652911249293386,
               "noVig": null,
@@ -1674,16 +2885,16 @@
               "probabilitySource": "stated",
               "interval": null,
               "odds": {
-                "decimal": null,
-                "american": null,
-                "sportsbook": null,
-                "observedAt": null
+                "decimal": 2.2,
+                "american": 120,
+                "sportsbook": "bet365",
+                "observedAt": "2026-11-26/2026-11-28"
               },
-              "breakEven": null,
+              "breakEven": 0.45454545454545453,
               "noVig": null,
-              "ev": null,
-              "edge": null,
-              "edgeBasis": null,
+              "ev": -0.05399999999999994,
+              "edge": -0.024545454545454537,
+              "edgeBasis": "break-even",
               "statedEv": null,
               "recommended": false
             }
@@ -1701,13 +2912,50 @@
         }
       ],
       "verdict": "no-pick",
-      "confidence": null,
+      "confidence": "low",
       "uncertainty": null,
       "evidenceQuality": null,
-      "supporting": [],
-      "opposing": [],
-      "risks": [],
-      "sources": [],
+      "supporting": [
+        "Evidence: Rebecki stopped Kyle Prepolec in August. Brener returned in September with a first-round knockout of Josiah Harrell after three losses. Against common opponent Myktybek Orolbai, Rebecki won a split decision and Brener lost unanimously. The UFC card identifies Poland and Brazil as their national affiliations. [1–4] MiddleEasy lists American Top Team and Chute Boxe Diego Lima as their camps. Flight origins and arrival dates remain unknown. [6]",
+        "Assessment: Rebecki’s ability to mix wrestling and pressure gives him a narrow edge. Cage Nightly gives him 62%, but the Orolbai comparison involves separate fights under different conditions. It is weak evidence on its own. [2,5]"
+      ],
+      "opposing": [
+        "Main risk: Brener’s counter power can punish Rebecki’s entries. Both are coming off short wins that offer little recent evidence about their late-round pace."
+      ],
+      "risks": [
+        "Brener’s counter power can punish Rebecki’s entries. Both are coming off short wins that offer little recent evidence about their late-round pace.",
+        "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+      ],
+      "sources": [
+        {
+          "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+          "title": "UFC card and listed pairings"
+        },
+        {
+          "url": "https://www.probetrics.com/ufc/games/1415699",
+          "title": "Probetrics bout history and market snapshot"
+        },
+        {
+          "url": "https://www.ufc.com/index.php/news/scorecard-ufc-fight-night-rosas-jr-vs-barcelos",
+          "title": "UFC Brener fight recap"
+        },
+        {
+          "url": "https://www.ufc.com.br/news/conheca-lutadores-brasileiros-ufc-arabia-saudita-2026",
+          "title": "UFC Brazil fighter preview"
+        },
+        {
+          "url": "https://cagenightly.com/",
+          "title": "Cage Nightly forecast"
+        },
+        {
+          "url": "https://middleeasy.com/mma-news/mateusz-rebecki-elves-brener-december5-riyadh/",
+          "title": "MiddleEasy booking and camp report"
+        },
+        {
+          "url": "https://www.actionnetwork.com/ufc/odds",
+          "title": "Action Network NJ sportsbook comparison"
+        }
+      ],
       "original": {
         "label": "Mateusz Rebecki vs Elves Brener",
         "verdict": "no-pick",
@@ -1722,13 +2970,62 @@
             "probability": 0.57,
             "bookmakerProbability": 0.5652911249293386,
             "value": 0.0085,
-            "recommended": false
+            "recommended": false,
+            "sportsbook": "DraftKings",
+            "observedAt": "2026-11-26/2026-11-28"
           },
           {
             "market": "Moneyline",
             "selection": "Elves Brener",
             "probability": 0.43,
-            "recommended": false
+            "recommended": false,
+            "odds": 2.2,
+            "bookmakerProbability": 0.45454545454545453,
+            "sportsbook": "bet365",
+            "observedAt": "2026-11-26/2026-11-28"
+          }
+        ],
+        "espnId": "401936473",
+        "confidence": "low",
+        "supporting": [
+          "Evidence: Rebecki stopped Kyle Prepolec in August. Brener returned in September with a first-round knockout of Josiah Harrell after three losses. Against common opponent Myktybek Orolbai, Rebecki won a split decision and Brener lost unanimously. The UFC card identifies Poland and Brazil as their national affiliations. [1–4] MiddleEasy lists American Top Team and Chute Boxe Diego Lima as their camps. Flight origins and arrival dates remain unknown. [6]",
+          "Assessment: Rebecki’s ability to mix wrestling and pressure gives him a narrow edge. Cage Nightly gives him 62%, but the Orolbai comparison involves separate fights under different conditions. It is weak evidence on its own. [2,5]"
+        ],
+        "opposing": [
+          "Main risk: Brener’s counter power can punish Rebecki’s entries. Both are coming off short wins that offer little recent evidence about their late-round pace."
+        ],
+        "risks": [
+          "Brener’s counter power can punish Rebecki’s entries. Both are coming off short wins that offer little recent evidence about their late-round pace.",
+          "Head-to-head and fight-week status: No previous professional meeting located in the histories reviewed. Fight-week medical status, final weights and travel itineraries remain unverified."
+        ],
+        "sources": [
+          {
+            "url": "https://www.ufc.com/event/ufc-fight-night-december-05-2026",
+            "title": "UFC card and listed pairings"
+          },
+          {
+            "url": "https://www.probetrics.com/ufc/games/1415699",
+            "title": "Probetrics bout history and market snapshot"
+          },
+          {
+            "url": "https://www.ufc.com/index.php/news/scorecard-ufc-fight-night-rosas-jr-vs-barcelos",
+            "title": "UFC Brener fight recap"
+          },
+          {
+            "url": "https://www.ufc.com.br/news/conheca-lutadores-brasileiros-ufc-arabia-saudita-2026",
+            "title": "UFC Brazil fighter preview"
+          },
+          {
+            "url": "https://cagenightly.com/",
+            "title": "Cage Nightly forecast"
+          },
+          {
+            "url": "https://middleeasy.com/mma-news/mateusz-rebecki-elves-brener-december5-riyadh/",
+            "title": "MiddleEasy booking and camp report"
+          },
+          {
+            "url": "https://www.actionnetwork.com/ufc/odds",
+            "title": "Action Network NJ sportsbook comparison"
           }
         ]
       }

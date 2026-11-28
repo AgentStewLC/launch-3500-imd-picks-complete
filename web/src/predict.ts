@@ -48,7 +48,10 @@ export type Issue = { level: "error" | "warning"; code: string; where: string; d
 export type ReportV2 = {
   schema: typeof SCHEMA; converter: string; briefVersion: string | null; modelVersion: string | null;
   origin: Origin; generatedAt: string | null; convertedAt: string;
-  source: { requestId: string | null; resultHash: string | null; uri: string | null; verified: boolean };
+  /** `uri` and `resultHash` are what the Swarm wrote on Ethereum; `verified` is true only when the bytes matched that hash. */
+  source: { requestId: string | null; resultHash: string | null; uri: string | null; url?: string | null; verified: boolean };
+  /** The verified original report text, unchanged, when the predictions were recovered from it. */
+  originalReport?: { mediaType: "text/markdown"; text: string } | null;
   agents: { reported: boolean; count: number | null; roles: string[] };
   events: Event[];
   summary: {
@@ -107,7 +110,7 @@ const RULES: Record<MarketType, [string, boolean]> = {
   "1x2": ["Result after regulation time (90 minutes plus stoppage time): home, draw or away.", true],
   spread: ["Selection's score plus the line against the opponent's score at the final; exactly level is a push (void).", true],
   total: ["Combined final score against the line: over wins above it, under below it; exactly on it is a push (void).", true],
-  "team-total": ["One team's final score against the line; exactly on it is a push. Settled manually.", false],
+  "team-total": ["One team's final score against the line; exactly on it is a push (void).", true],
   btts: ["Both teams score at least once in regulation time.", true],
   method: ["Official method of victory (KO/TKO, submission, decision). ESPN does not publish it reliably: settled manually.", false],
   round: ["Official round and time of the finish. Settled manually.", false],
@@ -173,7 +176,13 @@ export function finishMarket(m: Omit<Market, "complete" | "probabilitySum" | "ov
     const miss = outs.find((o) => o.probability === null)!;
     miss.probability = 1 - known.probability!; miss.probabilitySource = "derived-complement";
   }
-  const nv = noVig(outs.map((o) => o.odds.decimal));
+  // No-vig and overround need one bookmaker's quote for every mutually exclusive outcome: the market's full outcome
+  // count, all priced, by the same sportsbook in the same quote snapshot. Otherwise they stay unavailable and the edge
+  // falls back to the outcome's own break-even (edgeBasis "break-even").
+  const oneQuote = expected !== null && outs.length === expected && outs.every((o) => o.odds.decimal !== null && o.odds.decimal > 1)
+    && !!outs[0]?.odds.sportsbook && !!outs[0]?.odds.observedAt && !outs[0].odds.observedAt.includes("/")
+    && outs.every((o) => o.odds.sportsbook === outs[0].odds.sportsbook && o.odds.observedAt === outs[0].odds.observedAt);
+  const nv = oneQuote ? noVig(outs.map((o) => o.odds.decimal)) : outs.map(() => null);
   outs.forEach((o, i) => {
     o.breakEven = breakEven(o.odds.decimal);
     o.noVig = nv[i];
@@ -190,7 +199,7 @@ export function finishMarket(m: Omit<Market, "complete" | "probabilitySum" | "ov
   const val = outs.filter((o) => o.ev !== null && o.ev > 0).sort((a, b) => b.ev! - a.ev!)[0];
   const rec = outs.find((o) => o.recommended);
   const [rule, automatic] = RULES[m.type];
-  return { ...m, outcomes: outs, complete, probabilitySum: sum, overround: overround(outs.map((o) => o.odds.decimal)), highestProbability, bestValue: val?.id ?? null, recommended: rec?.id ?? null, settlement: { rule, automatic } };
+  return { ...m, outcomes: outs, complete, probabilitySum: sum, overround: oneQuote ? overround(outs.map((o) => o.odds.decimal)) : null, highestProbability, bestValue: val?.id ?? null, recommended: rec?.id ?? null, settlement: { rule, automatic } };
 }
 const outcome = (marketId: string, label: string, p: Omit<Partial<Outcome>, "odds"> & { odds?: Partial<Odds> }): Outcome => {
   const d = p.odds?.decimal ?? null;
@@ -240,7 +249,7 @@ export function eventFromLegacy(g: ReportGame, sent?: Sent, at?: string): Event 
     const id = `${eventId}/${slug(key)}`;
     const outs = calls.map((c) => outcome(id, String(c.selection ?? "n/a"), {
       participantId: pidOf(ps, c.selection), line: type === "spread" || type === "player" || type === "team-total" ? num(c.line) : type === "total" ? num(c.line) : null,
-      probability: prob(c.probability), odds: { decimal: parseOdds(c.odds) ?? (prob(c.bookmakerProbability) ? 1 / prob(c.bookmakerProbability)! : null), observedAt: at ?? null },
+      probability: prob(c.probability), odds: { decimal: parseOdds(c.odds) ?? (prob(c.bookmakerProbability) ? 1 / prob(c.bookmakerProbability)! : null), sportsbook: c.sportsbook ?? null, observedAt: c.observedAt ?? at ?? null },
       statedEv: num(c.value), recommended: !!c.recommended,
     }));
     // Every participant of a two-sided winner market is listed, even the side the source gave no price for.
@@ -258,7 +267,7 @@ export function eventFromLegacy(g: ReportGame, sent?: Sent, at?: string): Event 
     likelyWinner: g.likelyWinner ? { participantId: pidOf(ps, g.likelyWinner), name: g.likelyWinner, probability: prob(g.winnerProbability) } : null,
     markets, verdict: verdictOf(g),
     confidence: g.confidence ?? null, uncertainty: g.uncertainty ?? null, evidenceQuality: g.dataQuality ?? null,
-    supporting: list(g.supporting), opposing: list(g.opposing), risks: g.upsetRisk !== undefined ? [`Upset risk: ${g.upsetRisk}`] : [], sources: src,
+    supporting: list(g.supporting), opposing: list(g.opposing), risks: [...list(g.risks), ...(g.upsetRisk !== undefined ? [`Upset risk: ${g.upsetRisk}`] : [])], sources: src,
     original: JSON.parse(JSON.stringify(g)) as ReportGame,
   };
 }
@@ -305,12 +314,16 @@ export function validate(r: Pick<ReportV2, "events">): Issue[] {
 }
 
 /** Converts any report into schema version 2. A report already in version 2 is re-derived from its own outcomes. */
-export function toV2(r: Report | ReportV2, ctx: { origin?: Origin; requestId?: string; resultHash?: string; uri?: string; verified: boolean; events: Sent[]; observedAt?: string; now?: string }): ReportV2 {
+export function toV2(r: Report | ReportV2, ctx: { origin?: Origin; requestId?: string; resultHash?: string; uri?: string; url?: string; verified: boolean; events: Sent[]; observedAt?: string; now?: string; originalText?: string }): ReportV2 {
+  // "verified" needs the hash it was verified against: without an on-chain result hash nothing is claimed.
+  const verified = ctx.verified && !!ctx.resultHash;
+  const src = { requestId: ctx.requestId ?? null, resultHash: ctx.resultHash ?? null, uri: ctx.uri ?? null, url: ctx.url ?? null, verified };
+  const originalReport = ctx.originalText ? { mediaType: "text/markdown" as const, text: ctx.originalText } : null;
   const now = ctx.now ?? new Date().toISOString();
   if ((r as ReportV2).schema?.startsWith("imd-picks.prediction/2")) {
     const v = r as ReportV2;
     const events = v.events.map((e) => ({ ...e, markets: e.markets.map((m) => finishMarket({ id: m.id, type: m.type ?? marketType(m.label), label: m.label, line: m.line ?? null, outcomes: m.outcomes.map((o) => ({ ...outcome(m.id, o.label, { ...o, probability: prob(o.probability), interval: Array.isArray(o.interval) && o.interval.length === 2 ? [prob(o.interval[0]) ?? 0, prob(o.interval[1]) ?? 1] : null, odds: { ...o.odds, decimal: parseOdds(o.odds?.decimal ?? o.odds?.american) } }), id: o.id ?? outcome(m.id, o.label, {}).id })) })) }));
-    const out = { ...v, converter: CONVERTER, convertedAt: now, origin: "swarm-v2" as const, source: { requestId: ctx.requestId ?? null, resultHash: ctx.resultHash ?? null, uri: ctx.uri ?? null, verified: ctx.verified }, events };
+    const out = { ...v, converter: CONVERTER, convertedAt: now, origin: "swarm-v2" as const, source: src, originalReport, events };
     return { ...out, summary: summarize(events), validation: validate(out) };
   }
   const legacy = r as Report;
@@ -319,7 +332,7 @@ export function toV2(r: Report | ReportV2, ctx: { origin?: Origin; requestId?: s
   const events = games.map((g) => eventFromLegacy(g, find(g), ctx.observedAt));
   const base = {
     schema: SCHEMA, converter: CONVERTER, briefVersion: null, modelVersion: null, origin: ctx.origin ?? "swarm-json", generatedAt: legacy.generatedAt ?? null, convertedAt: now,
-    source: { requestId: ctx.requestId ?? null, resultHash: ctx.resultHash ?? null, uri: ctx.uri ?? null, verified: ctx.verified },
+    source: src, originalReport,
     agents: fin(legacy.agents?.count) ? { reported: true, count: legacy.agents!.count!, roles: legacy.agents?.roles ?? [] } : { reported: false, count: null, roles: [] },
     events,
   } satisfies Omit<ReportV2, "summary" | "validation">;
@@ -335,11 +348,12 @@ export function legacyFromV2(v: ReportV2): Report {
       return {
         espnId: e.espnId ?? undefined, league: e.league ?? undefined, label: e.label, start: e.start ?? undefined, verdict: e.verdict,
         likelyWinner: e.likelyWinner?.name, winnerProbability: e.likelyWinner?.probability ?? undefined,
-        pick: rec ? { market: rec.m.label, selection: rec.o.label, side: e.participants?.find((p) => p.id === rec.o.participantId)?.role.replace(/^side-.*/, "") || null } : null,
+        // The structured market type, participant and line travel with the pick, so settlement uses the market's own rule.
+        pick: rec ? { market: rec.m.label, selection: rec.o.label, side: e.participants?.find((p) => p.id === rec.o.participantId)?.role.replace(/^side-.*/, "") || null, type: rec.m.type ?? marketType(rec.m.label), line: rec.o.line ?? rec.m.line ?? undefined, participantId: rec.o.participantId ?? undefined } : null,
         probability: rec?.o.probability ?? undefined, bookmakerProbability: rec?.o.breakEven ?? (rec?.o.odds?.decimal ? 1 / rec.o.odds.decimal : undefined), edge: rec?.o.edge ?? undefined,
         confidence: e.confidence ?? undefined, uncertainty: e.uncertainty ?? undefined, dataQuality: e.evidenceQuality ?? undefined,
         supporting: e.supporting, opposing: e.opposing, upsetRisk: e.risks?.join("; ") || undefined, sources: e.sources,
-        markets: (e.markets ?? []).flatMap((m) => m.outcomes.map((o) => ({ market: m.label, selection: o.label, line: o.line ?? m.line ?? undefined, odds: o.odds?.decimal ?? undefined, probability: o.probability ?? undefined, bookmakerProbability: o.breakEven ?? undefined, value: o.ev ?? o.statedEv ?? undefined, confidence: e.confidence ?? undefined, recommended: o.id === m.recommended || o.recommended }))),
+        markets: (e.markets ?? []).flatMap((m) => m.outcomes.map((o) => ({ market: m.label, type: m.type, selection: o.label, line: o.line ?? m.line ?? undefined, odds: o.odds?.decimal ?? undefined, probability: o.probability ?? undefined, bookmakerProbability: o.breakEven ?? undefined, value: o.ev ?? o.statedEv ?? undefined, confidence: e.confidence ?? undefined, recommended: o.id === m.recommended || o.recommended }))),
       };
     }),
   };

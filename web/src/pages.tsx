@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { backtestLine, runBacktest, type Backtest, type Snapshot } from "./backtest";
 import { formatUnits, verifyMessage, type Address, type Hash, type Hex } from "viem";
-import { BURN, DEVELOPER, IMD, INTAKE, OPERATORS, PAID_RESEARCH_OPEN, TOKENS, WALLET_2, legsFor, erc20Abi, errText, etherscan, publicClient, short } from "./config";
+import { BURN, DEVELOPER, IMD, INTAKE, OPERATORS, PAID_RESEARCH_OPEN, TOKENS, WALLET_2, confirmedWei, legsFor, erc20Abi, errText, etherscan, publicClient, short } from "./config";
 import { dateFmt, deleteSaved, loadSaved, pct, stampFmt, useSaved, useSlip, timeFmt } from "./games";
-import { anySent, fullyPaid, hasOpenHash, ordersOf, reconcileOrder, saveOrder, txField, type Order } from "./orders";
+import { anySent, fullyPaid, hasOpenHash, okField, ordersOf, reconcileOrder, saveOrder, txField, type Order } from "./orders";
 import { Bars, Calibration, Compare, Line } from "./charts";
 import { Markdown } from "./markdown";
 import { toV2, type Event as EventV2, type Market as MarketV2 } from "./predict";
 import { STATUS, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, eventsOf, fetchReport, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
 import { fmt, useAnnounced, useWallet } from "./wallet";
-import { tr, useT } from "./i18n";
+import { tr, useLang, useT } from "./i18n";
 import { enableNotifications, markSeen, notifyOnce, notifyState } from "./prefs";
 import { useSchedule, tooSoon } from "./games";
 import { useRef } from "react";
@@ -94,21 +94,24 @@ export function MyResearch({ slipId }: { slipId: string }) {
   );
 }
 
-/** The transactions of one order with customer-facing labels: four payments under split version 2, three under version 1. */
-function paymentRows(o: Order, brief = false): [string, string | undefined][] {
-  const n = legsFor(o).length + 1;
-  const rows: [string, string | undefined][] = [[brief ? "Approval" : "Approval for the Swarm job", o.approveTx], [n === 4 ? (brief ? "Payment 1 of 4" : "Payment 1 of 4, opens the Swarm job") : (brief ? "Payment 1 of 3" : "Payment 1 of 3, opens the Swarm job"), o.requestTx]];
+/**
+ * The transactions of one order with customer-facing labels and each one's own confirmation flag, from the order's
+ * versioned legs: four payments under split version 2, three under version 1. The approval has no confirmation flag.
+ */
+export function paymentRows(o: Order, brief = false): [string, string | undefined, boolean | null][] {
+  const legs = legsFor(o), n = legs.length + 1;
+  const rows: [string, string | undefined, boolean | null][] = [[brief ? "Approval" : "Approval for the Swarm job", o.approveTx, null], [n === 4 ? (brief ? "Payment 1 of 4" : "Payment 1 of 4, opens the Swarm job") : (brief ? "Payment 1 of 3" : "Payment 1 of 3, opens the Swarm job"), o.requestTx, !!o.requestOk]];
   const names = n === 4 ? ["Payment 2 of 4", "Payment 3 of 4", "Payment 4 of 4"] : ["Payment 2 of 3", "Payment 3 of 3"];
-  legsFor(o).forEach((l, i) => rows.push([names[i], o[txField(l.step)]]));
+  legs.forEach((l, i) => rows.push([names[i], o[txField(l.step)], !!o[okField(l.step)]]));
   return rows;
 }
 function Receipt({ o }: { o: Order }) {
   const t = useT();
-  const legs: [string, string | undefined][] = paymentRows(o);
+  const legs = paymentRows(o);
   return (
     <div className="card">
       <h2>{t("Payment receipt")}</h2>
-      <ul className="ledger">{legs.map(([l, tx], i) => <li key={l}><span>{t(l)}</span><span>{tx && i > 0 && !(i === 1 ? o.requestOk : i === 2 ? o.devOk : o.burnOk) && <span className="fine">{t("unconfirmed")} · </span>}<Tx h={tx} /></span></li>)}</ul>
+      <ul className="ledger">{legs.map(([l, tx, ok]) => <li key={l}><span>{t(l)}</span><span>{tx && ok === false && <span className="fine">{t("unconfirmed")} · </span>}<Tx h={tx} /></span></li>)}</ul>
       <p className="fine">{t("Total 1 IMD plus gas. Started {d} from {a}. Selection id {s}: the same selection is never charged twice from this wallet. Keep this page's link as your receipt; every transfer is public on Etherscan.", { d: stampFmt(o.createdAt), a: short(o.payer), s: short(o.slipId) })}</p>
     </div>
   );
@@ -177,7 +180,7 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
       {!!rep.data?.missing?.length && <div className="note err" role="alert">
         <p>{t("The delivery manifest verified, but these report files are not downloaded yet: {x}. Files that verified are shown below.", { x: rep.data.missing.join(", ") })}</p>
         <button className="btn ghost small" onClick={retryFiles} disabled={retrying}>{t(retrying ? "Downloading the Swarm report…" : "Retry the download (no new payment)")}</button></div>}
-      {rep.data && <ReportView f={rep.data} events={events} title={t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })} requestId={requestId} />}
+      {rep.data && <ReportView f={rep.data} events={events} title={t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })} requestId={requestId} onchain={x.outcome} reportLang={reportLangOf(x.body)} />}
       <FollowUp events={events} />
       <details className="card"><summary>{t("Events sent to the Swarm")}</summary>
         <ul className="slip-list">{events.map((e) => <li key={e.label + e.start} className="slip-game"><span><span className="league">{e.league}</span><span className="block">{e.label}</span><span className="fine">{timeFmt(e.start)}</span></span></li>)}</ul>
@@ -265,8 +268,13 @@ const verifyNote = (f: Fetched) => {
   return "Verified: the report's bytes match the hash the Swarm wrote on Ethereum.";
 };
 
-export function ReportView({ f, events, title, requestId }: { f: Fetched; events: ReturnType<typeof eventsOf>; title: string; requestId: string }) {
+/** The language a paid brief asked the report in ("Report language: Japanese (ja)"); English for every earlier brief. */
+export const reportLangOf = (body: string) => /Report language: [^(\n]+\(([a-zA-Z-]+)\)/.exec(body)?.[1] ?? "en";
+export function ReportView({ f, events, title, requestId, onchain, reportLang = "en" }: { f: Fetched; events: ReturnType<typeof eventsOf>; title: string; requestId: string; onchain?: { resultHash: string; uri: string }; reportLang?: string }) {
   const t = useT();
+  const lang = useLang();
+  // The report prose is shown as delivered. When it is not in the reader's language, say so and mark its language.
+  const foreign = reportLang !== lang && !(reportLang === "en" && lang === "en-NG");
   const games = attachEvents((f.json?.games ?? []).map(normGame), events);
   const all = games.map((g, i) => ({ i, g })).filter(({ g }) => g.verdict !== "no-pick" && g.verdict !== "insufficient-evidence" && g.pick && g.probability !== undefined).map(({ i, g }) => ({
     i, p: g.probability!, event: g.espnId ?? g.label ?? "", league: g.league ?? "", day: (g.start ?? "").slice(0, 10), market: g.pick?.market, selection: g.pick?.selection, side: g.pick?.side, g,
@@ -276,7 +284,7 @@ export function ReportView({ f, events, title, requestId }: { f: Fetched; events
   const pr = legs.length > 1 ? parlay(legs) : null;
   const weak = legs.filter((l) => l.p < 0.55 || (l.g.edge !== undefined && l.g.edge < 0)).map((l) => l.g.label);
   // Schema 2: every outcome of every market, recomputed and checked. The original predictions are kept inside it verbatim.
-  const v2 = useMemo(() => toV2(f.json?.v2 ?? f.json ?? { games: [] }, { origin: f.json?.v2 ? "swarm-v2" : f.json?.recoveredFrom ? "recovered-summary-table" : "swarm-json", requestId, uri: f.url, verified: f.jsonOk, events }), [f, events, requestId]);
+  const v2 = useMemo(() => toV2(f.json?.v2 ?? f.json ?? { games: [] }, { origin: f.json?.v2 ? "swarm-v2" : f.json?.recoveredFrom ? "recovered-summary-table" : "swarm-json", requestId, resultHash: onchain?.resultHash, uri: onchain?.uri ?? f.url, url: f.url, verified: f.jsonOk, events, originalText: f.json?.recoveredFrom && f.text ? f.text : undefined }), [f, events, requestId, onchain]);
   const errs = v2.validation.filter((x) => x.level === "error"), warns = v2.validation.filter((x) => x.level === "warning");
   const sm = v2.summary;
   const cardRows = games.map((g) => ({ label: g.label ?? "", pick: g.verdict === "insufficient-evidence" ? t("Insufficient evidence") : g.pick && g.verdict !== "no-pick" ? `${g.pick.selection ?? ""} ${pct(g.probability)}` : t("No pick") }));
@@ -323,10 +331,16 @@ export function ReportView({ f, events, title, requestId }: { f: Fetched; events
           <p className="fine">{t("Model: Gaussian copula, 40,000 fixed-seed draws, for picks on different events. Assumed correlation 0.1 within one league on the same day, 0 otherwise. Opposing winner picks on one event cannot both win; other same-event combinations are not priced.")}</p>
         </div>
       )}
-      {f.artifacts ? (f.textOk && f.text && <div className="card report-text"><h2>{t("Report")}</h2><Markdown text={f.text.slice(0, 200_000)} /></div>)
-        : f.text && (!f.json || !f.jsonOk) && <div className="card report-text"><h2>{t("Report text")}</h2>{f.hashOk === true ? <Markdown text={f.text.slice(0, 200_000)} /> : <div className="pre">{f.text.slice(0, 60_000)}</div>}</div>}
+      {f.artifacts ? (f.textOk && f.text && <div className="card report-text"><h2>{t("Report")}</h2>{foreign && <OriginalNote l={reportLang} />}<div lang={reportLang}><Markdown text={f.text.slice(0, 200_000)} /></div></div>)
+        : f.text && (!f.json || !f.jsonOk) && <div className="card report-text"><h2>{t("Report text")}</h2>{foreign && <OriginalNote l={reportLang} />}<div lang={reportLang}>{f.hashOk === true ? <Markdown text={f.text.slice(0, 200_000)} /> : <div className="pre">{f.text.slice(0, 60_000)}</div>}</div></div>}
     </>
   );
+}
+
+/** Labels a verified report shown in its delivered language, with the localized event cards above as the translation. */
+function OriginalNote({ l }: { l: string }) {
+  const t = useT();
+  return <p className="note" role="note">{t(l === "en" ? "Original report in English, shown unchanged as verified on Ethereum. No translation was delivered with it; the event cards, probabilities, prices and verdicts above are shown in your language." : "Original report, shown unchanged in the language it was delivered in. The event cards, probabilities, prices and verdicts above are shown in your language.")}</p>;
 }
 
 function PickCard({ g, e, sent }: { g: ReturnType<typeof normGame>; e?: EventV2; sent?: { path?: string; start: string } }) {
@@ -684,7 +698,9 @@ function BacktestCard({ b }: { b: Backtest }) {
           <div><dt>{t("Holdout accuracy")}</dt><dd className="num">{pct(b.accuracy, 1)}</dd></div>
           <div><dt>{t("Holdout log loss, as stated / recalibrated")}</dt><dd className="num">{b.logLossRaw.toFixed(3)} / {b.logLossCal.toFixed(3)}</dd></div>
           <div><dt>{t("Bookmaker baseline Brier, same picks")}</dt><dd className="num">{b.book ? `${b.book.brierSwarm.toFixed(3)} / ${b.book.brierBook.toFixed(3)}` : t("unavailable")}</dd></div>
-          <div><dt>{t("Promotion decision")}</dt><dd>{t(b.promotion.promote ? "Recalibrated version promoted" : "Stated probabilities kept")} · <span className="fine">{t(b.promotion.reason)}</span></dd></div>
+          <div><dt>{t("Promotion gate, same priced holdout picks (Brier / log loss)")}</dt><dd className="num">{b.promotion.gate ? <>{t("{n} picks", { n: b.promotion.gate.n })} · {t("Candidate")} {b.promotion.gate.candidate.brier.toFixed(3)} / {b.promotion.gate.candidate.logLoss.toFixed(3)} · {t("Active version")} {b.promotion.gate.incumbent.brier.toFixed(3)} / {b.promotion.gate.incumbent.logLoss.toFixed(3)} · {t("Bookmaker")} {b.promotion.gate.book.brier.toFixed(3)} / {b.promotion.gate.book.logLoss.toFixed(3)}</> : t("unavailable")}</dd></div>
+          <div><dt>{t("Candidate result")}</dt><dd>{t(b.promotion.promote ? "Passes the promotion gate" : "Does not pass the promotion gate")} · <span className="fine">{t(b.promotion.reason)}</span></dd></div>
+          <div><dt>{t("Active version")}</dt><dd>{b.active ? t("{v}, selected {d}: {r}", { v: b.active.version, d: stampFmt(b.active.at), r: t(b.active.reason) }) : t("Stated probabilities: no candidate has passed the gate")}</dd></div>
         </dl>
         <div className="mkt-wrap"><table className="mkt"><caption className="fine">{t("Calibration by sport, holdout only")}</caption>
           <thead><tr><th scope="col">{t("Sport")}</th><th scope="col">{t("Picks")}</th><th scope="col">{t("Mean stated probability")}</th><th scope="col">{t("Hit rate")}</th><th scope="col">Brier</th></tr></thead>
@@ -813,7 +829,8 @@ export function Dashboard() {
   const { address, openSheet, ethBalance, balance } = useWallet();
   const chain = useAsync(async () => (address ? (await scanAnalyses()).filter((a) => a.payer.toLowerCase() === address.toLowerCase()) : []), [address]);
   const [tick, setTick] = useState(0);
-  useEffect(() => { const i = setInterval(() => { rescan(); setTick((x) => x + 1); }, 120_000); return () => clearInterval(i); }, []);
+  // Each read continues from the last block read, so a job completed since then appears without rereading the archive.
+  useEffect(() => { const i = setInterval(() => setTick((x) => x + 1), 120_000); return () => clearInterval(i); }, []);
   useEffect(() => { if (tick) chain.retry(); }, [tick]); // eslint-disable-line
   useEffect(() => { chain.data?.forEach((a) => a.outcome && notifyOnce(a.requestId, tr("IMD PICKS report ready"), `${tr(a.games === 1 ? "1 event" : "{n} events", { n: a.games })}: ${tr(a.outcome.status === 0 ? "Report delivered" : STATUS[a.outcome.status])}`)); }, [chain.data]);
   const saved = useSaved();
@@ -827,7 +844,8 @@ export function Dashboard() {
   }, [address]);
   const orders = address ? ordersOf(address) : [];
   void ver;
-  const spent = orders.reduce((s, o) => s + (o.requestOk ? 50n : 0n) + (o.devOk ? 25n : 0n) + (o.burnOk ? 25n : 0n), 0n);
+  // Integer wei from each order's own versioned legs and their confirmation flags, shown to 3 decimals (0.125 steps).
+  const spent = orders.reduce((s, o) => s + confirmedWei(o), 0n);
   const txs = orders.flatMap((o) => paymentRows(o, true).filter(([, h]) => h).map(([l, h]) => ({ l, h: h!, at: o.createdAt })));
   return (
     <>
@@ -837,7 +855,7 @@ export function Dashboard() {
           <Stat k="ETH" v={fmt(ethBalance, 18, 4)} />
           <Stat k="IMD" v={fmt(balance, 18, 3)} />
           {bals.data?.map(({ t, v }) => <Stat key={t.symbol} k={t.symbol} v={fmt(v, t.decimals, 2)} />)}
-          <Stat k={t("Total IMD spent here, confirmed")} v={(Number(spent) / 100).toFixed(2)} />
+          <Stat k={t("Total IMD spent here, confirmed")} v={fmt(spent, 18, 3)} />
         </div>
       )}
       <section className="stack">
@@ -895,7 +913,7 @@ export function How() {
       <div className="card"><h2>{t("What the Swarm does")}</h2><p>{t("The IMD Swarm is a network of AI agents run by IdentityMD. Each analysis buys one job through the IdentityMD Intake contract. The brief gives the Swarm freedom to investigate and asks for independent sport specialists, a statistical model, an advocate for each side, a critical reviewer and a mandatory final consensus. It covers styles, momentum, injuries and health, opponent quality, competition level, experience, tactics, fatigue and recovery, coaching, motivation, travel, weather and news, and for UFC striking, wrestling, grappling, cardio, durability, fight IQ and paths to victory, without automatically favouring veterans or unbeaten prospects. It may answer \"insufficient evidence\" instead of inventing certainty. How many agents take part is decided by the Swarm and the budget; the page shows the count only when the report states it.")}</p></div>
       <div className="card" id="terms"><h2>{t("Payment terms and disclosures")}</h2><ul className="dots">
         <li>{t("The price is exactly 1 IMD per complete analysis of 1 to 14 events, plus Ethereum gas paid to the network. A follow-up question is a new analysis at the same price, disclosed before checkout.")}</li>
-        <li>{t("Your wallet signs an approval and three IMD transfers. The first opens the Swarm job through the IdentityMD Intake ({i}); the other two complete the payment to IMD PICKS, and part of every payment is permanently burned. Every transfer is public on Etherscan, and the token is {k} (18 decimals).", { i: short(INTAKE), k: short(IMD) })}</li>
+        <li>{t("New orders use four payment confirmations, plus an exact approval if needed. Older orders may have three payments. The first payment opens the Swarm job through the IdentityMD Intake ({i}); the others complete the payment to IMD PICKS, and part of every payment is permanently burned. Every transfer is public on Etherscan, and the token is {k} (18 decimals).", { i: short(INTAKE), k: short(IMD) })}</li>
         <li>{t("The same selection from the same wallet is never charged twice: earlier payments are checked on Ethereum before anything is sent, and an unfinished payment resumes instead of starting again.")}</li>
         <li>{t("Refunds: if the Swarm request fails, nothing more is charged. Once the job is open, its share has gone to the Swarm and burned IMD cannot return, so a failed or overdue job cannot be refunded automatically; the research page keeps its receipts.")}</li>
         <li>{t("Reports are AI research, not financial or betting advice, and can be wrong.")}</li>
