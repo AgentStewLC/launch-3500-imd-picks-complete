@@ -1,7 +1,7 @@
 import { TransactionNotFoundError, TransactionReceiptNotFoundError, hexToString, keccak256, parseEventLogs, toHex, type Address, type Hash, type TransactionReceipt } from "viem";
 import { BURN, BURN_SHARE, DEVELOPER, DEV_SHARE, IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, SWARM_SHARE, erc20Abi, intakeAbi, publicClient } from "./config";
 import type { Game } from "./games";
-import { eventsOf, objectiveOf, scanChunks } from "./swarm";
+import { eventsOf, legRequestId, objectiveOf, scanChunks } from "./swarm";
 import { cleanQuestion } from "./prefs";
 
 /** One paid slip. Saved per wallet so a reload resumes instead of charging twice. */
@@ -97,14 +97,34 @@ export async function findOnchainDuplicate(payer: Address, slipId: Hash, legacyI
     return selectionIdOfBody(text) === slipId;
   });
   if (!hit) return null;
-  // The developer and burn legs that belong to that request: exact 0.25 IMD transfers from the payer after it and before the payer's next request.
-  const next = logs.filter((l) => l.blockNumber > hit.blockNumber).reduce<bigint | null>((m, l) => (m === null || l.blockNumber < m ? l.blockNumber : m), null);
+  const requestId = (hit.args.requestId as Hash).toLowerCase() as Hash;
+  // Every 0.25 IMD developer or burn transfer from the payer after that request. Which request a leg pays for is read
+  // from its own transaction input (checkout appends the request id), never from its amount or position.
   const head = await publicClient.getBlockNumber();
-  const to = next !== null ? next - 1n : head;
-  const legs = await scanChunks((fromBlock, toBlock) => publicClient.getLogs({ address: IMD, event: erc20Abi[6], args: { from: payer, to: [DEVELOPER, BURN] }, fromBlock, toBlock }), hit.blockNumber, to);
-  const leg = (dest: Address, amt: bigint) => legs.find((l) => l.args.to?.toLowerCase() === dest.toLowerCase() && l.args.value === amt && (l.blockNumber > hit.blockNumber || l.logIndex > hit.logIndex))?.transactionHash as Hash | undefined;
-  return { requestId: hit.args.requestId as Hash, tx: hit.transactionHash as Hash, devTx: leg(DEVELOPER, DEV_SHARE), burnTx: leg(BURN, BURN_SHARE) };
+  const legs = (await scanChunks((fromBlock, toBlock) => publicClient.getLogs({ address: IMD, event: erc20Abi[6], args: { from: payer, to: [DEVELOPER, BURN] }, fromBlock, toBlock }), hit.blockNumber, head))
+    .filter((l) => l.blockNumber > hit.blockNumber || l.logIndex > hit.logIndex)
+    .sort((a, b) => (a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : Number(a.blockNumber - b.blockNumber)));
+  // A plain transfer with no request id (sent by an older checkout) is only a candidate inside this request's window,
+  // before the payer's next request; even there it proves nothing, so it is reported for reconciliation, never attached.
+  const next = logs.filter((l) => l.blockNumber > hit.blockNumber).reduce<bigint | null>((m, l) => (m === null || l.blockNumber < m ? l.blockNumber : m), null);
+  const out: Duplicate = { requestId: hit.args.requestId as Hash, tx: hit.transactionHash as Hash, legacy: { dev: [], burn: [] } };
+  for (const [step, dest, share, field] of [["dev", DEVELOPER, DEV_SHARE, "devTx"], ["burn", BURN, BURN_SHARE, "burnTx"]] as const) {
+    const mine = legs.filter((l) => l.args.to?.toLowerCase() === dest.toLowerCase() && l.args.value === share);
+    for (const l of mine) {
+      const t = await publicClient.getTransaction({ hash: l.transactionHash });
+      const id = legRequestId(t.input, step === "dev" ? "developer" : "burn");
+      if (id === null) { if (next === null || l.blockNumber < next) out.legacy[step].push(l.transactionHash as Hash); continue; }
+      if (id !== requestId || t.from.toLowerCase() !== payer.toLowerCase() || t.to?.toLowerCase() !== IMD.toLowerCase()) continue;
+      // Bound by its calldata: the receipt must also show success and exactly the checkout amount moved.
+      const r = await publicClient.getTransactionReceipt({ hash: l.transactionHash });
+      if (r.status === "success" && imdMoved(r, payer, dest) === share) { out[field] = l.transactionHash as Hash; break; }
+    }
+  }
+  return out;
 }
+export type Duplicate = { requestId: Hash; tx: Hash; devTx?: Hash; burnTx?: Hash; legacy: { dev: Hash[]; burn: Hash[] } };
+/** Steps that have no request-bound leg but a same-amount transfer without a request id: they need reconciliation, not another transfer. */
+export const needsReconciliation = (d: Duplicate) => (["dev", "burn"] as const).filter((s) => !(s === "dev" ? d.devTx : d.burnTx) && d.legacy[s].length > 0);
 
 export type TxState = "ok" | "pending" | "failed" | "dropped" | "unknown" | "unseen";
 /** True only for viem's "the node answered: no such transaction/receipt". An RPC error, timeout or HTTP 5xx is not that. */

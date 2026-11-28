@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { backtestLine, runBacktest, type Backtest, type Snapshot } from "./backtest";
 import { formatUnits, verifyMessage, type Address, type Hash, type Hex } from "viem";
-import { BURN, DEVELOPER, IMD, INTAKE, TOKENS, erc20Abi, errText, etherscan, publicClient, short } from "./config";
+import { BURN, DEVELOPER, IMD, INTAKE, PAID_RESEARCH_OPEN, TOKENS, erc20Abi, errText, etherscan, publicClient, short } from "./config";
 import { dateFmt, deleteSaved, loadSaved, pct, stampFmt, useSaved, useSlip, timeFmt } from "./games";
 import { ordersOf, reconcileOrder, saveOrder, type Order } from "./orders";
 import { Bars, Calibration, Compare, Line } from "./charts";
 import { Markdown } from "./markdown";
-import { STATUS, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, eventsOf, fetchReport, normGame, parlay, scanAnalyses, scanLegs, setFeedback, settle, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
+import { STATUS, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, eventsOf, fetchReport, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
 import { fmt, useAnnounced, useWallet } from "./wallet";
 import { tr, useT } from "./i18n";
 import { enableNotifications, markSeen, notifyOnce, notifyState } from "./prefs";
@@ -24,7 +25,7 @@ export const ReadFailed = ({ what, err, retry, inline }: { what: string; err: st
   const t = useT();
   const again = () => { rescan(); resetRecord(); retry(); };
   // Inside an existing card (Home) the error is plain text, not a second filled surface, and no raw request details.
-  if (inline) return <div className="load-fail" role="alert"><p className="err-text">{t("Could not load from Ethereum. Totals are unavailable.")}</p><button className="btn small ghost" onClick={again}>{t("Retry")}</button></div>;
+  if (inline) return <div className="load-fail" role="alert"><p className="err-text">{t("{x} is unavailable.", { x: what })}</p><button className="btn small ghost" onClick={again} aria-label={t("Retry {x}", { x: what })}>{t("Retry")}</button></div>;
   return <div className="note err" role="alert"><p>{t("{x} could not be read from Ethereum, so totals are shown as unknown, not zero.", { x: what })} {err}</p><button className="btn small ghost retry" onClick={again}>{t("Retry")}</button></div>;
 };
 const imd = (v: bigint) => Number(formatUnits(v, 18)).toLocaleString(undefined, { maximumFractionDigits: 2 });
@@ -112,7 +113,19 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
   const a = useAsync(() => analysisById(requestId, block), [requestId, block, tick]);
   const paidAt = useAsync(() => blockTime(block), [block]);
   const doneAt = useAsync(async () => (a.data?.outcome ? blockTime(a.data.outcome.block) : null), [a.data?.outcome?.block]);
-  const rep = useAsync(async () => (a.data?.outcome?.status === 0 && a.data.outcome.uri ? fetchReport(a.data.outcome.uri, a.data.outcome.resultHash) : null), [a.data?.outcome?.uri]);
+  const rep0 = useAsync(async () => (a.data?.outcome?.status === 0 && a.data.outcome.uri ? fetchReport(a.data.outcome.uri, a.data.outcome.resultHash) : null), [a.data?.outcome?.uri]);
+  // Files a verified manifest lists that did not download: retried on their own (button, and each minute's poll), reusing
+  // the verified manifest and every file already verified. A retry is a download, never a new payment.
+  const [fixed, setFixed] = useState<Fetched | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const repData = fixed ?? rep0.data;
+  const rep = { ...rep0, data: repData };
+  const retryFiles = () => {
+    if (!repData?.missing?.length || retrying) return;
+    setRetrying(true);
+    retryMissing(repData).then(setFixed).finally(() => setRetrying(false));
+  };
+  useEffect(() => { if (tick > 0 && repData?.missing?.length) retryFiles(); }, [tick]); // eslint-disable-line
   const [copied, setCopied] = useState(false);
   const sawPending = useRef(false);
   useEffect(() => {
@@ -130,7 +143,10 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
     { label: "Paid on Ethereum", done: true, at: paidAt.data, tx: x.tx },
     { label: "Swarm researching", done: !!x.outcome, at: undefined, tx: undefined },
     { label: x.outcome && x.outcome.status !== 0 ? STATUS[x.outcome.status] : "Report delivered", done: !!x.outcome, at: doneAt.data ?? undefined, tx: x.outcome?.tx },
-    { label: "Report matches its on-chain hash", done: rep.data?.jsonOk === true || (rep.data?.hashOk === true && !rep.data.json), at: undefined, tx: undefined },
+    ...(rep.data?.manifest ? [
+      { label: "Delivery manifest verified", done: rep.data.hashOk === true, at: undefined, tx: undefined },
+      { label: "Report files verified", done: !rep.data.missing?.length, at: undefined, tx: undefined },
+    ] : [{ label: "Report matches its on-chain hash", done: rep.data?.jsonOk === true || (rep.data?.hashOk === true && !rep.data.json), at: undefined, tx: undefined }]),
   ];
   const share = () => { navigator.clipboard?.writeText(location.href.replace(/#.*$/, "") + shareHash(x)).then(() => setCopied(true)).catch(() => setCopied(false)); };
   return (
@@ -149,6 +165,9 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
       {rep.loading && x.outcome?.status === 0 && <p className="muted" role="status">{t("Downloading the Swarm report…")}</p>}
       {rep.err && <p className="note err">{t("The report at {u} could not be downloaded: {e}", { u: x.outcome?.uri ?? "", e: rep.err })}</p>}
       {rep.err && <button className="btn ghost small" onClick={rep.retry}>{t("Retry the download (no new payment)")}</button>}
+      {!!rep.data?.missing?.length && <div className="note err" role="alert">
+        <p>{t("The delivery manifest verified, but these report files are not downloaded yet: {x}. Files that verified are shown below.", { x: rep.data.missing.join(", ") })}</p>
+        <button className="btn ghost small" onClick={retryFiles} disabled={retrying}>{t(retrying ? "Downloading the Swarm report…" : "Retry the download (no new payment)")}</button></div>}
       {rep.data && <ReportView f={rep.data} events={events} title={t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })} requestId={requestId} />}
       <FollowUp events={events} />
       <details className="card"><summary>{t("Events sent to the Swarm")}</summary>
@@ -241,7 +260,7 @@ function ReportView({ f, events, title, requestId }: { f: Fetched; events: Retur
   const t = useT();
   const games = attachEvents((f.json?.games ?? []).map(normGame), events);
   const all = games.map((g, i) => ({ i, g })).filter(({ g }) => g.verdict !== "no-pick" && g.verdict !== "insufficient-evidence" && g.pick && g.probability !== undefined).map(({ i, g }) => ({
-    i, p: g.probability!, event: g.espnId ?? g.label ?? "", league: g.league ?? "", day: (g.start ?? "").slice(0, 10), g,
+    i, p: g.probability!, event: g.espnId ?? g.label ?? "", league: g.league ?? "", day: (g.start ?? "").slice(0, 10), market: g.pick?.market, selection: g.pick?.selection, side: g.pick?.side, g,
   }));
   const [off, setOff] = useState<number[]>([]);
   const legs = all.filter((l) => !off.includes(l.i));
@@ -273,12 +292,15 @@ function ReportView({ f, events, title, requestId }: { f: Fetched; events: Retur
             <label key={l.i} className="check"><input type="checkbox" checked={!off.includes(l.i)} onChange={(e) => setOff(e.target.checked ? off.filter((x) => x !== l.i) : [...off, l.i])} /> {l.g.label} · {l.g.pick?.selection} · {pct(l.p)}</label>
           ))}</fieldset>
           <dl className="facts">
-            <div><dt>{t("If the legs were independent")}</dt><dd className="num">{pr ? pct(pr.independent, 2) : t("needs 2 legs")}</dd></div>
-            <div><dt>{t("Correlation-adjusted")}</dt><dd className="num">{pr ? pct(pr.adjusted, 2) : t("needs 2 legs")}</dd></div>
-            {off.length === 0 && f.json?.parlay?.probability !== undefined && <div><dt>{t("The Swarm's own estimate")}</dt><dd className="num">{pct(normGame({ probability: f.json.parlay.probability }).probability, 2)}</dd></div>}
+            <div><dt>{t("If the legs were independent")}</dt><dd className="num">{!pr ? t("needs 2 legs") : pr.conflict ? t("not possible") : pct(pr.independent, 2)}</dd></div>
+            <div><dt>{t("Correlation-adjusted")}</dt><dd className="num">{!pr ? t("needs 2 legs") : pr.conflict ? "0%" : pr.adjusted === null ? t("unavailable") : pct(pr.adjusted, 2)}</dd></div>
+            {off.length === 0 && !pr?.conflict && f.json?.parlay?.probability !== undefined && <div><dt>{t("The Swarm's own estimate")}</dt><dd className="num">{pct(normGame({ probability: f.json.parlay.probability }).probability, 2)}</dd></div>}
           </dl>
+          {f.json?.parlay?.correlationNote && <p className="fine">{t("The Swarm's correlation note")}: {f.json.parlay.correlationNote}</p>}
+          {pr?.conflict && <p className="note err" role="alert">{t("These selections cannot both win. Remove one to recalculate.")}</p>}
+          {pr?.unmodelled && <p className="note" role="status">{t("Two legs are on the same event and no verified joint model covers that combination, so the adjusted chance is unavailable. Remove one to recalculate.")}</p>}
           {weak.length > 0 && <p className="note err">{t("Weak selections (under 55% or negative edge): {x}. Consider leaving them out.", { x: weak.join(", ") })}</p>}
-          <p className="fine">{t("Model: Gaussian copula, 40,000 fixed-seed draws. Assumed correlation 0.6 between picks on the same event, 0.1 within one league on the same day, 0 otherwise.")}</p>
+          <p className="fine">{t("Model: Gaussian copula, 40,000 fixed-seed draws, for picks on different events. Assumed correlation 0.1 within one league on the same day, 0 otherwise. Opposing winner picks on one event cannot both win; other same-event combinations are not priced.")}</p>
         </div>
       )}
       {f.artifacts ? (f.textOk && f.text && <div className="card report-text"><h2>{t("Report")}</h2><Markdown text={f.text.slice(0, 200_000)} /></div>)
@@ -348,7 +370,7 @@ function Markets({ list }: { list: NormMarket[] }) {
 const RESULT: Record<Settlement, string> = { won: "Won", lost: "Lost", void: "Void", pending: "Not settled yet", manual: "Needs manual settlement" };
 
 /* ================= Track Record ================= */
-type Settled = { g: ReportGame & { probability?: number; bookmakerProbability?: number; winnerProbability?: number }; result: Settlement; winner: Settlement | null; market: string; sport: string; before: boolean | null; requestId: Hash; block: bigint; at: number };
+type Settled = { g: ReportGame & { probability?: number; bookmakerProbability?: number; winnerProbability?: number; markets?: NormMarket[] }; result: Settlement; winner: Settlement | null; market: string; sport: string; before: boolean | null; requestId: Hash; block: bigint; at: number; start?: number; odds?: number };
 type Unverified = { a: Analysis; why: string };
 /**
  * Delivered reports, settled against ESPN. Only predictions whose structured bytes match the on-chain hash enter
@@ -375,7 +397,7 @@ async function loadRecord() {
     const win = await Promise.all(games.map((g) => g.likelyWinner ? settle({ ...g, verdict: "pick", pick: { market: "moneyline", selection: g.likelyWinner, side: null } }, sent(g)?.path, sent(g)?.start).then((x) => x.result, () => "pending" as Settlement) : Promise.resolve(null)));
     games.forEach((g, i) => {
       const start = Date.parse(sent(g)?.start ?? "");
-      out.push({ g, result: res[i].result, winner: win[i], market: marketName(g.pick?.market), sport: g.league ?? "Other", before: Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt });
+      out.push({ g, result: res[i].result, winner: win[i], market: marketName(g.pick?.market), sport: g.league ?? "Other", before: Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt, start: Number.isFinite(start) ? start : undefined, odds: priceOf(g) });
     });
     const idx = games.map((g, i) => i).filter((i) => games[i].pick && games[i].verdict !== "no-pick");
     if (idx.length > 1) parlays.push({ requestId: a.requestId, legs: idx.map((i) => res[i].result), eligible: idx.every((i) => out[out.length - games.length + i].before === true) });
@@ -383,10 +405,67 @@ async function loadRecord() {
   return { analyses: rows.length, preds: out.sort((a, b) => a.at - b.at), parlays, unverified };
 }
 
-let recordP: ReturnType<typeof loadRecord> | null = null;
-/** One Track Record read per session, shared by Home and the Track Record page. A failed read is not kept. */
-export const recordOnce = () => (recordP ??= loadRecord().then((r) => { setFeedback(feedbackLine(r.preds)); return r; }).catch((e) => { recordP = null; throw e; }));
-export const resetRecord = () => { recordP = null; };
+type Rec = Awaited<ReturnType<typeof loadRecord>> & { backtest: Backtest };
+/** How long one Track Record read is shown before it is refreshed in the background. */
+export const RECORD_TTL = 120_000;
+let rec: { data?: Rec; err?: string; at: number; loading: boolean } = { at: 0, loading: false };
+let recP: Promise<void> | null = null;
+const recSubs = new Set<() => void>();
+const recEmit = (v: typeof rec) => { rec = v; recSubs.forEach((f) => f()); };
+/** The pre-start, settled value picks with a stated probability, as immutable snapshots for the backtest. */
+export const snapshotsOf = (preds: Settled[]): Snapshot[] => preds.filter((p) => p.before === true && p.g.pick && p.g.verdict !== "no-pick" && p.g.probability !== undefined && p.start !== undefined).map((p) => ({
+  id: `${p.requestId}:${p.g.espnId ?? p.g.label ?? ""}:${p.g.pick?.market ?? ""}:${p.g.pick?.selection ?? ""}`, recordedAt: p.at, start: p.start!, sport: p.sport, market: p.market,
+  p: p.g.probability!, book: p.g.bookmakerProbability, odds: p.odds, confidence: p.g.confidence, dataQuality: p.g.dataQuality,
+  result: p.result === "won" || p.result === "lost" ? p.result : undefined,
+}));
+/** Reads the Track Record again when it is older than RECORD_TTL (or always, when forced). The last values stay on screen meanwhile. */
+export function refreshRecord(force = false) {
+  if (recP || (!force && rec.data && Date.now() - rec.at < RECORD_TTL)) return;
+  recEmit({ ...rec, loading: true, err: rec.data ? rec.err : undefined });
+  recP = loadRecord().then((r) => {
+    const backtest = runBacktest(snapshotsOf(r.preds));
+    setFeedback([feedbackLine(r.preds), backtestLine(backtest)].filter(Boolean).join(" "));
+    recEmit({ data: { ...r, backtest }, at: Date.now(), loading: false });
+  }, (e) => recEmit({ data: rec.data, err: rec.data ? undefined : String(e?.shortMessage ?? e?.message ?? e), at: rec.data ? Date.now() : 0, loading: false }))
+    .finally(() => { recP = null; });
+}
+/** Marks the shared read stale, so the next view or Retry reads Ethereum and ESPN again. */
+export const resetRecord = () => { rec = { ...rec, at: 0 }; };
+/** The Track Record shared by Home and the Track Record page, refreshed on a timer and when the tab regains focus. */
+export function useRecord() {
+  const v = useSyncExternalStore((f) => (recSubs.add(f), () => recSubs.delete(f)), () => rec);
+  useEffect(() => {
+    refreshRecord();
+    const check = () => { if (document.visibilityState !== "hidden") refreshRecord(); };
+    const i = setInterval(check, 30_000);
+    addEventListener("focus", check); document.addEventListener("visibilitychange", check);
+    return () => { clearInterval(i); removeEventListener("focus", check); document.removeEventListener("visibilitychange", check); };
+  }, []);
+  return { data: v.data, err: v.err, loading: v.loading, retry: () => refreshRecord(true) };
+}
+/** Decimal odds from a recorded price: decimal (2.10) or American (+150 / -120). Anything else is not a usable price. */
+export const decimalOdds = (v: unknown) => {
+  const n = typeof v === "number" ? v : parseFloat(String(v ?? ""));
+  if (!Number.isFinite(n)) return undefined;
+  if (Math.abs(n) >= 100) return n > 0 ? 1 + n / 100 : 1 + 100 / -n;
+  return n > 1 && n < 100 ? n : undefined;
+};
+/** The price recorded with a pick: on the pick itself, else on the evaluated market with the same selection. */
+export function priceOf(g: Settled["g"]) {
+  const own = decimalOdds((g.pick as { odds?: unknown } | null | undefined)?.odds);
+  if (own) return own;
+  const sel = (g.pick?.selection ?? "").trim().toLowerCase();
+  const m = g.markets?.find((x) => (x.selection ?? "").trim().toLowerCase() === sel && (!g.pick?.market || marketName(x.market) === marketName(g.pick.market)));
+  return decimalOdds(m?.odds);
+}
+/** Hypothetical return at 1 unit per price-verified settled pick: net profit, stake, ROI and the cumulative series. */
+export function roiOf(settled: Settled[]) {
+  const priced = settled.filter((p) => p.odds !== undefined);
+  let s = 0;
+  const series = priced.map((p) => (s += p.result === "won" ? p.odds! - 1 : -1));
+  const stake = priced.length;
+  return { priced: stake, settled: settled.length, net: s, stake, roi: stake ? s / stake : null, series };
+}
 /** One label per market family, so accuracy by market groups "ML", "moneyline" and "Match winner" together. */
 export const marketName = (m?: string) => {
   const x = (m ?? "").toLowerCase();
@@ -428,13 +507,13 @@ export function summarize(preds: Settled[]) {
 /** Home's Verified performance: the same eligible wins, losses and accuracy as the Track Record. */
 export function HomePerformance() {
   const t = useT();
-  const r = useAsync(recordOnce, []);
+  const r = useRecord();
   const s = summarize(r.data?.preds ?? []);
   return (
     <div className="card">
       <div className="sec-head"><h2>{t("Verified performance")}</h2><a href="#/record">{t("Track Record")}</a></div>
       {r.loading && !r.data && <p className="muted" role="status">{t("Settling delivered reports against ESPN…")}</p>}
-      {r.err && <ReadFailed inline what={t("The Track Record")} err={r.err} retry={r.retry} />}
+      {r.err && <ReadFailed inline what={t("Verified performance")} err={r.err} retry={r.retry} />}
       {r.data && (s.settled.length === 0 ? <p className="muted">{t("No verified results yet. A pick counts once its report is verified on Ethereum before the event starts and ESPN posts the final.")}</p> : (
         <dl className="facts">
           <div><dt>{t("Wins")}</dt><dd className="num">{s.won}</dd></div>
@@ -449,7 +528,7 @@ export function HomePerformance() {
 
 export function Record() {
   const t = useT();
-  const r = useAsync(recordOnce, []);
+  const r = useRecord();
   const preds = r.data?.preds ?? [];
   const { late, settled, won, voids } = summarize(preds);
   const bySport = useMemo(() => {
@@ -465,7 +544,7 @@ export function Record() {
   const wc = winnerCalls(preds);
   const wcB = brier(wc.filter((x) => x.p !== undefined).map((x) => ({ p: x.p!, hit: x.hit })));
   const pickB = brier(settled.filter((p) => p.g.probability !== undefined).map((p) => ({ p: p.g.probability!, hit: p.result === "won" })));
-  const roi = useMemo(() => { let s = 0; return settled.filter((p) => p.g.bookmakerProbability).map((p) => (s += p.result === "won" ? 1 / p.g.bookmakerProbability! - 1 : -1)); }, [settled]);
+  const roi = useMemo(() => roiOf(settled), [settled]);
   const calib = useMemo(() => {
     const b = new Map<number, { s: number; w: number; n: number }>();
     settled.filter((p) => p.g.probability !== undefined).forEach((p) => { const k = Math.min(9, Math.floor(p.g.probability! * 10)); const v = b.get(k) ?? { s: 0, w: 0, n: 0 }; v.s += p.g.probability!; v.n++; if (p.result === "won") v.w++; b.set(k, v); });
@@ -479,7 +558,7 @@ export function Record() {
     <>
       <h1 className="page-h">{t("Track Record")}</h1>
       <p className="muted lede-s">{t("Every verified prediction the Swarm delivered for IMD PICKS since the Intake was deployed, settled automatically against ESPN final scores. Losses stay listed. Only picks recorded on Ethereum before their event started count toward performance; later ones are listed as ineligible.")}</p>
-      {r.loading && <p className="muted" role="status">{t("Reading reports from Ethereum and settling them against ESPN…")}</p>}
+      {r.loading && !r.data && <p className="muted" role="status">{t("Reading reports from Ethereum and settling them against ESPN…")}</p>}
       {r.err && <ReadFailed what={t("The Track Record")} err={r.err} retry={r.retry} />}
       <div className="stats">
         <Stat k={t("Analyses delivered")} v={v(String(r.data?.analyses))} />
@@ -488,7 +567,8 @@ export function Record() {
         <Stat k={t("Voids and no-picks")} v={v(String(voids))} />
         <Stat k={t("Single-pick accuracy")} v={r.data ? (settled.length ? pct(won / settled.length, 1) : t("n/a")) : v("")} />
         <Stat k={t("Parlays won")} v={r.data ? (parSettled.length ? `${parWon}/${parSettled.length}` : t("n/a")) : v("")} />
-        <Stat k={t("Hypothetical ROI, 1 unit per pick")} v={r.data ? (roi.length ? `${roi[roi.length - 1].toFixed(2)} u` : t("n/a")) : v("")} />
+        <Stat k={t("Hypothetical ROI, 1 unit per price-verified pick ({n} of {m} settled have a recorded price)", { n: roi.priced, m: roi.settled })} v={r.data ? (roi.roi !== null ? `${roi.roi >= 0 ? "+" : ""}${(roi.roi * 100).toFixed(1)}%` : t("n/a")) : v("")} />
+        <Stat k={t("Hypothetical net profit, units")} v={r.data ? (roi.priced ? `${roi.net >= 0 ? "+" : ""}${roi.net.toFixed(2)} u / ${roi.stake} u` : t("n/a")) : v("")} />
         <Stat k={t("Ineligible: recorded after start or timing unknown")} v={v(String(late))} />
         <Stat k={t("Most-probable-winner accuracy")} v={r.data ? (wc.length ? `${wc.filter((x) => x.hit).length}/${wc.length} · ${pct(wc.filter((x) => x.hit).length / wc.length, 1)}` : t("n/a")) : v("")} />
         <Stat k={t("Brier score, value picks (lower is better)")} v={r.data ? (pickB !== null ? pickB.toFixed(3) : t("n/a")) : v("")} />
@@ -498,8 +578,10 @@ export function Record() {
         <div className="card"><h2>{t("Accuracy by sport")}</h2><Bars data={bySport} max={1} empty={t("No settled picks yet.")} label={t("Accuracy by sport")} /></div>
         <div className="card"><h2>{t("Accuracy by market")}</h2><Bars data={byMarket} max={1} empty={t("No settled picks yet.")} label={t("Accuracy by market")} /></div>
         <div className="card"><h2>{t("Probability calibration")}</h2><Calibration points={calib} empty={t("Calibration appears after the first settled picks.")} /></div>
-        <div className="card"><h2>{t("Hypothetical ROI over time")}</h2><Line values={roi} empty={t("Needs at least two settled picks with a bookmaker price.")} label={t("Cumulative units")} /></div>
+        <div className="card"><h2>{t("Hypothetical net profit over time")}</h2><Line values={roi.series} empty={t("Needs at least two settled picks with a recorded price.")} label={t("Cumulative net profit, units")} />
+          <p className="fine">{t("{n} of {m} settled picks have a usable recorded price.", { n: roi.priced, m: roi.settled })}</p></div>
       </div>
+      {r.data && <BacktestCard b={r.data.backtest} />}
       <section className="stack">
         <h2>{t("Every prediction")}</h2>
         {r.data && preds.length === 0 && <p className="muted">{t("No verified reports delivered yet. Nothing is shown until the Swarm has actually delivered.")}</p>}
@@ -523,6 +605,31 @@ export function Record() {
         </section>
       )}
     </>
+  );
+}
+/** The frozen chronological evaluation: training period, holdout period, coverage and calibration by sport. */
+function BacktestCard({ b }: { b: Backtest }) {
+  const t = useT();
+  const d = (x: number) => dateFmt(new Date(x).toISOString());
+  return (
+    <section className="card stack" aria-labelledby="bt-h">
+      <h2 id="bt-h">{t("Out-of-sample backtest")}</h2>
+      {!b.ok ? <p className="muted">{t(b.reason)}. {t("{s} settled snapshots stored in this browser; the first evaluation needs {a} earlier picks to fit on and {h} later picks to score.", { s: b.settled, a: b.need.train, h: b.need.holdout })}</p> : <>
+        <dl className="facts">
+          <div><dt>{t("Evaluation period (fit)")}</dt><dd>{d(b.frozen.trainFrom)} – {d(b.frozen.trainTo)} · {t("{n} picks", { n: b.frozen.trainN })}</dd></div>
+          <div><dt>{t("Holdout period (scored)")}</dt><dd>{d(b.holdout.from)} – {d(b.holdout.to)} · {t("{n} picks", { n: b.holdout.n })}</dd></div>
+          <div><dt>{t("Frozen cutoff")}</dt><dd>{stampFmt(b.frozen.cutoff)}</dd></div>
+          <div><dt>{t("Coverage")}</dt><dd>{t("{u} of {s} settled snapshots used, {p} awaiting results", { u: b.coverage.used, s: b.coverage.settled, p: b.coverage.pending })}</dd></div>
+          <div><dt>{t("Holdout Brier, as stated / recalibrated")}</dt><dd className="num">{b.brierRaw.toFixed(3)} / {b.brierCal.toFixed(3)}</dd></div>
+          <div><dt>{t("Holdout accuracy")}</dt><dd className="num">{pct(b.accuracy, 1)}</dd></div>
+        </dl>
+        <div className="mkt-wrap"><table className="mkt"><caption className="fine">{t("Calibration by sport, holdout only")}</caption>
+          <thead><tr><th scope="col">{t("Sport")}</th><th scope="col">{t("Picks")}</th><th scope="col">{t("Mean stated probability")}</th><th scope="col">{t("Hit rate")}</th><th scope="col">Brier</th></tr></thead>
+          <tbody>{b.bySport.map((x) => <tr key={x.sport}><th scope="row">{x.sport}</th><td className="num">{x.n}</td><td className="num">{pct(x.meanP, 1)}</td><td className="num">{pct(x.hitRate, 1)}</td><td className="num">{x.brierRaw.toFixed(3)} / {x.brierCal.toFixed(3)}</td></tr>)}</tbody>
+        </table></div>
+      </>}
+      <p className="fine">{t("Each pre-start prediction is stored once with the features it was made with and never rewritten. The cutoff and the recalibration fitted before it are frozen the first time enough data exists; only picks recorded after the cutoff are scored, and no result that was unknown at the cutoff is used to fit. The fitted correction is sent to the Swarm as feedback; it does not change any stated probability.")}</p>
+    </section>
   );
 }
 const Stat = ({ k, v }: { k: string; v: string }) => <div className="stat card"><span className="stat-v num">{v}</span><span className="fine">{k}</span></div>;
@@ -751,7 +858,8 @@ function Tutorial() {
     { k: "Add some ETH", done: (ethBalance ?? 0n) > 0n, body: "Buy ETH on an exchange and send it to your address on Ethereum Mainnet. ETH pays network gas, usually a few dollars per transaction." },
     { k: "Get 1 IMD", done: (balance ?? 0n) >= 10n ** 18n, body: "Open Swap, choose ETH to IMD, check the minimum received and confirm. 1 IMD buys one complete analysis.", act: ["Open Swap", "#/swap"] },
     { k: "Select events", done: slip.length > 0, body: "On Sports, add 1 to 14 events from any sports. Research closes 3 hours before each start.", act: ["Browse sports", "#/sports"] },
-    { k: "Request research", done: paid, body: "Open your selection, press Research for 1 IMD and confirm each wallet prompt. Your report appears under My Research.", act: ["My Picks", "#/picks"] },
+    PAID_RESEARCH_OPEN ? { k: "Request research", done: paid, body: "Open your selection, press Research for 1 IMD and confirm each wallet prompt. Your report appears under My Research.", act: ["My Picks", "#/picks"] }
+      : { k: "Request research", done: paid, body: "Paid research is paused. You can browse events and save selections.", act: ["My Picks", "#/picks"] },
   ];
   const cur = steps.findIndex((s) => !s.done);
   return (

@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
-import { IMD, etherscan, short } from "./config";
+import { IMD, PAID_RESEARCH_OPEN, etherscan, short } from "./config";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
 import { GameCard, GamesList, Matchup, Slip, SPORTS, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
 import { Checkout } from "./checkout";
@@ -64,7 +64,8 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
           <h1 id="hero-h">{t("Beyond the Odds.")}</h1>
           <p className="hero-line">{t("You select the games. The Swarm does the thinking.")}</p>
           <p className="lede">{t("Pick 1 to 14 events. For 1 IMD, AI agents form their own probabilities and test them against the bookmaker's.")}</p>
-          <div className="cta"><a className="btn primary" href="#/sports">{t("Select events")}</a>{slip.length > 0 && <button className="btn ghost" onClick={onCheckout}>{t("Research {n} for 1 IMD", { n: liveSlip(slip).length })}</button>}</div>
+          <div className="cta"><a className="btn primary" href="#/sports">{t("Select events")}</a>{slip.length > 0 && <button className="btn ghost" onClick={onCheckout}>{PAID_RESEARCH_OPEN ? t("Research {n} for 1 IMD", { n: liveSlip(slip).length }) : t("Preview checkout")}</button>}</div>
+          {!PAID_RESEARCH_OPEN && <p className="fine pause-note" role="status">{t("Paid research is paused. You can browse events and save selections.")}</p>}
         </div>
         {next.length > 0 && (
           <aside className="hero-side" aria-label={t("Next up")}>
@@ -162,8 +163,10 @@ function App() {
       <header className="top">
         <a className="brand" href="#/" aria-label={t("IMD PICKS home")}><Brand /></a>
         <nav aria-label={t("Main")} className="nav">{NAV.slice(1).map((n) => <a key={n.hash} href={n.hash} aria-current={page === n.hash || (n.hash === "#/mine" && page === "#/research") ? "page" : undefined}>{t(n.label)}</a>)}</nav>
-        <label className="lang-wrap"><span className="sr">{t("Language")}</span>
-          <select className="lang-sel" value={lang} onChange={(e) => setLang(e.target.value as Lang)} aria-label={t("Language")}>
+        <label className="lang-wrap">
+          {/* Phones show only the active code; the select itself (full native names) sits on top and opens the picker. */}
+          <span className="lang-code" aria-hidden="true">{LANGS.find((l) => l.id === lang)?.short}</span>
+          <select className="lang-sel" value={lang} onChange={(e) => setLang(e.target.value as Lang)} aria-label={`${t("Language")}, ${LANGS.find((l) => l.id === lang)?.label ?? ""}`}>
             {LANGS.map((l) => <option key={l.id} value={l.id} lang={l.id}>{l.short} · {l.label}</option>)}
           </select>
         </label>
@@ -186,7 +189,7 @@ function App() {
         <div className="dock" role="region" aria-label={t("Selection")}>
           {page === "#/picks" ? <button className="dock-l linkish plain" onClick={() => document.getElementById("picks-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{t("{n} selected · save", { n: slip.length })}</button>
             : <a href="#/picks" className="dock-l">{t("{n} selected · review", { n: slip.length })}</a>}
-          <button className="btn primary small" onClick={checkout} disabled={!liveSlip(slip).length}>{t("Research for 1 IMD")}</button>
+          <button className="btn primary small" onClick={checkout} disabled={!liveSlip(slip).length}>{t(PAID_RESEARCH_OPEN ? "Research for 1 IMD" : "Preview checkout")}</button>
         </div>
       )}
       <footer className="foot wrap">

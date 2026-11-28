@@ -39,19 +39,22 @@ export function parseSummary(j: RawSummary, now = Date.now()): Summary {
   return { form, injuries, h2h: h2h && (h2h.summary || h2h.games.length) ? h2h : null, fetchedAt: now };
 }
 
-const cache = new Map<string, Promise<Summary | null>>();
-/** The summary for one team-sport event, cached per session. Individual sports return null (ESPN does not serve them). */
+const cache = new Map<string, { p: Promise<Summary | null>; at: number }>();
+/** How long one ESPN summary (form, injuries, lineups) is reused before it is read again. */
+export const SUMMARY_TTL = 5 * 60_000;
+/** The summary for one team-sport event, reused for SUMMARY_TTL. Individual sports return null (ESPN does not serve them). */
 export function summaryOf(g: Game): Promise<Summary | null> {
   if (!g.league.teams) return Promise.resolve(null);
   const k = `${g.league.path}/${g.espnId}`;
-  let p = cache.get(k);
+  const hit = cache.get(k);
+  let p = hit && Date.now() - hit.at < SUMMARY_TTL ? hit.p : undefined;
   if (!p) {
     p = fetch(`${ESPN}/${g.league.path}/summary?event=${g.espnId}`).then(async (r) => {
       if (!r.ok) throw new Error(`ESPN summary HTTP ${r.status}`);
       return parseSummary(await r.json());
     });
     p.catch(() => cache.delete(k));
-    cache.set(k, p);
+    cache.set(k, { p, at: Date.now() });
   }
   return p;
 }

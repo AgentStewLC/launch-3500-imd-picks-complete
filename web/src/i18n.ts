@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { FR_FLOW } from "./i18n-flow";
 import { DICTS, FR_NEW } from "./i18n-langs";
+import { FR_PAY, PAY_DICTS } from "./i18n-pay";
 
 /**
  * Eleven languages. Strings are written in English in the source and looked up by that text, so a missing entry
@@ -11,7 +12,7 @@ export const LANGS = [
   { id: "en", label: "English", short: "EN" }, { id: "fr", label: "Français", short: "FR" }, { id: "es", label: "Español", short: "ES" },
   { id: "ru", label: "Русский", short: "RU" }, { id: "ja", label: "日本語", short: "JA" }, { id: "zh", label: "中文", short: "ZH" },
   { id: "pt", label: "Português", short: "PT" }, { id: "it", label: "Italiano", short: "IT" }, { id: "th", label: "ไทย", short: "TH" },
-  { id: "en-NG", label: "English (Nigeria)", short: "NG" }, { id: "pcm", label: "Naijá (Pidgin)", short: "PCM" },
+  { id: "en-NG", label: "English (Nigeria)", short: "EN-NG" }, { id: "pcm", label: "Naijá (Pidgin)", short: "PCM" },
 ] as const;
 export type Lang = (typeof LANGS)[number]["id"];
 /** Intl locale per language, used for dates and numbers. */
@@ -101,7 +102,7 @@ const FR: Record<string, string> = {
 };
 
 export function tr(s: string, v?: Record<string, string | number>) {
-  let out = lang === "en" || lang === "en-NG" ? s : lang === "fr" ? FR[s] ?? FR_FLOW[s] ?? FR_NEW[s] ?? s : DICTS[lang]?.[s] ?? s;
+  let out = lang === "en" || lang === "en-NG" ? s : lang === "fr" ? FR[s] ?? FR_FLOW[s] ?? FR_NEW[s] ?? FR_PAY[s] ?? s : DICTS[lang]?.[s] ?? PAY_DICTS[lang]?.[s] ?? s;
   if (v) for (const k in v) out = out.split(`{${k}}`).join(String(v[k]));
   return out;
 }

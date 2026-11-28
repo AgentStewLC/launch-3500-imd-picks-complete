@@ -334,5 +334,12 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 .tag{display:inline-block;margin:2px 4px 0 0;padding:1px 6px;border-radius:9px;background:var(--mint-soft);color:var(--mint);font-size:var(--t-xs);font-weight:600;white-space:nowrap}
 .tag.warn{background:#F2C14E1F;color:var(--warn)}
 .lang-sel{min-height:44px;background:var(--card-2);color:var(--text);border:1px solid var(--line-2);border-radius:var(--r-s);padding:0 var(--s2);font:600 var(--t-xs)/1 var(--font-body);max-width:9.5rem}
-@media (max-width:480px){.lang-sel{max-width:4.75rem;padding:0 4px}}
-@media (max-width:360px){.lang-sel{max-width:3.5rem;padding:0 2px}}
+.lang-wrap{position:relative;display:inline-grid}
+.lang-code{display:none}
+/* Phones: a 44 px trigger showing only the active code; the transparent select on top keeps the native picker and its accessible name. */
+@media (max-width:480px){
+  .lang-code{display:grid;place-items:center;min-width:44px;min-height:44px;padding:0 6px;border:1px solid var(--line-2);border-radius:var(--r-s);background:var(--card-2);color:var(--text);font:600 var(--t-xs)/1 var(--font-body);pointer-events:none}
+  .lang-sel{position:absolute;inset:0;width:100%;max-width:none;opacity:0;cursor:pointer}
+  .lang-sel:focus-visible + .lang-code,.lang-wrap:focus-within .lang-code{outline:2px solid var(--mint);outline-offset:2px}
+}
+.pause-note{margin-top:var(--s2)}

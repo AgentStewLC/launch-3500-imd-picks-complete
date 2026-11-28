@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { formatEther, type Hash } from "viem";
 import { BURN, BURN_SHARE, CHAIN_ID, PAID_RESEARCH_OPEN, DEVELOPER, DEV_SHARE, IMD, INTAKE, JOB_ACTION, PRICE, SWARM_SHARE, erc20Abi, errText, etherscan, intakeAbi, publicClient, short } from "./config";
-import { liveSlip, useSlip, clearSlip } from "./games";
+import { liveSlip, useSlip, clearSlip, removeKey, useSchedule } from "./games";
 import { setQuestion, useQuestion } from "./prefs";
 import { getFeedback } from "./swarm";
-import { discardUnseen, findOnchainDuplicate, getOrder, imdMoved, jobBody, nonceOf, reconcileOrder, requestReceiptOk, requestedIn, saveOrder, type Order, type StepId } from "./orders";
+import { discardUnseen, findOnchainDuplicate, needsReconciliation, getOrder, imdMoved, jobBody, nonceOf, reconcileOrder, requestReceiptOk, requestedIn, saveOrder, type Order, type StepId } from "./orders";
 import { fmt, useDialog, useWallet } from "./wallet";
 import { tr, useT } from "./i18n";
 
@@ -45,6 +45,10 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
   const [adult, setAdult] = useState(false);
   const [gas, setGas] = useState<bigint | null>(null);
   const [unseen, setUnseen] = useState<StepId[]>([]);
+  /** Same-amount transfers without a request id found after this selection's earlier request: reconcile before sending more. */
+  const [legacy, setLegacy] = useState<Hash[]>([]);
+  // Eligibility is rechecked against the current ESPN schedule (refreshed on a timer and on focus) before anything is paid.
+  const sched = useSchedule();
   const lock = useRef(false);
   const box = useRef<HTMLDivElement>(null);
   useDialog(box);
@@ -71,7 +75,8 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
   const pendingOf = (s: Step) => (s === "swarm" ? !!order?.requestTx && !order.requestOk : s === "dev" ? !!order?.devTx && !order.devOk : s === "burn" ? !!order?.burnTx && !order.burnOk : false);
   const doneOf = (s: Step) => s === "approve" ? !!order?.requestOk || (allowance ?? 0n) >= SWARM_SHARE : s === "swarm" ? !!order?.requestOk : s === "dev" ? !!order?.devOk : !!order?.burnOk;
   const next = steps.find((s) => !doneOf(s));
-  const blocked = !PAID_RESEARCH_OPEN || !check?.ok || !address || chainId !== CHAIN_ID || short_ || !adult || slip.length === 0;
+  const changed = sched.data ? slip.filter((g) => !sched.data!.failed.includes(g.league.name) && !sched.data!.events.some((e) => e.key === g.key && Date.parse(e.start) === Date.parse(g.start))) : [];
+  const blocked = !sched.data || changed.length > 0 || legacy.length > 0 || !PAID_RESEARCH_OPEN || !check?.ok || !address || chainId !== CHAIN_ID || short_ || !adult || slip.length === 0;
   // Gas: approve ~46k, Intake.request ~90k + 16 gas per body byte + 2.1k per 32 bytes stored in the log, two transfers ~40k each.
   const gasUnits = (next === "approve" ? 46_000n : 0n) + (order?.requestOk ? 0n : 90_000n + BigInt(job.body.length) * 25n) + (order?.devOk ? 0n : 40_000n) + (order?.burnOk ? 0n : 40_000n);
 
@@ -90,7 +95,7 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
   const ask = (h: Hash) => (client!.request as unknown as (a: { method: string; params: unknown[] }) => Promise<unknown>)({ method: "eth_getTransactionByHash", params: [h] });
 
   async function run() {
-    if (!PAID_RESEARCH_OPEN || lock.current || !client || !address) return;
+    if (!PAID_RESEARCH_OPEN || lock.current || !client || !address || blocked) return;
     lock.current = true; setMsg(null);
     let o: Order = order ?? { slipId: job.slipId, payer: address, games: job.games, createdAt: Date.now() };
     const save = (p: Partial<Order>) => { o = { ...o, ...p }; saveOrder(o); setOrder(o); };
@@ -107,7 +112,13 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
       if (!o.requestOk) {
         setBusy("dup");
         const dup = await findOnchainDuplicate(address, job.slipId, job.legacyId).catch((e) => { throw new Error(tr("Earlier payments could not be checked, so nothing was charged. {e}", { e: tr(errText(e)) })); });
-        if (dup) { save({ requestTx: dup.tx, requestId: dup.requestId, requestOk: true, ...(dup.devTx && !o.devOk ? { devTx: dup.devTx, devOk: true } : {}), ...(dup.burnTx && !o.burnOk ? { burnTx: dup.burnTx, burnOk: true } : {}) }); setMsg(tr("This selection was already paid from this wallet. It was not charged again.")); }
+        if (dup) {
+          save({ requestTx: dup.tx, requestId: dup.requestId, requestOk: true, ...(dup.devTx && !o.devOk ? { devTx: dup.devTx, devOk: true } : {}), ...(dup.burnTx && !o.burnOk ? { burnTx: dup.burnTx, burnOk: true } : {}) });
+          setMsg(tr("This selection was already paid from this wallet. It was not charged again."));
+          // A same-amount transfer that names no request cannot prove this analysis is paid, and cannot be ruled out either: nothing more is sent.
+          const open = needsReconciliation(dup).filter((s) => !(s === "dev" ? o.devOk : o.burnOk));
+          if (open.length) { setLegacy(open.flatMap((s) => dup.legacy[s])); return; }
+        }
       }
       if (!o.requestOk) {
         const al = await publicClient.readContract({ address: IMD, abi: erc20Abi, functionName: "allowance", args: [address, INTAKE] });
@@ -177,6 +188,10 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
               {t(busy === "dup" ? "Checking earlier payments on Ethereum…" : busy ? "Waiting for your wallet…" : order?.requestTx || order?.devTx || order?.burnTx ? "Finish the remaining payment" : "Pay 1 IMD and start the Swarm")}
             </button>
           </>}
+        {!sched.data && <p className="note" role="status">{t("Checking the current ESPN schedule…")}</p>}
+        {changed.length > 0 && <div className="note err" role="alert"><p>{t("These events changed on the ESPN schedule (moved, finished or removed), so they cannot be paid for as selected:")} {changed.map((g) => g.label).join(", ")}</p>
+          <div className="row-actions wrap-row">{changed.map((g) => <button key={g.key} className="btn ghost small" onClick={() => removeKey(g.key)}>{t("Remove {x}", { x: g.label })}</button>)}<a className="btn ghost small" href="#/picks" onClick={onClose}>{t("Select events")}</a></div></div>}
+        {legacy.length > 0 && <p className="note err" role="alert">{t("An earlier 0.25 IMD transfer from this wallet does not name the request it pays for, so it cannot be matched to this analysis automatically. Nothing more was sent. Reconcile it with IdentityMD before paying the rest:")} {legacy.map((h) => <a key={h} href={etherscan("tx", h)} target="_blank" rel="noreferrer">{short(h)} </a>)}</p>}
         {msg && <p className="note err" role="alert">{t(msg)}</p>}
         {!busy && unseen.map((s) => <button key={s} className="btn ghost small" onClick={() => discard(s)}>{t(DISCARD[s])}</button>)}
         <p className="fine">{t("Your wallet asks you to confirm each transfer; together they total exactly 1 IMD plus gas. The approval covers only the Swarm job, never an unlimited amount. The rest of the payment is sent only after the Swarm job is open on Ethereum, so if the request fails nothing else is charged. The same selection is never charged twice from one wallet.")} <a href="#/how" onClick={onClose}>{t("Payment terms and disclosures")}</a></p>

@@ -1,6 +1,7 @@
 import { hexToString, keccak256, sha256, type Address, type Hash } from "viem";
 import { BURN, BURN_SHARE, DEVELOPER, DEV_SHARE, IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, erc20Abi, intakeAbi, publicClient } from "./config";
 import { leagueByName, LEAGUES } from "./games";
+import { loadFeedback, saveFeedback } from "./backtest";
 
 /* ---------- Swarm report (report.json as the job brief asks for it; every field optional, nothing filled in) ---------- */
 export type Source = { url?: string; title?: string; accessedAt?: string };
@@ -32,6 +33,8 @@ export type Fetched = {
   json?: Report; text?: string; url: string; hashOk: boolean | null; jsonSource?: "hashed" | "embedded" | "sibling" | "artifact"; jsonOk: boolean; siblingUrl?: string;
   /** Set when the on-chain URI is a delivery manifest: the files it lists, as checked. */
   artifacts?: Artifact[]; textUrl?: string; textOk?: boolean;
+  /** The verified manifest's file list, the verified bodies by name, and the required files not verified yet. */
+  manifest?: ManifestFile[]; bodies?: Record<string, string>; missing?: string[];
 };
 
 /** Public IPFS gateways tried in order; the first can rate-limit (HTTP 429), so a CID is never tied to one. */
@@ -139,30 +142,46 @@ const asManifest = (v: unknown) => (v && typeof v === "object" && Array.isArray(
 /**
  * Follows a delivery manifest: downloads each file it lists and checks it against the hash the manifest declares.
  * Only called once the manifest itself matched the on-chain hash, so a verified file is covered end to end.
+ * With `prev` (an earlier result for the same verified manifest) files that already verified are reused, and only the
+ * missing ones are downloaded again: a retry never re-reads the manifest, never pays and never loses what it has.
  */
-async function fromManifest(files: ManifestFile[], base: Omit<Fetched, "jsonOk">): Promise<Fetched> {
+async function fromManifest(files: ManifestFile[], base: Omit<Fetched, "jsonOk">, prev?: Fetched): Promise<Fetched> {
   const artifacts: Artifact[] = [];
+  const bodies: Record<string, string> = {};
+  const missing: string[] = [];
   let text: string | undefined, textUrl: string | undefined, json: Report | undefined, jsonOk = false, jsonSource: Fetched["jsonSource"];
   for (const f of files.slice(0, 8)) {
     if (!f.url) continue;
     const name = f.path ?? f.name ?? f.url;
     const kind = /markdown|text\/plain/i.test(f.mediaType ?? "") || /\.md$/i.test(name) ? "md" : /json/i.test(f.mediaType ?? "") || /\.json$/i.test(name) ? "json" : null;
     if (!kind) { artifacts.push({ name, url: f.url, mediaType: f.mediaType, bytes: f.bytes, ok: null }); continue; }
-    try {
-      const d = await download(f.url, f.hash);
-      const ok = f.hash ? hashMatches(d.bytes, f.hash) : null;
-      artifacts.push({ name, url: d.url, mediaType: f.mediaType, bytes: d.bytes.length, ok });
-      if (ok !== true) continue; // an unverified file is linked, never rendered as the report
-      const body = new TextDecoder().decode(d.bytes);
-      if (kind === "md") {
-        text ??= body; textUrl ??= d.url;
-        const j = embedded(body) ?? fromSummaryTable(body); if (j && !json) { json = j; jsonOk = true; jsonSource = "embedded"; }
-      } else {
-        try { const j = asReport(JSON.parse(body)); if (j) { json = j; jsonOk = true; jsonSource = "artifact"; } } catch { /* not a report */ }
-      }
-    } catch (e) { artifacts.push({ name, url: f.url, mediaType: f.mediaType, bytes: f.bytes, ok: null, err: String((e as Error)?.message ?? e) }); }
+    let body = prev?.bodies?.[name];
+    if (body !== undefined) artifacts.push(prev!.artifacts!.find((a) => a.name === name)!);
+    else {
+      try {
+        const d = await download(f.url, f.hash);
+        const ok = f.hash ? hashMatches(d.bytes, f.hash) : null;
+        artifacts.push({ name, url: d.url, mediaType: f.mediaType, bytes: d.bytes.length, ok });
+        if (ok === true) body = new TextDecoder().decode(d.bytes);
+      } catch (e) { artifacts.push({ name, url: f.url, mediaType: f.mediaType, bytes: f.bytes, ok: null, err: String((e as Error)?.message ?? e) }); }
+    }
+    // A required file (one the manifest hashes) that is not verified yet is missing; an unverified file is linked, never rendered.
+    if (body === undefined) { if (f.hash) missing.push(name); continue; }
+    bodies[name] = body;
+    if (kind === "md") {
+      text ??= body; textUrl ??= artifacts[artifacts.length - 1].url;
+      const j = embedded(body) ?? fromSummaryTable(body); if (j && !json) { json = j; jsonOk = true; jsonSource = "embedded"; }
+    } else {
+      try { const j = asReport(JSON.parse(body)); if (j) { json = j; jsonOk = true; jsonSource = "artifact"; } } catch { /* not a report */ }
+    }
   }
-  return { ...base, artifacts, text: text ?? base.text, textUrl, textOk: !!text, json, jsonOk, jsonSource };
+  return { ...base, artifacts, manifest: files, bodies, missing, text: text ?? base.text, textUrl, textOk: !!text, json, jsonOk, jsonSource };
+}
+/** Downloads again only the files a verified manifest lists that are still missing, keeping every verified one. */
+export async function retryMissing(f: Fetched): Promise<Fetched> {
+  if (!f.manifest || !f.missing?.length) return f;
+  const { artifacts: _a, bodies: _b, missing: _m, json: _j, jsonOk: _o, jsonSource: _s, textUrl: _t, textOk: _k, manifest: _f, ...base } = f;
+  return fromManifest(f.manifest, { ...base, text: undefined }, f);
 }
 
 /** Downloads the Swarm's report and checks its bytes against the on-chain resultHash. */
@@ -200,17 +219,35 @@ function invNorm(p: number): number {
   const r = q - 0.5, s = r * r;
   return (((((a[0] * s + a[1]) * s + a[2]) * s + a[3]) * s + a[4]) * s + a[5]) * r / (((((b[0] * s + b[1]) * s + b[2]) * s + b[3]) * s + b[4]) * s + 1);
 }
-export type Leg = { p: number; event: string; league: string; day: string };
-/** Pairwise correlation assumed between two legs. Stated on the page: same event 0.6, same league on the same day 0.1, otherwise 0. */
+export type Leg = { p: number; event: string; league: string; day: string; market?: string; selection?: string; side?: string | null };
+/** Pairwise correlation assumed between two legs on different events: same league on the same day 0.1, otherwise 0. */
 export const rho = (a: Leg, b: Leg) => (a.event === b.event ? 0.6 : a.league === b.league && a.day === b.day ? 0.1 : 0);
 /**
- * Probability that every leg wins, with a Gaussian copula over the assumed correlations.
- * Deterministic: a fixed-seed generator and 40,000 draws, so the same report gives the same number.
+ * Whether two legs can be combined in a parlay and priced. Opposing winner calls on one event cannot both win.
+ * Any other two legs on the same event (a side and a total, two props) have no verified joint model here, so the
+ * adjusted figure is left unavailable rather than assumed.
  */
-export function parlay(legs: Leg[]) {
+export function legPair(a: Leg, b: Leg): "ok" | "exclusive" | "unmodelled" {
+  if (!a.event || a.event !== b.event) return "ok";
+  if (winnerMarket(a.market) && winnerMarket(b.market)) {
+    const same = (a.side && a.side === b.side) || (a.selection ?? "").trim().toLowerCase() === (b.selection ?? "").trim().toLowerCase();
+    return same ? "unmodelled" : "exclusive";
+  }
+  return "unmodelled";
+}
+/**
+ * Probability that every leg wins, with a Gaussian copula over the assumed cross-event correlations.
+ * Deterministic: a fixed-seed generator and 40,000 draws, so the same report gives the same number.
+ * `conflict` is set when two legs cannot both win (the joint chance is 0); `adjusted` is null when a same-event pair
+ * has no verified joint model.
+ */
+export function parlay(legs: Leg[]): { independent: number; adjusted: number | null; conflict: boolean; unmodelled: boolean } {
   const independent = legs.reduce((s, l) => s * l.p, 1);
   const n = legs.length;
-  if (n < 2 || legs.every((a, i) => legs.every((b, j) => i === j || rho(a, b) === 0))) return { independent, adjusted: independent };
+  const pairs = legs.flatMap((a, i) => legs.slice(i + 1).map((b) => legPair(a, b)));
+  if (pairs.includes("exclusive")) return { independent, adjusted: 0, conflict: true, unmodelled: false };
+  if (pairs.includes("unmodelled")) return { independent, adjusted: null, conflict: false, unmodelled: true };
+  if (n < 2 || legs.every((a, i) => legs.every((b, j) => i === j || rho(a, b) === 0))) return { independent, adjusted: independent, conflict: false, unmodelled: false };
   // Cholesky of the correlation matrix.
   const S = legs.map((a, i) => legs.map((b, j) => (i === j ? 1 : rho(a, b))));
   const L = S.map(() => new Array(n).fill(0));
@@ -231,7 +268,7 @@ export function parlay(legs: Leg[]) {
     for (let i = 0; i < n && all; i++) { let x = 0; for (let k = 0; k <= i; k++) x += L[i][k] * z[k]; if (x > thr[i]) all = false; }
     if (all) hits++;
   }
-  return { independent, adjusted: hits / N };
+  return { independent, adjusted: hits / N, conflict: false, unmodelled: false };
 }
 
 /* ---------- On-chain record of IMD PICKS analyses ---------- */
@@ -298,6 +335,16 @@ export type LegTx = { to: "developer" | "burn"; from: Address; value: bigint; tx
  * it is the first such leg for that request. Every other transfer, of any amount, stays out of the site totals and
  * is listed as unattributed.
  */
+/**
+ * The request id a payment leg's own transaction names: the input must be exactly IMD.transfer(dest, amount) followed
+ * by one 32-byte word, the request id checkout appends. Anything else (a plain transfer, another function, another
+ * recipient) names no request and returns null. Shared by checkout recovery and the site accounting.
+ */
+export function legRequestId(input: string, to: "developer" | "burn"): Hash | null {
+  const x = input.toLowerCase();
+  const dest = (to === "developer" ? DEVELOPER : BURN).slice(2).toLowerCase().padStart(64, "0");
+  return x.length === 202 && x.startsWith(`0xa9059cbb${dest}`) ? (`0x${x.slice(138)}` as Hash) : null;
+}
 export async function scanLegs(rows: Analysis[]): Promise<{ attributed: LegTx[]; unattributed: LegTx[] }> {
   const payers = [...new Set(rows.map((r) => r.payer))];
   if (!payers.length) return { attributed: [], unattributed: [] };
@@ -322,8 +369,7 @@ export async function scanLegs(rows: Analysis[]): Promise<{ attributed: LegTx[];
   for (const l of legs) {
     const t = inputs.get(l.tx)!;
     const share = l.to === "developer" ? DEV_SHARE : BURN_SHARE;
-    const dest = (l.to === "developer" ? DEVELOPER : BURN).slice(2).toLowerCase().padStart(64, "0");
-    const id = t.input.length === 202 && t.input.startsWith(`0xa9059cbb${dest}`) ? `0x${t.input.slice(138)}` : null;
+    const id = legRequestId(t.input, l.to);
     const r = id ? byId.get(id) : undefined;
     const why = !id ? "no request id in the transaction" : !r ? "names no IMD PICKS request" : t.to?.toLowerCase() !== IMD.toLowerCase() ? "not a direct IMD transfer"
       : r.payer.toLowerCase() !== l.from.toLowerCase() || t.from.toLowerCase() !== l.from.toLowerCase() ? "not sent by that request's payer"
@@ -382,12 +428,19 @@ const ymd = (t: number) => new Date(t).toISOString().slice(0, 10).replace(/-/g, 
  * from the scoreboard of its scheduled day, one day either side for time zones, and picked out by its own id.
  * Returns null when it cannot be read: the pick stays pending.
  */
-const compCache = new Map<string, Promise<EspnCompetition | null>>();
-/** Cached per session, so a pick and its most-probable-winner call share one ESPN read. A failed or empty read is not kept. */
+const compCache = new Map<string, { p: Promise<EspnCompetition | null>; at: number }>();
+/** How long a scheduled or in-progress ESPN read is reused. A final (or postponed/cancelled) result is immutable and kept. */
+export const NONFINAL_TTL = 60_000;
+const isFinal = (c: EspnCompetition | null) => !!c && (!!c.status?.type?.completed || /POSTPONED|CANCELED|CANCELLED/i.test(c.status?.type?.name ?? ""));
+/** Shared per session, so a pick and its most-probable-winner call share one ESPN read. Failed or empty reads are not kept. */
 export function competitionOf(path: string, espnId: string, teams: boolean, start?: string): Promise<EspnCompetition | null> {
   const k = `${path}/${espnId}`;
-  let p = compCache.get(k);
-  if (!p) { p = readCompetition(path, espnId, teams, start); p.then((c) => { if (!c) compCache.delete(k); }, () => compCache.delete(k)); compCache.set(k, p); }
+  const hit = compCache.get(k);
+  if (hit && (hit.at === Infinity || Date.now() - hit.at < NONFINAL_TTL)) return hit.p;
+  const p = readCompetition(path, espnId, teams, start);
+  const entry = { p, at: Date.now() };
+  compCache.set(k, entry);
+  p.then((c) => { if (!c) compCache.delete(k); else if (isFinal(c)) entry.at = Infinity; }, () => compCache.delete(k));
   return p;
 }
 async function readCompetition(path: string, espnId: string, teams: boolean, start?: string): Promise<EspnCompetition | null> {
@@ -426,7 +479,7 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   const final = !lg.teams && w && l ? `${nameOf(w)} def. ${nameOf(l)}${w.linescores?.length && l.linescores?.length ? ` ${w.linescores.map((s, i) => `${s.value ?? "?"}-${l.linescores?.[i]?.value ?? "?"}`).join(", ")}` : ""}`
     : c.competitors.map((x) => `${nameOf(x) || "?"} ${scoreOf(x)}`.trim()).join(" · ");
   if (!winnerMarket(g.pick.market)) {
-    const r = lineSettle(g.pick.market ?? "", g.pick.selection, (g.pick as { line?: number | string }).line, c.competitors, lg.teams);
+    const r = lineSettle(g.pick.market ?? "", g.pick.selection, (g.pick as { line?: number | string }).line, c.competitors, lg.teams, g.pick.side);
     return { result: r ?? "manual", final };
   }
   const sel = g.pick.selection.toLowerCase();
@@ -439,33 +492,52 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
 }
 
 /**
- * Totals (over/under) and spreads/handicaps for team sports, from ESPN's final score. The line comes from pick.line or
- * the selection text ("Over 221.5", "BOS -5.5"). Anything it cannot read exactly returns null: manual settlement.
+ * Totals (over/under) and spreads/handicaps for team sports, from ESPN's final score, dispatched on the market's scope.
+ * - A full-game match total compares both teams' combined score with the line.
+ * - A team total compares only the named or flagged (side) team's score.
+ * - A spread or handicap adds the line to the named team's score.
+ * Anything period-specific (halves, quarters, periods, innings, sets, rounds) or any team it cannot resolve returns
+ * null: manual settlement, never a guess. The line comes from pick.line or the selection text ("Over 221.5", "BOS -5.5").
  */
-export function lineSettle(market: string, selection: string, line: number | string | undefined, cs: EspnCompetitor[], teams: boolean): Settlement | null {
+export function lineSettle(market: string, selection: string, line: number | string | undefined, cs: EspnCompetitor[], teams: boolean, side?: string | null): Settlement | null {
   if (!teams || cs.length !== 2) return null;
   const sc = cs.map((x) => Number(scoreOf(x)));
   if (sc.some((x) => !Number.isFinite(x))) return null;
   const m = market.toLowerCase(), sel = selection.toLowerCase();
   const n = Number(line ?? /([+-]?\d+(?:\.\d+)?)\s*$/.exec(selection)?.[1]);
   if (!Number.isFinite(n)) return null;
+  // A period or partial-game market cannot be settled from the final score.
+  if (/\b(1st|2nd|3rd|4th|first|second|third|fourth|half|halves|1h|2h|quarter|q[1-4]|period|p[1-3]|inning|innings|f5|first five|set|round|map|frame|overtime excluded|regulation)\b/.test(`${m} ${sel}`)) return null;
   const cmp = (a: number, b: number): Settlement => (a > b ? "won" : a < b ? "lost" : "void");
-  if (/total|over|under/.test(m) || /^(over|under)\b/.test(sel)) {
+  // The team a selection names: by its side flag (home/away), else by a name in the selection text. -1 when none, -2 when ambiguous.
+  const teamOf = () => {
+    const bySide = side === "home" || side === "away" ? cs.findIndex((x) => x.homeAway === side) : -1;
+    const text = sel.replace(/\b(over|under|o|u)\b/g, " ").replace(/[+-]?\d+(?:\.\d+)?/g, " ").replace(/\s+/g, " ").trim();
+    const byName = cs.map((x, i) => { const nm = nameOf(x).toLowerCase(); return nm && text && (nm.includes(text) || text.includes(nm)) ? i : -1; }).filter((i) => i >= 0);
+    if (bySide >= 0) return byName.length && !byName.includes(bySide) ? -2 : bySide;
+    return byName.length === 1 ? byName[0] : byName.length > 1 ? -2 : -1;
+  };
+  const dir = /\bover\b|^o\b/.test(sel) ? "over" : /\bunder\b|^u\b/.test(sel) ? "under" : null;
+  if (/team total|team points|team goals|team runs/.test(m)) {
+    const i = teamOf();
+    if (i < 0 || !dir) return null;
+    return dir === "over" ? cmp(sc[i], n) : cmp(n, sc[i]);
+  }
+  if (/total|over|under|o\/u/.test(m) || /^(over|under)\b/.test(sel)) {
+    // Only a full-game match total settles on the combined score; a total that names one team is not that market.
+    if (!dir || teamOf() !== -1) return null;
     const sum = sc[0] + sc[1];
-    if (/\bover\b/.test(sel)) return cmp(sum, n);
-    if (/\bunder\b/.test(sel)) return cmp(n, sum);
-    return null;
+    return dir === "over" ? cmp(sum, n) : cmp(n, sum);
   }
   if (/spread|handicap|puck line|run line/.test(m)) {
-    const team = sel.replace(/\s*[+-]?\d+(?:\.\d+)?\s*$/, "").trim();
-    const i = cs.findIndex((x) => { const nm = nameOf(x).toLowerCase(); return !!nm && !!team && (nm.includes(team) || team.includes(nm)); });
+    const i = teamOf();
     if (i < 0) return null;
     return cmp(sc[i] + n, sc[1 - i]);
   }
   return null;
 }
 
-/** Calibration feedback for the next brief: the verified record settled before now, set when the Track Record loads. */
+/** Calibration feedback for the next brief: the verified record settled before now, saved by the Track Record and read back in any tab. */
 let feedback = "";
-export const setFeedback = (f: string) => { feedback = f; };
-export const getFeedback = () => feedback;
+export const setFeedback = (f: string) => { feedback = f; saveFeedback(f); };
+export const getFeedback = () => feedback || loadFeedback();

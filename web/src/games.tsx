@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { MAX_GAMES } from "./config";
+import { MAX_GAMES, PAID_RESEARCH_OPEN } from "./config";
 import { LOCALES, getLang, useT } from "./i18n";
 import { formScore, lineLabels, summaryOf, type Summary } from "./insight";
 import { QUESTION_MAX, setQuestion, toggleFavorite, useFavorites, useQuestion } from "./prefs";
@@ -107,31 +107,38 @@ export async function loadGames(signal: AbortSignal) {
 }
 
 /**
- * One shared schedule load, so Home and Sports do not fetch twice. A load with any failed league is not kept for the
- * session: retrySchedule() starts a fresh one for every view, and a view opened a minute after a failure reloads by itself.
+ * One shared schedule, so Home and Sports do not fetch twice. A successful load is reused for SCHEDULE_TTL, a load
+ * with any failed league for RELOAD_AFTER_FAILURE. Every view using it re-checks on a timer and when the tab regains
+ * focus; a stale schedule is refreshed in the background while the last one stays on screen.
  */
 type Schedule = Awaited<ReturnType<typeof loadGames>>;
-let cache: Promise<Schedule> | null = null;
-let gen = 0;
-const sched = new Set<() => void>();
+export const SCHEDULE_TTL = 120_000;
 const RELOAD_AFTER_FAILURE = 60_000;
-export function retrySchedule() { cache = null; gen++; sched.forEach((f) => f()); }
+let state: { data: Schedule | null; err: string | null } = { data: null, err: null };
+let inflight: Promise<void> | null = null;
+const sched = new Set<() => void>();
+const emit = (s: typeof state) => { state = s; sched.forEach((f) => f()); };
+const stale = (d: Schedule | null) => !d || Date.now() - d.at >= (d.failed.length ? RELOAD_AFTER_FAILURE : SCHEDULE_TTL);
+/** Starts a load when the schedule is stale (or always, when forced). Concurrent callers share one load. */
+export function refreshSchedule(force = false) {
+  if (inflight || (!force && !stale(state.data))) return inflight ?? Promise.resolve();
+  if (!state.data && state.err) emit({ data: null, err: null });
+  inflight = loadGames(new AbortController().signal)
+    .then((x) => emit({ data: x, err: null }), (e) => emit({ data: state.data, err: state.data ? null : String(e?.message ?? e) }))
+    .finally(() => { inflight = null; });
+  return inflight;
+}
+export function retrySchedule() { refreshSchedule(true); }
 export function useSchedule() {
-  const [d, setD] = useState<Schedule | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const g = useSyncExternalStore((f) => (sched.add(f), () => sched.delete(f)), () => gen);
+  const s = useSyncExternalStore((f) => (sched.add(f), () => sched.delete(f)), () => state);
   useEffect(() => {
-    let live = true;
-    setErr(null);
-    if (!cache) setD(null);
-    const p = (cache ??= loadGames(new AbortController().signal));
-    p.then((x) => {
-      if (x.failed.length && Date.now() - x.at > RELOAD_AFTER_FAILURE && cache === p) { retrySchedule(); return; }
-      if (live) setD(x);
-    }).catch((e) => { if (cache === p) cache = null; if (live) setErr(String(e?.message ?? e)); });
-    return () => { live = false; };
-  }, [g]);
-  return { data: d, err, retry: retrySchedule };
+    refreshSchedule();
+    const check = () => { if (document.visibilityState !== "hidden") refreshSchedule(); };
+    const i = setInterval(check, 30_000);
+    addEventListener("focus", check); document.addEventListener("visibilitychange", check);
+    return () => { clearInterval(i); removeEventListener("focus", check); document.removeEventListener("visibilitychange", check); };
+  }, []);
+  return { data: s.data, err: s.err, retry: retrySchedule };
 }
 
 /* ---- the selection, saved in this browser ---- */
@@ -388,7 +395,7 @@ export function Slip({ onCheckout }: { onCheckout: () => void }) {
       )}
       <div className="price"><span>{t("One analysis")}</span><span className="total num">1 IMD</span></div>
       <p className="fine">{t("plus Ethereum gas")}</p>
-      <button className="btn primary block" disabled={ok.length === 0} onClick={onCheckout}>{ok.length ? (ok.length === 1 ? t("Research 1 event for 1 IMD") : t("Research {n} events for 1 IMD", { n: ok.length })) : t("Add an event to continue")}</button>
+      <button className="btn primary block" disabled={ok.length === 0} onClick={onCheckout}>{ok.length ? (!PAID_RESEARCH_OPEN ? t("Preview checkout") : ok.length === 1 ? t("Research 1 event for 1 IMD") : t("Research {n} events for 1 IMD", { n: ok.length })) : t("Add an event to continue")}</button>
       {s.length > 0 && (
         <form className="save-row" onSubmit={(e) => { e.preventDefault(); saveSelection(name.trim()); setName(""); setSavedMsg(t("Saved to My Research.")); }}>
           <label className="sr" htmlFor="save-name">{t("Name this selection")}</label>
