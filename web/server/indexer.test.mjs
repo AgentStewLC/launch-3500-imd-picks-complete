@@ -10,7 +10,7 @@ import path from "node:path";
 import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, keccak256, parseAbi, sha256, stringToBytes, toHex } from "viem";
 import { escrowAbi } from "../src/engine/abi.ts";
 import { EXPECTED, ordersByPayer, resetPayerScans } from "../src/engine/sdk.ts";
-import { handler, hashOk, healthOf, loadState, pass, saveState, storeReport } from "./indexer.ts";
+import { handler, hashOk, healthOf, latencyOf, loadState, pass, saveState, storeReport } from "./indexer.ts";
 
 const ESCROW = "0x1000000000000000000000000000000000000001";
 const CUSTOMER = "0x2000000000000000000000000000000000000002";
@@ -19,7 +19,7 @@ const intakeAbi = parseAbi([
   "event Completed(bytes32 indexed requestId, uint8 status, bytes32 resultHash, string uri, bool delivered)",
 ]);
 const id = (n) => toHex(BigInt(n), { size: 32 });
-const STATUS = { None: 0, Submitted: 1, Delivered: 2, Failed: 3, Settled: 4, Refunded: 5 };
+const STATUS = { None: 0, Submitted: 1, Delivered: 2, Failed: 3, Settled: 4, Refunded: 5, Late: 6 };
 
 function escrowLog(eventName, args, block, logIndex = 0) {
   const ev = escrowAbi.find((x) => x.type === "event" && x.name === eventName);
@@ -47,7 +47,7 @@ function chain({ head = 20n, logs = [], orders = {}, completed = {} }) {
       calls.readArgs.push([q.functionName, ...(q.args ?? [])]);
       if (q.functionName === "getOrder") {
         const o = orders[q.args[0]];
-        return o ?? { payer: "0x0000000000000000000000000000000000000000", events: 0, status: 0, retried: false, submittedAt: 0, escrow: 0n, requestId: id(0), bodyHash: id(0), resultHash: id(0), failStatus: 0 };
+        return o ?? { payer: "0x0000000000000000000000000000000000000000", events: 0, status: 0, retried: false, submittedAt: 0, deliverBy: 0, reportedAt: 0, finalizedAt: 0, escrow: 0n, requestId: id(0), bodyHash: id(0), resultHash: id(0), failStatus: 0, lateResultHash: id(0) };
       }
       if (q.functionName === "requests") return ["0x0000000000000000000000000000000000000000", ESCROW, "0x00000000", !!completed[q.args[0]]];
       throw new Error(`unexpected read ${q.functionName}`);
@@ -55,7 +55,7 @@ function chain({ head = 20n, logs = [], orders = {}, completed = {} }) {
   };
   return { pc, calls };
 }
-const order = (o) => ({ payer: CUSTOMER, events: 2, retried: false, submittedAt: 1_800_000_000, escrow: EXPECTED.PRICE - EXPECTED.SWARM_SHARE, bodyHash: id(9), resultHash: id(0), failStatus: 0, ...o });
+const order = (o) => ({ payer: CUSTOMER, events: 2, retried: false, submittedAt: 1_800_000_000, deliverBy: 1_800_003_600, reportedAt: 0, finalizedAt: 0, lateResultHash: id(0), escrow: EXPECTED.PRICE - EXPECTED.SWARM_SHARE, bodyHash: id(9), resultHash: id(0), failStatus: 0, ...o });
 
 /** Serves bytes by the path after /ipfs/ (any gateway) or by full URL; records every requested URL. */
 function fetcher(files, fail = new Set()) {
@@ -94,7 +94,7 @@ test("a delivered manifest's report files are downloaded, verified and stored; m
     { path: "artifacts/report.json", url: "https://api.example/artifacts/report.json", hash: keccak256(stringToBytes('{"games":[]}')), mediaType: "application/json" },
   ] });
   const req = id(0x11), oid = id(0x51);
-  const logs = [escrowLog("OrderPaid", { orderId: oid, payer: CUSTOMER, requestId: req, clientOrderId: id(1), events: 2, bodyHash: id(9) }, 5)];
+  const logs = [escrowLog("OrderPaid", { orderId: oid, payer: CUSTOMER, requestId: req, clientOrderId: id(1), events: 2, bodyHash: id(9), deliverBy: 1_800_003_600 }, 5)];
   const { pc } = chain({ head: 20n, logs, orders: { [oid]: order({ status: STATUS.Delivered, requestId: req }) },
     completed: { [req]: { status: 0, resultHash: keccak256(stringToBytes(manifest)), uri: "ipfs://manifest-cid/result.json", delivered: true } } });
   const dir = tmp();
@@ -125,7 +125,7 @@ test("a delivered manifest's report files are downloaded, verified and stored; m
 test("a file whose bytes do not match the manifest hash is not stored and stays missing", async () => {
   const manifest = JSON.stringify({ files: [{ name: "report.md", url: "ipfs://r/report.md", hash: keccak256(stringToBytes("real")) }] });
   const req = id(0x12), oid = id(0x52);
-  const logs = [escrowLog("OrderPaid", { orderId: oid, payer: CUSTOMER, requestId: req, clientOrderId: id(1), events: 1, bodyHash: id(9) }, 5)];
+  const logs = [escrowLog("OrderPaid", { orderId: oid, payer: CUSTOMER, requestId: req, clientOrderId: id(1), events: 1, bodyHash: id(9), deliverBy: 1_800_003_600 }, 5)];
   const { pc } = chain({ logs, orders: { [oid]: order({ status: STATUS.Delivered, requestId: req }) },
     completed: { [req]: { status: 0, resultHash: keccak256(stringToBytes(manifest)), uri: "ipfs://m/result.json", delivered: true } } });
   const s = await pass(ctxOf(pc, tmp(), fetcher({ "m/result.json": manifest, "r/report.md": "forged" }).f), { cursor: "0", seen: {}, orders: {} });
@@ -295,8 +295,8 @@ test("V-2: the keeper refunds a FAILED order without the customer, and settles a
   const failedOid = id(0x61), failedReq = id(0x21), delOid = id(0x62), delReq = id(0x22);
   const orders = { [failedOid]: order({ status: STATUS.Failed, requestId: failedReq, failStatus: 2 }), [delOid]: order({ status: STATUS.Delivered, requestId: delReq }) };
   const logs = [
-    escrowLog("OrderPaid", { orderId: failedOid, payer: CUSTOMER, requestId: failedReq, clientOrderId: id(1), events: 1, bodyHash: id(9) }, 5),
-    escrowLog("OrderPaid", { orderId: delOid, payer: CUSTOMER, requestId: delReq, clientOrderId: id(2), events: 14, bodyHash: id(9) }, 6),
+    escrowLog("OrderPaid", { orderId: failedOid, payer: CUSTOMER, requestId: failedReq, clientOrderId: id(1), events: 1, bodyHash: id(9), deliverBy: 1_800_003_600 }, 5),
+    escrowLog("OrderPaid", { orderId: delOid, payer: CUSTOMER, requestId: delReq, clientOrderId: id(2), events: 14, bodyHash: id(9), deliverBy: 1_800_003_600 }, 6),
   ];
   const { pc } = chain({ head: 20n, logs, orders, completed: { [failedReq]: { status: 2, resultHash: id(0), uri: "", delivered: true } } });
   const { w, writes } = keeperOn(pc, orders);
@@ -311,8 +311,8 @@ test("reserve: a refunded failed order is topped up once; a refusal never; an em
   const a = id(0x71), ra = id(0x31), b = id(0x72), rb = id(0x32);
   const orders = { [a]: order({ status: STATUS.Failed, requestId: ra, failStatus: 2 }), [b]: order({ status: STATUS.Failed, requestId: rb, failStatus: 1 }) };
   const logs = [
-    escrowLog("OrderPaid", { orderId: a, payer: CUSTOMER, requestId: ra, clientOrderId: id(1), events: 1, bodyHash: id(9) }, 5),
-    escrowLog("OrderPaid", { orderId: b, payer: CUSTOMER, requestId: rb, clientOrderId: id(2), events: 1, bodyHash: id(9) }, 6),
+    escrowLog("OrderPaid", { orderId: a, payer: CUSTOMER, requestId: ra, clientOrderId: id(1), events: 1, bodyHash: id(9), deliverBy: 1_800_003_600 }, 5),
+    escrowLog("OrderPaid", { orderId: b, payer: CUSTOMER, requestId: rb, clientOrderId: id(2), events: 1, bodyHash: id(9), deliverBy: 1_800_003_600 }, 6),
   ];
   const done = { status: 2, resultHash: id(0), uri: "", delivered: true };
   const { pc } = chain({ head: 20n, logs, orders, completed: { [ra]: done, [rb]: { ...done, status: 1 } } });
@@ -345,4 +345,17 @@ test("health: 503 when stale, and the counts a monitor alerts on", async () => {
   assert.equal(h.keeperErrors, 1);
   assert.equal(healthOf(s, 30_000, now).ok, false, "a pass older than the limit is stale");
   assert.equal(healthOf({ ...s, lastPassAt: undefined }, 600_000, now).stale, true);
+});
+
+test("V8 /latency: measured samples from reportedAt - submittedAt, open orders as the queue", () => {
+  const s = { cursor: "0", seen: {}, orders: {
+    a: { orderId: id(1), requestIds: [], status: "Settled", attempts: {}, history: [], updatedAt: "", latencySec: 900, events: 2, reportedAt: 1_800_000_900 },
+    b: { orderId: id(2), requestIds: [], status: "Late", attempts: {}, history: [], updatedAt: "", latencySec: 4000, events: 9, reportedAt: 1_800_004_000, lateReport: id(7) },
+    c: { orderId: id(3), requestIds: [], status: "Submitted", attempts: {}, history: [], updatedAt: "" },
+  } };
+  const l = latencyOf(s);
+  assert.equal(l.samples.length, 2);
+  assert.deepEqual(l.samples[0], { events: 2, seconds: 900, at: 1_800_000_900_000 });
+  assert.equal(l.queue, 1);
+  assert.equal(healthOf(s, 1e12).late ?? healthOf(s, 1e12).counts?.late, 1);
 });

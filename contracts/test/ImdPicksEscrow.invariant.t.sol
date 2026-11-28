@@ -72,7 +72,7 @@ contract Handler is Base {
         if (esc.getOrder(esc.orderIdOf(who, cid)).status != ImdPicksEscrow.Status.None) return;
         vm.startPrank(who);
         imd.approve(address(esc), 1e18);
-        (bytes32 orderId,) = esc.pay(cid, events, bytes("{\"events\":[]}"));
+        (bytes32 orderId,) = esc.pay(cid, events, uint40(block.timestamp + 1 hours), bytes("{\"events\":[]}"));
         vm.stopPrank();
         paidBy[who] += 1e18;
         orders.push(orderId);

@@ -3,6 +3,7 @@ pragma solidity 0.8.28;
 
 import {IERC20Min} from "./Interfaces.sol";
 import {ImdPicksEscrow} from "./ImdPicksEscrow.sol";
+import {IIntake} from "./Interfaces.sol";
 
 /// @title IMD PICKS full-refund reserve (optional, separately funded)
 /// @notice The escrow can only return the 0.500 IMD it holds: the other 0.500 IMD is forwarded to the
@@ -20,11 +21,17 @@ import {ImdPicksEscrow} from "./ImdPicksEscrow.sol";
 ///   the price of gas. The customer still receives the escrowed 0.500 IMD.
 /// - There is no owner, no admin, no withdraw, no sweep and no setter. IMD sent here can only ever leave
 ///   as a top-up to a refunded payer. Fund it in amounts you accept never to recover.
+/// - V8: a late report (the Swarm delivered after the order's deadline, before or after the timeout refund) is not
+///   topped up: the customer holds the report, labelled late, and gets the escrowed 0.500 IMD back. A refund for
+///   "no report at all" is topped up only after TOPUP_GRACE, and only while the Intake still records the request as
+///   not completed, so a report that is merely slow cannot also collect the full refund.
 /// - When the reserve holds less than 0.500 IMD, `topUp` reverts and the order stays eligible until the
 ///   reserve is funded again.
 contract ImdPicksRefundReserve {
     IERC20Min public constant IMD = IERC20Min(0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7);
     uint256 public constant TOP_UP = 5e17; // 0.500 IMD: the Swarm half that the escrow cannot return
+    /// @notice V8: wait after a no-report timeout refund before a top-up, so a slow report is recorded first.
+    uint256 public constant TOPUP_GRACE = 1 days;
 
     /// @notice The escrow whose refunded orders this reserve tops up (set once, at deployment).
     ImdPicksEscrow public immutable ESCROW;
@@ -40,7 +47,10 @@ contract ImdPicksRefundReserve {
         None, // eligible
         NotRefunded, // the order is not (yet) refunded by the escrow
         Refused, // Intake status 1: no top-up by design
-        AlreadyToppedUp
+        AlreadyToppedUp,
+        LateReport, // V8: a report was delivered after the deadline; the customer holds it
+        GracePending, // V8: no-report refund younger than TOPUP_GRACE
+        IntakeCompleted // V8: the Intake completed the request although the escrow saw no outcome
     }
 
     event ReserveFunded(address indexed from, uint256 amount);
@@ -84,6 +94,11 @@ contract ImdPicksRefundReserve {
         if (toppedUp[orderId]) return (Ineligible.AlreadyToppedUp, o.payer);
         if (o.status != ImdPicksEscrow.Status.Refunded) return (Ineligible.NotRefunded, o.payer);
         if (o.failStatus == 1) return (Ineligible.Refused, o.payer);
+        if (o.failStatus >= 2) return (Ineligible.None, o.payer); // Swarm failure or unverifiable artifact
+        if (o.lateResultHash != bytes32(0)) return (Ineligible.LateReport, o.payer);
+        if (block.timestamp < uint256(o.finalizedAt) + TOPUP_GRACE) return (Ineligible.GracePending, o.payer);
+        (,,, bool completed) = IIntake(address(ESCROW.INTAKE())).requests(o.requestId);
+        if (completed) return (Ineligible.IntakeCompleted, o.payer);
         return (Ineligible.None, o.payer);
     }
 

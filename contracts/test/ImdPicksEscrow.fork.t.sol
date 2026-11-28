@@ -41,7 +41,7 @@ contract ImdPicksEscrowForkTest is Base {
     function _pay(bytes32 cid) internal returns (bytes32 orderId, bytes32 requestId) {
         vm.startPrank(CUSTOMER);
         IMD.approve(address(esc), 1e18);
-        (orderId, requestId) = esc.pay(cid, 14, bytes('{"objective":"IMD PICKS fork test","events":[]}'));
+        (orderId, requestId) = esc.pay(cid, 14, uint40(block.timestamp + 1 hours), bytes('{"objective":"IMD PICKS fork test","events":[]}'));
         vm.stopPrank();
     }
 
@@ -178,7 +178,7 @@ contract ImdPicksEscrowForkTest is Base {
         bytes memory body = new bytes(7_100); // the 14-event brief is about 7.1 KB
         for (uint256 i; i < body.length; i++) body[i] = "a";
         g = gasleft();
-        (bytes32 orderId, bytes32 requestId) = esc.pay("fork-gas", 14, body);
+        (bytes32 orderId, bytes32 requestId) = esc.pay("fork-gas", 14, uint40(block.timestamp + 1 hours), body);
         emit log_named_uint("gas pay (14 events, 7.1 KB body; excl. calldata)", g - gasleft());
         vm.stopPrank();
         bytes32 h = keccak256("r");

@@ -27,6 +27,29 @@ cd web && node scripts/gen-abi.mjs && npx tsc --noEmit -p server         # TS AB
 
 `dist/` is the committed static export. Vite uses `base: "./"`, so every asset URL is relative. Fonts and photos are bundled locally, and the export works at an IPFS gateway subpath or an ENS name. Nothing was published from here.
 
+## V8 (2026-11-28, this round): payment security, dynamic deadlines, knowledge engine
+
+Full report, requirement status (completed / partial / blocked) and activation checklist: [`docs/V8_REPORT.md`](docs/V8_REPORT.md).
+Knowledge engine: [`docs/KNOWLEDGE_ENGINE.md`](docs/KNOWLEDGE_ENGINE.md). No contract was deployed, no transaction was sent,
+and payments stay paused.
+
+**Commands run in this round, with actual results:**
+
+| Command | Result |
+|---|---|
+| `FORK_URL=<chain-1 RPC> bash contracts/test.sh` | 69 passed, 0 failed (unit, fuzz 1,000 runs, invariant, 8 mainnet-fork tests); `docs/validation/contracts-test-results-v8.txt` |
+| `cd web && node --test server/indexer.test.mjs` | 12/12 passed; `docs/validation/indexer-test-results-v8.txt` |
+| `cd web && node --test tests/engine.test.mjs` | 10/10 passed (deadlines for 1/5/14 events, report v3 validation, no-vig/EV, combined probability, scoring, leakage guard, knowledge store dedupe/conflicts/immutability/retry/outage); `docs/validation/engine-tests-v8.txt` |
+| `cd web && node scripts/i18n-check.mjs` | PASS: 613 strings × 9 non-English languages, placeholders kept |
+| `cd web && npm run build` (runs `tsc --noEmit`, then `vite build` to `../dist`) | Typecheck clean; built. The main JS chunk is 1.03 MB (360 kB gzip): same size warning as before. |
+| `node server/knowledge/ingest.ts --once` × 2 (live) | 18/18 runs OK, 61 events across 6 sports with fixtures, 0 duplicates on pass 2; `docs/validation/knowledge-ingest-results.txt` |
+| `node .imd/reads/skills/design-critic/scripts/taste.mjs` | **Did not run.** Playwright was installed, but Chromium cannot start here (`libnspr4.so` missing, and system packages cannot be installed). No screenshots or rendered measurements exist for this round. |
+
+**Limitations:**
+- Nothing was checked in a browser this round: no viewport, console or contrast check.
+- The deadline targets are not validated yet, because no V8 escrow is live to measure Swarm latency.
+- No new Swarm sample reports were made (that needs a live paid job).
+
 ## Payment engine final audit (2026-11-28, this round)
 
 The V6 payment engine was audited and finalized as source. **Nothing was deployed, signed or sent. The website is unchanged:** `npm run build` reproduces the committed `dist/` byte for byte, and paid research stays paused (`PAID_RESEARCH_OPEN = false`, `ESCROW = null`).

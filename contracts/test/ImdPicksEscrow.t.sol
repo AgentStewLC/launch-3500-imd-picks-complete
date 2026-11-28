@@ -78,7 +78,7 @@ contract ImdPicksEscrowTest is Fixture {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.OrderExists.selector, orderId));
-        esc.pay("sel-1", 1, BODY);
+        esc.pay("sel-1", 1, uint40(block.timestamp + 1 hours), BODY);
         vm.stopPrank();
         assertEq(imd.balanceOf(ALICE), 99e18, "charged once");
     }
@@ -102,14 +102,14 @@ contract ImdPicksEscrowTest is Fixture {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.BadEventCount.selector, 0));
-        esc.pay("x", 0, BODY);
+        esc.pay("x", 0, uint40(block.timestamp + 1 hours), BODY);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.BadEventCount.selector, 15));
-        esc.pay("x", 15, BODY);
+        esc.pay("x", 15, uint40(block.timestamp + 1 hours), BODY);
         vm.expectRevert(ImdPicksEscrow.EmptyBody.selector);
-        esc.pay("x", 1, "");
+        esc.pay("x", 1, uint40(block.timestamp + 1 hours), "");
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.BodyTooLong.selector, 16_385));
-        esc.pay("x", 1, new bytes(16_385));
-        esc.pay("x", 14, new bytes(16_384)); // limits are inclusive
+        esc.pay("x", 1, uint40(block.timestamp + 1 hours), new bytes(16_385));
+        esc.pay("x", 14, uint40(block.timestamp + 1 hours), new bytes(16_384)); // limits are inclusive
         vm.stopPrank();
     }
 
@@ -117,7 +117,7 @@ contract ImdPicksEscrowTest is Fixture {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18 - 1);
         vm.expectRevert(ImdPicksEscrow.TokenCallFailed.selector);
-        esc.pay("x", 1, BODY);
+        esc.pay("x", 1, uint40(block.timestamp + 1 hours), BODY);
         vm.stopPrank();
         assertEq(imd.balanceOf(ALICE), 100e18, "nothing moved");
     }
@@ -125,7 +125,7 @@ contract ImdPicksEscrowTest is Fixture {
     function test_largerApproval_onlyOneImdTaken() public {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 5e18);
-        esc.pay("x", 3, BODY);
+        esc.pay("x", 3, uint40(block.timestamp + 1 hours), BODY);
         vm.stopPrank();
         assertEq(imd.balanceOf(ALICE), 99e18, "exactly 1 IMD");
         assertEq(imd.allowance(ALICE, address(esc)), 4e18, "rest of the approval untouched");
@@ -136,7 +136,7 @@ contract ImdPicksEscrowTest is Fixture {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.IntakePriceAboveShare.selector, 5e17 + 1));
-        esc.pay("x", 1, BODY);
+        esc.pay("x", 1, uint40(block.timestamp + 1 hours), BODY);
         vm.stopPrank();
         assertEq(imd.balanceOf(ALICE), 100e18, "no charge");
     }
@@ -146,7 +146,7 @@ contract ImdPicksEscrowTest is Fixture {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.IntakePriceAboveShare.selector, 0));
-        esc.pay("x", 1, BODY);
+        esc.pay("x", 1, uint40(block.timestamp + 1 hours), BODY);
         vm.stopPrank();
     }
 
@@ -161,7 +161,7 @@ contract ImdPicksEscrowTest is Fixture {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.TokenTransferMismatch.selector, 1e18, 1e18 - 1e15));
-        esc.pay("x", 1, BODY);
+        esc.pay("x", 1, uint40(block.timestamp + 1 hours), BODY);
         vm.stopPrank();
     }
 
@@ -170,7 +170,7 @@ contract ImdPicksEscrowTest is Fixture {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18);
         vm.expectRevert(ImdPicksEscrow.TokenCallFailed.selector);
-        esc.pay("x", 1, BODY);
+        esc.pay("x", 1, uint40(block.timestamp + 1 hours), BODY);
         vm.stopPrank();
     }
 
@@ -270,7 +270,7 @@ contract ImdPicksEscrowTest is Fixture {
         (bytes32 orderId,) = _pay(ALICE, "x");
         vm.expectRevert(ImdPicksEscrow.NotRefundable.selector);
         esc.refund(orderId);
-        vm.warp(block.timestamp + 3 days);
+        vm.warp(esc.getOrder(orderId).deliverBy); // at the deadline: still on time, not refundable
         vm.expectRevert(ImdPicksEscrow.NotRefundable.selector);
         esc.refund(orderId);
         vm.warp(block.timestamp + 1);
@@ -384,7 +384,7 @@ contract ImdPicksEscrowTest is Fixture {
         approveExtra = bound(approveExtra, 0, 50e18);
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18 + approveExtra);
-        (bytes32 orderId,) = esc.pay(cid, events, new bytes(len));
+        (bytes32 orderId,) = esc.pay(cid, events, uint40(block.timestamp + 1 hours), new bytes(len));
         vm.stopPrank();
         assertEq(imd.balanceOf(ALICE), 99e18, "exactly 1 IMD");
         assertEq(imd.allowance(ALICE, address(esc)), approveExtra, "allowance math");
@@ -397,7 +397,7 @@ contract ImdPicksEscrowTest is Fixture {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.BadEventCount.selector, events));
-        esc.pay("x", events, BODY);
+        esc.pay("x", events, uint40(block.timestamp + 1 hours), BODY);
         vm.stopPrank();
     }
 
@@ -456,16 +456,103 @@ contract ImdPicksEscrowTest is Fixture {
         assertEq(_status(orderId), 1, "still Submitted");
     }
 
-    /// Refund race: a timeout refund and a late delivery in either order leave exactly one outcome.
-    function test_refundRace_deliveryAfterTimeoutButBeforeRefund_wins() public {
+    /// V8 fix of the V7 late-delivery bug: in V7 a report arriving after the timeout but before anyone refunded was
+    /// settled (burn + rewards) although it was late. Now it is Late: refundable, never settled, labelled late.
+    function test_V8_lateDelivery_beforeRefund_isLate_refundedNotSettled() public {
         (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "x");
-        vm.warp(block.timestamp + 3 days + 1);
+        vm.warp(uint256(esc.getOrder(orderId).deliverBy) + 1);
         _deliver(requestId);
-        assertEq(_status(orderId), 2, "Delivered");
+        assertEq(_status(orderId), 6, "Late");
+        assertEq(esc.getOrder(orderId).lateResultHash, keccak256("report"), "late report recorded");
+        assertEq(esc.getOrder(orderId).resultHash, bytes32(0), "never recorded as an on-time result");
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.WrongStatus.selector, ImdPicksEscrow.Status.Late));
+        esc.settle(orderId);
+        (bool ok, bool timedOut) = esc.refundable(orderId);
+        assertTrue(ok && !timedOut, "late is refundable");
+        vm.prank(BOB);
+        esc.refund(orderId);
+        assertEq(imd.balanceOf(ALICE), 99e18 + 5e17, "customer gets the escrowed half back");
+        assertEq(imd.balanceOf(BURN) + imd.balanceOf(W1) + imd.balanceOf(W2), 0, "no burn or reward on a late report");
+        assertEq(esc.lateReports(), 1, "counter");
         vm.expectRevert(ImdPicksEscrow.NotRefundable.selector);
         esc.refund(orderId);
+    }
+
+    /// Race, order 1: refund first, then the late report. Funds move once; the report is still recorded.
+    function test_V8_race_refundThenLateReport_recordedNoFunds() public {
+        (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "x");
+        vm.warp(uint256(esc.getOrder(orderId).deliverBy) + 1);
+        esc.refund(orderId);
+        uint256 bal = imd.balanceOf(address(esc));
+        _deliver(requestId);
+        assertEq(_status(orderId), 5, "stays Refunded");
+        assertEq(esc.getOrder(orderId).lateResultHash, keccak256("report"), "late report recorded after refund");
+        assertEq(imd.balanceOf(address(esc)), bal, "no funds moved");
+        vm.prank(address(intake)); // a replayed callback (the Intake itself completes once): ignored
+        esc.onResult(requestId, keccak256("other"), "ipfs://other");
+        assertEq(esc.getOrder(orderId).lateResultHash, keccak256("report"), "first record kept");
+        assertEq(esc.lateReports(), 1, "recorded once");
+    }
+
+    /// Race, same block as the deadline: delivery exactly at deliverBy settles; one second later it cannot.
+    function test_V8_deadlineBoundary_exactSecond() public {
+        (bytes32 a, bytes32 ra) = _pay(ALICE, "a");
+        (bytes32 b, bytes32 rb) = _pay(ALICE, "b");
+        vm.warp(esc.getOrder(a).deliverBy);
+        _deliver(ra);
+        assertEq(_status(a), 2, "on time at the deadline second");
+        vm.warp(block.timestamp + 1);
+        _deliver(rb);
+        assertEq(_status(b), 6, "late one second after");
+        esc.settle(a);
+        esc.refund(b);
+        assertEq(esc.ordersSettled(), 1, "settled count");
+        assertEq(esc.ordersRefunded(), 1, "refunded count");
+        assertTrue(esc.getOrder(a).finalizedAt == block.timestamp, "finalizedAt audit");
+    }
+
+    /// Deadline bounds: too short or too long a delivery window reverts and charges nothing.
+    function test_V8_badDeadline_reverts_noCharge() public {
+        vm.startPrank(ALICE);
+        imd.approve(address(esc), 1e18);
+        uint40 short_ = uint40(block.timestamp + 10 minutes - 1);
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.BadDeadline.selector, uint256(short_)));
+        esc.pay("d", 1, short_, BODY);
+        uint40 long_ = uint40(block.timestamp + 3 days + 1);
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.BadDeadline.selector, uint256(long_)));
+        esc.pay("d", 1, long_, BODY);
+        esc.pay("d", 1, uint40(block.timestamp + 10 minutes), BODY); // inclusive bounds
+        vm.stopPrank();
+        assertEq(imd.balanceOf(ALICE), 99e18, "charged exactly once");
+    }
+
+    /// Verified artifacts: a status-0 report with no hash or no URI is a failure, never a settlement.
+    function test_V8_unverifiableArtifact_isFailure() public {
+        (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "x");
+        vm.prank(WRITER);
+        intake.complete(requestId, 0, bytes32(0), "", abi.encode(requestId, bytes32(0), ""));
+        assertEq(_status(orderId), 3, "Failed");
+        assertEq(uint256(esc.getOrder(orderId).failStatus), 3, "artifact failure");
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.WrongStatus.selector, ImdPicksEscrow.Status.Failed));
         esc.settle(orderId);
-        assertEq(imd.balanceOf(ALICE), 99e18, "customer paid 1 IMD and got the report");
+        esc.refund(orderId);
+        assertEq(imd.balanceOf(ALICE), 99e18 + 5e17, "refunded");
+    }
+
+    /// Fuzz: whatever the report time relative to the deadline, exactly one of settle/refund succeeds.
+    function testFuzz_V8_settleXorRefund(uint32 dt, bool deliver) public {
+        (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "z");
+        vm.warp(block.timestamp + bound(dt, 0, 5 days));
+        if (deliver) _deliver(requestId);
+        bool late = block.timestamp > esc.getOrder(orderId).deliverBy;
+        (bool canRefund,) = esc.refundable(orderId);
+        bool canSettle = esc.getOrder(orderId).status == ImdPicksEscrow.Status.Delivered;
+        assertTrue(!(canRefund && canSettle), "never both");
+        if (deliver) assertTrue(canSettle == !late && canRefund == late, "delivery classified by the deadline");
+        else assertTrue(canRefund == late && !canSettle, "no report: refund only after the deadline");
+        if (canSettle) esc.settle(orderId);
+        if (canRefund) esc.refund(orderId);
+        assertEq(esc.totalEscrowed(), (canSettle || canRefund) ? 0 : 5e17, "escrow released at most once");
     }
 
     /// Callback gas: onResult stays well under the live 200,000 stipend even with a long URI.

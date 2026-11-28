@@ -9,7 +9,8 @@ import { useEffect, useRef, useState } from "react";
 import { formatEther, type Address, type Hash } from "viem";
 import { CHAIN_ID, ESCROW, ESCROW_FROM_BLOCK, PAID_RESEARCH_OPEN, errText, etherscan, publicClient, short } from "./config";
 import * as sdk from "./engine/sdk";
-import { liveSlip, useSlip } from "./games";
+import { getLatency, liveSlip, useSlip, timeFmt } from "./games";
+import { deliverByFor, leadFor } from "./engine/deadline";
 import { useQuestion } from "./prefs";
 import { getFeedback } from "./swarm";
 import { jobBody } from "./orders";
@@ -35,14 +36,16 @@ export function EscrowStatus({ v, busy, onRefund, onOpen }: { v: View; busy: boo
       {v.paidBefore && <p className="note" role="status">{t("This selection is already paid. Its status is shown below; it cannot be charged twice.")}</p>}
       <ol className="stages">
         {stage(paid, false, "Payment of 1 IMD")}
-        {stage(ready || v.phase === "failed" || v.phase === "refund-available" || v.phase === "refunded", paid && v.phase === "researching", "Swarm research running")}
+        {stage(ready || v.phase === "failed" || v.phase === "late" || v.phase === "refund-available" || v.phase === "refunded", paid && v.phase === "researching", "Swarm research running")}
         {stage(ready, false, "Report ready")}
       </ol>
       {(v.phase === "researching") && <p className="note ok" role="status">{t("Payment received. The Swarm is researching your events. You can close this window; the order is saved on Ethereum.")}{v.refundInHours ? ` ${t("A refund opens in {h} hours if no report arrives.", { h: v.refundInHours })}` : ""}</p>}
       {ready && <p className="note ok" role="status">{t("The report is ready.")} {v.reportHref && <a className="btn small primary" href={v.reportHref} onClick={onOpen}>{t("Open the report")}</a>}</p>}
       {v.phase === "failed" && <div className="note err" role="alert"><p>{t("The Swarm could not complete this research. Get 0.5 IMD back now; the other 0.5 IMD paid for the Swarm job. To try again, start a new analysis for 1 IMD.")}</p>
         <button className="btn small primary" disabled={busy} onClick={onRefund}>{t("Get 0.5 IMD back")}</button></div>}
-      {v.phase === "refund-available" && <div className="note err" role="alert"><p>{t("No report after 3 days. You can get 0.5 IMD back now.")}</p><button className="btn small primary" disabled={busy} onClick={onRefund}>{t("Get 0.5 IMD back")}</button></div>}
+      {v.phase === "late" && <div className="note err" role="alert"><p>{t("Report delivered after the deadline: marked late, not a pre-event prediction. 0.5 IMD is refundable.")}</p>
+        <button className="btn small primary" disabled={busy} onClick={onRefund}>{t("Get 0.5 IMD back")}</button></div>}
+      {v.phase === "refund-available" && <div className="note err" role="alert"><p>{t("No report by the deadline. You can get 0.5 IMD back now.")}</p><button className="btn small primary" disabled={busy} onClick={onRefund}>{t("Get 0.5 IMD back")}</button></div>}
       {v.phase === "refunded" && <p className="note" role="status">{t("Refunded: 0.5 IMD returned to your wallet.")}</p>}
       {o && paid && <p className="fine">{t("Order {id}", { id: short(o.orderId) })} · {t("Swarm task {id}", { id: short(o.requestId) })}</p>}
     </section>
@@ -125,24 +128,24 @@ export function EscrowCheckout({ onClose }: { onClose: () => void }) {
             <label className="check"><input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> {t("I am of legal age where I live and understand the report is analysis, not a guarantee.")}</label>
             {q?.needsApproval
               ? <button className="btn primary block" disabled={!canPay || !!busy} onClick={() => client && act("approve", () => sdk.approveExact(publicClient, client, escrow))}>{t(busy === "approve" ? "Waiting for your wallet…" : "Allow exactly 1 IMD for this payment")}</button>
-              : <button className="btn primary block" disabled={!canPay || !!busy} onClick={() => client && found && act("pay", async () => { const p = await sdk.pay(publicClient, client, escrow, { clientOrderId: found.nextClientOrderId, events: slip.length, body: job.body }); setReqAt({ requestId: p.requestId, block: p.block }); })}>{t(busy === "pay" ? "Waiting for your wallet…" : "Pay 1 IMD and start the Swarm")}</button>}
+              : <button className="btn primary block" disabled={!canPay || !!busy} onClick={() => client && found && act("pay", async () => { const deliverBy = deliverByFor(slip); if (!deliverBy) throw new Error(t("This event is past its research deadline for a selection of this size.")); const p = await sdk.pay(publicClient, client, escrow, { clientOrderId: found.nextClientOrderId, events: slip.length, deliverBy, body: job.body }); setReqAt({ requestId: p.requestId, block: p.block }); })}>{t(busy === "pay" ? "Waiting for your wallet…" : "Pay 1 IMD and start the Swarm")}</button>}
           </>}
         {msg && <p className="note err" role="alert">{t(msg)}</p>}
-        <p className="fine">{t("If the Swarm fails or sends no report within 3 days, 0.5 IMD is refundable. The other half pays for the Swarm job as it starts.")} <a href={etherscan("address", escrow ?? "")} target="_blank" rel="noreferrer">{short(escrow ?? "0x0000000000")}</a></p>
+        <p className="fine">{t("If the Swarm fails or the report is not delivered by {x}, 0.5 IMD is refundable. A late report stays available, marked late, and is never charged as on time. The other 0.5 IMD pays the Swarm job; the separately funded reserve can return it after a failure or a missing report while it holds funds.", { x: (() => { const d = deliverByFor(slip); return d ? timeFmt(new Date(d * 1000).toISOString()) : "—"; })() })} {slip.length > 0 && t("Estimated delivery about {m} min after payment", { m: leadFor(slip.length, getLatency()).estimatedDeliveryMin })} <a href={etherscan("address", escrow ?? "")} target="_blank" rel="noreferrer">{short(escrow ?? "0x0000000000")}</a></p>
       </div>
     </div>
   );
 }
 
-const badgeClass = (ph: sdk.Phase) => (ph === "report-ready" || ph === "complete" ? "s1" : ph === "researching" ? "s2" : ph === "failed" || ph === "refund-available" ? "s3" : "s4");
+const badgeClass = (ph: sdk.Phase) => (ph === "report-ready" || ph === "complete" ? "s1" : ph === "researching" ? "s2" : ph === "failed" || ph === "late" || ph === "refund-available" ? "s3" : "s4");
 
 /** One escrow order on My Research: status, the report link for its request, and the refund control. */
 export function EscrowOrderRow({ c, now, busy, onRefund }: { c: sdk.CustomerOrder; now: number; busy: boolean; onRefund: () => void }) {
   const t = useT();
   const o = c.order;
   const ph = sdk.phaseOf(o, now);
-  const label = t(ph === "report-ready" || ph === "complete" ? "Report delivered" : ph === "researching" ? "Researching" : ph === "failed" || ph === "refund-available" ? "Refund available" : ph === "refunded" ? "Refunded" : "Not paid");
-  const canRefund = ph === "failed" || ph === "refund-available";
+  const label = t(ph === "report-ready" || ph === "complete" ? "Report delivered" : ph === "researching" ? "Researching" : ph === "failed" || ph === "late" || ph === "refund-available" ? "Refund available" : ph === "refunded" ? "Refunded" : "Not paid");
+  const canRefund = ph === "failed" || ph === "late" || ph === "refund-available";
   return (
     <li className="hist-row card wrap-row">
       <a className="hist-main" href={reportHrefOf(o.requestId, c.requestBlock)}><span>{t(o.events === 1 ? "1 event" : "{n} events", { n: o.events })} · {t("Order {id}", { id: short(o.orderId) })}</span><span className="fine">{t("Swarm task {id}", { id: short(o.requestId) })}</span></a>
@@ -214,7 +217,7 @@ export function EscrowAttemptStatus({ requestId }: { requestId: Hash }) {
   const o = "o" in st ? st.o : null;
   const current = !!o && o.requestId.toLowerCase() === requestId.toLowerCase();
   const ph = o ? sdk.phaseOf(o) : null;
-  return <span>{t(current && (ph === "failed" || ph === "refund-available") ? "This order was paid through the IMD PICKS payment contract. 0.5 IMD is refundable to the paying wallet. Open My Research with that wallet to claim it."
+  return <span>{t(current && (ph === "failed" || ph === "late" || ph === "refund-available") ? "This order was paid through the IMD PICKS payment contract. 0.5 IMD is refundable to the paying wallet. Open My Research with that wallet to claim it."
     : current && ph === "refunded" ? "This order was refunded: 0.5 IMD went back to the paying wallet." : "This attempt ended. Open My Research for the current order status.")}</span>;
 }
 

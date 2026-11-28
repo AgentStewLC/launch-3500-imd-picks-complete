@@ -35,7 +35,7 @@ abstract contract Fixture is Base {
     function _pay(address who, bytes32 cid) internal returns (bytes32 orderId, bytes32 requestId) {
         vm.startPrank(who);
         imd.approve(address(esc), 1e18);
-        (orderId, requestId) = esc.pay(cid, 1, BODY);
+        (orderId, requestId) = esc.pay(cid, 1, uint40(block.timestamp + 1 hours), BODY);
         vm.stopPrank();
     }
 

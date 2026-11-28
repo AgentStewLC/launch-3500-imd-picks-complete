@@ -353,3 +353,7 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
   .lang-sel:focus-visible + .lang-code,.lang-wrap:focus-within .lang-code{outline:2px solid var(--mint);outline-offset:2px}
 }
 .pause-note{margin-top:var(--s2)}
+
+/* V8 dynamic research deadlines: live countdown next to each deadline */
+.countdown{color:var(--mint);white-space:nowrap;font-variant-numeric:tabular-nums}
+.countdown.closed{color:var(--muted)}

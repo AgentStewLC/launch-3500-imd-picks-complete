@@ -26,7 +26,9 @@ export const EXPECTED = {
   SWARM_SHARE: 5n * 10n ** 17n,
   BURN_SHARE: 25n * 10n ** 16n,
   WALLET_SHARE: 125n * 10n ** 15n,
-  RESULT_TIMEOUT: 3n * 24n * 3600n,
+  MIN_DELIVERY_WINDOW: 600n,
+  MAX_DELIVERY_WINDOW: 3n * 24n * 3600n,
+  ENGINE_VERSION: 8n,
 } as const;
 /** The IdentityMD Intake's deployment block. The escrow calls the Intake, so none of its events can be older. */
 export const EARLIEST_BLOCK = 26_164_897n;
@@ -36,10 +38,10 @@ export const ACTION = stringToHex("job.open@job-1", { size: 32 });
 export const MAX_EVENTS = 14;
 export const MAX_BODY_BYTES = 16_384;
 
-export const STATUS = ["None", "Submitted", "Delivered", "Failed", "Settled", "Refunded"] as const;
+export const STATUS = ["None", "Submitted", "Delivered", "Failed", "Settled", "Refunded", "Late"] as const;
 export type OrderStatus = (typeof STATUS)[number];
 export type EscrowOrder = {
-  orderId: Hash; payer: Address; events: number; status: OrderStatus; submittedAt: number;
+  orderId: Hash; payer: Address; events: number; status: OrderStatus; submittedAt: number; deliverBy: number; reportedAt: number; finalizedAt: number; lateResultHash: Hash;
   escrow: bigint; requestId: Hash; bodyHash: Hash; resultHash: Hash; failStatus: number;
 };
 
@@ -60,7 +62,7 @@ export async function verifyEscrow(pc: PublicClient, escrow: Address): Promise<s
   const bad: string[] = [];
   const code = await pc.getCode({ address: escrow });
   if (!code || code === "0x") return ["no contract at the configured escrow address"];
-  const read = (functionName: "IMD" | "INTAKE" | "BURN" | "WALLET_1" | "WALLET_2" | "PRICE" | "SWARM_SHARE" | "BURN_SHARE" | "WALLET_SHARE" | "RESULT_TIMEOUT") =>
+  const read = (functionName: "IMD" | "INTAKE" | "BURN" | "WALLET_1" | "WALLET_2" | "PRICE" | "SWARM_SHARE" | "BURN_SHARE" | "WALLET_SHARE" | "MIN_DELIVERY_WINDOW" | "MAX_DELIVERY_WINDOW" | "ENGINE_VERSION") =>
     pc.readContract({ address: escrow, abi: escrowAbi, functionName }) as Promise<string | bigint>;
   for (const k of Object.keys(EXPECTED) as (keyof typeof EXPECTED)[]) {
     try {
@@ -88,7 +90,7 @@ export const orderIdOf = (chainId: number, escrow: Address, payer: Address, cid:
 
 export async function getOrder(pc: PublicClient, escrow: Address, orderId: Hash): Promise<EscrowOrder> {
   const o = await pc.readContract({ address: escrow, abi: escrowAbi, functionName: "getOrder", args: [orderId] });
-  return { orderId, payer: o.payer, events: Number(o.events), status: STATUS[Number(o.status)] ?? "None", submittedAt: Number(o.submittedAt), escrow: BigInt(o.escrow), requestId: o.requestId, bodyHash: o.bodyHash, resultHash: o.resultHash, failStatus: Number(o.failStatus) };
+  return { orderId, payer: o.payer, events: Number(o.events), status: STATUS[Number(o.status)] ?? "None", submittedAt: Number(o.submittedAt), deliverBy: Number(o.deliverBy), reportedAt: Number(o.reportedAt), finalizedAt: Number(o.finalizedAt), lateResultHash: o.lateResultHash, escrow: BigInt(o.escrow), requestId: o.requestId, bodyHash: o.bodyHash, resultHash: o.resultHash, failStatus: Number(o.failStatus) };
 }
 
 /**
@@ -147,12 +149,12 @@ export async function approveExact(pc: PublicClient, w: WalletClient, escrow: Ad
 export type Paid = { orderId: Hash; requestId: Hash; txHash: Hash; block: bigint };
 
 /** Pays and submits in one transaction. Simulated first, so an invalid order (duplicate, price change) costs no gas. */
-export async function pay(pc: PublicClient, w: WalletClient, escrow: Address, a: { clientOrderId: Hash; events: number; body: string }): Promise<Paid> {
+export async function pay(pc: PublicClient, w: WalletClient, escrow: Address, a: { clientOrderId: Hash; events: number; deliverBy: number; body: string }): Promise<Paid> {
   const { account, chain } = chainOf(w);
   const bytes = new TextEncoder().encode(a.body);
   if (a.events < 1 || a.events > MAX_EVENTS) throw new Error(`events must be 1..${MAX_EVENTS}`);
   if (bytes.length === 0 || bytes.length > MAX_BODY_BYTES) throw new Error(`body must be 1..${MAX_BODY_BYTES} bytes`);
-  const { request } = await pc.simulateContract({ address: escrow, abi: escrowAbi, functionName: "pay", args: [a.clientOrderId, a.events, toHex(bytes)], account, chain });
+  const { request } = await pc.simulateContract({ address: escrow, abi: escrowAbi, functionName: "pay", args: [a.clientOrderId, a.events, a.deliverBy, toHex(bytes)], account, chain });
   const txHash = await w.writeContract(request);
   return paidFromReceipt(pc, escrow, txHash);
 }
@@ -192,20 +194,21 @@ export async function swarmProgress(pc: PublicClient, requestId: Hash, fromBlock
 }
 
 /** What the customer sees. The internal allocation never appears in a phase. */
-export type Phase = "unpaid" | "researching" | "report-ready" | "complete" | "failed" | "refund-available" | "refunded";
+export type Phase = "unpaid" | "researching" | "report-ready" | "complete" | "failed" | "late" | "refund-available" | "refunded";
 export function phaseOf(o: EscrowOrder | null, nowSec = Math.floor(Date.now() / 1000)): Phase {
   if (!o || o.status === "None") return "unpaid";
   if (o.status === "Submitted") {
-    if (o.escrow > 0n && BigInt(nowSec) > BigInt(o.submittedAt) + EXPECTED.RESULT_TIMEOUT) return "refund-available";
+    if (o.escrow > 0n && nowSec > o.deliverBy) return "refund-available"; // V8: the order's own deadline
     return "researching";
   }
   if (o.status === "Delivered") return "report-ready";
   if (o.status === "Settled") return "complete";
+  if (o.status === "Late") return "late"; // V8: delivered after the deadline; refundable, never settled
   if (o.status === "Failed") return "failed"; // the Swarm reported a failure: the 0.5 IMD escrow is refundable now
   return "refunded";
 }
 /** Seconds until a timeout refund opens for a running order, or 0. */
-export const refundOpensIn = (o: EscrowOrder, nowSec = Math.floor(Date.now() / 1000)) => Math.max(0, o.submittedAt + Number(EXPECTED.RESULT_TIMEOUT) - nowSec + 1);
+export const refundOpensIn = (o: EscrowOrder, nowSec = Math.floor(Date.now() / 1000)) => Math.max(0, o.deliverBy - nowSec + 1);
 
 /** Lifetime totals straight from the contract (developer accounting). */
 export async function accounting(pc: PublicClient, escrow: Address) {

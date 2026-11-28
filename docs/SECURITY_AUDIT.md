@@ -154,3 +154,8 @@
 - **No external audit and no formal verification.**
 - **Intake owner powers (V-6).** A new Intake needs a new escrow.
 - **Reserve griefing on status 2:** an attacker who could reliably make the Swarm *fail* (not refuse) their own job could move reserve IMD to the Swarm treasury, at about 0.7M gas per order. It is bounded by the reserve's balance, gives the attacker no profit, and is disclosed.
+
+
+## V8 round (2026-11-28)
+
+See [`V8_REPORT.md`](V8_REPORT.md), section 1. Findings V8-1 to V8-7: the late-delivery settlement (V7 V-4, now fixed), the refund race, reserve protection, unverifiable artifacts, client-chosen deadline bounds, timestamp tolerance, and the ABI change. Tests: `docs/validation/contracts-test-results-v8.txt` (69/69).

@@ -41,6 +41,19 @@ export const escrowAbi = [
  },
  {
   "type": "function",
+  "name": "ENGINE_VERSION",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "ESCROW_SHARE",
   "inputs": [],
   "outputs": [
@@ -93,6 +106,19 @@ export const escrowAbi = [
  },
  {
   "type": "function",
+  "name": "MAX_DELIVERY_WINDOW",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "MAX_EVENTS",
   "inputs": [],
   "outputs": [
@@ -106,7 +132,7 @@ export const escrowAbi = [
  },
  {
   "type": "function",
-  "name": "PRICE",
+  "name": "MIN_DELIVERY_WINDOW",
   "inputs": [],
   "outputs": [
    {
@@ -119,7 +145,7 @@ export const escrowAbi = [
  },
  {
   "type": "function",
-  "name": "RESULT_TIMEOUT",
+  "name": "PRICE",
   "inputs": [],
   "outputs": [
    {
@@ -219,6 +245,21 @@ export const escrowAbi = [
       "internalType": "uint40"
      },
      {
+      "name": "deliverBy",
+      "type": "uint40",
+      "internalType": "uint40"
+     },
+     {
+      "name": "reportedAt",
+      "type": "uint40",
+      "internalType": "uint40"
+     },
+     {
+      "name": "finalizedAt",
+      "type": "uint40",
+      "internalType": "uint40"
+     },
+     {
       "name": "escrow",
       "type": "uint96",
       "internalType": "uint96"
@@ -242,8 +283,26 @@ export const escrowAbi = [
       "name": "failStatus",
       "type": "uint8",
       "internalType": "uint8"
+     },
+     {
+      "name": "lateResultHash",
+      "type": "bytes32",
+      "internalType": "bytes32"
      }
     ]
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "lateReports",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
    }
   ],
   "stateMutability": "view"
@@ -354,6 +413,32 @@ export const escrowAbi = [
  },
  {
   "type": "function",
+  "name": "ordersRefunded",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "ordersSettled",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "pay",
   "inputs": [
    {
@@ -365,6 +450,11 @@ export const escrowAbi = [
     "name": "events",
     "type": "uint8",
     "internalType": "uint8"
+   },
+   {
+    "name": "deliverBy",
+    "type": "uint40",
+    "internalType": "uint40"
    },
    {
     "name": "body",
@@ -579,6 +669,43 @@ export const escrowAbi = [
  },
  {
   "type": "event",
+  "name": "OrderDeliveredLate",
+  "inputs": [
+   {
+    "name": "orderId",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "bytes32"
+   },
+   {
+    "name": "requestId",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "bytes32"
+   },
+   {
+    "name": "resultHash",
+    "type": "bytes32",
+    "indexed": false,
+    "internalType": "bytes32"
+   },
+   {
+    "name": "uri",
+    "type": "string",
+    "indexed": false,
+    "internalType": "string"
+   },
+   {
+    "name": "afterRefund",
+    "type": "bool",
+    "indexed": false,
+    "internalType": "bool"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
   "name": "OrderFailed",
   "inputs": [
    {
@@ -647,6 +774,12 @@ export const escrowAbi = [
     "type": "bytes32",
     "indexed": false,
     "internalType": "bytes32"
+   },
+   {
+    "name": "deliverBy",
+    "type": "uint40",
+    "indexed": false,
+    "internalType": "uint40"
    }
   ],
   "anonymous": false
@@ -712,6 +845,17 @@ export const escrowAbi = [
    }
   ],
   "anonymous": false
+ },
+ {
+  "type": "error",
+  "name": "BadDeadline",
+  "inputs": [
+   {
+    "name": "deliverBy",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ]
  },
  {
   "type": "error",

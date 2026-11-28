@@ -224,7 +224,7 @@ function FollowUp({ events }: { events: ReturnType<typeof eventsOf> }) {
     <div className="card stack">
       <div className="sec-head"><h2>{t("Ask the Swarm a follow-up")}</h2><button className="btn ghost small" aria-expanded={open} onClick={() => setOpen(!open)}>{t(open ? "Close" : "Ask a question")}</button></div>
       {open && <>
-        <p className="muted">{t("A follow-up is a new analysis of these events with your question in the brief:")} <strong>{t("1 IMD plus gas")}</strong>{t(", charged only when you confirm checkout. Events that start within 3 hours cannot be included.")}</p>
+        <p className="muted">{t("A follow-up is a new analysis of these events with your question in the brief:")} <strong>{t("1 IMD plus gas")}</strong>{t(", charged only when you confirm checkout. Events past their research deadline are removed before you pay.")}</p>
         <label className="q-field"><span className="fine strong">{t("Your question")}</span><textarea rows={3} maxLength={280} value={q} onChange={(e) => setQ(e.target.value)} /></label>
         <p className="fine">{data ? t(events.length === 1 ? "{l} of 1 event still open for research." : "{l} of {n} events still open for research.", { l: live.length, n: events.length }) : t("Loading schedules…")}</p>
         <button className="btn primary" disabled={!q.trim() || live.length === 0} onClick={() => { loadSaved({ id: "follow-up", name: "Follow-up", savedAt: Date.now(), games: live }); setQuestion(q); location.hash = "#/picks"; }}>{t("Load events with my question")}</button>
@@ -964,7 +964,7 @@ function Tutorial() {
     { k: "Switch to Ethereum", done: !!address && chainId === 1, body: "IMD PICKS runs on Ethereum Mainnet (chain id 1).", act: ["Switch to Ethereum", () => void switchChain()] },
     { k: "Add some ETH", done: (ethBalance ?? 0n) > 0n, body: "Buy ETH on an exchange and send it to your address on Ethereum Mainnet. ETH pays network gas, usually a few dollars per transaction." },
     { k: "Get 1 IMD", done: (balance ?? 0n) >= 10n ** 18n, body: "Open Swap, choose ETH to IMD, check the minimum received and confirm. 1 IMD buys one complete analysis.", act: ["Open Swap", "#/swap"] },
-    { k: "Select events", done: slip.length > 0, body: "On Sports, add 1 to 14 events from any sports. Research closes 3 hours before each start.", act: ["Browse sports", "#/sports"] },
+    { k: "Select events", done: slip.length > 0, body: "On Sports, add 1 to 14 events from any sports. Each event shows when its research closes.", act: ["Browse sports", "#/sports"] },
     PAID_RESEARCH_OPEN ? { k: "Request research", done: paid, body: "Open your selection, press Research for 1 IMD and confirm each wallet prompt. Your report appears under My Research.", act: ["My Picks", "#/picks"] }
       : { k: "Request research", done: paid, body: "Paid research is paused. You can browse events and save selections.", act: ["My Picks", "#/picks"] },
   ];

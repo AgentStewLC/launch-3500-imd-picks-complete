@@ -1,0 +1,111 @@
+/**
+ * Structured report schema v3 (multi-market) and its validator. Pure; used by the site, the backend and the tests.
+ * Rules enforced: probabilities of a market's outcomes sum to 1 (±0.005); each interval contains its point estimate;
+ * no-vig probabilities only from prices of the SAME market at the SAME book and observation; break-even = 1/decimal;
+ * EV per unit = p * decimal - 1; edge = p - noVig; a "pick" needs a price, positive EV and evidence; a market with no
+ * reliable price is reported without EV and can only be "no-pick" or "probability-only". Late reports are labelled.
+ */
+export const REPORT_SCHEMA = "imd-picks.report/3";
+export type Price = { decimal: number; book: string; observedAt: string };
+export type Outcome = { id: string; label: string; p: number; interval: [number, number]; price?: Price; noVig?: number; breakEven?: number; ev?: number; edge?: number };
+export type Market = {
+  id: string; kind: string; label: string; line?: number; settlement: string; outcomes: Outcome[];
+  mostLikely: string; bestValue: string | null; confidence: "low" | "medium" | "high"; evidenceQuality: "weak" | "moderate" | "strong";
+  verdict: "pick" | "lean" | "no-pick" | "probability-only"; supporting: string[]; opposing: string[]; risks: string[];
+};
+export type Report = {
+  schema: typeof REPORT_SCHEMA; reportId: string; modelVersion: string; createdAt: string; deliveredAt?: string;
+  event: { id: string; sport: string; name: string; start: string; participants: { id: string; name: string }[] };
+  markets: Market[]; sources: { url: string; fetchedAt: string; kind: string }[];
+  agents: { role: string; model: string; participated: boolean; summary?: string }[];
+  timing: "pre-event" | "late"; disclaimer: string;
+};
+
+export const breakEven = (decimal: number) => 1 / decimal;
+export const ev = (p: number, decimal: number) => p * decimal - 1;
+/** Proportional no-vig from one market's full set of prices; null unless every outcome is priced at the same book and time. */
+export function noVig(prices: (Price | undefined)[]): number[] | null {
+  if (prices.length < 2 || prices.some((x) => !x || !(x.decimal > 1))) return null;
+  const p = prices as Price[];
+  if (new Set(p.map((x) => x.book)).size !== 1 || new Set(p.map((x) => x.observedAt)).size !== 1) return null;
+  const inv = p.map((x) => 1 / x.decimal), s = inv.reduce((a, b) => a + b, 0);
+  return inv.map((x) => x / s);
+}
+/** American odds -> decimal. */
+export const decimalOf = (american: number) => (american > 0 ? 1 + american / 100 : 1 + 100 / -american);
+
+/** Fills the derived numbers of a market from its probabilities and prices (never invents a price). */
+export function derive(m: Market): Market {
+  const nv = noVig(m.outcomes.map((o) => o.price));
+  const outcomes = m.outcomes.map((o, i) => o.price ? { ...o, breakEven: breakEven(o.price.decimal), ev: ev(o.p, o.price.decimal), noVig: nv?.[i], edge: nv ? o.p - nv[i] : undefined } : { ...o, breakEven: undefined, ev: undefined, noVig: undefined, edge: undefined });
+  const mostLikely = [...outcomes].sort((a, b) => b.p - a.p)[0]?.id ?? "";
+  const priced = outcomes.filter((o) => o.ev !== undefined && o.ev > 0).sort((a, b) => (b.ev ?? 0) - (a.ev ?? 0));
+  return { ...m, outcomes, mostLikely, bestValue: priced[0]?.id ?? null };
+}
+
+const near = (a: number, b: number, tol = 1e-6) => Math.abs(a - b) <= tol;
+export function validate(r: Report): string[] {
+  const e: string[] = [];
+  if (r.schema !== REPORT_SCHEMA) e.push(`schema must be ${REPORT_SCHEMA}`);
+  if (!r.event?.id || !r.event.participants?.every((p) => p.id)) e.push("event and participant ids are required");
+  if (!r.modelVersion) e.push("modelVersion is required");
+  if (r.deliveredAt && Date.parse(r.deliveredAt) >= Date.parse(r.event.start) && r.timing !== "late") e.push("a report delivered at or after the start must be labelled late");
+  if (r.timing === "pre-event" && !r.deliveredAt) e.push("pre-event timing needs deliveredAt");
+  if (!r.agents?.length || !r.agents.some((a) => a.participated)) e.push("agent participation must be recorded");
+  if (!r.sources?.length) e.push("sources are required");
+  for (const m of r.markets ?? []) {
+    const sum = m.outcomes.reduce((a, o) => a + o.p, 0);
+    if (!near(sum, 1, 0.005)) e.push(`${m.id}: probabilities sum to ${sum.toFixed(4)}`);
+    if (!m.settlement) e.push(`${m.id}: settlement rule missing`);
+    const nv = noVig(m.outcomes.map((o) => o.price));
+    m.outcomes.forEach((o, i) => {
+      if (!(o.p >= 0 && o.p <= 1)) e.push(`${m.id}/${o.id}: p out of range`);
+      if (!(o.interval[0] <= o.p && o.p <= o.interval[1] && o.interval[0] >= 0 && o.interval[1] <= 1)) e.push(`${m.id}/${o.id}: interval must contain p`);
+      if (o.price) {
+        if (o.breakEven === undefined || !near(o.breakEven, 1 / o.price.decimal)) e.push(`${m.id}/${o.id}: break-even wrong`);
+        if (o.ev === undefined || !near(o.ev, o.p * o.price.decimal - 1)) e.push(`${m.id}/${o.id}: EV wrong`);
+        if (o.noVig !== undefined && (!nv || !near(o.noVig, nv[i]))) e.push(`${m.id}/${o.id}: no-vig must come from the same market, book and time`);
+      } else if (o.ev !== undefined || o.noVig !== undefined || o.edge !== undefined) e.push(`${m.id}/${o.id}: EV/no-vig without a price`);
+    });
+    const top = [...m.outcomes].sort((a, b) => b.p - a.p)[0];
+    if (top && m.mostLikely !== top.id) e.push(`${m.id}: mostLikely must be the highest probability`);
+    if (m.verdict === "pick") {
+      const bv = m.outcomes.find((o) => o.id === m.bestValue);
+      if (!bv || bv.ev === undefined || bv.ev <= 0) e.push(`${m.id}: a pick needs a priced outcome with positive EV`);
+      if (m.evidenceQuality === "weak") e.push(`${m.id}: no pick on weak evidence`);
+    }
+    if (m.outcomes.every((o) => !o.price) && (m.verdict === "pick" || m.verdict === "lean")) e.push(`${m.id}: unpriced market can only be no-pick or probability-only`);
+    if (!m.opposing?.length) e.push(`${m.id}: opposing arguments are required`);
+  }
+  return e;
+}
+
+/**
+ * Combined probability for a multi-leg selection. Legs on DIFFERENT events are treated as independent (product).
+ * Legs on the SAME event are correlated; without a joint model the combination is refused (null), never guessed.
+ */
+export function combined(legs: { eventId: string; p: number }[]): { p: number | null; reason: string } {
+  const ids = legs.map((l) => l.eventId);
+  if (new Set(ids).size !== ids.length) return { p: null, reason: "same-event legs are correlated; no joint model, not combined" };
+  return { p: legs.reduce((a, l) => a * l.p, 1), reason: "independent events: product of probabilities" };
+}
+
+/** Scoring for settled binary predictions (track record and model promotion). */
+export function scores(xs: { p: number; won: boolean }[]) {
+  const n = xs.length;
+  if (!n) return { n, brier: NaN, logLoss: NaN, accuracy: NaN, calibration: [] as { bin: string; n: number; meanP: number; hitRate: number }[] };
+  const clip = (p: number) => Math.min(1 - 1e-9, Math.max(1e-9, p));
+  const brier = xs.reduce((a, x) => a + (x.p - (x.won ? 1 : 0)) ** 2, 0) / n;
+  const logLoss = -xs.reduce((a, x) => a + (x.won ? Math.log(clip(x.p)) : Math.log(1 - clip(x.p))), 0) / n;
+  const accuracy = xs.filter((x) => (x.p >= 0.5) === x.won).length / n;
+  const bins = Array.from({ length: 10 }, (_, i) => xs.filter((x) => x.p >= i / 10 && (x.p < (i + 1) / 10 || (i === 9 && x.p === 1))));
+  return { n, brier, logLoss, accuracy, calibration: bins.map((b, i) => ({ bin: `${i * 10}-${i * 10 + 10}%`, n: b.length, meanP: b.length ? b.reduce((a, x) => a + x.p, 0) / b.length : NaN, hitRate: b.length ? b.filter((x) => x.won).length / b.length : NaN })).filter((b) => b.n) };
+}
+/** Hypothetical flat-stake ROI over settled priced picks (voids excluded and counted). */
+export function roi(xs: { decimal: number; result: "win" | "loss" | "void" }[]) {
+  const s = xs.filter((x) => x.result !== "void");
+  const profit = s.reduce((a, x) => a + (x.result === "win" ? x.decimal - 1 : -1), 0);
+  return { staked: s.length, voids: xs.length - s.length, profit, roi: s.length ? profit / s.length : NaN };
+}
+/** Leakage guard: a training row is usable only if its result was known strictly before the cutoff. */
+export const leakFree = <T extends { recordedAt: number; knownAt?: number }>(rows: T[], cutoff: number) => rows.filter((r) => r.recordedAt < cutoff && r.knownAt !== undefined && r.knownAt < cutoff);

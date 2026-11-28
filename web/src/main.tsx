@@ -52,7 +52,7 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
   const [n, setN] = useState(0);
   useEffect(() => { setErr(null); scanAnalyses().then(setRecent).catch((e) => setErr(String(e?.message ?? e))); }, [n]);
   const unknown = (x: string) => (recent ? x : err ? t("Unknown") : "…");
-  // Only events still open for research (more than 3 hours out) are featured; those with a bookmaker line come first,
+  // Only events still open for research (before their dynamic deadline) are featured; those with a bookmaker line come first,
   // and eligible events without one fill the remaining slots.
   const open = (data?.events ?? []).filter((g) => !tooSoon(g));
   const next = [...open.filter((g) => noVig(g.odds)), ...open.filter((g) => !noVig(g.odds))].slice(0, 4);
@@ -84,7 +84,7 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
         {!data && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}
         <ul className="grid">{next.map((g) => <li key={g.key}><GameCard g={g} on={picked.has(g.key)} onPick={toggle} /></li>)}</ul>
         {data && data.failed.length > 0 && next.length === 0 && <div className="load-fail spaced" role="alert"><p className="err-text">{t("ESPN schedules could not be loaded.")}</p><button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button></div>}
-        {data && data.failed.length === 0 && next.length === 0 && <p className="note" role="status">{t("No events open for research right now. Research closes 3 hours before the start.")}</p>}
+        {data && data.failed.length === 0 && next.length === 0 && <p className="note" role="status">{t("No events open for research right now. Each event shows when its research closes.")}</p>}
         {next.length > 0 && <p className="fine">{t("Percentages beside each name are the bookmaker's no-vig probabilities from the ESPN line, not the Swarm's.")}</p>}
       </section>
       <section className="stack" aria-labelledby="sp-h">

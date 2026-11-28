@@ -26,6 +26,41 @@ contract ImdPicksRefundReserveTest is Fixture {
         if (failStatus == 0) vm.warp(block.timestamp + 3 days + 1);
         else _fail(requestId, failStatus);
         esc.refund(orderId);
+        if (failStatus == 0) vm.warp(block.timestamp + 1 days); // V8 TOPUP_GRACE
+    }
+
+    function test_V8_lateReport_notToppedUp() public {
+        (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "late");
+        vm.warp(uint256(esc.getOrder(orderId).deliverBy) + 1);
+        _deliver(requestId);
+        esc.refund(orderId);
+        vm.warp(block.timestamp + 2 days);
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.LateReport));
+        rr.topUp(orderId);
+    }
+
+    function test_V8_reportAfterTimeoutRefund_notToppedUp() public {
+        (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "slow");
+        vm.warp(uint256(esc.getOrder(orderId).deliverBy) + 1);
+        esc.refund(orderId);
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.GracePending));
+        rr.topUp(orderId);
+        _deliver(requestId);
+        vm.warp(block.timestamp + 1 days);
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.LateReport));
+        rr.topUp(orderId);
+        assertEq(rr.available(), 2e18, "reserve protected");
+    }
+
+    function test_V8_intakeCompletedWithoutEscrowRecord_notToppedUp() public {
+        (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "starved");
+        intake.setCallbackGas(1_000); // the callback runs out of gas: the Intake completes, the escrow sees nothing
+        vm.warp(uint256(esc.getOrder(orderId).deliverBy) + 1);
+        _deliver(requestId);
+        esc.refund(orderId);
+        vm.warp(block.timestamp + 1 days);
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.IntakeCompleted));
+        rr.topUp(orderId);
     }
 
     function test_constructor_refusesNonEscrow() public {

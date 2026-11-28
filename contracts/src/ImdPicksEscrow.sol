@@ -8,10 +8,19 @@ import {IERC20Min, IIntake} from "./Interfaces.sol";
 /// 0.500 IMD buys one real Swarm job through the IdentityMD Intake (action "job.open", version "job-1"). The other
 /// 0.500 IMD stays in this contract, conditional on the job's outcome:
 ///
-/// - The Intake reports a result (status 0): anyone may call `settle`, which sends 0.250 IMD to the
-///   burn address and 0.125 IMD to each developer wallet, in one call.
-/// - The Intake reports a refusal or failure, or nothing at all within `RESULT_TIMEOUT`: the
-///   customer gets the 0.500 IMD back (`refund`, callable by anyone, always paid to the payer).
+/// - The Intake reports a verified result (status 0, non-zero result hash, non-empty URI) at or before the
+///   order's `deliverBy` deadline: anyone may call `settle`, which sends 0.250 IMD to the burn address and
+///   0.125 IMD to each developer wallet, in one call.
+/// - The Intake reports a refusal or failure, an unverifiable artifact, a result AFTER `deliverBy` (V8: a late
+///   report is never settled and never labelled pre-event), or nothing at all by `deliverBy`: the customer gets
+///   the 0.500 IMD back (`refund`, callable by anyone, always paid to the payer).
+///
+/// V8 (late-delivery and race fix): the outcome is decided by the block timestamp against one per-order deadline
+/// `deliverBy`, chosen by the client from the dynamic research deadline (the earliest event start minus a margin)
+/// and bounded here to [MIN_DELIVERY_WINDOW, MAX_DELIVERY_WINDOW] after payment. Before or at `deliverBy` only a
+/// delivery (-> settle) or a failure (-> refund) is possible; after it only a refund is possible. Settle and refund
+/// therefore never compete for the same order, whatever the transaction order. A result reported after a timeout
+/// refund is still recorded (`lateResultHash`) without moving funds, so the reserve can refuse a top-up for it.
 ///
 /// There is no paid re-run: an order is one Swarm job and one charge of exactly 1 IMD, never more.
 /// A customer who wants the research again after a refund opens a new order (a new 1 IMD analysis);
@@ -47,8 +56,12 @@ contract ImdPicksEscrow {
 
     uint256 public constant MAX_EVENTS = 14;
     uint256 public constant MAX_BODY_BYTES = 16_384; // the Intake's own limit
-    /// @dev How long the customer waits for the Intake to report before a refund opens.
-    uint256 public constant RESULT_TIMEOUT = 3 days;
+    /// @notice Payment engine revision (V8: per-order delivery deadline, late reports refunded, artifact checks).
+    uint256 public constant ENGINE_VERSION = 8;
+    /// @notice The shortest delivery window a payment may declare (the 1-3 event target is 20 minutes before start).
+    uint256 public constant MIN_DELIVERY_WINDOW = 10 minutes;
+    /// @notice The longest delivery window: a refund always opens no later than this after payment.
+    uint256 public constant MAX_DELIVERY_WINDOW = 3 days;
 
     // ---------------------------------------------------------------- state
 
@@ -58,7 +71,8 @@ contract ImdPicksEscrow {
         Delivered, // 2: Intake reported a result; escrow awaits settle()
         Failed, // 3: Intake reported a refusal/failure; the escrow is refundable to the payer
         Settled, // 4: burn + both developer rewards paid (final)
-        Refunded // 5: escrow returned to the payer (final)
+        Refunded, // 5: escrow returned to the payer (final)
+        Late // 6: a result arrived after deliverBy; refundable, never settled
     }
 
     struct Order {
@@ -66,11 +80,15 @@ contract ImdPicksEscrow {
         uint8 events; // 1..14, as declared at payment
         Status status;
         uint40 submittedAt; // time of the current Swarm request
+        uint40 deliverBy; // V8: the report must be reported by the Intake at or before this time to settle
+        uint40 reportedAt; // V8: when the Intake's callback arrived (0 if none)
+        uint40 finalizedAt; // V8: when settle or refund ran (0 while open)
         uint96 escrow; // IMD still held for this order, in wei (0.5e18 while open, 0 once final)
         bytes32 requestId; // the order's Intake request id (persistent Swarm task id)
         bytes32 bodyHash; // keccak256 of the job body submitted
         bytes32 resultHash; // hash of the delivered report (Intake's resultHash)
-        uint8 failStatus; // Intake failure status (1 refused, 2 failed), 0 otherwise
+        uint8 failStatus; // Intake failure status (1 refused, 2 failed, 3 unverifiable artifact), 0 otherwise
+        bytes32 lateResultHash; // V8: a result reported after deliverBy (Late) or after a timeout refund
     }
 
     mapping(bytes32 orderId => Order) private _orders;
@@ -87,6 +105,10 @@ contract ImdPicksEscrow {
     uint256 public totalWallet1;
     uint256 public totalWallet2;
     uint256 public totalRefunded;
+    /// @notice V8 audit counters: orders by final outcome, and late reports recorded.
+    uint256 public ordersSettled;
+    uint256 public ordersRefunded;
+    uint256 public lateReports;
 
     uint256 private _lock = 1;
 
@@ -98,9 +120,13 @@ contract ImdPicksEscrow {
         bytes32 indexed requestId,
         bytes32 clientOrderId,
         uint8 events,
-        bytes32 bodyHash
+        bytes32 bodyHash,
+        uint40 deliverBy
     );
     event OrderDelivered(bytes32 indexed orderId, bytes32 indexed requestId, bytes32 resultHash, string uri);
+    /// @notice V8: a report arrived after the order's deadline. It is kept for the customer, labelled late, and the
+    /// order refunds instead of settling. `afterRefund` is true when the order had already been refunded on timeout.
+    event OrderDeliveredLate(bytes32 indexed orderId, bytes32 indexed requestId, bytes32 resultHash, string uri, bool afterRefund);
     event OrderFailed(bytes32 indexed orderId, bytes32 indexed requestId, uint8 status, bytes32 reason);
     event OrderSettled(bytes32 indexed orderId, uint256 burned, uint256 wallet1, uint256 wallet2);
     event OrderRefunded(bytes32 indexed orderId, address indexed payer, uint256 amount, bool timedOut);
@@ -121,6 +147,7 @@ contract ImdPicksEscrow {
     error WrongStatus(Status status);
     error NotIntake();
     error NotRefundable();
+    error BadDeadline(uint256 deliverBy);
 
     modifier nonReentrant() {
         if (_lock != 1) revert Reentrancy();
@@ -145,8 +172,8 @@ contract ImdPicksEscrow {
     function refundable(bytes32 orderId) public view returns (bool ok, bool timedOut) {
         Order storage o = _orders[orderId];
         if (o.escrow == 0) return (false, false);
-        if (o.status == Status.Failed) return (true, false);
-        if (o.status == Status.Submitted && block.timestamp > uint256(o.submittedAt) + RESULT_TIMEOUT) return (true, true);
+        if (o.status == Status.Failed || o.status == Status.Late) return (true, false);
+        if (o.status == Status.Submitted && block.timestamp > o.deliverBy) return (true, true);
         return (false, false);
     }
 
@@ -158,14 +185,19 @@ contract ImdPicksEscrow {
     /// @param clientOrderId The client's unique id for this order (the SDK derives it from the
     /// sorted event selection and an attempt number, so the same selection cannot be paid twice).
     /// @param events Number of events in the body, 1 to 14.
+    /// @param deliverBy Unix time by which the report must be delivered to settle (the dynamic research deadline:
+    /// before the earliest selected event starts). Must lie MIN_DELIVERY_WINDOW..MAX_DELIVERY_WINDOW after now.
     /// @param body The Swarm job body (UTF-8 JSON), emitted whole by the Intake's `Requested` event.
-    function pay(bytes32 clientOrderId, uint8 events, bytes calldata body)
+    function pay(bytes32 clientOrderId, uint8 events, uint40 deliverBy, bytes calldata body)
         external
         nonReentrant
         returns (bytes32 orderId, bytes32 requestId)
     {
         if (events == 0 || events > MAX_EVENTS) revert BadEventCount(events);
         _checkBody(body);
+        if (deliverBy < block.timestamp + MIN_DELIVERY_WINDOW || deliverBy > block.timestamp + MAX_DELIVERY_WINDOW) {
+            revert BadDeadline(deliverBy);
+        }
         orderId = orderIdOf(msg.sender, clientOrderId);
         Order storage o = _orders[orderId];
         if (o.status != Status.None) revert OrderExists(orderId);
@@ -176,6 +208,7 @@ contract ImdPicksEscrow {
         o.events = events;
         o.status = Status.Submitted;
         o.submittedAt = uint40(block.timestamp);
+        o.deliverBy = deliverBy;
         o.escrow = uint96(ESCROW_SHARE);
         o.bodyHash = bodyHash;
         totalPaid += PRICE;
@@ -190,7 +223,7 @@ contract ImdPicksEscrow {
 
         requestId = _submit(orderId, body);
         o.requestId = requestId;
-        emit OrderPaid(orderId, msg.sender, requestId, clientOrderId, events, bodyHash);
+        emit OrderPaid(orderId, msg.sender, requestId, clientOrderId, events, bodyHash, deliverBy);
     }
 
     /// @notice Returns the escrowed 0.5 IMD to the payer after a reported failure, or after
@@ -203,8 +236,10 @@ contract ImdPicksEscrow {
         uint256 amount = o.escrow;
         o.escrow = 0;
         o.status = Status.Refunded;
+        o.finalizedAt = uint40(block.timestamp);
         totalEscrowed -= amount;
         totalRefunded += amount;
+        ordersRefunded += 1;
         _send(o.payer, amount);
         emit OrderRefunded(orderId, o.payer, amount, timedOut);
     }
@@ -218,6 +253,8 @@ contract ImdPicksEscrow {
         uint256 amount = o.escrow; // ESCROW_SHARE: a Delivered order always still holds its escrow
         o.escrow = 0;
         o.status = Status.Settled;
+        o.finalizedAt = uint40(block.timestamp);
+        ordersSettled += 1;
         totalEscrowed -= amount;
         totalBurned += BURN_SHARE;
         totalWallet1 += WALLET_SHARE;
@@ -240,8 +277,35 @@ contract ImdPicksEscrow {
         if (msg.sender != address(INTAKE)) revert NotIntake();
         bytes32 orderId = orderOfRequest[requestId];
         Order storage o = _orders[orderId];
-        if (orderId == bytes32(0) || o.requestId != requestId || o.status != Status.Submitted || !_completedByIntake(requestId)) {
+        if (orderId == bytes32(0) || o.requestId != requestId || !_completedByIntake(requestId)) {
             emit CallbackIgnored(requestId, this.onResult.selector);
+            return;
+        }
+        if (o.status == Status.Refunded && o.reportedAt == 0 && o.failStatus == 0 && resultHash != bytes32(0)) {
+            // A report after a timeout refund: recorded for the customer and the reserve; no funds move.
+            o.reportedAt = uint40(block.timestamp);
+            o.lateResultHash = resultHash;
+            lateReports += 1;
+            emit OrderDeliveredLate(orderId, requestId, resultHash, uri, true);
+            return;
+        }
+        if (o.status != Status.Submitted) {
+            emit CallbackIgnored(requestId, this.onResult.selector);
+            return;
+        }
+        o.reportedAt = uint40(block.timestamp);
+        if (resultHash == bytes32(0) || bytes(uri).length == 0) {
+            // No verifiable artifact: treated as a Swarm failure (refundable, eligible for the reserve top-up).
+            o.status = Status.Failed;
+            o.failStatus = 3;
+            emit OrderFailed(orderId, requestId, 3, "unverifiable-artifact");
+            return;
+        }
+        if (block.timestamp > o.deliverBy) {
+            o.status = Status.Late;
+            o.lateResultHash = resultHash;
+            lateReports += 1;
+            emit OrderDeliveredLate(orderId, requestId, resultHash, uri, false);
             return;
         }
         o.status = Status.Delivered;
@@ -259,7 +323,8 @@ contract ImdPicksEscrow {
             return;
         }
         o.status = Status.Failed;
-        o.failStatus = status == 0 ? 2 : status;
+        o.reportedAt = uint40(block.timestamp);
+        o.failStatus = status == 1 ? 1 : 2;
         emit OrderFailed(orderId, requestId, status, reason);
     }
 

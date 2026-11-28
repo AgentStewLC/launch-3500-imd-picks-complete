@@ -1,3 +1,28 @@
+# Validation record: V8 payment security, dynamic deadlines, knowledge engine (2026-11-28, this round)
+
+The commands and their real outputs are listed in README.md ("V8") and in `docs/validation/*-v8.txt`.
+- Foundry: 69/69 passed (fork included).
+- Indexer tests: 12/12 passed.
+- Engine tests: 10/10 passed.
+- i18n check: PASS.
+- `npm run build` (tsc --noEmit + vite build): passed.
+- Live knowledge ingestion: 18/18 runs succeeded.
+
+## Better Interface review (six domains): this round's changes, without a browser
+No browser tool was available. The design probe (`taste.mjs`) did not run: Chromium could not start (`libnspr4.so`
+missing). The rendered checks (contrast measurement, 320/390/1440 screenshots, overflow, console) are **unperformed**.
+The first screen and its meta tags are unchanged from the previous round. `dist/index.html` still has the title,
+favicon, description, og:title and og:image, and uses relative `./assets/` URLs.
+
+| Domain | Checked in source | Finding → fix |
+|---|---|---|
+| Accessibility | Countdown web/src/games.tsx:208 is plain text and not a live region, so screen readers are not interrupted every 15 s. The removed-events notice web/src/games.tsx:438 uses `role="status"`. The late-report alert web/src/escrow.tsx:46 uses `role="alert"` and has a real button. | None open |
+| Layout | The countdown sits inline after the local time web/src/games.tsx:267 with `white-space:nowrap` web/src/styles.css:358, so it wraps as a unit on 320-wide screens | Not checked in a browser |
+| Writing | The old fixed "3 hours" claims were replaced with deadline text that is true for any measured value web/src/games.tsx:221. Refund terms are stated plainly in checkout web/src/escrow.tsx:134. The estimated delivery is labelled "about" web/src/games.tsx:439. | Fixed: the previous texts promised a fixed cutoff that no longer exists |
+| Typography | No new sizes. Existing `.fine` and `.note` classes are reused; the countdown uses tabular numerals | None |
+| Colors | The countdown reuses the `--mint` and `--muted` tokens; no new colours | Contrast was not measured this round |
+| UI | Each event shows its deadline, a countdown and the reason it is greyed out. Excluded events are named before payment. The checkout shows the deadline as a local time, the estimate and the refund terms. | Finding: countdown units were English in every language → fixed with `Intl.NumberFormat` units web/src/games.tsx:215 |
+
 # Validation record: Payment engine final audit (2026-11-28, this round)
 
 Run on this machine from the repository root. Nothing was deployed, signed or broadcast. The forks are local to the forge process, and the RPC used was a read-only Ethereum Mainnet endpoint (public equivalent: `https://ethereum-rpc.publicnode.com`).

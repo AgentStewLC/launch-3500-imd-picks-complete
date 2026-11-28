@@ -48,7 +48,7 @@ contract Deploy {
         require(esc.WALLET_2() == 0xA02c46e76283677Ca4cB7cf152474477C0f40A88, "wallet 2");
         require(esc.PRICE() == 1e18 && esc.SWARM_SHARE() == 5e17 && esc.BURN_SHARE() == 25e16, "amounts");
         require(esc.WALLET_SHARE() == 125e15 && esc.ESCROW_SHARE() == 5e17, "amounts");
-        require(esc.RESULT_TIMEOUT() == 3 days && esc.MAX_EVENTS() == 14, "limits");
+        require(esc.MAX_DELIVERY_WINDOW() == 3 days && esc.MIN_DELIVERY_WINDOW() == 10 minutes && esc.ENGINE_VERSION() == 8 && esc.MAX_EVENTS() == 14, "limits");
         require(esc.ACTION() == bytes32("job.open@job-1"), "action");
         require(esc.totalPaid() == 0 && esc.totalEscrowed() == 0, "fresh");
         if (withReserve) require(address(reserve.ESCROW()) == address(esc) && reserve.TOP_UP() == 5e17, "reserve");

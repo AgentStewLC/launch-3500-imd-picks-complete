@@ -68,7 +68,15 @@ export type Rec = {
   history: { name: string; block: string; tx: Hash }[]; settledTx?: Hash; refundedTx?: Hash; updatedAt: string; lastError?: string;
   /** Full-refund reserve top-up (only with RESERVE_ADDRESS): the tx, or why none is due ("refused", "already-topped-up"). */
   toppedUpTx?: Hash; topUp?: string;
+  /** V8: measured latency (seconds from payment to the Intake callback), the order's deadline, and a late report's hash. */
+  latencySec?: number; reportedAt?: number; deliverBy?: number; lateReport?: string;
 };
+/** V8: measured delivery latency per order (successful, failed and late callbacks all count) and the open queue. */
+export function latencyOf(s: State) {
+  const recs = Object.values(s.orders);
+  const samples = recs.filter((r) => typeof r.latencySec === "number" && r.latencySec > 0 && r.reportedAt).map((r) => ({ events: r.events ?? 1, seconds: r.latencySec as number, at: (r.reportedAt as number) * 1000 }));
+  return { samples, queue: recs.filter((r) => r.status === "Submitted").length, generatedAt: new Date().toISOString(), source: "ImdPicksEscrow.getOrder submittedAt/reportedAt" };
+}
 export type State = { cursor: string; seen: Record<string, true>; orders: Record<string, Rec>; ignored?: { requestId: string; selector: string; block: string; tx: string }[]; lastPassAt?: string; head?: string };
 
 export const GATEWAYS = ["https://ipfs.filebase.io", "https://gateway.pinata.cloud", "https://dweb.link", "https://ipfs.io"];
@@ -244,6 +252,10 @@ export async function pass(ctx: Ctx, s: State): Promise<State> {
     if (!touched.has(r.orderId) && final && !owes && !owesTopUp) continue;
     const o: EscrowOrder = await getOrder(ctx.pc, ctx.escrow, r.orderId);
     r.status = o.status; r.phase = phaseOf(o); r.updatedAt = new Date().toISOString();
+    // V8 measured Swarm latency (Intake request -> callback), the input of the dynamic research deadlines (/latency).
+    if (o.reportedAt > 0 && o.submittedAt > 0) { r.latencySec = o.reportedAt - o.submittedAt; r.events = o.events; r.reportedAt = o.reportedAt; }
+    if (o.deliverBy) r.deliverBy = o.deliverBy;
+    if (o.lateResultHash && !/^0x0{64}$/.test(o.lateResultHash)) r.lateReport = o.lateResultHash;
     if (o.status === "None" || !isBytes32(o.requestId) || /^0x0{64}$/.test(o.requestId)) continue;
     const reqId = o.requestId;
     if (!r.requestIds.includes(reqId)) r.requestIds.push(reqId);
@@ -270,7 +282,7 @@ export async function pass(ctx: Ctx, s: State): Promise<State> {
       try {
         if (o.status === "Delivered") { r.settledTx = await settle(ctx.pc, ctx.keeper as never, ctx.escrow, r.orderId); log(`settled ${r.orderId}`); }
         // Failed (the Swarm reported no result) or timed out: the escrowed 0.5 IMD goes back to the payer automatically.
-        else if ((o.status === "Failed" || r.phase === "refund-available") && o.escrow > 0n) { r.refundedTx = await refund(ctx.pc, ctx.keeper as never, ctx.escrow, r.orderId); log(`refunded ${r.orderId}`); }
+        else if ((o.status === "Failed" || o.status === "Late" || r.phase === "refund-available") && o.escrow > 0n) { r.refundedTx = await refund(ctx.pc, ctx.keeper as never, ctx.escrow, r.orderId); log(`refunded ${r.orderId}`); }
         const n = await getOrder(ctx.pc, ctx.escrow, r.orderId); r.status = n.status; r.phase = phaseOf(n);
         if (ctx.reserve && n.status === "Refunded" && !r.toppedUpTx) {
           const t = await reserveStatus(ctx.pc, ctx.reserve, r.orderId);
@@ -324,7 +336,8 @@ export function healthOf(s: State, staleMs: number, nowMs = Date.now()) {
     ok: !stale, stale, lastPassAt: s.lastPassAt ?? null, cursor: s.cursor, head: s.head ?? null, orders: recs.length,
     researching: recs.filter((r) => r.status === "Submitted" && r.phase !== "refund-available").length,
     deliveredUnsettled: recs.filter((r) => r.status === "Delivered").length,
-    refundDue: recs.filter((r) => r.status === "Failed" || r.phase === "refund-available").length,
+    refundDue: recs.filter((r) => r.status === "Failed" || r.status === "Late" || r.phase === "refund-available").length,
+    late: recs.filter((r) => r.status === "Late" || !!r.lateReport).length,
     reportsPending: recs.filter((r) => cur(r)?.swarmStatus === 0 && !cur(r)?.report?.complete).length,
     keeperErrors: recs.filter((r) => r.lastError).length,
     ignoredCallbacks: s.ignored?.length ?? 0,
@@ -355,6 +368,7 @@ export function handler(file: string, dataDir: string, staleMs = Number(process.
     }
     let s: State;
     try { s = JSON.parse(fs.readFileSync(file, "utf8")); } catch { return send(503, { error: "no state yet" }); }
+    if (u.pathname === "/latency") return send(200, latencyOf(s));
     if (u.pathname === "/health") { const h = healthOf(s, staleMs); return send(h.ok ? 200 : 503, h); }
     const m = u.pathname.match(/^\/orders\/(0x[0-9a-fA-F]{64})$/);
     if (m) return s.orders[m[1]] ? send(200, s.orders[m[1]]) : send(404, { error: "unknown order" });

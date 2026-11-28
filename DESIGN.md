@@ -151,3 +151,16 @@ Responsive behaviour: the escrow sheet inherits the existing sheet rules (full-w
 ## Final payment-engine audit round (2026-11-28)
 
 The interface is unchanged in this round: no token, colour, type size, family, component or breakpoint was added or changed. `npm run build` reproduces the committed `dist/` byte for byte. The values above were checked against `web/src/styles.css:1-12` (`:root`) and `web/src/escrow.tsx` after the last source change. One correction: the status view's actions are described as they are now (refund only, no re-run). The optional full-refund reserve (`contracts/src/ImdPicksRefundReserve.sol`) adds no UI. Its top-up is paid by the indexer's keeper, and the checkout copy keeps the disclosed 0.5 IMD refund until a reserve is deployed and funded.
+
+## V8 additions: dynamic research deadlines (`web/src/games.tsx`, `web/src/escrow.tsx`, `web/src/styles.css`)
+- **Countdown** (web/src/games.tsx:208): `<span class="countdown">`, "Closes in {x}". It uses `--mint`, `white-space:nowrap` and
+  tabular numerals, and re-renders every 15 s. Units are localized with `Intl.NumberFormat` (short style).
+  `.countdown.closed` uses `--muted` and reads "Closed". It appears in the matchup "Research closes" row after the local
+  time, and in each selection-panel line after the start time.
+- **Deadline basis line** (web/src/games.tsx:221): a `.fine` paragraph under the Sports filters. It gives the lead time for each
+  tier (1–3, 4–7 and 8–14 events), and says whether that lead was measured or is a conservative default.
+- **Removed-events notice** (web/src/games.tsx:438): `.note.err` with `role="status"` in the selection panel, naming the events
+  that missed their deadline. It is followed by a `.fine` estimated-delivery line.
+- **Late-report state** (web/src/escrow.tsx:46): `.note.err` alert with a "Get 0.5 IMD back" button. The status badge uses the
+  existing refund style (`s3`).
+- No new tokens, sizes or breakpoints. Responsive behaviour is unchanged; the countdown wraps as one unit.

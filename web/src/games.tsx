@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { MAX_GAMES, PAID_RESEARCH_OPEN } from "./config";
+import { ARCHIVE_URL, MAX_GAMES, PAID_RESEARCH_OPEN } from "./config";
+import { TIERS, countdownParts, leadFor, recheck, type LatencyStats } from "./engine/deadline";
 import { LOCALES, getLang, useT } from "./i18n";
 import { formScore, lineLabels, summaryOf, type Summary } from "./insight";
 import { QUESTION_MAX, setQuestion, toggleFavorite, useFavorites, useQuestion } from "./prefs";
@@ -20,7 +21,22 @@ export const LEAGUES: League[] = [
 ];
 export const SPORTS = ["UFC", "NHL", "NFL", "NBA", "MLB", "Tennis", "Football"];
 export const leagueByName = (n: string) => LEAGUES.find((l) => l.name === n || l.name.toLowerCase() === n.toLowerCase());
-const TOO_SOON = 3 * 3600_000;
+/**
+ * Measured Swarm delivery latency, read from the indexer's /latency endpoint when an archive is configured
+ * (VITE_IMD_ARCHIVE_URL). Without measurements the deadline module uses its conservative unvalidated defaults.
+ */
+let latency: LatencyStats | null = null;
+const latSubs = new Set<() => void>();
+if (ARCHIVE_URL && typeof fetch !== "undefined") {
+  fetch(`${ARCHIVE_URL}/latency`).then((r) => (r.ok ? r.json() : null)).then((j) => {
+    if (j && Array.isArray(j.samples)) { latency = { samples: j.samples, queue: Number(j.queue) || 0, measuredAt: Date.now(), source: ARCHIVE_URL! }; slip = slip.slice(); latSubs.forEach((f) => f()); }
+  }).catch(() => undefined);
+}
+export const getLatency = () => latency;
+export const useLatency = () => useSyncExternalStore((f) => (latSubs.add(f), () => latSubs.delete(f)), () => latency);
+/** Minutes before start that research closes for an order of n events (dynamic, see engine/deadline.ts). */
+export const leadMin = (n: number) => leadFor(Math.max(1, n), latency).leadMin;
+const leadMs = (n: number) => leadMin(n) * 60_000;
 
 export type Competitor = { name: string; logo?: string; record?: string; side?: "home" | "away" };
 /** Bookmaker line as ESPN publishes it, with the provider named. American odds; no-vig probabilities are derived, not invented. */
@@ -150,9 +166,11 @@ const ls = new Set<() => void>();
 const setSlip = (s: Game[]) => { slip = s; localStorage.setItem(SLIP, JSON.stringify(s)); ls.forEach((f) => f()); };
 export const useSlip = () => useSyncExternalStore((f) => (ls.add(f), () => ls.delete(f)), () => slip);
 export const clearSlip = () => setSlip([]);
-export const liveSlip = (s: Game[]) => s.filter((g) => new Date(g.start).getTime() - Date.now() > TOO_SOON);
-/** Open for research: starts more than 3 hours from now. */
-export const tooSoon = (g: Game) => new Date(g.start).getTime() - Date.now() < TOO_SOON;
+/** The events of a selection still open for research at the selection's own size: rechecked on every render and before paying. */
+export const liveSlip = (s: Game[]) => recheck(s, latency).eligible;
+export const excludedOf = (s: Game[]) => recheck(s, latency).excluded.map((x) => x.event);
+/** Too late to add: the event's research deadline for a selection one larger than the current one has passed. */
+export const tooSoon = (g: Game, n = slip.some((x) => x.key === g.key) ? slip.length : slip.length + 1) => new Date(g.start).getTime() - Date.now() < leadMs(n);
 export function toggle(g: Game): "added" | "removed" | "full" | "too-soon" {
   if (slip.some((x) => x.key === g.key)) { setSlip(slip.filter((x) => x.key !== g.key)); return "removed"; }
   if (slip.length >= MAX_GAMES) return "full";
@@ -184,8 +202,29 @@ const inDay = (g: Game, f: string) => {
   const t = new Date(g.start).getTime();
   return f === "any" || (f === "today" && t < dayStart(1)) || (f === "tomorrow" && t >= dayStart(1) && t < dayStart(2)) || (f === "week" && t < dayStart(7)) || (f === "later" && t >= dayStart(7));
 };
-/** When research closes for an event: three hours before its start. */
-export const closesAt = (g: { start: string }) => new Date(new Date(g.start).getTime() - TOO_SOON).toISOString();
+/** When research closes for an event in the current selection size (dynamic deadline, not a fixed cutoff). */
+export const closesAt = (g: { start: string }, n = Math.max(1, slip.length)) => new Date(new Date(g.start).getTime() - leadMs(n)).toISOString();
+/** A live countdown to a deadline, re-rendered every 15 seconds. */
+export function Countdown({ to }: { to: string }) {
+  const t = useT();
+  const [, tick] = useState(0);
+  useEffect(() => { const i = setInterval(() => tick((x) => x + 1), 15_000); return () => clearInterval(i); }, []);
+  const ms = new Date(to).getTime() - Date.now();
+  if (ms <= 0) return <span className="countdown closed">{t("Closed")}</span>;
+  const p = countdownParts(ms);
+  // Units localized with Intl (e.g. "1 h 05 min", "1 Std., 5 Min.", "1時間5分"); numbers stay numbers.
+  const u = (v: number, unit: "day" | "hour" | "minute") => new Intl.NumberFormat(locale(), { style: "unit", unit, unitDisplay: "short" }).format(v);
+  const txt = p.d > 0 ? `${u(p.d, "day")} ${u(p.h, "hour")}` : p.h > 0 ? `${u(p.h, "hour")} ${u(p.m, "minute")}` : u(Math.max(1, p.m), "minute");
+  return <span className="countdown num">{t("Closes in {x}", { x: txt })}</span>;
+}
+/** One line saying how the deadlines are set: measured, or conservative defaults until measured. */
+export function DeadlineBasis() {
+  const t = useT();
+  const lat = useLatency();
+  const l = leadFor(1, lat);
+  const n = lat?.samples.length ?? 0;
+  return <p className="fine">{t("Research closes before each start: 1–3 events {a} min, 4–7 events {b} min, 8–14 events {c} min. Rechecked before you pay; events past it are greyed out.", { a: leadFor(1, lat).leadMin, b: leadFor(TIERS[1].maxEvents, lat).leadMin, c: leadFor(14, lat).leadMin })} {l.basis === "unvalidated-fallback" && n < 20 ? t("Deadlines use conservative defaults until enough Swarm deliveries are measured.") : t("Deadlines are set from {n} measured Swarm deliveries.", { n })}</p>;
+}
 const sideProb = (g: Game, c: Competitor) => { const nv = noVig(g.odds); return nv && c.side ? (c.side === "home" ? nv.home : nv.away) : undefined; };
 
 export function Logo({ c, size = 28 }: { c: Competitor; size?: number }) {
@@ -225,7 +264,7 @@ export function Matchup({ g }: { g: Game }) {
         {nv && <div><dt>{t("Bookmaker margin")}</dt><dd className="num">{pct(nv.margin, 1)}</dd></div>}
         {g.venue && <div><dt>{t("Venue")}</dt><dd>{g.venue}</dd></div>}
         <div><dt>{t("Local time")}</dt><dd><time dateTime={g.start}>{timeFmt(g.start)}</time></dd></div>
-        <div><dt>{t("Research closes")}</dt><dd><time dateTime={closesAt(g)}>{timeFmt(closesAt(g))}</time></dd></div>
+        <div><dt>{t("Research closes")}</dt><dd><time dateTime={closesAt(g)}>{timeFmt(closesAt(g))}</time> <Countdown to={closesAt(g)} /></dd></div>
       </dl>
       <Center g={g} />
     </div>
@@ -324,7 +363,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
   const favCount = (all ?? []).filter((g) => g.competitors.some((c) => favs.includes(c.name))).length;
   const onPick = (g: Game) => {
     const r = toggle(g);
-    setHint(r === "full" ? t("You can select at most {n} events. Remove one to add this.", { n: MAX_GAMES }) : r === "too-soon" ? t("This event starts in under 3 hours, too soon for the Swarm to research it.") : r === "added" ? t("Added {x}.", { x: g.label }) : t("Removed {x}.", { x: g.label }));
+    setHint(r === "full" ? t("You can select at most {n} events. Remove one to add this.", { n: MAX_GAMES }) : r === "too-soon" ? t("This event is past its research deadline for a selection of this size.") : r === "added" ? t("Added {x}.", { x: g.label }) : t("Removed {x}.", { x: g.label }));
   };
   let dayHead = "";
   return (
@@ -348,7 +387,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
         </div>
       )}
       <p className="hint" role="status">{hint ?? t("Tap an event to add it. Select 1 to {n} events from any sports.", { n: MAX_GAMES })}</p>
-      {!compact && <p className="fine">{t("Research closes 3 hours before the start, so the Swarm has time to work. Events inside that window are greyed out.")}</p>}
+      {!compact && <DeadlineBasis />}
       {(err || (data && data.failed.length > 0)) && (
         <div className="load-fail" role="alert"><p className="err-text">{err || data!.failed.length === LEAGUES.length ? t("ESPN schedules could not be loaded.") : t("ESPN did not answer for: {x}.", { x: data!.failed.join(", ") })}</p>
           <button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button></div>
@@ -372,6 +411,7 @@ export function Slip({ onCheckout }: { onCheckout: () => void }) {
   const t = useT();
   const s = useSlip();
   const ok = liveSlip(s);
+  const gone = excludedOf(s);
   const question = useQuestion();
   const [name, setName] = useState("");
   const [savedMsg, setSavedMsg] = useState("");
@@ -383,7 +423,7 @@ export function Slip({ onCheckout }: { onCheckout: () => void }) {
         <>
           <ul className="slip-list">{s.map((g) => (
             <li key={g.key} className={`slip-game${ok.includes(g) ? "" : " stale"}`}>
-              <span><span className="league">{g.league.name}</span><span className="block">{g.label}</span><span className="fine">{ok.includes(g) ? timeFmt(g.start) : t("Starts too soon, will be left out")}</span></span>
+              <span><span className="league">{g.league.name}</span><span className="block">{g.label}</span><span className="fine">{ok.includes(g) ? <>{timeFmt(g.start)} · <Countdown to={closesAt(g, ok.length)} /></> : t("Starts too soon, will be left out")}</span></span>
               <button className="x" aria-label={t("Remove {x}", { x: g.label })} onClick={() => removeKey(g.key)}>×</button>
             </li>))}
           </ul>
@@ -395,6 +435,8 @@ export function Slip({ onCheckout }: { onCheckout: () => void }) {
       )}
       <div className="price"><span>{t("One analysis")}</span><span className="total num">1 IMD</span></div>
       <p className="fine">{t("plus Ethereum gas")}</p>
+      {gone.length > 0 && <p className="note err" role="status">{t("{n} events passed their research deadline and will be left out: {x}", { n: gone.length, x: gone.map((g) => g.label).join(", ") })}</p>}
+      {ok.length > 0 && <p className="fine">{t("Estimated delivery about {m} min after payment", { m: leadFor(ok.length, getLatency()).estimatedDeliveryMin })}</p>}
       <button className="btn primary block" disabled={ok.length === 0} onClick={onCheckout}>{ok.length ? (!PAID_RESEARCH_OPEN ? t("Preview checkout") : ok.length === 1 ? t("Research 1 event for 1 IMD") : t("Research {n} events for 1 IMD", { n: ok.length })) : t("Add an event to continue")}</button>
       {s.length > 0 && (
         <form className="save-row" onSubmit={(e) => { e.preventDefault(); saveSelection(name.trim()); setName(""); setSavedMsg(t("Saved to My Research.")); }}>
