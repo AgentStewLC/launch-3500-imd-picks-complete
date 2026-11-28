@@ -4,21 +4,24 @@ pragma solidity 0.8.28;
 import {IERC20Min, IIntake} from "./Interfaces.sol";
 
 /// @title IMD PICKS payment engine: tiered price per analysis, conditional escrow, automatic split
-/// @notice V9 tiered pricing. A customer pays a fixed, event-count-based price per analysis:
-///   1-4 events: 1.0 IMD, 5-9 events: 1.5 IMD, 10-14 events: 2.0 IMD (`priceFor`), plus gas.
+/// @notice V10 payment distribution (customer prices unchanged from V9). A customer pays a fixed, event-count-based
+/// price per analysis: 1-4 events: 1.0 IMD, 5-9 events: 1.5 IMD, 10-14 events: 2.0 IMD (`priceFor`), plus gas.
 /// The customer must name the price it saw (`expectedPrice`); a mismatch reverts and charges nothing.
-/// In the same transaction 50% of the price buys one real Swarm job through the IdentityMD Intake (action
-/// "job.open", version "job-1"); the larger tiers fund a deeper job (the Intake forwards the whole amount to the
-/// Swarm treasury, and the job body declares the funded depth). The other 50% stays in this contract, conditional
-/// on the job's outcome. On a verified, timely delivery it becomes 25% burn + 12.5% wallet 1 + 12.5% wallet 2
-/// (1 IMD: 0.250/0.125/0.125; 1.5 IMD: 0.375/0.1875/0.1875; 2 IMD: 0.500/0.250/0.250). Otherwise it is refunded:
+/// In the same transaction exactly SWARM_SHARE (0.5 IMD, the Intake's flat price for one complete "job.open" (version "job-1")
+/// job of up to 14 events) buys one real Swarm job through the IdentityMD Intake. The rest of the price
+/// (0.5, 1.0 or 1.5 IMD) stays in this contract, conditional on the job's outcome. On a verified, timely delivery it
+/// becomes 50% burn + 25% wallet 1 + 25% wallet 2 of that remainder (`splitOf`):
+///   1 IMD:   Swarm 0.5 + burn 0.25 + wallet 1 0.125 + wallet 2 0.125
+///   1.5 IMD: Swarm 0.5 + burn 0.50 + wallet 1 0.250 + wallet 2 0.250
+///   2 IMD:   Swarm 0.5 + burn 0.75 + wallet 1 0.375 + wallet 2 0.375
+/// Otherwise the remainder is refunded to the payer:
 ///
 /// - The Intake reports a verified result (status 0, non-zero result hash, non-empty URI) at or before the
-///   order's `deliverBy` deadline: anyone may call `settle`, which sends 0.250 IMD to the burn address and
-///   0.125 IMD to each developer wallet, in one call.
+///   order's `deliverBy` deadline and the verifier attests the artifacts: anyone may call `settle`, which sends
+///   the tier's burn to the burn address and the tier's reward to each developer wallet, in one call.
 /// - The Intake reports a refusal or failure, an unverifiable artifact, a result AFTER `deliverBy` (V8: a late
 ///   report is never settled and never labelled pre-event), or nothing at all by `deliverBy`: the customer gets
-///   the 0.500 IMD back (`refund`, callable by anyone, always paid to the payer).
+///   the escrowed remainder (0.5, 1.0 or 1.5 IMD) back (`refund`, callable by anyone, always paid to the payer).
 ///
 /// V8 (late-delivery and race fix): the outcome is decided by the block timestamp against one per-order deadline
 /// `deliverBy`, chosen by the client from the dynamic research deadline (the earliest event start minus a margin)
@@ -27,12 +30,12 @@ import {IERC20Min, IIntake} from "./Interfaces.sol";
 /// therefore never compete for the same order, whatever the transaction order. A result reported after a timeout
 /// refund is still recorded (`lateResultHash`) without moving funds, so the reserve can refuse a top-up for it.
 ///
-/// There is no paid re-run: an order is one Swarm job and one charge of exactly 1 IMD, never more.
-/// A customer who wants the research again after a refund opens a new order (a new 1 IMD analysis);
-/// the escrowed 0.500 IMD is never spent on research, and no order can pull a second payment.
+/// There is no paid re-run: an order is one Swarm job and one charge of exactly its tier price, never more.
+/// A customer who wants the research again after a refund opens a new order (a new analysis at its tier price);
+/// the escrowed remainder is never spent on research, and no order can pull a second payment.
 ///
 /// Nothing irreversible (burn, developer rewards) happens before the Swarm has delivered, and the
-/// escrowed 0.500 IMD can only become exactly 0.250 burn + 0.125 + 0.125 (on delivery) or a refund
+/// escrowed remainder can only become exactly the tier's burn + wallet 1 + wallet 2 (on delivery) or a refund
 /// to the payer (after a failure or timeout).
 ///
 /// V8.1 (verified-artifact gate): a Delivered order settles only after the immutable `VERIFIER` (the archive keeper,
@@ -67,13 +70,16 @@ contract ImdPicksEscrow {
     uint256 public constant PRICE_TIER_3 = 2e18; // 10-14 events: 2.0 IMD
     uint256 public constant TIER_2_MIN_EVENTS = 5;
     uint256 public constant TIER_3_MIN_EVENTS = 10;
-    /// @notice The smallest Swarm share any tier pays (tier 1: 0.5 IMD). The Intake's price must fit inside it.
-    uint256 public constant MIN_SWARM_SHARE = PRICE_TIER_1 / 2;
+    /// @notice V10: the Swarm share of every order, whatever its tier: exactly 0.5 IMD, the Intake's flat price for
+    /// one complete job of 1-14 events (Intake priceOf for this ACTION and IMD = 5e17, read on chain). `pay` reverts and
+    /// charges nothing if the Intake's price is 0 or above this share.
+    uint256 public constant SWARM_SHARE = 5e17;
 
     uint256 public constant MAX_EVENTS = 14;
     uint256 public constant MAX_BODY_BYTES = 16_384; // the Intake's own limit
-    /// @notice Payment engine revision (V9: tiered pricing; V8: per-order deadline, late reports refunded, artifact checks).
-    uint256 public constant ENGINE_VERSION = 9;
+    /// @notice Payment engine revision (V10: fixed 0.5 IMD Swarm share, remainder split 50/25/25; V9: tiered pricing;
+    /// V8: per-order deadline, late reports refunded, artifact checks).
+    uint256 public constant ENGINE_VERSION = 10;
     /// @notice The shortest delivery window a payment may declare (the 1-3 event target is 20 minutes before start).
     uint256 public constant MIN_DELIVERY_WINDOW = 10 minutes;
     /// @notice The longest delivery window: a refund always opens no later than this after payment.
@@ -104,7 +110,7 @@ contract ImdPicksEscrow {
         uint40 deliverBy; // V8: the report must be reported by the Intake at or before this time to settle
         uint40 reportedAt; // V8: when the Intake's callback arrived (0 if none)
         uint40 finalizedAt; // V8: when settle or refund ran (0 while open)
-        uint96 escrow; // IMD still held for this order, in wei (price / 2 while open, 0 once final)
+        uint96 escrow; // IMD still held for this order, in wei (price - SWARM_SHARE while open, 0 once final)
         bytes32 requestId; // the order's Intake request id (persistent Swarm task id)
         bytes32 bodyHash; // keccak256 of the job body submitted
         bytes32 resultHash; // hash of the delivered report (Intake's resultHash)
@@ -185,6 +191,7 @@ contract ImdPicksEscrow {
     error BadArtifacts();
     error ZeroVerifier();
     error PriceMismatch(uint256 expected, uint256 price);
+    error NotATierPrice(uint256 price);
 
     /// @param verifier The archive keeper's address (V8.1 artifact gate). Required; it holds no funds and no other power.
     constructor(address verifier) {
@@ -221,16 +228,30 @@ contract ImdPicksEscrow {
         return p == PRICE_TIER_3 ? 3 : p == PRICE_TIER_2 ? 2 : 1;
     }
 
-    /// @notice V9: the exact split of a price: 50% Swarm, 25% burn, 12.5% to each wallet. Exact in wei for every tier.
+    /// @notice V10: the exact split of a tier price: SWARM_SHARE (0.5 IMD) to the Swarm, then of the remainder 50% burn,
+    /// 25% wallet 1 and 25% wallet 2. Exact in wei for every tier (0.25/0.125/0.125, 0.5/0.25/0.25, 0.75/0.375/0.375).
+    /// Reverts for a price that is not one of the three tier prices, so no other split can ever be computed or paid.
     function splitOf(uint256 price)
         public
         pure
         returns (uint256 swarm, uint256 burn, uint256 wallet1, uint256 wallet2)
     {
-        swarm = price / 2;
-        burn = price / 4;
-        wallet1 = price / 8;
-        wallet2 = price - swarm - burn - wallet1;
+        if (price != PRICE_TIER_1 && price != PRICE_TIER_2 && price != PRICE_TIER_3) revert NotATierPrice(price);
+        swarm = SWARM_SHARE;
+        uint256 rest = price - swarm;
+        burn = rest / 2;
+        wallet1 = rest / 4;
+        wallet2 = rest - burn - wallet1;
+    }
+
+    /// @notice V10: the full distribution of an analysis of `events` events (1..14), for dashboards and the SDK.
+    function distributionOf(uint256 events)
+        external
+        pure
+        returns (uint256 price, uint256 swarm, uint256 burn, uint256 wallet1, uint256 wallet2)
+    {
+        price = priceFor(events);
+        (swarm, burn, wallet1, wallet2) = splitOf(price);
     }
 
     function getOrder(bytes32 orderId) external view returns (Order memory) {
@@ -282,8 +303,8 @@ contract ImdPicksEscrow {
         o.status = Status.Submitted;
         o.submittedAt = uint40(block.timestamp);
         o.deliverBy = deliverBy;
-        uint256 swarmShare = price / 2;
-        uint256 escrowShare = price - swarmShare;
+        uint256 swarmShare = SWARM_SHARE; // V10: 0.5 IMD for every tier
+        uint256 escrowShare = price - swarmShare; // 0.5, 1.0 or 1.5 IMD
         o.escrow = uint96(escrowShare);
         o.price = uint96(price);
         o.bodyHash = keccak256(body);
@@ -300,7 +321,7 @@ contract ImdPicksEscrow {
         _emitPaid(orderId, clientOrderId);
     }
 
-    /// @notice Returns the escrowed half of the price (0.5, 0.75 or 1 IMD by tier) to the payer after a reported
+    /// @notice Returns the escrowed remainder of the price (V10: 0.5, 1.0 or 1.5 IMD by tier) to the payer after a reported
     /// failure, a late report, or no report by `deliverBy`. Anyone may call it; the IMD only ever goes to the payer.
     function refund(bytes32 orderId) external nonReentrant {
         Order storage o = _orders[orderId];
@@ -327,9 +348,10 @@ contract ImdPicksEscrow {
         if (o.status == Status.None) revert UnknownOrder(orderId);
         if (o.status != Status.Delivered) revert WrongStatus(o.status);
         if (o.verifiedAt == 0) revert NotVerified(); // V8.1: no burn or reward before the artifacts are verified
-        uint256 amount = o.escrow; // price / 2: a Delivered order always still holds its escrow
+        uint256 amount = o.escrow; // price - SWARM_SHARE: a Delivered order always still holds its escrow
         (, uint256 burn, uint256 w1, uint256 w2) = splitOf(o.price);
-        // burn + w1 + w2 == price - price/2 == amount, exactly, for every tier (checked by tests and invariants).
+        // burn + w1 + w2 == price - SWARM_SHARE == amount, exactly, for every tier (checked by tests and invariants).
+        if (burn + w1 + w2 != amount) revert TokenTransferMismatch(amount, burn + w1 + w2);
         o.escrow = 0;
         o.status = Status.Settled;
         o.finalizedAt = uint40(block.timestamp);
@@ -359,7 +381,7 @@ contract ImdPicksEscrow {
     }
 
     /// @notice V8.1: the verifier reports that the delivered report cannot be retrieved or fails verification. The
-    /// order becomes Failed (unverifiable artifact) and its escrowed half is refundable to the payer at once.
+    /// order becomes Failed (unverifiable artifact) and its escrowed remainder is refundable to the payer at once.
     function rejectDelivery(bytes32 orderId, bytes32 reason) external nonReentrant {
         if (msg.sender != VERIFIER) revert NotVerifier();
         Order storage o = _orders[orderId];
@@ -448,7 +470,7 @@ contract ImdPicksEscrow {
         if (body.length > MAX_BODY_BYTES) revert BodyTooLong(body.length);
     }
 
-    /// @dev Buys one Swarm job for exactly `share` (half the tier price), approving exactly that amount and proving
+    /// @dev Buys one Swarm job for exactly `share` (SWARM_SHARE, 0.5 IMD), approving exactly that amount and proving
     /// afterwards that exactly that amount left and no allowance remains.
     function _submit(bytes32 orderId, bytes calldata body, uint256 share) private returns (bytes32 requestId) {
         uint256 price = INTAKE.priceOf(ACTION, address(IMD));

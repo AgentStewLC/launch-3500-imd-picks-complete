@@ -67,13 +67,14 @@ export const questionOf = (body: string) => new RegExp(`(?:^|\\n)${Q_PREFIX}(.+)
 const questionKey = (q: string) => (q ? [`question:${keccak256(toHex(q))}`] : []);
 
 /** The job body sent to the Swarm: the JSON the IMD Intake's door takes for job.open. It carries the current line; the selection id does not. */
-/** V9: the tier the customer pays and the research depth it funds; the Swarm job receives half the tier price. */
+/** V10: the tier the customer pays and the research depth the brief asks for. Every job is bought for the same 0.5 IMD,
+ * the Intake's flat price for one complete job of 1-14 events; the depth comes from this brief, not from the amount. */
 function fundingLine(n: number) {
   const t = tierFor(Math.min(Math.max(n, 1), 14));
   const depth = t.depth === "deep" ? "deep: run every sport specialist and market model, two independent critical reviews and a full consensus round for each event"
     : t.depth === "extended" ? "extended: run the sport specialists, the market model and an independent critical review for each event"
     : "standard: run the sport specialist, the market model and a critical review for each event";
-  return `Funding: tier ${t.tier} (${t.min}-${t.max} events), customer paid ${imd(t.price)} IMD; this job is funded with ${imd(splitOf(t.price).swarm)} IMD. Research depth ${depth}. Never pad a report to look deeper than the evidence allows.`;
+  return `Funding: tier ${t.tier} (${t.min}-${t.max} events), customer paid ${imd(t.price)} IMD; this job is funded with ${imd(splitOf(t.price).swarm)} IMD, the full Intake price for one complete job. Research depth ${depth}. Never pad a report to look deeper than the evidence allows.`;
 }
 
 export function jobBody(games: Game[], question = "", feedback = "", lang = "en") {

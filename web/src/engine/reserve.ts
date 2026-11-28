@@ -1,8 +1,8 @@
 /**
  * Optional full-refund reserve (contracts/src/ImdPicksRefundReserve.sol). Source only: nothing is deployed. When an
  * authorized deployment adds it, the indexer's keeper calls `topUp` for every refunded order the Swarm failed or never
- * answered, so the customer gets the full tier price back: half from the escrow and half (V9: 0.5, 0.75 or 1 IMD) from
- * the separately funded reserve.
+ * answered, so the customer gets the full tier price back: price - 0.5 IMD from the escrow and the 0.5 IMD Swarm share (V10: the
+ * same for every tier) from the separately funded reserve.
  */
 import { getAddress, parseAbi, type Address, type Hash, type PublicClient, type WalletClient } from "viem";
 import { EXPECTED } from "./sdk.ts";
@@ -10,10 +10,9 @@ import { EXPECTED } from "./sdk.ts";
 export const reserveAbi = parseAbi([
   "function IMD() view returns (address)",
   "function ESCROW() view returns (address)",
-  "function MIN_TOP_UP() view returns (uint256)",
-  "function MAX_TOP_UP() view returns (uint256)",
+  "function TOP_UP() view returns (uint256)",
   "function topUpOf(bytes32 orderId) view returns (uint256)",
-  "function coverage() view returns (uint256 tier1Orders, uint256 tier3Orders)",
+  "function coverage() view returns (uint256 orders)",
   "function available() view returns (uint256)",
   "function toppedUp(bytes32) view returns (bool)",
   "function totalFunded() view returns (uint256)",
@@ -27,9 +26,8 @@ export const reserveAbi = parseAbi([
 ]);
 /** `Ineligible` in the contract: 0 eligible, 1 not refunded yet, 2 refused by the plane (never topped up), 3 done. */
 export const INELIGIBLE = ["eligible", "not-refunded", "refused", "already-topped-up", "late-report", "grace-pending", "intake-completed"] as const;
-/** V9: a top-up is the order's Swarm half: price / 2, between MIN_TOP_UP (tier 1) and MAX_TOP_UP (tier 3). */
-export const MIN_TOP_UP = EXPECTED.MIN_SWARM_SHARE; // 0.5 IMD
-export const MAX_TOP_UP = EXPECTED.PRICE_TIER_3 / 2n; // 1 IMD
+/** V10: a top-up is the order's Swarm share: 0.5 IMD for every tier. */
+export const TOP_UP = EXPECTED.SWARM_SHARE; // 0.5 IMD
 
 /** Problems with a configured reserve address (empty when it is the expected contract for this escrow). */
 export async function verifyReserve(pc: PublicClient, reserve: Address, escrow: Address): Promise<string[]> {
@@ -40,13 +38,11 @@ export async function verifyReserve(pc: PublicClient, reserve: Address, escrow: 
     const [imd, esc, top] = await Promise.all([
       pc.readContract({ address: reserve, abi: reserveAbi, functionName: "IMD" }),
       pc.readContract({ address: reserve, abi: reserveAbi, functionName: "ESCROW" }),
-      pc.readContract({ address: reserve, abi: reserveAbi, functionName: "MIN_TOP_UP" }),
+      pc.readContract({ address: reserve, abi: reserveAbi, functionName: "TOP_UP" }),
     ]);
-    const max = await pc.readContract({ address: reserve, abi: reserveAbi, functionName: "MAX_TOP_UP" });
-    if (max !== MAX_TOP_UP) bad.push(`reserve MAX_TOP_UP is ${max}`);
     if (getAddress(imd) !== getAddress(EXPECTED.IMD)) bad.push(`reserve IMD is ${imd}`);
     if (getAddress(esc) !== getAddress(escrow)) bad.push(`reserve ESCROW is ${esc}, expected ${escrow}`);
-    if (top !== MIN_TOP_UP) bad.push(`reserve MIN_TOP_UP is ${top}`);
+    if (top !== TOP_UP) bad.push(`reserve TOP_UP is ${top}, expected ${TOP_UP}`);
   } catch { bad.push("reserve constants unreadable"); }
   return bad;
 }
@@ -60,7 +56,7 @@ export async function reserveStatus(pc: PublicClient, reserve: Address, orderId:
   return { why: INELIGIBLE[Number(why)] ?? "not-refunded", available, amount, covered: available >= amount };
 }
 
-/** Permissionless: pays the order's payer the missing Swarm half of its tier price. Simulated first, so an ineligible call costs no gas. */
+/** Permissionless: pays the order's payer the missing 0.5 IMD Swarm share. Simulated first, so an ineligible call costs no gas. */
 export async function topUp(pc: PublicClient, w: WalletClient, reserve: Address, orderId: Hash): Promise<Hash> {
   if (!w.account) throw new Error("wallet has no account");
   const { request } = await pc.simulateContract({ address: reserve, abi: reserveAbi, functionName: "topUp", args: [orderId], account: w.account, chain: w.chain });

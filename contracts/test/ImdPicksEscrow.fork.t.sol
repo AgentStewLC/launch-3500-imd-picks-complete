@@ -208,12 +208,12 @@ contract ImdPicksEscrowForkTest is Base {
         emit log_named_uint("escrow runtime bytes", address(esc).code.length);
     }
 
-    /// V9: the real Intake accepts the larger tier shares (amount >= its price) and forwards them whole.
-    function test_fork_V9_tiers_realIntake_settle() public {
+    /// V10: every tier buys the real Intake job with exactly 0.5 IMD and settles the exact remainder split.
+    function test_fork_V10_tiers_realIntake_settle() public {
         if (!on) return;
-        uint8[2] memory n = [uint8(5), 14];
-        uint256[2] memory p = [uint256(15e17), 2e18];
-        for (uint256 i; i < 2; i++) {
+        uint8[3] memory n = [uint8(1), 5, 14];
+        uint256[3] memory p = [uint256(1e18), 15e17, 2e18];
+        for (uint256 i; i < 3; i++) {
             uint256 t0 = IMD.balanceOf(treasury);
             uint256 b0 = IMD.balanceOf(BURN);
             uint256 w10 = IMD.balanceOf(W1);
@@ -222,10 +222,10 @@ contract ImdPicksEscrowForkTest is Base {
             vm.startPrank(TIER_CUSTOMER);
             IMD.approve(address(esc), p[i]);
             (bytes32 orderId, bytes32 requestId) =
-                esc.pay(bytes32(i + 100), n[i], uint40(block.timestamp + 1 hours), p[i], bytes('{"objective":"IMD PICKS V9 fork tier","events":[]}'));
+                esc.pay(bytes32(i + 100), n[i], uint40(block.timestamp + 1 hours), p[i], bytes('{"objective":"IMD PICKS V10 fork tier","events":[]}'));
             vm.stopPrank();
             assertEq(c0 - IMD.balanceOf(TIER_CUSTOMER), p[i], "exact tier charge");
-            assertEq(IMD.balanceOf(treasury) - t0, p[i] / 2, "Swarm funded with half the tier price");
+            assertEq(IMD.balanceOf(treasury) - t0, 5e17, "Swarm funded with exactly 0.5 IMD, the live job price");
             assertEq(IMD.allowance(address(esc), address(INTAKE)), 0, "allowance cleared");
             assertEq(IMD.allowance(TIER_CUSTOMER, address(esc)), 0, "exact approval consumed");
             bytes32 h = keccak256(abi.encode("tier", i));
@@ -233,10 +233,27 @@ contract ImdPicksEscrowForkTest is Base {
             INTAKE.complete(requestId, 0, h, "ipfs://bafytier", abi.encode(requestId, h, "ipfs://bafytier"));
             esc.verifyDelivery(orderId, h, keccak256("artifacts"));
             esc.settle(orderId);
-            assertEq(IMD.balanceOf(BURN) - b0, p[i] / 4, "burn 25%");
-            assertEq(IMD.balanceOf(W1) - w10, p[i] / 8, "w1 12.5%");
-            assertEq(IMD.balanceOf(W2) - w20, p[i] / 8, "w2 12.5%");
+            assertEq(IMD.balanceOf(BURN) - b0, (p[i] - 5e17) / 2, "burn: 0.25 / 0.5 / 0.75");
+            assertEq(IMD.balanceOf(W1) - w10, (p[i] - 5e17) / 4, "w1: 0.125 / 0.25 / 0.375");
+            assertEq(IMD.balanceOf(W2) - w20, (p[i] - 5e17) / 4, "w2: 0.125 / 0.25 / 0.375");
+            assertEq(c0 - IMD.balanceOf(TIER_CUSTOMER), p[i], "nothing refunded on a delivered order");
         }
         assertEq(IMD.balanceOf(address(esc)), 0, "escrow empty");
+    }
+
+    /// V10: a failed 10-14 event order on the real Intake refunds 1.5 IMD; the Swarm keeps exactly 0.5.
+    function test_fork_V10_tier3_failure_refund() public {
+        if (!on) return;
+        uint256 c0 = IMD.balanceOf(TIER_CUSTOMER);
+        vm.startPrank(TIER_CUSTOMER);
+        IMD.approve(address(esc), 2e18);
+        (bytes32 orderId, bytes32 requestId) =
+            esc.pay("t3fail", 12, uint40(block.timestamp + 1 hours), 2e18, bytes('{"objective":"IMD PICKS V10 fork refund","events":[]}'));
+        vm.stopPrank();
+        vm.prank(writer);
+        INTAKE.complete(requestId, 2, bytes32(0), "", abi.encode(requestId, uint256(2), bytes32("x"), uint16(0), uint16(0), bytes("")));
+        esc.refund(orderId);
+        assertEq(c0 - IMD.balanceOf(TIER_CUSTOMER), 5e17, "only the 0.5 Swarm share was spent");
+        assertEq(esc.totalRefunded(), 15e17, "1.5 refunded");
     }
 }

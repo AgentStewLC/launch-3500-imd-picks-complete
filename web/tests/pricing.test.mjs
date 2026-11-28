@@ -1,4 +1,4 @@
-// V9 tiered pricing: boundaries, exact splits, refunds and the job body's funding line. `node --test tests/` from web/.
+// V9 tiered pricing with the V10 distribution: boundaries, exact splits, refunds and the job body's funding line. `node --test tests/` from web/.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PRICE_TIERS, checkTiers, imd, nextTierIn, priceFor, refundCoverage, splitOf, tierFor } from "../src/engine/pricing.ts";
@@ -15,26 +15,33 @@ test("pricing: 0, 15, fractions and NaN are refused (the contract reverts BadEve
   for (const n of [0, 15, -1, 2.5, NaN]) assert.throws(() => priceFor(n), RangeError);
 });
 
-test("pricing: every tier splits 50/25/12.5/12.5 exactly in wei, wallets equal, no remainder", () => {
+test("pricing V10: Swarm 0.5 for every tier; burn 0.25/0.5/0.75; each wallet 0.125/0.25/0.375; exact in wei", () => {
   assert.ok(checkTiers());
+  const H = 5n * 10n ** 17n;
   const exp = [
-    [E, 5n * 10n ** 17n, 25n * 10n ** 16n, 125n * 10n ** 15n],
-    [(3n * E) / 2n, 75n * 10n ** 16n, 375n * 10n ** 15n, 1875n * 10n ** 14n],
-    [2n * E, E, 5n * 10n ** 17n, 25n * 10n ** 16n],
+    [E, H, 25n * 10n ** 16n, 125n * 10n ** 15n],
+    [(3n * E) / 2n, H, H, 25n * 10n ** 16n],
+    [2n * E, H, 75n * 10n ** 16n, 375n * 10n ** 15n],
   ];
   for (const [p, sw, bu, w] of exp) {
     const s = splitOf(p);
     assert.deepEqual([s.swarm, s.burn, s.wallet1, s.wallet2], [sw, bu, w, w]);
     assert.equal(s.swarm + s.burn + s.wallet1 + s.wallet2, p);
     assert.equal(s.escrow, s.burn + s.wallet1 + s.wallet2);
+    assert.equal(s.escrow, p - H);
   }
 });
 
-test("pricing: refunds scale by tier (escrow half; reserve tops up the Swarm half; never more than paid)", () => {
-  for (const t of PRICE_TIERS) {
+test("pricing V10: splitOf refuses any amount that is not a tier price (the contract reverts NotATierPrice)", () => {
+  for (const p of [0n, 1n, 5n * 10n ** 17n, E - 1n, E + 1n, 3n * E]) assert.throws(() => splitOf(p), RangeError);
+});
+
+test("pricing V10: refunds by tier (escrow price - 0.5: 0.5/1/1.5; reserve tops up 0.5; never more than paid)", () => {
+  const want = [5n * 10n ** 17n, E, 15n * 10n ** 17n];
+  for (const [i, t] of PRICE_TIERS.entries()) {
     const c = refundCoverage(t.price);
-    assert.equal(c.escrowRefund, t.price / 2n);
-    assert.equal(c.reserveTopUp, t.price / 2n);
+    assert.equal(c.escrowRefund, want[i]);
+    assert.equal(c.reserveTopUp, 5n * 10n ** 17n);
     assert.equal(c.escrowRefund + c.reserveTopUp, c.fullRefund);
     assert.equal(c.fullRefund, t.price);
   }

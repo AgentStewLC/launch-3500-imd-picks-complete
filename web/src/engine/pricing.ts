@@ -1,5 +1,6 @@
 /**
- * V9 tiered pricing, mirrored exactly from ImdPicksEscrow.priceFor / splitOf (contracts/src/ImdPicksEscrow.sol).
+ * V9 tiered pricing with the V10 distribution, mirrored exactly from ImdPicksEscrow.priceFor / splitOf
+ * (contracts/src/ImdPicksEscrow.sol).
  * Framework-free and pure, so the checkout, the SDK, the indexer and the tests all use the same numbers.
  *
  *   1-4 events   -> 1.0 IMD
@@ -7,11 +8,18 @@
  *   10-14 events -> 2.0 IMD
  *   plus Ethereum gas, paid to the network (never to IMD PICKS).
  *
- * Every price splits exactly, in wei, into 50% Swarm research, 25% permanent burn and 12.5% to each developer wallet.
- * The escrowed half (burn + both wallets) is what a failed, late or undelivered order refunds.
+ * V10: every price sends exactly SWARM_SHARE (0.5 IMD, the Intake's flat price for one complete job of 1-14 events) to
+ * Swarm research. The rest (0.5 / 1 / 1.5 IMD) is escrowed and, after a verified on-time report, split exactly in wei
+ * 50% permanent burn, 25% developer wallet 1, 25% developer wallet 2:
+ *   1 IMD   -> 0.5 / 0.25 / 0.125 / 0.125
+ *   1.5 IMD -> 0.5 / 0.50 / 0.250 / 0.250
+ *   2 IMD   -> 0.5 / 0.75 / 0.375 / 0.375
+ * The escrow (burn + both wallets) is what a failed, late or undelivered order refunds.
  */
 export const UNIT = 10n ** 18n;
 export const MAX_EVENTS = 14;
+/** V10: the Swarm share of every order, whatever its tier (ImdPicksEscrow.SWARM_SHARE). */
+export const SWARM_SHARE = UNIT / 2n;
 
 export type Tier = { tier: 1 | 2 | 3; min: number; max: number; price: bigint; depth: "standard" | "extended" | "deep" };
 export const PRICE_TIERS: readonly Tier[] = Object.freeze([
@@ -28,11 +36,14 @@ export function tierFor(events: number): Tier {
 export const priceFor = (events: number): bigint => tierFor(events).price;
 
 export type Split = { swarm: bigint; burn: bigint; wallet1: bigint; wallet2: bigint; escrow: bigint };
-/** Exact split of a price: identical integer arithmetic to ImdPicksEscrow.splitOf. */
+/** Exact split of a tier price: identical integer arithmetic to ImdPicksEscrow.splitOf, which reverts NotATierPrice
+ * for any other amount; so does this. */
 export function splitOf(price: bigint): Split {
-  const swarm = price / 2n, burn = price / 4n, wallet1 = price / 8n;
-  const wallet2 = price - swarm - burn - wallet1;
-  return { swarm, burn, wallet1, wallet2, escrow: price - swarm };
+  if (!PRICE_TIERS.some((t) => t.price === price)) throw new RangeError(`not a tier price: ${price}`);
+  const swarm = SWARM_SHARE, rest = price - swarm;
+  const burn = rest / 2n, wallet1 = rest / 4n;
+  const wallet2 = rest - burn - wallet1;
+  return { swarm, burn, wallet1, wallet2, escrow: rest };
 }
 
 /** What a customer can get back for an order of this price, by outcome. Disclosed at checkout. */
@@ -52,7 +63,7 @@ export function imd(wei: bigint): string {
 export function checkTiers(): boolean {
   return PRICE_TIERS.every((t) => {
     const s = splitOf(t.price);
-    return s.swarm + s.burn + s.wallet1 + s.wallet2 === t.price && s.wallet1 === s.wallet2 && s.burn === s.wallet1 * 2n && s.swarm === t.price / 2n;
+    return s.swarm + s.burn + s.wallet1 + s.wallet2 === t.price && s.wallet1 === s.wallet2 && s.burn === s.wallet1 * 2n && s.swarm === SWARM_SHARE && s.escrow === t.price - SWARM_SHARE;
   }) && PRICE_TIERS[0].min === 1 && PRICE_TIERS[2].max === MAX_EVENTS
     && PRICE_TIERS.every((t, i) => i === 0 || t.min === PRICE_TIERS[i - 1].max + 1);
 }
@@ -68,5 +79,6 @@ export function nextTierIn(events: number): { more: number; price: bigint } | nu
 
 /** A flat-price (pre-V9) order escrowed 0.5 IMD; its stored price is 0. */
 export const LEGACY_ESCROW = UNIT / 2n;
-/** V9.1: what a late, failed or unverifiable order refunds from the escrow: half its tier price (0.5 / 0.75 / 1 IMD). */
+/** V10: what a late, failed or unverifiable order refunds from the escrow: its price minus the 0.5 IMD Swarm share
+ * (0.5 / 1 / 1.5 IMD). A legacy flat-price order (stored price 0) escrowed 0.5 IMD. */
 export const escrowRefundOf = (price: bigint) => (price > 0n ? splitOf(price).escrow : LEGACY_ESCROW);

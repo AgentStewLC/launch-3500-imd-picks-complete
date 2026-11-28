@@ -63,10 +63,10 @@ test("artifact completeness: one report per purchased event, no partial, duplica
   assert.deepEqual(completenessErrors(p5.map((x) => rep(`nhl:espn:${x}`)), p5, 5), []);
 });
 
-test("late refund amount follows the archived order's tier price; legacy flat orders keep 0.5 IMD", () => {
+test("V10 late refund amount is the archived order's price minus the 0.5 IMD Swarm share; legacy flat orders keep 0.5 IMD", () => {
   assert.equal(imd(escrowRefundOf(10n ** 18n)), "0.5");
-  assert.equal(imd(escrowRefundOf(15n * 10n ** 17n)), "0.75");
-  assert.equal(imd(escrowRefundOf(2n * 10n ** 18n)), "1");
+  assert.equal(imd(escrowRefundOf(15n * 10n ** 17n)), "1");
+  assert.equal(imd(escrowRefundOf(2n * 10n ** 18n)), "1.5");
   assert.equal(imd(escrowRefundOf(0n)), "0.5");
 });
 

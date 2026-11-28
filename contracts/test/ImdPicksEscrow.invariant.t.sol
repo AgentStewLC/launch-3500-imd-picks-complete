@@ -38,7 +38,8 @@ contract Handler is Base {
     }
 
     uint256 public paidTotal; // V9: sum of tier prices of all orders
-    uint256 public burnExpected; // V9: sum of price/4 over settled orders
+    uint256 public burnExpected; // V10: sum of (price - 0.5)/2 over settled orders
+    uint256 public w1Expected; // V10: sum of (price - 0.5)/4 over settled orders
 
     function _price(uint256 n) internal pure returns (uint256) {
         return n >= 10 ? 2e18 : n >= 5 ? 15e17 : 1e18;
@@ -65,7 +66,7 @@ contract Handler is Base {
             return;
         }
         rr.topUp(id);
-        returnedTo[o.payer] += uint256(o.price) / 2;
+        returnedTo[o.payer] += 5e17; // V10: the Swarm share, any tier
         calls++;
     }
 
@@ -122,7 +123,8 @@ contract Handler is Base {
         }
         esc.settle(id);
         settled++;
-        burnExpected += uint256(o.price) / 4;
+        burnExpected += (uint256(o.price) - 5e17) / 2; // V10: half the remainder
+        w1Expected += (uint256(o.price) - 5e17) / 4;
         calls++;
     }
 
@@ -132,7 +134,7 @@ contract Handler is Base {
         (bool can,) = esc.refundable(id);
         if (!can) return;
         esc.refund(id);
-        returnedTo[esc.getOrder(id).payer] += uint256(esc.getOrder(id).price) / 2;
+        returnedTo[esc.getOrder(id).payer] += uint256(esc.getOrder(id).price) - 5e17; // V10: price - Swarm share
         calls++;
     }
 
@@ -188,7 +190,9 @@ contract ImdPicksEscrowInvariantTest is Fixture {
     function invariant_split() public view {
         assertEq(esc.totalWallet1(), esc.totalWallet2(), "50/50");
         assertEq(esc.totalBurned(), 2 * esc.totalWallet1(), "burn == w1 + w2");
-        assertEq(esc.totalBurned(), h.burnExpected(), "every settled analysis burns exactly 25% of its tier price");
+        assertEq(esc.totalBurned(), h.burnExpected(), "every settled analysis burns exactly half of (price - 0.5 IMD)");
+        assertEq(esc.totalWallet1(), h.w1Expected(), "every settled analysis pays wallet 1 a quarter of (price - 0.5 IMD)");
+        assertEq(esc.totalSwarmFunded(), h.count() * 5e17, "V10: exactly 0.5 IMD to the Swarm per order, every tier");
         assertEq(imd.balanceOf(W1), esc.totalWallet1(), "w1 balance");
         assertEq(imd.balanceOf(W2), esc.totalWallet2(), "w2 balance");
         assertEq(imd.balanceOf(BURN), esc.totalBurned(), "burn balance");
@@ -201,7 +205,7 @@ contract ImdPicksEscrowInvariantTest is Fixture {
         ImdPicksRefundReserve rr = h.rr();
         assertEq(rr.totalFunded(), h.reserveFunded(), "funded");
         assertEq(rr.available() + rr.totalToppedUp(), rr.totalFunded(), "reserve conserves value");
-        assertTrue(rr.totalToppedUp() >= rr.ordersToppedUp() * 5e17 && rr.totalToppedUp() <= rr.ordersToppedUp() * 1e18, "0.5-1 per top-up");
+        assertEq(rr.totalToppedUp(), rr.ordersToppedUp() * 5e17, "V10: exactly 0.5 per top-up");
         assertTrue(rr.totalToppedUp() <= esc.totalRefunded(), "a top-up only follows an escrow refund");
         for (uint256 i; i < 3; i++) {
             address u = h.users_(i);

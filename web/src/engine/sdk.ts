@@ -2,11 +2,11 @@
  * IMD PICKS payment engine SDK (ImdPicksEscrow). Framework-free: the React checkout, the admin page and the Node
  * indexer (web/server/indexer.ts) all use these functions. Only viem is required.
  *
- * V9 flow (tiered): approveExact(priceFor(events), only if the allowance is short) -> pay(..., expectedPrice) (pulls
- * exactly the tier price: 1 IMD for 1-4 events, 1.5 for 5-9, 2 for 10-14; half buys the Swarm job in the same
- * transaction) -> the Intake calls back onResult/onFailure -> the verifier attests the artifacts -> settle (anyone; 25%
- * burn + 12.5% + 12.5%) or, after a failure, a late report or no report by `deliverBy`, refund (the escrowed half back
- * to the payer). There is no paid re-run: an order is charged its tier price once, and research after a refund is a
+ * V10 flow (tiered prices, fixed Swarm share): approveExact(priceFor(events), only if the allowance is short) ->
+ * pay(..., expectedPrice) (pulls exactly the tier price: 1 IMD for 1-4 events, 1.5 for 5-9, 2 for 10-14; exactly
+ * 0.5 IMD buys the Swarm job in the same transaction) -> the Intake calls back onResult/onFailure -> the verifier
+ * attests the artifacts -> settle (anyone; of the rest 50% burn + 25% wallet 1 + 25% wallet 2) or, after a failure, a
+ * late report or no report by `deliverBy`, refund (price - 0.5 IMD back to the payer). There is no paid re-run: an order is charged its tier price once, and research after a refund is a
  * new order.
  *
  * Every event read goes through `windowed`, which reads bounded block ranges (LOG_WINDOW, halved on a refusal down to
@@ -28,10 +28,10 @@ export const EXPECTED = {
   PRICE_TIER_1: 10n ** 18n,
   PRICE_TIER_2: 15n * 10n ** 17n,
   PRICE_TIER_3: 2n * 10n ** 18n,
-  MIN_SWARM_SHARE: 5n * 10n ** 17n,
+  SWARM_SHARE: 5n * 10n ** 17n,
   MIN_DELIVERY_WINDOW: 600n,
   MAX_DELIVERY_WINDOW: 3n * 24n * 3600n,
-  ENGINE_VERSION: 9n,
+  ENGINE_VERSION: 10n,
 } as const;
 /** Event counts checked against the deployed `priceFor` by verifyEscrow (every tier boundary). */
 export const PRICE_BOUNDARIES = [1, 4, 5, 9, 10, 14] as const;
@@ -83,7 +83,7 @@ export async function verifyEscrow(pc: PublicClient, escrow: Address): Promise<s
       if (typeof want === "bigint" ? v !== want : getAddress(v as string) !== getAddress(want)) bad.push(`${k} is ${String(v)}, expected ${String(want)}`);
     } catch { bad.push(`${k} unreadable`); }
   }
-  // V9: the deployed tier function must agree with the client's at every boundary, and split exactly.
+  // V9/V10: the deployed tier function must agree with the client's at every boundary, and split exactly (0.5 Swarm).
   for (const n of PRICE_BOUNDARIES) {
     try {
       const p = (await pc.readContract({ address: escrow, abi: escrowAbi, functionName: "priceFor", args: [BigInt(n)] })) as bigint;

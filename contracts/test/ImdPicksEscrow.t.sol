@@ -155,10 +155,10 @@ contract ImdPicksEscrowTest is Fixture {
         vm.stopPrank();
     }
 
-    function test_intakePriceBelowShare_stillFundsHalf() public {
+    function test_intakePriceBelowShare_stillFundsFullShare() public {
         intake.setPrice(esc.ACTION(), address(imd), 1e17);
         _pay(ALICE, "x");
-        assertEq(imd.balanceOf(TREASURY), 5e17, "always exactly half the tier price to the Swarm");
+        assertEq(imd.balanceOf(TREASURY), 5e17, "always exactly the 0.5 IMD Swarm share");
     }
 
     function test_feeOnTransferToken_rejected() public {
@@ -669,18 +669,58 @@ contract ImdPicksEscrowTest is Fixture {
         esc.priceFor(15);
     }
 
-    function test_V9_splitExact_allTiers() public view {
+    /// V10: 1 IMD -> 0.5/0.25/0.125/0.125; 1.5 IMD -> 0.5/0.5/0.25/0.25; 2 IMD -> 0.5/0.75/0.375/0.375.
+    function test_V10_splitExact_allTiers() public view {
         uint256[3] memory ps = [uint256(1e18), 15e17, 2e18];
-        uint256[3] memory burns = [uint256(25e16), 375e15, 5e17];
-        uint256[3] memory wallets = [uint256(125e15), 1875e14, 25e16];
+        uint256[3] memory burns = [uint256(25e16), 5e17, 75e16];
+        uint256[3] memory wallets = [uint256(125e15), 25e16, 375e15];
         for (uint256 i; i < 3; i++) {
             (uint256 sw, uint256 b, uint256 a, uint256 c) = esc.splitOf(ps[i]);
-            assertEq(sw, ps[i] / 2, "50% swarm");
-            assertEq(b, burns[i], "25% burn");
-            assertEq(a, wallets[i], "12.5% w1");
-            assertEq(c, wallets[i], "12.5% w2, equal to w1");
+            assertEq(sw, 5e17, "Swarm 0.5 IMD for every tier");
+            assertEq(b, burns[i], "burn");
+            assertEq(a, wallets[i], "w1");
+            assertEq(c, wallets[i], "w2, equal to w1");
             assertEq(sw + b + a + c, ps[i], "no remainder, no hidden fee");
         }
+        assertEq(esc.SWARM_SHARE(), 5e17, "constant");
+        assertEq(esc.ENGINE_VERSION(), 10, "engine version");
+    }
+
+    function test_V10_distributionOf_everyEventCount() public view {
+        for (uint256 n = 1; n <= 14; n++) {
+            (uint256 p, uint256 sw, uint256 b, uint256 a, uint256 c) = esc.distributionOf(n);
+            assertEq(p, _p(n), "price");
+            assertEq(sw, 5e17, "swarm");
+            assertEq(b, (p - 5e17) / 2, "burn is half the remainder");
+            assertEq(a, (p - 5e17) / 4, "w1 a quarter");
+            assertEq(c, a, "w2 == w1");
+            assertEq(sw + b + a + c, p, "sum");
+        }
+    }
+
+    function test_V10_splitOf_onlyTierPrices() public {
+        uint256[6] memory bad = [uint256(0), 5e17, 1e18 - 1, 1e18 + 1, 3e18, type(uint256).max];
+        for (uint256 i; i < bad.length; i++) {
+            vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.NotATierPrice.selector, bad[i]));
+            esc.splitOf(bad[i]);
+        }
+    }
+
+    function testFuzz_V10_splitOf_rejectsNonTier(uint256 price) public {
+        vm.assume(price != 1e18 && price != 15e17 && price != 2e18);
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.NotATierPrice.selector, price));
+        esc.splitOf(price);
+    }
+
+    function test_V10_tier1_fourEvents_settle() public {
+        uint256 a0 = imd.balanceOf(ALICE);
+        _settleTier(4, "t1");
+        assertEq(a0 - imd.balanceOf(ALICE), 1e18, "charged 1");
+        assertEq(imd.balanceOf(TREASURY), 5e17, "swarm 0.5");
+        assertEq(imd.balanceOf(BURN), 25e16, "burn 0.25");
+        assertEq(imd.balanceOf(W1), 125e15, "w1 0.125");
+        assertEq(imd.balanceOf(W2), 125e15, "w2 0.125");
+        assertEq(imd.balanceOf(address(esc)), 0, "escrow empty");
     }
 
     function _settleTier(uint8 n, bytes32 cid) internal returns (bytes32 orderId) {
@@ -694,10 +734,10 @@ contract ImdPicksEscrowTest is Fixture {
         uint256 a0 = imd.balanceOf(ALICE);
         bytes32 orderId = _settleTier(5, "t2");
         assertEq(a0 - imd.balanceOf(ALICE), 15e17, "charged 1.5");
-        assertEq(imd.balanceOf(TREASURY), 75e16, "swarm 0.75");
-        assertEq(imd.balanceOf(BURN), 375e15, "burn 0.375");
-        assertEq(imd.balanceOf(W1), 1875e14, "w1 0.1875");
-        assertEq(imd.balanceOf(W2), 1875e14, "w2 0.1875");
+        assertEq(imd.balanceOf(TREASURY), 5e17, "swarm 0.5");
+        assertEq(imd.balanceOf(BURN), 5e17, "burn 0.5");
+        assertEq(imd.balanceOf(W1), 25e16, "w1 0.25");
+        assertEq(imd.balanceOf(W2), 25e16, "w2 0.25");
         assertEq(imd.balanceOf(address(esc)), 0, "escrow empty");
         assertEq(uint256(esc.getOrder(orderId).price), 15e17, "price recorded");
         assertEq(esc.ordersByTier(2), 1, "tier counter");
@@ -706,10 +746,10 @@ contract ImdPicksEscrowTest is Fixture {
     function test_V9_tier3_fourteenEvents_settle() public {
         _settleTier(14, "t3");
         assertEq(esc.totalPaid(), 2e18, "charged 2");
-        assertEq(imd.balanceOf(TREASURY), 1e18, "swarm 1.0");
-        assertEq(imd.balanceOf(BURN), 5e17, "burn 0.5");
-        assertEq(imd.balanceOf(W1), 25e16, "w1 0.25");
-        assertEq(imd.balanceOf(W2), 25e16, "w2 0.25");
+        assertEq(imd.balanceOf(TREASURY), 5e17, "swarm 0.5");
+        assertEq(imd.balanceOf(BURN), 75e16, "burn 0.75");
+        assertEq(imd.balanceOf(W1), 375e15, "w1 0.375");
+        assertEq(imd.balanceOf(W2), 375e15, "w2 0.375");
         assertEq(esc.totalBurned() + esc.totalWallet1() + esc.totalWallet2() + esc.totalSwarmFunded(), esc.totalPaid(), "books");
     }
 
@@ -754,22 +794,43 @@ contract ImdPicksEscrowTest is Fixture {
         _fail(r3, 2);
         esc.refund(o2);
         esc.refund(o3);
-        assertEq(imd.balanceOf(ALICE), 100e18 - 75e16, "tier 2: 0.75 back");
-        assertEq(imd.balanceOf(BOB), 100e18 - 1e18, "tier 3: 1.0 back");
+        assertEq(imd.balanceOf(ALICE), 100e18 - 5e17, "tier 2: 1.0 back, only the 0.5 Swarm share spent");
+        assertEq(imd.balanceOf(BOB), 100e18 - 5e17, "tier 3: 1.5 back, only the 0.5 Swarm share spent");
         vm.expectRevert(ImdPicksEscrow.NotRefundable.selector);
         esc.refund(o3); // no double refund
-        assertEq(esc.totalRefunded(), 175e16, "refunded books");
+        assertEq(esc.totalRefunded(), 25e17, "refunded books");
     }
 
-    function test_V9_intakeAffordability_tier1Share() public {
-        intake.setPrice(esc.ACTION(), address(imd), 5e17 + 1); // above the tier-1 share: tier 1 cannot buy a job
+    /// V10: every tier sends the same 0.5 IMD, so an Intake price above it blocks every tier, before any charge.
+    function test_V10_intakeAbove05_blocksEveryTier_noCharge() public {
+        intake.setPrice(esc.ACTION(), address(imd), 5e17 + 1);
+        uint8[3] memory n = [uint8(1), 5, 14];
         vm.startPrank(ALICE);
-        imd.approve(address(esc), 1e18);
-        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.IntakePriceAboveShare.selector, 5e17 + 1));
-        esc.pay("x", 1, uint40(block.timestamp + 1 hours), 1e18, BODY);
+        for (uint256 i; i < 3; i++) {
+            imd.approve(address(esc), _p(n[i]));
+            vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.IntakePriceAboveShare.selector, 5e17 + 1));
+            esc.pay(bytes32(i + 1), n[i], uint40(block.timestamp + 1 hours), _p(n[i]), BODY);
+        }
         vm.stopPrank();
-        (bytes32 orderId,) = _payN(ALICE, "y", 5); // tier 2's 0.75 share still affords it
-        assertEq(uint256(esc.getOrder(orderId).status), 1, "tier 2 submitted");
+        assertEq(imd.balanceOf(ALICE), 100e18, "nothing charged");
+        assertEq(esc.totalPaid(), 0, "no order");
+    }
+
+    /// V10: the escrow's refund plus the Swarm share is exactly the price, for every event count.
+    function testFuzz_V10_refundPlusSwarmIsPrice(uint8 n, uint8 how) public {
+        n = uint8(bound(n, 1, 14));
+        (bytes32 orderId, bytes32 requestId) = _payN(ALICE, "rf", n);
+        uint256 mode = how % 3;
+        if (mode == 0) _fail(requestId, 2);
+        else if (mode == 1) vm.warp(block.timestamp + 1 hours + 1); // no report by deliverBy
+        else { _deliverUnverified(requestId); vm.warp(block.timestamp + esc.VERIFY_WINDOW() + 1); }
+        vm.prank(BOB);
+        esc.refund(orderId);
+        assertEq(imd.balanceOf(ALICE), 100e18 - 5e17, "refund == price - 0.5");
+        assertEq(esc.totalRefunded() + esc.totalSwarmFunded(), _p(n), "refund + swarm == price");
+        assertEq(imd.balanceOf(BURN) + imd.balanceOf(W1) + imd.balanceOf(W2), 0, "no burn or reward on a refund");
+        vm.expectRevert(ImdPicksEscrow.NotRefundable.selector);
+        esc.refund(orderId);
     }
 
     function testFuzz_V9_tierChargeAndSplit(uint8 n, bool deliver) public {
@@ -780,13 +841,15 @@ contract ImdPicksEscrowTest is Fixture {
         if (deliver) {
             _deliver(requestId);
             esc.settle(orderId);
-            assertEq(imd.balanceOf(BURN), p / 4, "burn");
+            assertEq(imd.balanceOf(TREASURY), 5e17, "swarm");
+            assertEq(imd.balanceOf(BURN), (p - 5e17) / 2, "burn");
+            assertEq(imd.balanceOf(W1), (p - 5e17) / 4, "w1");
             assertEq(imd.balanceOf(W1), imd.balanceOf(W2), "equal developer rewards");
             assertEq(imd.balanceOf(BURN) + imd.balanceOf(W1) + imd.balanceOf(W2) + imd.balanceOf(TREASURY), p, "conserved");
         } else {
             _fail(requestId, 2);
             esc.refund(orderId);
-            assertEq(imd.balanceOf(ALICE), 100e18 - p / 2, "half refunded");
+            assertEq(imd.balanceOf(ALICE), 100e18 - 5e17, "everything but the Swarm share refunded");
         }
         assertEq(imd.balanceOf(address(esc)), 0, "escrow empty");
     }

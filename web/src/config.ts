@@ -11,10 +11,10 @@ export const IMD_DECIMALS = 18; // verified on-chain: decimals() = 18, symbol() 
 export const CHAIN = mainnet; // Ethereum Mainnet, chain id 1
 export const CHAIN_ID = 1;
 
-/** Developer wallet 1: receives 0.125 IMD per analysis (12.5%). Also an operator key that signs into #/admin. */
+/** Developer wallet 1: V10 escrow pays it 0.125 / 0.25 / 0.375 IMD per 1 / 1.5 / 2 IMD analysis. Also an operator key that signs into #/admin. */
 export const DEVELOPER: Address = "0x83027AD9d0D5374335086c539dADD1db983441B0";
 export const WALLET_1 = DEVELOPER;
-/** Developer wallet 2: receives 0.125 IMD per analysis (12.5%). The two developer rewards are split exactly 50/50. */
+/** Developer wallet 2: the same amount as wallet 1 for every tier. The two developer rewards are split exactly 50/50. */
 export const WALLET_2: Address = "0xA02c46e76283677Ca4cB7cf152474477C0f40A88";
 /** The wallets whose signature opens the internal accounting page. */
 export const OPERATORS: readonly Address[] = [WALLET_1, WALLET_2];
@@ -39,7 +39,7 @@ export const INTAKE_DEPLOY_BLOCK = 26_164_897n;
 export const JOB_ACTION = stringToHex("job.open@job-1", { size: 32 });
 
 export const UNIT = 10n ** 18n;
-export const PRICE = UNIT; // 1 IMD per slip
+export const PRICE = UNIT; // legacy four-transfer checkout: 1 IMD per slip (the V10 tier-1 distribution, below)
 export const SWARM_SHARE = UNIT / 2n; // 0.50 IMD
 export const BURN_SHARE = UNIT / 4n; // 0.25 IMD, permanent burn
 export const W1_SHARE = UNIT / 8n; // 0.125 IMD to wallet 1

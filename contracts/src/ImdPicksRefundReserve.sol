@@ -6,34 +6,32 @@ import {ImdPicksEscrow} from "./ImdPicksEscrow.sol";
 import {IIntake} from "./Interfaces.sol";
 
 /// @title IMD PICKS full-refund reserve (optional, separately funded)
-/// @notice The escrow can only return the escrowed half of the price it holds: the other half (V9: 0.5, 0.75 or 1 IMD) is forwarded to the
-/// Swarm treasury by the Intake when the job opens, and no contract can take it back. This reserve is
+/// @notice The escrow can only return the escrowed remainder of the price it holds: the Swarm share (V10: always 0.5 IMD) is
+/// forwarded to the Swarm treasury by the Intake when the job opens, and no contract can take it back. This reserve is
 /// the separately funded way to make a customer whole. Anyone may fund it with IMD; for every escrow
 /// order that ended in a refund because the Swarm FAILED (Intake status 2) or sent nothing within the
-/// escrow's timeout, `topUp` pays the order's payer the missing Swarm half of its tier price (V9: 0.5, 0.75 or
-/// 1 IMD), once, from this reserve.
+/// escrow's timeout, `topUp` pays the order's payer the missing Swarm share (V10: exactly 0.5 IMD for every tier),
+/// once, from this reserve.
 ///
 /// - It never touches the escrow, the burn share, the developer shares or another order's funds: it
 ///   spends only IMD sent to this contract.
-/// - It pays only the payer recorded in the escrow, at most once per order, exactly the Swarm half of its tier price, so the
+/// - It pays only the payer recorded in the escrow, at most once per order, exactly the 0.5 IMD Swarm share, so the
 ///   customer's total refund is exactly the tier price paid, never more.
 /// - Refusals (Intake status 1, the plane declined the ask before any work) are not topped up: a caller
 ///   could otherwise pay with a deliberately invalid body and move reserve IMD to the Swarm treasury for
-///   the price of gas. The customer still receives the escrowed half.
+///   the price of gas. The customer still receives the escrowed remainder.
 /// - There is no owner, no admin, no withdraw, no sweep and no setter. IMD sent here can only ever leave
 ///   as a top-up to a refunded payer. Fund it in amounts you accept never to recover.
 /// - V8: a late report (the Swarm delivered after the order's deadline, before or after the timeout refund) is not
-///   topped up: the customer holds the report, labelled late, and gets the escrowed half back. A refund for
+///   topped up: the customer holds the report, labelled late, and gets the escrowed remainder back. A refund for
 ///   "no report at all" is topped up only after TOPUP_GRACE, and only while the Intake still records the request as
 ///   not completed, so a report that is merely slow cannot also collect the full refund.
 /// - When the reserve holds less than the order's top-up, `topUp` reverts and the order stays eligible until the
 ///   reserve is funded again.
 contract ImdPicksRefundReserve {
     IERC20Min public constant IMD = IERC20Min(0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7);
-    /// @notice V9: the top-up is the order's Swarm half, which the escrow cannot return: price / 2 (0.5, 0.75 or 1 IMD).
-    /// The smallest possible top-up (tier 1) is MIN_TOP_UP; the largest MAX_TOP_UP.
-    uint256 public constant MIN_TOP_UP = 5e17;
-    uint256 public constant MAX_TOP_UP = 1e18;
+    /// @notice V10: the top-up is the order's Swarm share, which the escrow cannot return: 0.5 IMD for every tier.
+    uint256 public constant TOP_UP = 5e17;
     /// @notice V8: wait after a no-report timeout refund before a top-up, so a slow report is recorded first.
     uint256 public constant TOPUP_GRACE = 1 days;
 
@@ -81,8 +79,9 @@ contract ImdPicksRefundReserve {
         if (escrow.code.length == 0) revert NotEscrow();
         ImdPicksEscrow e = ImdPicksEscrow(escrow);
         if (
-            address(e.IMD()) != address(IMD) || e.ENGINE_VERSION() != 9 || e.priceFor(1) != 1e18 || e.priceFor(4) != 1e18
-                || e.priceFor(5) != 15e17 || e.priceFor(9) != 15e17 || e.priceFor(10) != 2e18 || e.priceFor(14) != 2e18
+            address(e.IMD()) != address(IMD) || e.ENGINE_VERSION() != 10 || e.SWARM_SHARE() != TOP_UP || e.priceFor(1) != 1e18
+                || e.priceFor(4) != 1e18 || e.priceFor(5) != 15e17 || e.priceFor(9) != 15e17 || e.priceFor(10) != 2e18
+                || e.priceFor(14) != 2e18
         ) revert NotEscrow();
         ESCROW = e;
     }
@@ -92,15 +91,14 @@ contract ImdPicksRefundReserve {
         return IMD.balanceOf(address(this));
     }
 
-    /// @notice V9: the top-up an eligible order receives: the Swarm half of the tier price it paid.
-    function topUpOf(bytes32 orderId) public view returns (uint256) {
-        return uint256(ESCROW.getOrder(orderId).price) / 2;
+    /// @notice V10: the top-up an order receives: the 0.5 IMD Swarm share (the same for every tier).
+    function topUpOf(bytes32) public pure returns (uint256) {
+        return TOP_UP;
     }
 
-    /// @notice V9 disclosure: how many tier-1 / tier-3 top-ups the reserve can pay right now.
-    function coverage() external view returns (uint256 tier1Orders, uint256 tier3Orders) {
-        uint256 a = available();
-        return (a / MIN_TOP_UP, a / MAX_TOP_UP);
+    /// @notice V10 disclosure: how many top-ups (of any tier) the reserve can pay right now.
+    function coverage() external view returns (uint256 orders) {
+        return available() / TOP_UP;
     }
 
     /// @notice Whether `topUp(orderId)` is allowed by the order's state (the reserve balance aside).
@@ -128,7 +126,7 @@ contract ImdPicksRefundReserve {
         emit ReserveFunded(msg.sender, amount);
     }
 
-    /// @notice Pays the payer of a failed or timed-out, refunded order the other half of its price. Anyone
+    /// @notice Pays the payer of a failed or timed-out, refunded order the 0.5 IMD Swarm share. Anyone
     /// may call it (the indexer's keeper does); the IMD only ever goes to the order's payer.
     function topUp(bytes32 orderId) external nonReentrant {
         (Ineligible why, address payer) = eligibility(orderId);

@@ -276,7 +276,7 @@ test("a customer's orders are found through a 10,000-block eth_getLogs limit, an
 /** A fake keeper wallet: records every write; the fake chain simulates and confirms it. */
 function keeperOn(pc, orders, reserve = {}) {
   const writes = [];
-  const topUpOf = (oid) => (orders[oid]?.price ?? 10n ** 18n) / 2n; // V9: half the order's tier price
+  const topUpOf = () => 5n * 10n ** 17n; // V10: the 0.5 IMD Swarm share, every tier
   pc.simulateContract = async (q) => {
     if (q.functionName === "topUp" && reserve.available < topUpOf(q.args[0])) throw new Error("ReserveTooLow");
     return { request: q };
@@ -434,11 +434,11 @@ test("reserve: a refunded failed order is topped up once; a refusal never; an em
 });
 
 for (const [events, price] of [[5, 15n * 10n ** 17n], [10, 2n * 10n ** 18n]]) {
-  test(`reserve V9.1: a refunded ${events}-event order needs exactly half its tier price, retries after funding and pays once`, async () => {
+  test(`reserve V10: a refunded ${events}-event order needs exactly the 0.5 IMD Swarm share, retries after funding and pays once`, async () => {
     const RES = "0x4000000000000000000000000000000000000004";
     const a = id(0x81 + events), ra = id(0x41 + events);
-    const half = price / 2n;
-    const orders = { [a]: order({ status: STATUS.Failed, requestId: ra, failStatus: 2, events, price, escrow: half }) };
+    const half = 5n * 10n ** 17n; // the top-up; the escrow refunds price - 0.5
+    const orders = { [a]: order({ status: STATUS.Failed, requestId: ra, failStatus: 2, events, price, escrow: price - half }) };
     const logs = [escrowLog("OrderPaid", { orderId: a, payer: CUSTOMER, requestId: ra, clientOrderId: id(1), events, bodyHash: id(9), deliverBy: 1_800_003_600 }, 5)];
     const { pc } = chain({ head: 20n, logs, orders, completed: { [ra]: { status: 2, resultHash: id(0), uri: "", delivered: true } } });
     const reserve = { available: half - 1n, why: {} };

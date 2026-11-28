@@ -1,8 +1,8 @@
 /**
  * Escrow checkout (ImdPicksEscrow). Used instead of the four-transfer checkout once an authorized deployment sets
  * VITE_IMD_ESCROW at build time; until then ESCROW is null and the existing checkout stays in place unchanged.
- * Customers see: selected events, wallet balance, the V9 tier price (1 / 1.5 / 2 IMD) plus gas, payment status, Swarm
- * progress, the report, and the refund state (a failed, late or undelivered order refunds the escrowed half of its price;
+ * Customers see: selected events, wallet balance, the tier price (1 / 1.5 / 2 IMD, unchanged since V9) plus gas, payment status, Swarm
+ * progress, the report, and the refund state (a failed, late or undelivered order refunds everything except the 0.5 IMD Swarm share;
  * there is no paid re-run, so no order costs more than its tier price). The internal allocation is shown only on #/admin (EscrowLedger). EscrowOrders lists a
  * wallet's escrow orders on My Research from the escrow's OrderPaid events, so recovery never depends on a live selection.
  */
@@ -20,7 +20,7 @@ import { getLang, useT } from "./i18n";
 import { imd, priceFor, splitOf } from "./engine/pricing";
 import { PayTerms, TierTable, priceText } from "./tiers";
 
-/** V9: an order's own price (older V8 orders without a recorded price were 1 IMD) and its refundable / Swarm halves. */
+/** V10: an order's own price (older V8 orders without a recorded price were 1 IMD), its refundable escrow (price - 0.5) and the 0.5 IMD Swarm share. */
 export function orderAmounts(o: sdk.EscrowOrder | null) {
   // V8 orders carry no price field (0): they were charged the flat 1 IMD. V9 orders record their tier price.
   const p = o && o.price > 0n ? o.price : 10n ** 18n;
@@ -247,8 +247,8 @@ export function EscrowAttemptStatus({ requestId }: { requestId: Hash }) {
   const o = "o" in st ? st.o : null;
   const current = !!o && o.requestId.toLowerCase() === requestId.toLowerCase();
   const ph = o ? sdk.phaseOf(o) : null;
-  return <span>{t(current && (ph === "failed" || ph === "late" || ph === "refund-available") ? "This order was paid through the IMD PICKS payment contract. Its escrowed half is refundable to the paying wallet. Open My Research with that wallet to claim it."
-    : current && ph === "refunded" ? "This order was refunded: its escrowed half went back to the paying wallet." : "This attempt ended. Open My Research for the current order status.")}</span>;
+  return <span>{t(current && (ph === "failed" || ph === "late" || ph === "refund-available") ? "This order was paid through the IMD PICKS payment contract. Everything except the 0.5 IMD Swarm share is refundable to the paying wallet. Open My Research with that wallet to claim it."
+    : current && ph === "refunded" ? "This order was refunded: everything except the 0.5 IMD Swarm share went back to the paying wallet." : "This attempt ended. Open My Research for the current order status.")}</span>;
 }
 
 /** Internal developer accounting for the escrow (shown on #/admin after the operator signature). English, internal. */

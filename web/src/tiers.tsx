@@ -1,5 +1,5 @@
 /**
- * V9 price tiers shown to customers: the tier table (current tier marked), the next-tier hint, and the expandable
+ * Price tiers shown to customers (V9 prices, V10 distribution): the tier table (current tier marked), the next-tier hint, and the expandable
  * payment terms with the exact split and refund coverage for the selection's own price. All numbers come from
  * engine/pricing.ts, the mirror of ImdPicksEscrow.priceFor / splitOf.
  */
@@ -46,7 +46,7 @@ export function PayTerms({ n, due }: { n: number; due: string }) {
       <p className="fine">{t("If the Swarm fails, the report cannot be verified, or it is not delivered by {x}, {r} IMD is refundable to your wallet. A late report stays available, marked late, and is never charged as on time.", { x: due, r: imd(c.escrowRefund) })}</p>
       <p className="fine">{t("Settlement waits until every report file is retrieved and its hash and format are verified; a delivery that cannot be verified within 6 hours is refundable.")}</p>
       <p className="fine">{t("The refund reserve is funded separately and is not part of your payment. While it holds at least {s} IMD it can return the other {s} IMD after a Swarm failure, an unverifiable report or no report by the deadline; refusals and late reports are not topped up.", { s: imd(c.reserveTopUp) })}</p>
-      <p className="fine">{t("Larger selections send more IMD to the Swarm job and ask it for deeper research. Gas is extra and goes to the Ethereum network, not to IMD PICKS.")}</p>
+      <p className="fine">{t("Every selection sends the same 0.5 IMD to the Swarm job, the Intake's full price for one complete analysis of up to 14 events. The rest of a larger price adds to the burn and the developer rewards. Gas is extra and goes to the Ethereum network, not to IMD PICKS.")}</p>
     </details>
   );
 }

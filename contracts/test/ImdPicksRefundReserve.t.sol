@@ -92,7 +92,25 @@ contract ImdPicksRefundReserveTest is Fixture {
         bytes32 orderId = _refunded(ALICE, "r", 1);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.Refused));
         rr.topUp(orderId);
-        assertEq(imd.balanceOf(ALICE), 995e17, "escrow half only");
+        assertEq(imd.balanceOf(ALICE), 995e17, "escrowed remainder only");
+    }
+
+    /// V10: a refunded 5-9 or 10-14 event order gets price - 0.5 from the escrow and 0.5 from the reserve.
+    function test_V10_tiers_fullRefund_escrowPlusHalfImd() public {
+        uint8[2] memory n = [uint8(9), 10];
+        for (uint256 i; i < 2; i++) {
+            uint256 a0 = imd.balanceOf(ALICE);
+            (bytes32 orderId, bytes32 requestId) = _payN(ALICE, bytes32(i + 50), n[i]);
+            _fail(requestId, 2);
+            esc.refund(orderId);
+            assertEq(a0 - imd.balanceOf(ALICE), 5e17, "escrow returned price - 0.5");
+            assertEq(rr.topUpOf(orderId), 5e17, "top-up 0.5");
+            rr.topUp(orderId);
+            assertEq(imd.balanceOf(ALICE), a0, "whole: exactly the tier price back");
+        }
+        assertEq(rr.totalToppedUp(), 1e18, "two top-ups of 0.5");
+        assertEq(rr.coverage(), 2, "1 IMD left covers two more top-ups");
+        assertEq(rr.TOP_UP(), 5e17, "constant");
     }
 
     function test_onlyOnce() public {

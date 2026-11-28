@@ -18,7 +18,9 @@ import { EscrowAttemptStatus, EscrowLedger, EscrowOrders, useEscrowOrders } from
 import { netPaid } from "./engine/sdk";
 import * as sdk from "./engine/sdk";
 import { validateBundle } from "./engine/report";
-import { escrowRefundOf, imd as imdText } from "./engine/pricing";
+import { PRICE_TIERS, escrowRefundOf, imd as imdText, splitOf } from "./engine/pricing";
+/** V10 admin chart: each tier's exact distribution, from the same integer split the contract uses. */
+const DISTRIBUTION = PRICE_TIERS.map((t) => { const s = splitOf(t.price), n = (x: bigint) => Number(imdText(x)); return { label: `${t.min}–${t.max} events · ${imdText(t.price)} IMD`, swarm: n(s.swarm), burn: n(s.burn), w: n(s.wallet1) }; });
 import { TierTable } from "./tiers";
 /** V8.1: the escrow order behind a public report (by request id), so its on-chain deadline and Late outcome are shown. */
 function useEscrowOrderOf(requestId: string) {
@@ -835,7 +837,7 @@ function Economy() {
   return (
     <>
       <h1 className="page-h">Admin · internal accounting</h1>
-      <p className="muted lede-s">V9 tiered pricing: 1 IMD for 1–4 events, 1.5 IMD for 5–9, 2 IMD for 10–14. Every price splits 50% Swarm research, 25% burned and 12.5% to each developer wallet (1 IMD: 0.50 / 0.25 / 0.125 / 0.125; 1.5 IMD: 0.75 / 0.375 / 0.1875 / 0.1875; 2 IMD: 1.00 / 0.50 / 0.25 / 0.25), by the contract itself with no withdrawal step. Earlier four-transfer orders kept their 1 IMD split: Analyses paid before wallet 2 was added sent 0.25 to wallet 1. These totals are read from Ethereum, for every IMD PICKS payment since the Intake was deployed.</p>
+      <p className="muted lede-s">V10 distribution, prices unchanged: 1 IMD for 1–4 events, 1.5 IMD for 5–9, 2 IMD for 10–14. Every order sends exactly 0.5 IMD to Swarm research; the rest is split by the contract itself, with no withdrawal step, 50% burned and 25% to each developer wallet (1 IMD: 0.5 / 0.25 / 0.125 / 0.125; 1.5 IMD: 0.5 / 0.5 / 0.25 / 0.25; 2 IMD: 0.5 / 0.75 / 0.375 / 0.375). Earlier four-transfer orders kept their 1 IMD split: Analyses paid before wallet 2 was added sent 0.25 to wallet 1. These totals are read from Ethereum, for every IMD PICKS payment since the Intake was deployed.</p>
       {d.loading && <p className="muted" role="status">Reading IMD transfers on Ethereum…</p>}
       {d.err && <ReadFailed what="The IMD PICKS payment ledger" err={d.err} retry={d.retry} />}
       <div className="stats">
@@ -847,7 +849,7 @@ function Economy() {
         <Stat k="IMD burned by IMD PICKS, bound to a request" v={v(imd(burn))} />
         <Stat k="All IMD ever at the burn address" v={d.data ? imd(d.data.dead) : v("")} />
       </div>
-      <div className="card"><h2>Where each payment goes (every tier)</h2><Bars data={[{ label: "Swarm research", value: 50, note: "50%" }, { label: "Burned", value: 25, note: "25%" }, { label: "Wallet 1", value: 12.5, note: "12.5%" }, { label: "Wallet 2", value: 12.5, note: "12.5%" }]} max={50} empty="" label="Split of one payment" /></div>
+      <div className="card"><h2>Where each payment goes, by tier</h2>{DISTRIBUTION.map((d) => <Bars key={d.label} data={[{ label: "Swarm research", value: d.swarm, note: `${d.swarm} IMD` }, { label: "Burned", value: d.burn, note: `${d.burn} IMD` }, { label: "Wallet 1", value: d.w, note: `${d.w} IMD` }, { label: "Wallet 2", value: d.w, note: `${d.w} IMD` }]} max={0.75} empty="" label={d.label} />)}</div>
       <section className="stack">
         <h2>Transfers</h2>
         {d.data && rows.length === 0 && <p className="muted">No IMD PICKS payments yet.</p>}
@@ -869,8 +871,8 @@ function Economy() {
         <dl className="facts">
           <div><dt>IMD token, 18 decimals</dt><dd><a href={etherscan("token", IMD)} target="_blank" rel="noreferrer">{IMD}</a></dd></div>
           <div><dt>IdentityMD Intake v2</dt><dd><a href={etherscan("address", INTAKE)} target="_blank" rel="noreferrer">{INTAKE}</a></dd></div>
-          <div><dt>Wallet 1 (12.5%)</dt><dd><a href={etherscan("address", DEVELOPER)} target="_blank" rel="noreferrer">{DEVELOPER}</a></dd></div>
-          <div><dt>Wallet 2 (12.5%)</dt><dd><a href={etherscan("address", WALLET_2)} target="_blank" rel="noreferrer">{WALLET_2}</a></dd></div>
+          <div><dt>Wallet 1 (0.125 / 0.25 / 0.375 IMD by tier)</dt><dd><a href={etherscan("address", DEVELOPER)} target="_blank" rel="noreferrer">{DEVELOPER}</a></dd></div>
+          <div><dt>Wallet 2 (0.125 / 0.25 / 0.375 IMD by tier)</dt><dd><a href={etherscan("address", WALLET_2)} target="_blank" rel="noreferrer">{WALLET_2}</a></dd></div>
           <div><dt>Burn address</dt><dd><a href={etherscan("address", BURN)} target="_blank" rel="noreferrer">{BURN}</a></dd></div>
         </dl>
         <p className="fine">The IMD token has no burn function, and a transfer to the zero address reverts. Sending to the dead address, which no key controls, is the only permanent burn open to a holder.</p>
@@ -979,8 +981,8 @@ export function How() {
       <div className="card"><h2>{t("What the Swarm does")}</h2><p>{t("The IMD Swarm is a network of AI agents run by IdentityMD. Each analysis buys one job through the IdentityMD Intake contract. The brief gives the Swarm freedom to investigate and asks for independent sport specialists, a statistical model, an advocate for each side, a critical reviewer and a mandatory final consensus. It covers styles, momentum, injuries and health, opponent quality, competition level, experience, tactics, fatigue and recovery, coaching, motivation, travel, weather and news, and for UFC striking, wrestling, grappling, cardio, durability, fight IQ and paths to victory, without automatically favouring veterans or unbeaten prospects. It may answer \"insufficient evidence\" instead of inventing certainty. How many agents take part is decided by the Swarm and the budget; the page shows the count only when the report states it.")}</p></div>
       <div className="card" id="terms"><h2>{t("Payment terms and disclosures")}</h2><TierTable n={0} /><ul className="dots">
         <li>{t("The price depends on the number of events: 1–4 events 1 IMD, 5–9 events 1.5 IMD, 10–14 events 2 IMD, plus Ethereum gas paid to the network. A follow-up question is a new analysis priced the same way, disclosed before checkout.")}</li>
-        <li>{t("Approve exactly the tier price if needed, then confirm one payment to the IMD PICKS payment contract ({c}). Half pays the Swarm job. The other half is refundable if the job fails, if the report is not delivered by the deadline shown at checkout (before your earliest event starts), or if its files cannot be verified within 6 hours. Every transfer is public on Etherscan, and the token is {k} (18 decimals).", { c: ESCROW ? short(ESCROW) : t("not deployed yet"), k: short(IMD) })}</li>
-        <li>{t("The refund reserve is funded separately and is not part of your payment. While it holds funds it adds the other half of the price after a Swarm failure, an unverifiable report or no report by the deadline; refusals and late reports are not topped up.")}</li>
+        <li>{t("Approve exactly the tier price if needed, then confirm one payment to the IMD PICKS payment contract ({c}). 0.5 IMD pays the Swarm job, whatever the number of events. The rest of the price is refundable if the job fails, if the report is not delivered by the deadline shown at checkout (before your earliest event starts), or if its files cannot be verified within 6 hours. Every transfer is public on Etherscan, and the token is {k} (18 decimals).", { c: ESCROW ? short(ESCROW) : t("not deployed yet"), k: short(IMD) })}</li>
+        <li>{t("The refund reserve is funded separately and is not part of your payment. While it holds funds it returns the 0.5 IMD Swarm share after a Swarm failure, an unverifiable report or no report by the deadline; refusals and late reports are not topped up.")}</li>
         <li>{t("The same selection from the same wallet is never charged twice: earlier payments are checked on Ethereum before anything is sent, and an unfinished payment resumes instead of starting again.")}</li>
         <li>{t("There is no paid re-run: each order is charged its tier price once. After a refund, a new analysis is a new order. Orders paid before the payment contract keep the earlier four-payment terms.")}</li>
         <li>{t("Reports are AI research, not financial or betting advice, and can be wrong.")}</li>

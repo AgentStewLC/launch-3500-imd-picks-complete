@@ -8,15 +8,16 @@ import {Vm} from "../test/utils/Base.sol";
 
 /// @notice For a FUTURE, separately authorized deployment only. No job in this repository deployed anything.
 ///
-/// The contracts take no constructor arguments that a deployer could get wrong: every address and amount
-/// of the escrow is a compile-time constant, and the optional reserve takes only the escrow this same
-/// script has just deployed.
+/// V10 distribution: every tier sends exactly 0.5 IMD to the Swarm; the rest splits 50% burn / 25% / 25%.
+/// Every address and amount of the escrow is a compile-time constant. Its only constructor argument is the
+/// verifier (VERIFIER_ADDRESS, the archive keeper that attests report artifacts; required, no default). The optional
+/// reserve takes only the escrow this same script has just deployed.
 ///
-/// Dry run (no broadcast, no key; prints the gas estimate):
-///   cd contracts && ./deploy.sh dry
+/// Dry run (no broadcast, no key; simulates on a Mainnet fork and prints addresses and gas):
+///   cd contracts && VERIFIER_ADDRESS=<keeper address> ./deploy.sh dry
 /// Authorized deployment (requester's own keystore account; nothing here holds a key):
-///   cd contracts && DEPLOYER_ACCOUNT=<keystore name> ./deploy.sh broadcast
-/// DEPLOY_REFUND_RESERVE=true also deploys the optional, separately funded full-refund reserve.
+///   cd contracts && VERIFIER_ADDRESS=<keeper address> DEPLOYER_ACCOUNT=<keystore name> ./deploy.sh broadcast
+/// DEPLOY_REFUND_RESERVE=1 also deploys the optional, separately funded full-refund reserve.
 contract Deploy {
     Vm internal constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
@@ -32,7 +33,7 @@ contract Deploy {
         (bool ok, bytes memory ret) = address(IMD).staticcall(abi.encodeWithSignature("decimals()"));
         require(ok && abi.decode(ret, (uint8)) == 18, "IMD decimals != 18");
         uint256 price = INTAKE.priceOf("job.open@job-1", address(IMD));
-        require(price > 0 && price <= 5e17, "Intake price no longer fits the tier-1 Swarm share (0.5 IMD)");
+        require(price > 0 && price <= 5e17, "Intake price no longer fits the 0.5 IMD Swarm share");
         require(INTAKE.callbackGas() >= 100_000, "Intake callback stipend too low for onResult");
         bool withReserve = vm.envOr("DEPLOY_REFUND_RESERVE", uint256(0)) == 1;
 
@@ -52,17 +53,25 @@ contract Deploy {
         require(esc.priceFor(1) == 1e18 && esc.priceFor(4) == 1e18, "tier 1");
         require(esc.priceFor(5) == 15e17 && esc.priceFor(9) == 15e17, "tier 2");
         require(esc.priceFor(10) == 2e18 && esc.priceFor(14) == 2e18, "tier 3");
-        (uint256 sw, uint256 bu, uint256 a, uint256 b) = esc.splitOf(2e18);
-        require(sw == 1e18 && bu == 5e17 && a == 25e16 && b == 25e16, "split");
-        require(esc.MAX_DELIVERY_WINDOW() == 3 days && esc.MIN_DELIVERY_WINDOW() == 10 minutes && esc.ENGINE_VERSION() == 9 && esc.MAX_EVENTS() == 14, "limits");
+        _split(esc, 1e18, 25e16, 125e15); // 1-4 events:   0.5 Swarm, 0.25 burn, 0.125 + 0.125
+        _split(esc, 15e17, 5e17, 25e16); // 5-9 events:   0.5 Swarm, 0.50 burn, 0.250 + 0.250
+        _split(esc, 2e18, 75e16, 375e15); // 10-14 events: 0.5 Swarm, 0.75 burn, 0.375 + 0.375
+        require(esc.SWARM_SHARE() == 5e17, "swarm share");
+        require(esc.VERIFIER() == verifier, "verifier");
+        require(esc.MAX_DELIVERY_WINDOW() == 3 days && esc.MIN_DELIVERY_WINDOW() == 10 minutes && esc.ENGINE_VERSION() == 10 && esc.MAX_EVENTS() == 14, "limits");
         require(esc.ACTION() == bytes32("job.open@job-1"), "action");
         require(esc.totalPaid() == 0 && esc.totalEscrowed() == 0, "fresh");
-        if (withReserve) require(address(reserve.ESCROW()) == address(esc) && reserve.MIN_TOP_UP() == 5e17 && reserve.MAX_TOP_UP() == 1e18, "reserve");
+        if (withReserve) require(address(reserve.ESCROW()) == address(esc) && reserve.TOP_UP() == 5e17, "reserve");
 
         emit log_named_address("ImdPicksEscrow", address(esc));
         emit log_named_uint("escrow runtime bytes", address(esc).code.length);
         if (withReserve) emit log_named_address("ImdPicksRefundReserve", address(reserve));
         emit log_named_uint("Intake price (wei)", price);
         emit log_named_uint("Intake callbackGas", INTAKE.callbackGas());
+    }
+
+    function _split(ImdPicksEscrow esc, uint256 price, uint256 burn, uint256 wallet) private pure {
+        (uint256 sw, uint256 bu, uint256 a, uint256 b) = esc.splitOf(price);
+        require(sw == 5e17 && bu == burn && a == wallet && b == wallet && sw + bu + a + b == price, "split");
     }
 }

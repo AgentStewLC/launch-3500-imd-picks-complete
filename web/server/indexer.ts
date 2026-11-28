@@ -362,7 +362,7 @@ export async function pass(ctx: Ctx, s: State): Promise<State> {
           const t = await reserveStatus(ctx.pc, ctx.reserve, r.orderId);
           r.topUp = t.why;
           if (t.why === "eligible") {
-            if (!t.covered) throw new Error(`reserve holds ${t.available} wei, below this order's ${t.amount} wei top-up (V9: half its tier price); will retry`);
+            if (!t.covered) throw new Error(`reserve holds ${t.available} wei, below this order's ${t.amount} wei top-up (V10: the 0.5 IMD Swarm share); will retry`);
             r.toppedUpTx = await topUp(ctx.pc, ctx.keeper as never, ctx.reserve, r.orderId); r.topUp = "topped-up"; log(`topped up ${r.orderId}`);
           }
         }

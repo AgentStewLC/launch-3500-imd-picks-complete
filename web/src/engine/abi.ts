@@ -130,19 +130,6 @@ export const escrowAbi = [
  },
  {
   "type": "function",
-  "name": "MIN_SWARM_SHARE",
-  "inputs": [],
-  "outputs": [
-   {
-    "name": "",
-    "type": "uint256",
-    "internalType": "uint256"
-   }
-  ],
-  "stateMutability": "view"
- },
- {
-  "type": "function",
   "name": "PRICE_TIER_1",
   "inputs": [],
   "outputs": [
@@ -170,6 +157,19 @@ export const escrowAbi = [
  {
   "type": "function",
   "name": "PRICE_TIER_3",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "SWARM_SHARE",
   "inputs": [],
   "outputs": [
    {
@@ -257,6 +257,45 @@ export const escrowAbi = [
    }
   ],
   "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "distributionOf",
+  "inputs": [
+   {
+    "name": "events",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "price",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "swarm",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "burn",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "wallet1",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "wallet2",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "pure"
  },
  {
   "type": "function",
@@ -1144,6 +1183,17 @@ export const escrowAbi = [
  {
   "type": "error",
   "name": "IntakePriceAboveShare",
+  "inputs": [
+   {
+    "name": "price",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ]
+ },
+ {
+  "type": "error",
+  "name": "NotATierPrice",
   "inputs": [
    {
     "name": "price",
