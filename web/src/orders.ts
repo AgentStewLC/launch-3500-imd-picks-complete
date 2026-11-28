@@ -48,21 +48,26 @@ export const questionOf = (body: string) => new RegExp(`(?:^|\\n)${Q_PREFIX}(.+)
 const questionKey = (q: string) => (q ? [`question:${keccak256(toHex(q))}`] : []);
 
 /** The job body sent to the Swarm: the JSON the IMD Intake's door takes for job.open. It carries the current line; the selection id does not. */
-export function jobBody(games: Game[], question = "") {
+export function jobBody(games: Game[], question = "", feedback = "") {
   const q = cleanQuestion(question);
   const sorted = [...games].sort((a, b) => (a.key < b.key ? -1 : 1));
   const lines = sorted.map((g, i) => {
     const o = g.odds;
     const book = o && o.home !== undefined && o.away !== undefined ? ` | book ${o.provider}: away ${o.away > 0 ? "+" : ""}${o.away} home ${o.home > 0 ? "+" : ""}${o.home}${o.draw !== undefined ? ` draw ${o.draw > 0 ? "+" : ""}${o.draw}` : ""}` : "";
-    return `${i + 1}. [${g.league.name}] ${g.label} | starts ${new Date(g.start).toISOString()} | espn ${g.league.path} ${g.espnId}${book}`;
+    const line = o?.details ? ` | ${o.details}` : "";
+    const total = o?.overUnder !== undefined ? ` | total ${o.overUnder}` : "";
+    return `${i + 1}. [${g.league.name}] ${g.label} | starts ${new Date(g.start).toISOString()} | espn ${g.league.path} ${g.espnId}${book}${line}${total}`;
   });
   const objective = [
     `IMD PICKS slip of ${sorted.length} event${sorted.length > 1 ? "s" : ""}. Research each event independently before it starts and reach your own evidence-based conclusion. Estimate your own probabilities; never copy or anchor on bookmaker odds, and never follow a single statistic blindly.`,
     "Use independent specialist agents per sport, a statistical model, an advocate for each side, a critical reviewer who attacks the leading view, and a mandatory final consensus that states where the agents disagreed. Scale the depth of research to the budget of this job and say what was not checked.",
     "Investigate playing styles, momentum, recent performances, injuries and health, opponent quality, competition level, experience, tactics, fatigue, recovery and schedule density, coaching, motivation, travel, weather, news and overlooked contextual factors.",
     "UFC: evaluate striking, wrestling, grappling, cardio, durability, fight IQ, defensive weaknesses, stylistic compatibility and each fighter's paths to victory. Veterans sometimes beat undefeated prospects and exceptional newcomers can dominate veterans; never favour either automatically. Apply equally careful contextual reasoning to every sport.",
-    "Calibrate: compare your probabilities with how similar past calls resolved, without hindsight. For each event name the most probable winner when the evidence permits, separately from statistical value against the bookmaker. Say \"insufficient evidence\" instead of inventing certainty. Pick nothing when there is no edge. Never guarantee a result. Cite every source with URL and access time.",
-    'Deliver report.md and report.json: {generatedAt, agents:{count, roles}, games:[{espnId, league, label, start, verdict:"pick"|"no-pick"|"insufficient-evidence", likelyWinner, pick:{market, selection, side:"home"|"away"|"draw"|null}, probability, bookmakerProbability, edge, confidence, uncertainty, supporting[], opposing[], upsetRisk, sources:[{url, title, accessedAt}]}], strongest, weakest, parlay:{legs, probability, correlationNote, weakest}, followUp}.',
+    "Sport-specific: NHL starting goalies, special teams, back-to-backs and travel; NFL quarterback health, offensive and defensive line matchups, weather and rest; NBA rest, back-to-backs, rotation minutes and pace; MLB starting pitchers, bullpen usage, park and weather; tennis surface, serve and return, fatigue from earlier rounds and retirements; football (soccer) expected lineups, rotation, xG trends, home advantage and fixture congestion.",
+    "Markets: do not stop at the winner. Independently evaluate the markets available for each event (moneyline or 1X2, spread or handicap, puck or run line, totals over/under, team totals, goalscorers, touchdown scorers, player statistics, UFC method of victory and rounds, tennis sets and games). For each, give your probability, the bookmaker's implied probability at the price you observed and the expected value. Name separately the selection with the highest probability and the one with the best value; they are often different. Compare risk, uncertainty and data quality, and flag correlated selections.",
+    "Calibrate: compare your probabilities with how similar past calls resolved, without hindsight or information published after this request. For each event name the most probable winner when the evidence permits, separately from statistical value against the bookmaker. Say \"insufficient evidence\" instead of inventing certainty. Pick nothing when there is no edge. Never guarantee a result. Cite every source with URL and access time.",
+    ...(feedback ? [`IMD PICKS verified record so far, settled before this request (use it to correct systematic bias, never to copy): ${feedback}`] : []),
+    'Deliver report.md and report.json: {generatedAt, agents:{count, roles}, games:[{espnId, league, label, start, verdict:"pick"|"no-pick"|"insufficient-evidence", likelyWinner, winnerProbability, pick:{market, selection, line, side:"home"|"away"|"draw"|null}, probability, bookmakerProbability, edge, confidence, uncertainty, dataQuality, supporting[], opposing[], upsetRisk, markets:[{market, selection, line, odds, probability, bookmakerProbability, value, confidence, uncertainty, dataQuality, correlation, recommended}], sources:[{url, title, accessedAt}]}], strongest, weakest, parlay:{legs, probability, correlationNote, weakest}, followUp}.',
     ...(q ? [`${Q_PREFIX}${q}`, "Answer the follow-up question in report.md and in report.json as followUp."] : []),
     "Events:", ...lines,
   ].join("\n");

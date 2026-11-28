@@ -17,6 +17,71 @@ npm run preview   # serves the built export
 
 `dist/` is the committed static export. Vite uses `base: "./"`, so every asset URL is relative. Fonts and photos are bundled locally, and the export works at an IPFS gateway subpath or an ENS name. Nothing was published from here.
 
+## Global Intelligence & Production upgrade (2026-11-28)
+
+What this round changed (source in `web/src`):
+
+| Area | Change | Files |
+|---|---|---|
+| **Languages** | An 11-language select replaces the EN/FR toggle: English, French, Spanish, Russian, Japanese, Chinese, Portuguese, Italian, Thai, Nigerian English, Nigerian Pidgin. The choice is stored under `imd-picks:lang`, defaults from the browser language (`pcm*` gives Pidgin, `en-NG` gives Nigerian English), sets `<html lang>` and picks the date locale. | `i18n.ts`, `i18n-langs.ts`, `main.tsx`, `games.tsx` |
+| **Report retrieval (production fix)** | On 2026-11-28, ipfs.io and dweb.link answered HTTP 429 with a "switching to a service worker gateway" notice. The gateway order is now filebase, pinata, dweb, ipfs.io. `download()` skips any gateway whose bytes do not match the expected on-chain or manifest hash. | `swarm.ts` |
+| **Recovering previous reports** | The one paid IMD PICKS analysis on chain (request `0x8d80…ba2c`, block 26,510,890, delivered at block 26,510,925) has a hash-verified `report.md` but no `report.json`. Its "Combined slip" table is now parsed into 14 structured predictions: 3 Bet, 11 No bet, plus the most probable winner and its probability for each bout. They enter the Track Record as recorded before the start (Dec 5). | `swarm.ts` (`fromSummaryTable`, `attachEvents`) |
+| **Multiple markets** | The brief asks the Swarm to evaluate every available market (moneyline/1X2, spreads, handicaps, puck and run lines, totals, team totals, scorers, touchdowns, player stats, UFC method and round, tennis sets and games). It must give its own probability, the bookmaker's, and the EV for each, and name the highest-probability and best-value selections separately. Each report card shows a market table with **Highest probability**, **Best value** and **Recommended** tags. | `orders.ts`, `pages.tsx` (`Markets`) |
+| **Sport-specific reasoning** | The brief now covers NHL goalies and special teams; NFL quarterback health, line matchups and weather; NBA rest and rotation; MLB starters, bullpen and park; tennis surface, serve/return and fatigue; and football lineups, xG and congestion. The UFC and no-automatic-favourite rules are unchanged. Event lines now carry ESPN's line and total. | `orders.ts` |
+| **Learning mechanism (real, limited)** | Once the Track Record has loaded in the session, the next brief carries one line with the verified record settled before the request: value-pick results, mean stated probability vs hit rate, most-probable-winner record, and Brier score. The Swarm is told to correct bias with it, never to copy it. No model weights are trained, and the site makes no claim that they are. Only results settled before the request are used, so there is no look-ahead. | `pages.tsx` (`feedbackLine`), `swarm.ts`, `checkout.tsx` |
+| **Settlement** | Team-sport totals (over/under) and spreads, handicaps, puck lines and run lines now settle automatically from ESPN finals. A push is void. UFC method/round, props and anything unreadable stay "manual", never guessed. The most probable winner is settled separately from the value pick. | `swarm.ts` (`lineSettle`), `pages.tsx` |
+| **Track Record** | Adds accuracy by market, most-probable-winner accuracy, and Brier scores for value picks and for most-probable winners. Wins, losses, voids, by-sport accuracy, calibration, ROI, parlays and ineligible picks stay as before. | `pages.tsx` |
+| **Matchup Center** | Compare now loads ESPN's game summary: last-five form pips with a momentum share, the injury report per team, and the head-to-head or season series. Individual sports state that ESPN publishes no summary. Expected lineups are stated as not in the public feed. | `insight.ts`, `games.tsx` |
+| **Market labels and names** | ESPN's `details` was always labelled "Spread". It is now Point spread (NBA/NFL), Puck line (NHL), Run line (MLB) or Handicap, and **Favourite's price** when it is a moneyline (football, UFC, tennis). Totals read Total points, goals, runs, games or rounds. Team and matchup names wrap instead of being cut off with an ellipsis. | `insight.ts` (`lineLabels`), `games.tsx`, `styles.css` |
+
+### On-chain verification this round (read-only, block 26,514,533)
+
+- IMD `0xD34a…63B7`: `decimals()` 18, `symbol()` IMD, `name()` Identity.md, `totalSupply()` 4,214,952.958533 IMD. The dead address holds 875.58 IMD, the public burn ledger.
+- Intake `0xa43e…de82`: `priceOf(job.open@job-1, IMD)` = 0.5 IMD, so the 0.50 IMD Swarm share exactly covers one job. `payTo()` is `0x4e0f…ADbc`.
+- Intake logs since the deployment block: 1,102 `Requested`, 1,076 `Completed`. One is an IMD PICKS analysis, paid by the developer wallet for 0.5 IMD: tx `0xe881…a267`. It completed with status 0, and its manifest and `report.md` hashes both verify.
+- Nothing was sent, signed or deployed.
+
+### Validation this round
+
+- `cd web && npm run build` (runs `tsc --noEmit`, then `vite build`): **pass**. Only the existing chunk-size warning (viem).
+- **Unit tests** (`test/scratch/unit.ts`, bundled with esbuild, run in Node): **43 passed, 0 failed** (`artifacts/unit-results.txt`). They cover:
+  - the real report table: 14 events, 3 Bets, probability kept apart from value
+  - for 1, 5 and 14 events: body sizes (4.2 to 6.2 KB with a 280-character question and feedback, under 16 KiB), the duplicate key unchanged by feedback, events parsing back, and the brief's content
+  - totals and spread settlement, including a push
+  - market labels
+  - highest-probability vs best-value
+  - all 8 dictionaries aligned at 84 strings
+  - language detection
+  - a live ESPN NFL summary parse
+  - **live retrieval of the on-chain report with both hashes verified and 14 structured predictions**
+- **Browser interaction tests** (`test/scratch/e2e.mjs`): Playwright Chromium headless against the built `dist/`. All network goes through Node to the live ESPN, public Ethereum RPCs and IPFS. Result: **35 passed, 0 failed** (`artifacts/e2e-results.txt`). They cover:
+  - the 390 first screen: h1, plus Select events, whose bottom edge is at 462px
+  - 11 languages in the select. Each of the 9 non-English languages shows its translated main action, sets `html lang` and has no overflow at 390. Japanese survives a reload.
+  - 156 live events
+  - the Matchup Center with form, H2H and injuries on a football card. Its price is labelled Favourite's price, not Spread. The UFC note.
+  - **1, 5 and 14 selections**: My Picks and the mobile checkout at 390 show 1 IMD, Connect and no internal split, with no overflow
+  - the 15th selection refused
+  - no overflow on Track Record, My Research, How, Swap and Research at 390
+  - the **Track Record loaded from Ethereum, with 14 prediction rows**
+  - the **recovered report** renders 14 pick cards with the market table and most probable winner, and Download report works
+  - no page errors
+
+  The first run found a test-timing defect: the check ran while "Loading…" was still showing. The wait was fixed and the run repeated.
+- **Design probe** (`taste.mjs`, Playwright outside the repository): **16/16 pass** on the final export (`artifacts/taste-results.txt`).
+  - The first run failed layout at 320: the header was 324px, because the language select was wider than the old toggle. Fixed with `.lang-sel` max-widths under 480 and 360px, rebuilt and re-probed.
+  - The 390 screenshot was produced but not opened this round. The first screen was confirmed by the measured positions above.
+
+### Release gate and integration blockers (unchanged facts, stated precisely)
+
+- **Paid research stays paused** (`PAID_RESEARCH_OPEN = false`). The brief says to enable it only after end-to-end verification. That needs real 1-, 5- and 14-event payments from a funded wallet in a real browser extension, and neither exists on this machine.
+  - What *is* verified end to end: Swarm submission and delivery for one real paid job (recorded above), task id, completion status, report retrieval with hash checks, permanent storage on IPFS plus the on-chain hash, and recovery from chain logs without a second charge.
+  - Not verified here: new payments, wallet-prompt flows and on-chain duplicate refusal.
+- **Refunds** cannot be automatic without an escrow contract the requester deploys. The burn is irreversible. Nothing was deployed.
+- **Atomic payment**: the Intake takes one asset amount per request, so the developer and burn legs are separate transfers sent only after the Swarm request confirms. Each carries the request id, and reconciliation recovers them after an interruption. A single atomic 1 IMD split would need a requester-deployed router contract.
+- **Data providers**: ESPN's public API only, with no licensed odds, injury or lineup feed and no key provided. Expected lineups and push notifications without an open tab are not available in a static export.
+- **Translations**: French is complete. The other 8 translated languages cover 84 core strings (navigation, home, sports, selection, the checkout essentials and disclosures, notifications, tutorial titles, the market and record labels). Everything else falls back to English. Nigerian English uses the English copy with `en-NG` dates. None was reviewed by a native speaker. Full translation of reports is not possible client-side: reports are the Swarm's own text.
+- **Not verified**: screen-reader sessions, forced colours, physical devices, WalletConnect.
+
 ## Pages (hash routing)
 
 | Page | Route |

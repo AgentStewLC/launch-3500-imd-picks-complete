@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { MAX_GAMES } from "./config";
-import { getLang, useT } from "./i18n";
+import { LOCALES, getLang, useT } from "./i18n";
+import { formScore, lineLabels, summaryOf, type Summary } from "./insight";
 import { QUESTION_MAX, setQuestion, toggleFavorite, useFavorites, useQuestion } from "./prefs";
 
 export type League = { id: number; sport: string; name: string; path: string; teams: boolean };
@@ -164,7 +165,7 @@ export const deleteSaved = (id: string) => setSaved(saved.filter((s) => s.id !==
 export const loadSaved = (s: Saved) => setSlip(liveSlip(s.games).slice(0, MAX_GAMES));
 
 /** The locale of the language chosen on the site (EN or FR), in the browser's own time zone. */
-export const locale = () => getLang() === "fr" ? "fr-FR" : typeof navigator !== "undefined" && navigator.language?.toLowerCase().startsWith("en") ? navigator.language : "en-US";
+export const locale = () => getLang() === "en" ? (typeof navigator !== "undefined" && navigator.language?.toLowerCase().startsWith("en") ? navigator.language : "en-US") : LOCALES[getLang()];
 export const dayFmt = (s: string) => new Date(s).toLocaleDateString(locale(), { weekday: "long", month: "long", day: "numeric" });
 export const timeFmt = (s: string) => new Date(s).toLocaleString(locale(), { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 export const stampFmt = (v: string | number) => new Date(v).toLocaleString(locale());
@@ -197,6 +198,7 @@ export function Matchup({ g }: { g: Game }) {
   const t = useT();
   const nv = noVig(g.odds);
   const [a, b] = g.competitors;
+  const labels = lineLabels(g);
   return (
     <div className="matchup">
       <div className="mu-sides">{g.competitors.map((c) => (
@@ -211,13 +213,57 @@ export function Matchup({ g }: { g: Game }) {
       )}
       <dl className="facts mu-facts">
         <div><dt>{t("Bookmaker no-vig")}</dt><dd>{g.odds ? g.odds.provider : t("No bookmaker line yet")}</dd></div>
-        {g.odds?.details && <div><dt>{t("Spread")}</dt><dd className="num">{g.odds.details}</dd></div>}
-        {g.odds?.overUnder !== undefined && <div><dt>{t("Total")}</dt><dd className="num">{g.odds.overUnder}</dd></div>}
+        {g.odds?.details && labels.spread && <div><dt>{t(labels.spread)}</dt><dd className="num">{g.odds.details}</dd></div>}
+        {g.odds?.overUnder !== undefined && <div><dt>{t(labels.total)}</dt><dd className="num">{g.odds.overUnder}</dd></div>}
         {nv && <div><dt>{t("Bookmaker margin")}</dt><dd className="num">{pct(nv.margin, 1)}</dd></div>}
         {g.venue && <div><dt>{t("Venue")}</dt><dd>{g.venue}</dd></div>}
         <div><dt>{t("Local time")}</dt><dd><time dateTime={g.start}>{timeFmt(g.start)}</time></dd></div>
         <div><dt>{t("Research closes")}</dt><dd><time dateTime={closesAt(g)}>{timeFmt(closesAt(g))}</time></dd></div>
       </dl>
+      <Center g={g} />
+    </div>
+  );
+}
+/** Recent form, momentum, head-to-head and the injury report, from ESPN's game summary. Nothing is filled in when ESPN has nothing. */
+function Center({ g }: { g: Game }) {
+  const t = useT();
+  const [s, setS] = useState<{ data?: Summary | null; err?: string; n: number }>({ n: 0 });
+  useEffect(() => {
+    let live = true;
+    summaryOf(g).then((data) => live && setS((x) => ({ data, n: x.n })), (e) => live && setS((x) => ({ err: String((e as Error)?.message ?? e), n: x.n })));
+    return () => { live = false; };
+  }, [g.key, s.n]); // eslint-disable-line
+  if (!g.league.teams) return <p className="fine mu-note">{t("ESPN publishes no form, head-to-head or injury summary for individual {s} bouts and matches. The Swarm researches them from other sources and cites them in the report.", { s: g.league.sport })}</p>;
+  if (s.err) return <p className="fine mu-note" role="alert">{t("Form and injuries could not be loaded from ESPN.")} <button className="linkish" onClick={() => setS((x) => ({ n: x.n + 1 }))}>{t("Retry")}</button></p>;
+  if (s.data === undefined) return <p className="fine mu-note" role="status">{t("Loading form, head-to-head and injuries…")}</p>;
+  const d = s.data;
+  if (!d) return null;
+  return (
+    <div className="center">
+      <div className="center-grid">
+        {g.competitors.map((c) => {
+          const f = d.form.find((x) => x.team === c.name);
+          const m = formScore(f);
+          const inj = d.injuries.filter((i) => i.team === c.name);
+          return (
+            <section key={c.name} className="center-col" aria-label={t("Recent form: {x}", { x: c.name })}>
+              <h4 className="center-h">{c.name}</h4>
+              {f ? <>
+                <ol className="form-row" aria-label={t("Last {n} results", { n: f.games.length })}>{f.games.map((x, i) => (
+                  <li key={i} className={`form-pip r-${x.result || "u"}`} title={`${x.atVs} ${x.opponent} ${x.score}`}><span aria-hidden="true">{x.result || "?"}</span><span className="sr">{`${x.result} ${x.atVs} ${x.opponent} ${x.score}`}</span></li>))}
+                </ol>
+                {m !== null && <p className="fine">{t("Momentum {x} of the last {n}", { x: pct(m), n: f.games.length })}</p>}
+              </> : <p className="fine">{t("No recent form published.")}</p>}
+              {inj.length ? (
+                <details className="inj"><summary>{t("{n} on the injury report", { n: inj.length })}</summary><ul className="dots">{inj.slice(0, 12).map((i, k) => <li key={k}>{i.name}{i.position ? ` (${i.position})` : ""} · <span className="strong">{i.status}</span>{i.detail ? <span className="fine"> · {i.detail}</span> : null}</li>)}</ul></details>
+              ) : <p className="fine">{t("No injuries listed by ESPN.")}</p>}
+            </section>
+          );
+        })}
+      </div>
+      {d.h2h ? <div className="center-h2h"><p className="strong">{t("Head-to-head")}{d.h2h.summary ? ` · ${d.h2h.summary}` : ""}</p>{!!d.h2h.games.length && <ul className="dots">{d.h2h.games.map((x, i) => <li key={i}><span className="fine">{dateFmt(x.date)}</span> {x.line}</li>)}</ul>}</div>
+        : <p className="fine">{t("No head-to-head published by ESPN.")}</p>}
+      <p className="fine">{t("Expected lineups are not in ESPN's public feed; the Swarm checks confirmed lineups and news before it concludes. Source: ESPN, read {d}.", { d: stampFmt(d.fetchedAt) })}</p>
     </div>
   );
 }
@@ -235,11 +281,11 @@ export function GameCard({ g, on, onPick }: { g: Game; on: boolean; onPick: (g: 
       <button className="game-hit" aria-pressed={on} onClick={() => onPick(g)} disabled={soon && !on}>
         <span className="game-meta"><span className="league">{g.league.name}</span><time dateTime={g.start}>{timeFmt(g.start)}</time></span>
         <span className="teams">{g.competitors.map((c) => (
-          <span key={c.name} className="team"><Logo c={c} /><span className="tname">{c.name}{favs.includes(c.name) && <span className="fav-dot"><Star on /><span className="sr">{t("Favorite team")}</span></span>}</span>
+          <span key={c.name} className="team"><Logo c={c} /><span className="tname" title={c.name}>{c.name}{favs.includes(c.name) && <span className="fav-dot"><Star on /><span className="sr">{t("Favorite team")}</span></span>}</span>
             <span className="tside num">{c.record ? c.record : ""}{nv && c.side ? <span className="prob"> {pct(c.side === "home" ? nv.home : nv.away)}</span> : null}</span></span>
         ))}</span>
         <span className="game-foot">
-          <span className="fine">{soon ? t("Starts too soon to research") : g.odds ? `${g.odds.provider}${g.odds.details ? ` · ${g.odds.details}` : ""}${nv?.draw ? ` · draw ${pct(nv.draw)}` : ""}` : t("No bookmaker line yet")}</span>
+          <span className="fine">{soon ? t("Starts too soon to research") : g.odds ? `${g.odds.provider}${g.odds.details ? ` · ${t(lineLabels(g).spread ?? "")} ${g.odds.details}` : ""}${nv?.draw ? ` · ${t("Draw")} ${pct(nv.draw)}` : ""}` : t("No bookmaker line yet")}</span>
           <span className="add">{on ? t("Added") : soon ? t("Closed") : t("Add")}</span>
         </span>
       </button>

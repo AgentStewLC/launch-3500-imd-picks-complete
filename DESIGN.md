@@ -89,6 +89,19 @@ Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the compone
 - **Language** (`i18n.ts`, `i18n-flow.ts`): English source strings are looked up in two French tables. `i18n.ts` holds the chrome, Home and Sports strings. `i18n-flow.ts` holds checkout, the wallet sheet and account menu, Swap, research and report pages, Track Record, My Research, How It Works and the restricted admin cards. Landmark names (`aria-label`) go through the same lookup. A missing entry falls back to English. Operator-only accounting figures stay in English.
 - **Charts** (`charts.tsx`): SVG bars, calibration, line and Swarm-vs-bookmaker. Each has a stated empty state and never shows sample data.
 
+
+### Added in the Global upgrade (`styles.css`, end of file)
+
+- **Language select** `.lang-sel`: a native `<select>` with a visually hidden label "Language" (translated). It is 44px tall, on `--card-2` with a `--line-2` border, in 600 `--t-xs` Inter. Each option reads "EN · English" and carries its own `lang`. The max width is 9.5rem, 4.75rem under 480px and 3.5rem under 360px, so the header fits at 320.
+- **Matchup Center** `.center`: a top rule (`--line`), then a two-column `.center-grid` (`auto-fit, minmax(min(100%,220px),1fr)`) with one `.center-col` per side.
+  - Each side has the name `.center-h` (`--t-s`, 600, wraps), then the form pips `.form-pip`: 28px circles. W is mint on `--mint-ink`, L is `--bad` on #2A0B08, D/T are `--line-2`. Each pip has a screen-reader text with the opponent and score.
+  - Below the pips sit a momentum line, then the injury report as `<details class="inj">`.
+  - Head-to-head is a `.dots` list. The source line is `.fine`.
+- **Market table** `.mkt` inside a pick card: in a focusable, horizontally scrollable region `.mkt-wrap`, with a visually hidden caption. The type is `--t-xs`, and the numeric columns are right-aligned with tabular figures.
+  - The highest-probability and best-value rows get a 3px inset mint bar.
+  - Inline `.tag` pills read Highest probability, Best value and Recommended (mint on `--mint-soft`). `.tag.warn` uses `--warn`.
+- **Names**: `.tname` and `.mu-name` wrap with `overflow-wrap:anywhere` instead of ellipsis truncation, and team names carry a `title`.
+
 ## Responsive behaviour
 
 - **320–639px:** one column. Header shows the logo, FR/EN and Connect. The section nav scrolls. Event cards are full width. The dock carries the main action. Matchup side tiles stay two-up.
@@ -96,3 +109,10 @@ Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the compone
 - **1100px and up:** the selection panel becomes a sticky 340px sidebar, the dock disappears, and the hero gains the Next up column.
 - **1280px and up:** the full header nav replaces the section nav.
 - **Layout bounds:** content tops out at 1360px. The probe measured no horizontal scroll at 320, 390 and 1440. The interaction test measured none on every page at 390 and on My Picks at 1440.
+
+### Global upgrade additions
+
+- The header language select narrows to 4.75rem under 480px and 3.5rem under 360px. Measured by the design probe, the page is 320 wide at 320.
+- The Matchup Center columns stack under about 470px of card width, because each `auto-fit` track needs 220px.
+- The market table scrolls horizontally inside its card on narrow screens instead of widening the page. No horizontal overflow was measured at 390 on any page in any of the 9 non-English languages tested.
+- Type scale unchanged: the probe counts 5 sizes at 390 (13, 15, 17, 22, 40px) and 1440 (13, 15, 17, 22, 56px), two families (Space Grotesk, Inter) and two weights (400, 600).

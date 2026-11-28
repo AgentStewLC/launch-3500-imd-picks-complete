@@ -3,6 +3,7 @@ import { formatEther, type Hash } from "viem";
 import { BURN, BURN_SHARE, CHAIN_ID, PAID_RESEARCH_OPEN, DEVELOPER, DEV_SHARE, IMD, INTAKE, JOB_ACTION, PRICE, SWARM_SHARE, erc20Abi, errText, etherscan, intakeAbi, publicClient, short } from "./config";
 import { liveSlip, useSlip, clearSlip } from "./games";
 import { setQuestion, useQuestion } from "./prefs";
+import { getFeedback } from "./swarm";
 import { discardUnseen, findOnchainDuplicate, getOrder, imdMoved, jobBody, nonceOf, reconcileOrder, requestReceiptOk, requestedIn, saveOrder, type Order, type StepId } from "./orders";
 import { fmt, useDialog, useWallet } from "./wallet";
 import { tr, useT } from "./i18n";
@@ -48,7 +49,7 @@ export function Checkout({ onClose, onPaid }: { onClose: () => void; onPaid: (sl
   const box = useRef<HTMLDivElement>(null);
   useDialog(box);
   const question = useQuestion();
-  const job = jobBody(slip, question);
+  const job = jobBody(slip, question, getFeedback());
 
   useEffect(() => { verifySwarmBudget().then(setCheck); publicClient.getGasPrice().then(setGas).catch(() => {}); }, []);
   useEffect(() => {

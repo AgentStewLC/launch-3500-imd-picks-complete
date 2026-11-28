@@ -1,16 +1,36 @@
 import { useSyncExternalStore } from "react";
 import { FR_FLOW } from "./i18n-flow";
+import { DICTS, FR_NEW } from "./i18n-langs";
 
 /**
- * English and French. Strings are written in English in the source and looked up here by that text,
- * so a missing French entry falls back to English instead of showing a key.
- * `{n}`-style placeholders are filled from the second argument.
+ * Eleven languages. Strings are written in English in the source and looked up by that text, so a missing entry
+ * falls back (Nigerian Pidgin → English, others → English) instead of showing a key. French is complete across the
+ * interface; the other languages cover the core interface in i18n-langs.ts. `{n}` placeholders are filled from the second argument.
  */
-export type Lang = "en" | "fr";
+export const LANGS = [
+  { id: "en", label: "English", short: "EN" }, { id: "fr", label: "Français", short: "FR" }, { id: "es", label: "Español", short: "ES" },
+  { id: "ru", label: "Русский", short: "RU" }, { id: "ja", label: "日本語", short: "JA" }, { id: "zh", label: "中文", short: "ZH" },
+  { id: "pt", label: "Português", short: "PT" }, { id: "it", label: "Italiano", short: "IT" }, { id: "th", label: "ไทย", short: "TH" },
+  { id: "en-NG", label: "English (Nigeria)", short: "NG" }, { id: "pcm", label: "Naijá (Pidgin)", short: "PCM" },
+] as const;
+export type Lang = (typeof LANGS)[number]["id"];
+/** Intl locale per language, used for dates and numbers. */
+export const LOCALES: Record<Lang, string> = { en: "en-US", fr: "fr-FR", es: "es-ES", ru: "ru-RU", ja: "ja-JP", zh: "zh-CN", pt: "pt-BR", it: "it-IT", th: "th-TH", "en-NG": "en-NG", pcm: "en-NG" };
 const KEY = "imd-picks:lang";
+const isLang = (v: unknown): v is Lang => LANGS.some((l) => l.id === v);
+/** Picks the stored language, else the browser's: Pidgin and en-NG by exact tag, others by their primary subtag. */
+export const detect = (stored: string | null, nav?: string): Lang => {
+  if (isLang(stored)) return stored;
+  const n = (nav ?? "").toLowerCase();
+  if (n.startsWith("pcm")) return "pcm";
+  if (n === "en-ng") return "en-NG";
+  const p = n.split("-")[0];
+  return isLang(p) ? p : "en";
+};
 const initial = (): Lang => {
-  try { const v = localStorage.getItem(KEY); if (v === "en" || v === "fr") return v; } catch { /* storage blocked */ }
-  return typeof navigator !== "undefined" && navigator.language?.toLowerCase().startsWith("fr") ? "fr" : "en";
+  let v: string | null = null;
+  try { v = localStorage.getItem(KEY); } catch { /* storage blocked */ }
+  return detect(v, typeof navigator !== "undefined" ? navigator.language : "");
 };
 let lang: Lang = initial();
 const subs = new Set<() => void>();
@@ -81,7 +101,7 @@ const FR: Record<string, string> = {
 };
 
 export function tr(s: string, v?: Record<string, string | number>) {
-  let out = lang === "fr" ? FR[s] ?? FR_FLOW[s] ?? s : s;
+  let out = lang === "en" || lang === "en-NG" ? s : lang === "fr" ? FR[s] ?? FR_FLOW[s] ?? FR_NEW[s] ?? s : DICTS[lang]?.[s] ?? s;
   if (v) for (const k in v) out = out.split(`{${k}}`).join(String(v[k]));
   return out;
 }

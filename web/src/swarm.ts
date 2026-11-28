@@ -9,6 +9,14 @@ export type ReportGame = {
   pick?: { market?: string; selection?: string; side?: string | null } | null;
   probability?: number; bookmakerProbability?: number; edge?: number; confidence?: number | string; uncertainty?: number | string;
   supporting?: string[]; opposing?: string[]; upsetRisk?: string | number; sources?: (Source | string)[]; likelyWinner?: string;
+  /** The Swarm's probability for likelyWinner, kept apart from the value pick. */
+  winnerProbability?: number; dataQuality?: string | number;
+  /** Every market the Swarm evaluated for this event, not only the recommended one. */
+  markets?: MarketCall[];
+};
+export type MarketCall = {
+  market?: string; selection?: string; line?: number | string; odds?: number | string; probability?: number; bookmakerProbability?: number;
+  value?: number; confidence?: number | string; uncertainty?: number | string; dataQuality?: number | string; correlation?: string; recommended?: boolean;
 };
 export type Report = { generatedAt?: string; agents?: { count?: number; roles?: string[] }; games?: ReportGame[]; parlay?: { probability?: number; correlationNote?: string; weakest?: string }; strongest?: string; weakest?: string; followUp?: string };
 /** One file a delivery manifest lists, and whether its bytes match the hash the (verified) manifest declares. */
@@ -27,17 +35,24 @@ export type Fetched = {
 };
 
 /** Public IPFS gateways tried in order; the first can rate-limit (HTTP 429), so a CID is never tied to one. */
-export const GATEWAYS = ["https://ipfs.io", "https://ipfs.filebase.io", "https://gateway.pinata.cloud", "https://dweb.link"];
+/**
+ * Gateways in the order that served the delivered report on 2026-11-28: filebase and pinata returned the bytes;
+ * ipfs.io and dweb.link answered HTTP 429 with a "switching to a service worker gateway" notice, so they are last.
+ */
+export const GATEWAYS = ["https://ipfs.filebase.io", "https://gateway.pinata.cloud", "https://dweb.link", "https://ipfs.io"];
 export const gateway = (u: string, i = 0) => (u.startsWith("ipfs://") ? `${GATEWAYS[i]}/ipfs/${u.slice(7)}` : u);
 /** Downloads exact bytes, through every gateway in turn for an ipfs:// URI. */
-export async function download(uri: string): Promise<{ bytes: Uint8Array; url: string; type: string }> {
+export async function download(uri: string, expect?: string): Promise<{ bytes: Uint8Array; url: string; type: string }> {
   const urls = uri.startsWith("ipfs://") ? GATEWAYS.map((_, i) => gateway(uri, i)) : [uri];
   const errs: string[] = [];
   for (const url of urls) {
     try {
       const res = await fetch(url);
       if (!res.ok) { errs.push(`${new URL(url).host} HTTP ${res.status}`); continue; }
-      return { bytes: new Uint8Array(await res.arrayBuffer()), url, type: res.headers.get("content-type") ?? "" };
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      // A gateway that answers 200 with a notice instead of the content is skipped when the expected hash is known.
+      if (expect && !/^0x0+$/.test(expect) && !hashMatches(bytes, expect) && url !== urls[urls.length - 1]) { errs.push(`${new URL(url).host} wrong bytes`); continue; }
+      return { bytes, url, type: res.headers.get("content-type") ?? "" };
     } catch (e) { errs.push(`${new URL(url).host} ${String((e as Error)?.message ?? e).slice(0, 40)}`); }
   }
   throw new Error(errs.join("; "));
@@ -48,7 +63,71 @@ export const hashMatches = (bytes: Uint8Array, h: string) => {
   return /^0x[0-9a-f]{64}$/.test(x) && (keccak256(bytes) === x || sha256(bytes) === x);
 };
 const prob = (v: unknown) => { const n = typeof v === "number" ? v : parseFloat(String(v)); return Number.isFinite(n) ? (n > 1 ? n / 100 : n) : undefined; };
-export const normGame = (g: ReportGame) => ({ ...g, probability: prob(g.probability), bookmakerProbability: prob(g.bookmakerProbability), edge: g.edge === undefined ? undefined : prob(g.edge) });
+const num = (v: unknown) => { const n = typeof v === "number" ? v : parseFloat(String(v ?? "")); return Number.isFinite(n) ? n : undefined; };
+const normMarket = (m: MarketCall) => ({ ...m, probability: prob(m.probability), bookmakerProbability: prob(m.bookmakerProbability), value: num(m.value) });
+export type NormMarket = ReturnType<typeof normMarket>;
+export const normGame = (g: ReportGame) => ({ ...g, probability: prob(g.probability), bookmakerProbability: prob(g.bookmakerProbability), edge: g.edge === undefined ? undefined : prob(g.edge), winnerProbability: prob(g.winnerProbability), markets: Array.isArray(g.markets) ? g.markets.filter((m) => m && typeof m === "object").map(normMarket) : undefined });
+/** Expected value per unit staked at the recorded price: the Swarm's own figure when given, else p / bookmaker p − 1. */
+export const evOf = (m: NormMarket) => m.value ?? (m.probability !== undefined && m.bookmakerProbability ? m.probability / m.bookmakerProbability - 1 : undefined);
+/** Highest Swarm probability and best value among the evaluated markets: they are often different selections. */
+export function bestOf(markets: NormMarket[]) {
+  const withP = markets.filter((m) => m.probability !== undefined);
+  const byP = [...withP].sort((a, b) => b.probability! - a.probability!)[0];
+  const byV = withP.filter((m) => evOf(m) !== undefined).sort((a, b) => evOf(b)! - evOf(a)!)[0];
+  return { byP, byV };
+}
+
+/**
+ * Structured predictions recovered from the summary table of a hash-verified report.md, for reports that carry no
+ * report.json. The delivered IMD PICKS report has a table with the bout, both win estimates "41% / 59%", the side with
+ * the higher EV and its best decimal price, the EV and a Bet / No bet verdict. Only cells the table actually has are used.
+ */
+export function fromSummaryTable(md: string): Report | undefined {
+  const lines = md.split("\n");
+  const cells = (l: string) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim().replace(/\*\*/g, ""));
+  for (let i = 0; i < lines.length - 2; i++) {
+    if (!/^\s*\|/.test(lines[i]) || !/verdict/i.test(lines[i])) continue;
+    const h = cells(lines[i]).map((x) => x.toLowerCase());
+    const col = (re: RegExp) => h.findIndex((x) => re.test(x));
+    const cLabel = col(/bout|match|game|event|fixture/), cProb = col(/estimate|probab/), cSide = col(/side|pick|selection/), cEv = col(/^ev\b|expected value|edge/), cVerdict = col(/verdict/);
+    if (cLabel < 0 || cProb < 0 || cVerdict < 0) continue;
+    const games: ReportGame[] = [];
+    for (let j = i + 2; j < lines.length && /^\s*\|/.test(lines[j]); j++) {
+      const r = cells(lines[j]);
+      const label = r[cLabel] ?? "";
+      const names = label.split(/\s+(?:vs\.?|v|at|@)\s+/i).map((x) => x.trim());
+      const ps = [...(r[cProb] ?? "").matchAll(/(\d+(?:\.\d+)?)\s*%/g)].map((m) => Number(m[1]) / 100);
+      if (names.length !== 2 || ps.length !== 2) continue;
+      const fav = ps[0] >= ps[1] ? 0 : 1;
+      const sideCell = cSide >= 0 ? r[cSide] ?? "" : "";
+      const dec = Number(/(\d+(?:\.\d+)?)\s*$/.exec(sideCell)?.[1]);
+      const sideName = sideCell.replace(/\s*\d+(?:\.\d+)?\s*$/, "").trim();
+      const si = names.findIndex((n) => n.toLowerCase() === sideName.toLowerCase());
+      const ev = cEv >= 0 ? Number(/([+-]?\d+(?:\.\d+)?)\s*%/.exec(r[cEv] ?? "")?.[1]) / 100 : NaN;
+      const bet = /^(bet|pick|yes)$/i.test(r[cVerdict] ?? "");
+      const p = si >= 0 ? ps[si] : undefined;
+      const book = dec > 1 ? 1 / dec : undefined;
+      games.push({
+        label, verdict: bet ? "pick" : "no-pick", likelyWinner: names[fav], winnerProbability: ps[fav],
+        pick: bet && sideName ? { market: "moneyline", selection: sideName, side: null } : null,
+        probability: bet ? p : undefined, bookmakerProbability: bet ? book : undefined, edge: bet && p !== undefined && book ? p - book : undefined,
+        markets: sideName ? [{ market: "Moneyline", selection: sideName, odds: dec > 1 ? dec : undefined, probability: p, bookmakerProbability: book, value: Number.isFinite(ev) ? ev : undefined, recommended: bet }] : undefined,
+      });
+    }
+    if (games.length) return { games };
+  }
+  return undefined;
+}
+/** Fills espnId, league and start from the paid job body for predictions that name the event only by its label. */
+export function attachEvents<G extends ReportGame>(games: G[], events: { label: string; league?: string; espnId?: string; start: string }[]): G[] {
+  const norm = (x: string) => x.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  return games.map((g) => {
+    if (g.espnId || !g.label) return g;
+    const parts = norm(g.label).split(/ (?:vs|v|at) /);
+    const e = events.find((x) => parts.length === 2 && parts.every((p) => norm(x.label).includes(p)));
+    return e ? { ...g, espnId: e.espnId, league: g.league ?? e.league, start: g.start ?? e.start } : g;
+  });
+}
 const asReport = (v: unknown): Report | undefined => (v && typeof v === "object" && !Array.isArray(v) && Array.isArray((v as Report).games) ? (v as Report) : undefined);
 const embedded = (text: string) => {
   for (const m of text.matchAll(/```json\s*\n([\s\S]*?)\n```/g)) { try { const j = asReport(JSON.parse(m[1])); if (j) return j; } catch { /* not this block */ } }
@@ -70,14 +149,14 @@ async function fromManifest(files: ManifestFile[], base: Omit<Fetched, "jsonOk">
     const kind = /markdown|text\/plain/i.test(f.mediaType ?? "") || /\.md$/i.test(name) ? "md" : /json/i.test(f.mediaType ?? "") || /\.json$/i.test(name) ? "json" : null;
     if (!kind) { artifacts.push({ name, url: f.url, mediaType: f.mediaType, bytes: f.bytes, ok: null }); continue; }
     try {
-      const d = await download(f.url);
+      const d = await download(f.url, f.hash);
       const ok = f.hash ? hashMatches(d.bytes, f.hash) : null;
       artifacts.push({ name, url: d.url, mediaType: f.mediaType, bytes: d.bytes.length, ok });
       if (ok !== true) continue; // an unverified file is linked, never rendered as the report
       const body = new TextDecoder().decode(d.bytes);
       if (kind === "md") {
         text ??= body; textUrl ??= d.url;
-        const j = embedded(body); if (j && !json) { json = j; jsonOk = true; jsonSource = "embedded"; }
+        const j = embedded(body) ?? fromSummaryTable(body); if (j && !json) { json = j; jsonOk = true; jsonSource = "embedded"; }
       } else {
         try { const j = asReport(JSON.parse(body)); if (j) { json = j; jsonOk = true; jsonSource = "artifact"; } } catch { /* not a report */ }
       }
@@ -88,7 +167,7 @@ async function fromManifest(files: ManifestFile[], base: Omit<Fetched, "jsonOk">
 
 /** Downloads the Swarm's report and checks its bytes against the on-chain resultHash. */
 export async function fetchReport(uri: string, resultHash?: Hash): Promise<Fetched> {
-  const { bytes, url } = await download(uri);
+  const { bytes, url } = await download(uri, resultHash);
   const zero = !resultHash || /^0x0+$/.test(resultHash);
   const hashOk = zero ? null : hashMatches(bytes, resultHash);
   const text = new TextDecoder().decode(bytes);
@@ -99,7 +178,7 @@ export async function fetchReport(uri: string, resultHash?: Hash): Promise<Fetch
   const files = asManifest(parsed);
   if (files && hashOk === true) return fromManifest(files, { url, hashOk, text });
   // A fenced ```json block inside the hashed report.md is covered by the same hash.
-  const e = embedded(text);
+  const e = embedded(text) ?? fromSummaryTable(text);
   if (e) return { json: e, text, url, hashOk, jsonSource: "embedded", jsonOk: hashOk === true };
   const sib = url.replace(/[^/]*$/, "report.json");
   if (sib !== url && !files) {
@@ -303,7 +382,15 @@ const ymd = (t: number) => new Date(t).toISOString().slice(0, 10).replace(/-/g, 
  * from the scoreboard of its scheduled day, one day either side for time zones, and picked out by its own id.
  * Returns null when it cannot be read: the pick stays pending.
  */
-export async function competitionOf(path: string, espnId: string, teams: boolean, start?: string): Promise<EspnCompetition | null> {
+const compCache = new Map<string, Promise<EspnCompetition | null>>();
+/** Cached per session, so a pick and its most-probable-winner call share one ESPN read. A failed or empty read is not kept. */
+export function competitionOf(path: string, espnId: string, teams: boolean, start?: string): Promise<EspnCompetition | null> {
+  const k = `${path}/${espnId}`;
+  let p = compCache.get(k);
+  if (!p) { p = readCompetition(path, espnId, teams, start); p.then((c) => { if (!c) compCache.delete(k); }, () => compCache.delete(k)); compCache.set(k, p); }
+  return p;
+}
+async function readCompetition(path: string, espnId: string, teams: boolean, start?: string): Promise<EspnCompetition | null> {
   if (teams) {
     const r = await fetch(`${ESPN}/${path}/summary?event=${espnId}`);
     if (!r.ok) return null;
@@ -338,7 +425,10 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   // Fights and matches read "Winner def. Loser 6-1, 6-2"; team games list each side's score.
   const final = !lg.teams && w && l ? `${nameOf(w)} def. ${nameOf(l)}${w.linescores?.length && l.linescores?.length ? ` ${w.linescores.map((s, i) => `${s.value ?? "?"}-${l.linescores?.[i]?.value ?? "?"}`).join(", ")}` : ""}`
     : c.competitors.map((x) => `${nameOf(x) || "?"} ${scoreOf(x)}`.trim()).join(" · ");
-  if (!winnerMarket(g.pick.market)) return { result: "manual", final };
+  if (!winnerMarket(g.pick.market)) {
+    const r = lineSettle(g.pick.market ?? "", g.pick.selection, (g.pick as { line?: number | string }).line, c.competitors, lg.teams);
+    return { result: r ?? "manual", final };
+  }
   const sel = g.pick.selection.toLowerCase();
   if (/draw|tie/.test(sel) || g.pick.side === "draw") return { result: c.competitors.some((x) => x.winner) ? "lost" : "won", final };
   const mine = c.competitors.find((x) => (g.pick?.side && x.homeAway === g.pick.side) || (nameOf(x) && (sel.includes(nameOf(x).toLowerCase()) || nameOf(x).toLowerCase().includes(sel))));
@@ -347,3 +437,35 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   if (!lg.teams && !c.competitors.some((x) => x.winner)) return { result: "void", final };
   return { result: mine.winner ? "won" : "lost", final };
 }
+
+/**
+ * Totals (over/under) and spreads/handicaps for team sports, from ESPN's final score. The line comes from pick.line or
+ * the selection text ("Over 221.5", "BOS -5.5"). Anything it cannot read exactly returns null: manual settlement.
+ */
+export function lineSettle(market: string, selection: string, line: number | string | undefined, cs: EspnCompetitor[], teams: boolean): Settlement | null {
+  if (!teams || cs.length !== 2) return null;
+  const sc = cs.map((x) => Number(scoreOf(x)));
+  if (sc.some((x) => !Number.isFinite(x))) return null;
+  const m = market.toLowerCase(), sel = selection.toLowerCase();
+  const n = Number(line ?? /([+-]?\d+(?:\.\d+)?)\s*$/.exec(selection)?.[1]);
+  if (!Number.isFinite(n)) return null;
+  const cmp = (a: number, b: number): Settlement => (a > b ? "won" : a < b ? "lost" : "void");
+  if (/total|over|under/.test(m) || /^(over|under)\b/.test(sel)) {
+    const sum = sc[0] + sc[1];
+    if (/\bover\b/.test(sel)) return cmp(sum, n);
+    if (/\bunder\b/.test(sel)) return cmp(n, sum);
+    return null;
+  }
+  if (/spread|handicap|puck line|run line/.test(m)) {
+    const team = sel.replace(/\s*[+-]?\d+(?:\.\d+)?\s*$/, "").trim();
+    const i = cs.findIndex((x) => { const nm = nameOf(x).toLowerCase(); return !!nm && !!team && (nm.includes(team) || team.includes(nm)); });
+    if (i < 0) return null;
+    return cmp(sc[i] + n, sc[1 - i]);
+  }
+  return null;
+}
+
+/** Calibration feedback for the next brief: the verified record settled before now, set when the Track Record loads. */
+let feedback = "";
+export const setFeedback = (f: string) => { feedback = f; };
+export const getFeedback = () => feedback;

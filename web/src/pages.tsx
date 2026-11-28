@@ -5,7 +5,7 @@ import { dateFmt, deleteSaved, loadSaved, pct, stampFmt, useSaved, useSlip, time
 import { ordersOf, reconcileOrder, saveOrder, type Order } from "./orders";
 import { Bars, Calibration, Compare, Line } from "./charts";
 import { Markdown } from "./markdown";
-import { STATUS, rescan, analysisById, blockTime, eventsOf, fetchReport, normGame, parlay, scanAnalyses, scanLegs, settle, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
+import { STATUS, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, eventsOf, fetchReport, normGame, parlay, scanAnalyses, scanLegs, setFeedback, settle, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
 import { fmt, useAnnounced, useWallet } from "./wallet";
 import { tr, useT } from "./i18n";
 import { enableNotifications, markSeen, notifyOnce, notifyState } from "./prefs";
@@ -239,7 +239,7 @@ const verifyNote = (f: Fetched) => {
 
 function ReportView({ f, events, title, requestId }: { f: Fetched; events: ReturnType<typeof eventsOf>; title: string; requestId: string }) {
   const t = useT();
-  const games = (f.json?.games ?? []).map(normGame);
+  const games = attachEvents((f.json?.games ?? []).map(normGame), events);
   const all = games.map((g, i) => ({ i, g })).filter(({ g }) => g.verdict !== "no-pick" && g.verdict !== "insufficient-evidence" && g.pick && g.probability !== undefined).map(({ i, g }) => ({
     i, p: g.probability!, event: g.espnId ?? g.label ?? "", league: g.league ?? "", day: (g.start ?? "").slice(0, 10), g,
   }));
@@ -297,8 +297,10 @@ function PickCard({ g, sent }: { g: ReturnType<typeof normGame>; sent?: { path?:
       <div className="pick-head"><span><span className="league">{g.league}</span><span className="block strong">{g.label}</span></span>
         <span className={`badge ${nopick ? "s4" : "s1"}`}>{insufficient ? t("Insufficient evidence") : nopick ? t("No pick") : `${g.pick?.selection ?? ""}${g.pick?.market ? ` · ${g.pick.market}` : ""}`}</span></div>
       {!nopick && <Compare swarm={g.probability} book={g.bookmakerProbability} />}
+      {!!g.markets?.length && <Markets list={g.markets} />}
       <dl className="facts">
-        {g.likelyWinner && <div><dt>{t("Most probable winner")}</dt><dd className="strong">{g.likelyWinner}</dd></div>}
+        {g.likelyWinner && <div><dt>{t("Most probable winner")}</dt><dd className="strong">{g.likelyWinner}{g.winnerProbability !== undefined ? ` · ${pct(g.winnerProbability)}` : ""}</dd></div>}
+        {g.dataQuality !== undefined && <div><dt>{t("Data quality")}</dt><dd>{t(String(g.dataQuality))}</dd></div>}
         <div><dt>{t("Potential edge")}</dt><dd className="num">{g.edge !== undefined ? t("{x} pts", { x: (g.edge * 100).toFixed(1) }) : t("n/a")}</dd></div>
         <div><dt>{t("Confidence")}</dt><dd>{t(String(g.confidence ?? "n/a"))}</dd></div>
         <div><dt>{t("Uncertainty")}</dt><dd>{t(String(g.uncertainty ?? "n/a"))}</dd></div>
@@ -316,10 +318,37 @@ function PickCard({ g, sent }: { g: ReturnType<typeof normGame>; sent?: { path?:
     </li>
   );
 }
+/** Every market the Swarm evaluated for one event: its probability against the bookmaker's, the value, and which is the most probable and which the best value. */
+function Markets({ list }: { list: NormMarket[] }) {
+  const t = useT();
+  const { byP, byV } = bestOf(list);
+  return (
+    <div className="mkt-wrap" role="region" aria-label={t("Markets the Swarm evaluated")} tabIndex={0}>
+      <table className="mkt">
+        <caption className="sr">{t("Markets the Swarm evaluated")}</caption>
+        <thead><tr><th scope="col">{t("Market")}</th><th scope="col">{t("Selection")}</th><th scope="col" className="num">{t("Swarm probability")}</th><th scope="col" className="num">{t("Bookmaker probability")}</th><th scope="col" className="num">{t("Value")}</th><th scope="col">{t("Confidence")}</th></tr></thead>
+        <tbody>{list.map((m, i) => {
+          const ev = evOf(m);
+          return (
+            <tr key={i} className={`${m === byP ? "best-p" : ""}${m === byV ? " best-v" : ""}`}>
+              <td>{m.market ?? t("n/a")}{m.line !== undefined ? ` ${m.line}` : ""}</td>
+              <td>{m.selection ?? t("n/a")}{m === byP && <span className="tag">{t("Highest probability")}</span>}{m === byV && ev !== undefined && ev > 0 && <span className="tag">{t("Best value")}</span>}{m.recommended && <span className="tag">{t("Recommended")}</span>}</td>
+              <td className="num">{pct(m.probability, 1)}</td>
+              <td className="num">{pct(m.bookmakerProbability, 1)}{m.odds !== undefined ? <span className="fine"> @ {m.odds}</span> : null}</td>
+              <td className="num">{ev === undefined ? t("n/a") : `${ev >= 0 ? "+" : ""}${(ev * 100).toFixed(1)}%`}</td>
+              <td>{t(String(m.confidence ?? "n/a"))}{m.uncertainty !== undefined ? <span className="fine"> · {t(String(m.uncertainty))}</span> : null}{m.dataQuality !== undefined ? <span className="fine"> · {t("Data quality")} {String(m.dataQuality)}</span> : null}</td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
+      <p className="fine">{t("Value is the expected return per unit at the recorded price. The highest probability and the best value are often different selections.")}</p>
+    </div>
+  );
+}
 const RESULT: Record<Settlement, string> = { won: "Won", lost: "Lost", void: "Void", pending: "Not settled yet", manual: "Needs manual settlement" };
 
 /* ================= Track Record ================= */
-type Settled = { g: ReportGame & { probability?: number; bookmakerProbability?: number }; result: Settlement; sport: string; before: boolean | null; requestId: Hash; block: bigint; at: number };
+type Settled = { g: ReportGame & { probability?: number; bookmakerProbability?: number; winnerProbability?: number }; result: Settlement; winner: Settlement | null; market: string; sport: string; before: boolean | null; requestId: Hash; block: bigint; at: number };
 type Unverified = { a: Analysis; why: string };
 /**
  * Delivered reports, settled against ESPN. Only predictions whose structured bytes match the on-chain hash enter
@@ -337,14 +366,16 @@ async function loadRecord() {
       unverified.push({ a, why: "err" in f ? `report could not be downloaded (${f.err})` : f.hashOk === false ? "report does not match its on-chain hash" : f.hashOk === null ? "no hash was written on-chain" : f.jsonSource === "sibling" ? "predictions are in a report.json the hash does not cover" : "no structured predictions in the hashed report" });
       continue;
     }
-    const games = (f.json?.games ?? []).map(normGame);
+    const games = attachEvents((f.json?.games ?? []).map(normGame), eventsOf(a.body));
     const recordedAt = await blockTime(a.outcome!.block).catch(() => 0);
     const ev = eventsOf(a.body);
     const sent = (g: ReportGame) => ev.find((e) => (g.espnId && e.espnId === g.espnId) || (!e.espnId && e.label === g.label));
     const res = await Promise.all(games.map((g) => settle(g, sent(g)?.path, sent(g)?.start).catch(() => ({ result: "pending" as Settlement }))));
+    // The most probable winner is scored on its own, apart from the value pick, so probability and value can be judged separately.
+    const win = await Promise.all(games.map((g) => g.likelyWinner ? settle({ ...g, verdict: "pick", pick: { market: "moneyline", selection: g.likelyWinner, side: null } }, sent(g)?.path, sent(g)?.start).then((x) => x.result, () => "pending" as Settlement) : Promise.resolve(null)));
     games.forEach((g, i) => {
       const start = Date.parse(sent(g)?.start ?? "");
-      out.push({ g, result: res[i].result, sport: g.league ?? "Other", before: Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt });
+      out.push({ g, result: res[i].result, winner: win[i], market: marketName(g.pick?.market), sport: g.league ?? "Other", before: Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt });
     });
     const idx = games.map((g, i) => i).filter((i) => games[i].pick && games[i].verdict !== "no-pick");
     if (idx.length > 1) parlays.push({ requestId: a.requestId, legs: idx.map((i) => res[i].result), eligible: idx.every((i) => out[out.length - games.length + i].before === true) });
@@ -354,8 +385,35 @@ async function loadRecord() {
 
 let recordP: ReturnType<typeof loadRecord> | null = null;
 /** One Track Record read per session, shared by Home and the Track Record page. A failed read is not kept. */
-export const recordOnce = () => (recordP ??= loadRecord().catch((e) => { recordP = null; throw e; }));
+export const recordOnce = () => (recordP ??= loadRecord().then((r) => { setFeedback(feedbackLine(r.preds)); return r; }).catch((e) => { recordP = null; throw e; }));
 export const resetRecord = () => { recordP = null; };
+/** One label per market family, so accuracy by market groups "ML", "moneyline" and "Match winner" together. */
+export const marketName = (m?: string) => {
+  const x = (m ?? "").toLowerCase();
+  if (!x || winnerMarket(x)) return "Winner / moneyline";
+  if (/total|over|under/.test(x)) return "Totals";
+  if (/spread|handicap|puck line|run line/.test(x)) return "Spread / handicap";
+  if (/method|round|ko|submission|decision/.test(x)) return "UFC method / round";
+  if (/set|game/.test(x)) return "Tennis sets / games";
+  if (/scorer|touchdown|player|prop/.test(x)) return "Player markets";
+  return "Other";
+};
+/** Brier score (mean squared error of probability against the 0/1 result); lower is better, 0.25 is a coin flip at 50%. */
+export const brier = (xs: { p: number; hit: boolean }[]) => (xs.length ? xs.reduce((s, x) => s + (x.p - (x.hit ? 1 : 0)) ** 2, 0) / xs.length : null);
+/** Most-probable-winner calls recorded before the start and settled won or lost, with the Swarm's probability when given. */
+export function winnerCalls(preds: Settled[]) {
+  return preds.filter((p) => p.before === true && (p.winner === "won" || p.winner === "lost")).map((p) => ({ p: p.g.winnerProbability, hit: p.winner === "won", sport: p.sport }));
+}
+/** The line the next brief carries: only results recorded before their events and already settled. */
+export function feedbackLine(preds: Settled[]) {
+  const s = summarize(preds);
+  const w = winnerCalls(preds);
+  const b = brier(w.filter((x) => x.p !== undefined).map((x) => ({ p: x.p!, hit: x.hit })));
+  if (!s.settled.length && !w.length) return "";
+  const meanP = s.settled.filter((p) => p.g.probability !== undefined);
+  return [`value picks ${s.won} won, ${s.lost} lost, ${s.voids} void or no pick`, meanP.length ? `mean stated probability ${pct(meanP.reduce((a, p) => a + p.g.probability!, 0) / meanP.length, 1)} vs hit rate ${pct(s.won / Math.max(1, s.settled.length), 1)}` : "",
+    w.length ? `most-probable-winner calls ${w.filter((x) => x.hit).length}/${w.length}` : "", b !== null ? `Brier ${b.toFixed(3)}` : ""].filter(Boolean).join("; ") + ".";
+}
 /** The performance figures: only picks recorded on Ethereum before their event started, settled won or lost. */
 export function summarize(preds: Settled[]) {
   const picks = preds.filter((p) => p.g.pick && p.g.verdict !== "no-pick");
@@ -399,6 +457,14 @@ export function Record() {
     settled.forEach((p) => { const v = m.get(p.sport) ?? { w: 0, n: 0 }; v.n++; if (p.result === "won") v.w++; m.set(p.sport, v); });
     return [...m].map(([label, v]) => ({ label, value: v.w / v.n, note: `${v.w}/${v.n} · ${pct(v.w / v.n)}` }));
   }, [settled]);
+  const byMarket = useMemo(() => {
+    const m = new Map<string, { w: number; n: number }>();
+    settled.forEach((p) => { const v = m.get(p.market) ?? { w: 0, n: 0 }; v.n++; if (p.result === "won") v.w++; m.set(p.market, v); });
+    return [...m].map(([label, v]) => ({ label: t(label), value: v.w / v.n, note: `${v.w}/${v.n} · ${pct(v.w / v.n)}` }));
+  }, [settled, t]);
+  const wc = winnerCalls(preds);
+  const wcB = brier(wc.filter((x) => x.p !== undefined).map((x) => ({ p: x.p!, hit: x.hit })));
+  const pickB = brier(settled.filter((p) => p.g.probability !== undefined).map((p) => ({ p: p.g.probability!, hit: p.result === "won" })));
   const roi = useMemo(() => { let s = 0; return settled.filter((p) => p.g.bookmakerProbability).map((p) => (s += p.result === "won" ? 1 / p.g.bookmakerProbability! - 1 : -1)); }, [settled]);
   const calib = useMemo(() => {
     const b = new Map<number, { s: number; w: number; n: number }>();
@@ -424,9 +490,13 @@ export function Record() {
         <Stat k={t("Parlays won")} v={r.data ? (parSettled.length ? `${parWon}/${parSettled.length}` : t("n/a")) : v("")} />
         <Stat k={t("Hypothetical ROI, 1 unit per pick")} v={r.data ? (roi.length ? `${roi[roi.length - 1].toFixed(2)} u` : t("n/a")) : v("")} />
         <Stat k={t("Ineligible: recorded after start or timing unknown")} v={v(String(late))} />
+        <Stat k={t("Most-probable-winner accuracy")} v={r.data ? (wc.length ? `${wc.filter((x) => x.hit).length}/${wc.length} · ${pct(wc.filter((x) => x.hit).length / wc.length, 1)}` : t("n/a")) : v("")} />
+        <Stat k={t("Brier score, value picks (lower is better)")} v={r.data ? (pickB !== null ? pickB.toFixed(3) : t("n/a")) : v("")} />
+        <Stat k={t("Brier score, most-probable winners")} v={r.data ? (wcB !== null ? wcB.toFixed(3) : t("n/a")) : v("")} />
       </div>
       <div className="chart-grid">
         <div className="card"><h2>{t("Accuracy by sport")}</h2><Bars data={bySport} max={1} empty={t("No settled picks yet.")} label={t("Accuracy by sport")} /></div>
+        <div className="card"><h2>{t("Accuracy by market")}</h2><Bars data={byMarket} max={1} empty={t("No settled picks yet.")} label={t("Accuracy by market")} /></div>
         <div className="card"><h2>{t("Probability calibration")}</h2><Calibration points={calib} empty={t("Calibration appears after the first settled picks.")} /></div>
         <div className="card"><h2>{t("Hypothetical ROI over time")}</h2><Line values={roi} empty={t("Needs at least two settled picks with a bookmaker price.")} label={t("Cumulative units")} /></div>
       </div>
@@ -435,7 +505,7 @@ export function Record() {
         {r.data && preds.length === 0 && <p className="muted">{t("No verified reports delivered yet. Nothing is shown until the Swarm has actually delivered.")}</p>}
         <ul className="history">{preds.map((p, i) => (
           <li key={i} className="hist-row card">
-            <a className="hist-main" href={shareHash(p)}><span>{p.g.label} · {p.g.pick?.selection ?? t("No pick")}</span><span className="fine">{p.sport} · Swarm {pct(p.g.probability)} · {t("book")} {pct(p.g.bookmakerProbability)} · {t(p.before === null ? "timing unknown, not counted" : p.before ? "recorded before start" : "recorded after start, not counted")}</span></a>
+            <a className="hist-main" href={shareHash(p)}><span>{p.g.label} · {p.g.pick?.selection ?? t("No pick")}</span><span className="fine">{p.sport} · {t(p.market)} · Swarm {pct(p.g.probability)} · {t("book")} {pct(p.g.bookmakerProbability)} · {t(p.before === null ? "timing unknown, not counted" : p.before ? "recorded before start" : "recorded after start, not counted")}</span></a>
             <span className={`badge ${p.result === "won" ? "s1" : p.result === "lost" ? "s3" : "s4"}`}>{t(RESULT[p.result])}</span>
           </li>))}
         </ul>

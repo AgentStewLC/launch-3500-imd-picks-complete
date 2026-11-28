@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { IMD, etherscan, short } from "./config";
-import { setLang, useLang, useT } from "./i18n";
+import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
 import { GameCard, GamesList, Matchup, Slip, SPORTS, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
 import { Checkout } from "./checkout";
 import { Swap } from "./swap";
@@ -162,7 +162,11 @@ function App() {
       <header className="top">
         <a className="brand" href="#/" aria-label={t("IMD PICKS home")}><Brand /></a>
         <nav aria-label={t("Main")} className="nav">{NAV.slice(1).map((n) => <a key={n.hash} href={n.hash} aria-current={page === n.hash || (n.hash === "#/mine" && page === "#/research") ? "page" : undefined}>{t(n.label)}</a>)}</nav>
-        <button className="lang" onClick={() => setLang(lang === "en" ? "fr" : "en")} aria-label={lang === "en" ? "Français" : "English"} lang={lang === "en" ? "fr" : "en"}>{lang === "en" ? "FR" : "EN"}</button>
+        <label className="lang-wrap"><span className="sr">{t("Language")}</span>
+          <select className="lang-sel" value={lang} onChange={(e) => setLang(e.target.value as Lang)} aria-label={t("Language")}>
+            {LANGS.map((l) => <option key={l.id} value={l.id} lang={l.id}>{l.short} · {l.label}</option>)}
+          </select>
+        </label>
         <a className="btn ghost slip-btn" href="#/picks" aria-label={`${t("My Picks")}, ${slip.length} / 14`}>{t("Picks")} <span className="pill-n num">{slip.length}</span></a>
         <AccountControl />
       </header>
