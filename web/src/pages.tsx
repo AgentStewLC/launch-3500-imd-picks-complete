@@ -6,6 +6,8 @@ import { dateFmt, deleteSaved, loadSaved, pct, stampFmt, useSaved, useSlip, time
 import { anySent, fullyPaid, hasOpenHash, okField, ordersOf, reconcileOrder, saveOrder, txField, type Order } from "./orders";
 import { Bars, Calibration, Compare, Line } from "./charts";
 import { Markdown } from "./markdown";
+import { buildDoc } from "./reportdoc";
+import { ReportDashboard, printReport } from "./reportdash";
 import { toV2, type Event as EventV2, type Market as MarketV2 } from "./predict";
 import { STATUS, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, eventsOf, fetchReport, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
 import { fmt, useAnnounced, useWallet } from "./wallet";
@@ -334,10 +336,17 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   const localMd = [`# ${title}`, "", t("Generated from the verified structured predictions in your language. Names, prices, probabilities, source links and times are unchanged; the original report below is the verified text."), "",
     ...localRows.flatMap((r) => [`## ${r.label}`, `- ${t("Starts")}: ${r.start}`, `- ${t("Likely winner")}: ${r.winner} (${r.p})`, `- ${t("Verdict")}: ${r.verdict}`, `- ${t("Odds")}: ${r.odds}`, ...(r.sources.length ? [`- ${t("Sources")}: ${r.sources.join(", ")}`] : []), ""])].join("\n");
   const cardRows = games.map((g) => ({ label: g.label ?? "", pick: g.verdict === "insufficient-evidence" ? t("Insufficient evidence") : g.pick && g.verdict !== "no-pick" ? `${g.pick.selection ?? ""} ${pct(g.probability)}` : t("No pick") }));
+  // V15.1: the visual report. Built from the verified text (and the structured games when delivered); a text whose
+  // hash failed is never parsed into cards.
+  const verifiedText = f.text && (f.artifacts ? f.textOk : f.hashOk !== false) ? f.text : undefined;
+  const doc = useMemo(() => buildDoc(verifiedText, f.json?.games ?? []), [verifiedText, f.json]);
+  const visual = doc.events.length > 0;
+  const md = f.artifacts ? (f.textOk && f.text ? f.text : undefined) : f.text && (!f.json || !f.jsonOk) ? f.text : undefined;
   return (
     <>
-      <div className="card">
-        <h2>{t("Swarm report")}</h2>
+      {visual && <ReportDashboard doc={doc} sent={events} reportLang={reportLang} title={title} reportId={requestId} onPdf={() => printReport(`IMD-PICKS-report-${requestId.slice(2, 10)}`)} />}
+      <div className="card no-print">
+        <h2>{t(visual ? "Verification and downloads" : "Swarm report")}</h2>
         <p className={f.json && !f.jsonOk ? "note err" : "fine"}>{t(verifyNote(f))} <a href={f.url} target="_blank" rel="noreferrer">{t("Open the original")}</a>{f.siblingUrl && <> · <a href={f.siblingUrl} target="_blank" rel="noreferrer">report.json</a></>}</p>
         {f.json && !v2.agents.reported && <p className="fine">{t("Agent participation is not stated in this report.")}</p>}
         {f.json?.agents?.count !== undefined && <p>{t("The Swarm reports {n} agents took part", { n: f.json.agents.count })}{f.json.agents.roles?.length ? `: ${f.json.agents.roles.join(", ")}` : ""}.</p>}
@@ -363,9 +372,11 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
           <ul className="dots">{v2.validation.map((x, i) => <li key={i} className={x.level === "error" ? "bad-t" : ""}>{t(CHECKS[x.code] ?? x.code)} · <span className="fine">{x.where}</span></li>)}</ul></details>}
         {!!f.artifacts?.length && <ul className="ledger">{f.artifacts.map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noreferrer">{x.name}</a><span className="fine">{x.ok === true ? t("hash verified") : x.ok === false ? t("hash does not match, not shown") : x.err ? t("not downloaded: {e}", { e: x.err }) : t("not checked")}{x.bytes ? ` · ${t("{n} bytes", { n: x.bytes.toLocaleString() })}` : ""}</span></li>)}</ul>}
       </div>
-      {games.length > 0 && <ul className="pick-list">{games.map((g, i) => <PickCard key={i} g={g} e={v2.events[i]} sent={events.find((e) => e.espnId === g.espnId)} />)}</ul>}
+      {games.length > 0 && (visual
+        ? <details className="card rmore no-print"><summary><h2>{t("Results and structured market detail")}</h2></summary><ul className="pick-list">{games.map((g, i) => <PickCard key={i} g={g} e={v2.events[i]} sent={events.find((e) => e.espnId === g.espnId)} />)}</ul></details>
+        : <ul className="pick-list">{games.map((g, i) => <PickCard key={i} g={g} e={v2.events[i]} sent={events.find((e) => e.espnId === g.espnId)} />)}</ul>)}
       {all.length > 1 && (
-        <div className="card">
+        <div className="card no-print">
           <h2>{t("Parlay of {n} picks", { n: legs.length })}</h2>
           <fieldset className="legs"><legend className="fine">{t("Remove a leg to recalculate")}</legend>{all.map((l) => (
             <label key={l.i} className="check"><input type="checkbox" checked={!off.includes(l.i)} onChange={(e) => setOff(e.target.checked ? off.filter((x) => x !== l.i) : [...off, l.i])} /> {l.g.label} · {l.g.pick?.selection} · {pct(l.p)}</label>
@@ -382,14 +393,15 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
           <p className="fine">{t("Model: Gaussian copula, 40,000 fixed-seed draws, for picks on different events. Assumed correlation 0.1 within one league on the same day, 0 otherwise. Opposing winner picks on one event cannot both win; other same-event combinations are not priced.")}</p>
         </div>
       )}
-      {foreign && games.length > 0 && <div className="card report-alt" lang={lang}><h2>{t("Localized summary")}</h2>
+      {foreign && games.length > 0 && <div className="card report-alt no-print" lang={lang}><h2>{t("Localized summary")}</h2>
         <p className="fine">{t("Generated from the verified structured predictions in your language. Names, prices, probabilities, source links and times are unchanged; the original report below is the verified text.")}</p>
         <div className="table-scroll"><table><thead><tr><th scope="col">{t("Event")}</th><th scope="col">{t("Starts")}</th><th scope="col">{t("Likely winner")}</th><th scope="col">{t("Verdict")}</th><th scope="col">{t("Odds")}</th></tr></thead>
           <tbody>{localRows.map((r, i) => <tr key={i}><td>{r.label}</td><td className="num">{r.start}</td><td>{r.winner} <span className="num">{r.p}</span></td><td>{r.verdict}</td><td className="num">{r.odds}</td></tr>)}</tbody></table></div>
         {localRows.some((r) => r.sources.length) && <details><summary>{t("Sources")}</summary><ul className="dots">{[...new Set(localRows.flatMap((r) => r.sources))].map((u) => <li key={u} lang="en"><span className="fine">{u}</span></li>)}</ul></details>}
       </div>}
-      {f.artifacts ? (f.textOk && f.text && <div className="card report-text"><h2>{t("Report")}</h2>{foreign && <OriginalNote l={reportLang} />}<div lang={reportLang}><Markdown text={f.text.slice(0, 200_000)} /></div></div>)
-        : f.text && (!f.json || !f.jsonOk) && <div className="card report-text"><h2>{t("Report text")}</h2>{foreign && <OriginalNote l={reportLang} />}<div lang={reportLang}>{f.hashOk === true ? <Markdown text={f.text.slice(0, 200_000)} /> : <div className="pre">{f.text.slice(0, 60_000)}</div>}</div></div>}
+      {md && (visual
+        ? <details className="card report-text rmore no-print"><summary><h2>{t("Original report (verified text)")}</h2></summary>{foreign && <OriginalNote l={reportLang} />}<div lang={reportLang}><Markdown text={md.slice(0, 200_000)} /></div></details>
+        : <div className="card report-text"><h2>{t(f.artifacts ? "Report" : "Report text")}</h2>{foreign && <OriginalNote l={reportLang} />}<div lang={reportLang}>{f.artifacts || f.hashOk === true ? <Markdown text={md.slice(0, 200_000)} /> : <div className="pre">{md.slice(0, 60_000)}</div>}</div></div>)}
     </>
   );
 }

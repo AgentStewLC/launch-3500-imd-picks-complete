@@ -196,3 +196,51 @@ No new tokens, fonts or sizes. The additions reuse the existing classes and spac
 - No new tokens, sizes, families, weights or breakpoints. The probe again counts 4 sizes in use at 390 (5 with one-offs: 13, 15, 17, 22, 40px) and at 1440 (56px display).
 - Sport chips: "–" for an unavailable league (`web/src/games.tsx:398`), the same `.count num` style as the number.
 - Report viewer: reads `report.json`, then `report.md`, then attachments, up to 32 files. Missing required files are listed. The primary text is `report.md` (`web/src/swarm.ts:245`).
+
+## V15.1 visual report (`web/src/reportdash.tsx`, `web/src/reportdoc.ts`, `web/src/styles.css` "V15.1 visual report")
+
+Data: `reportdoc.ts` reads report.md (Markdown-only historical reports included) and/or the structured games into
+`ReportDoc { title, prepared, intro, tail, events[], disclaimer }`. Each `DocEvent` holds the primary forecast
+(selection, market, probability, range, confidence), verdict (`pick | lean | no-pick | insufficient | unknown`),
+explanation, winner estimate, findings, labelled notes, prices (game and player markets), sources and topic groups
+(injuries/lineups/news, momentum/meetings, risks; supporting/opposing when the JSON states them). Text is copied
+verbatim; topic groups only regroup the report's own sentences. Missing fields stay undefined and the view says so.
+
+Tokens added (no new type sizes, the existing six-step scale `--t-xs … --t-2xl` is used):
+
+| Token | Value | Use |
+|---|---|---|
+| Sport colour `--c` (set inline per card/chip/bar) | NHL `#38BDF8`, NBA `#FB923C`, NFL `#A78BFA`, MLB `#F87171`, UFC `#FACC15`, Football `#84CC16`, Tennis `#E879F9`, Cricket `#2DD4BF`, other = mint `#40E5AC` | card border and top stripe, number badge, sport chip, crest ring, probability bar, confidence pips |
+| Verdict colour `--vc` | `.v-pick` mint, `.v-lean` `--warn` `#F2C14E`, `.v-none` `--book` `#7C8DA8` | verdict block edge, overview stat top border, nav dot |
+| Print theme (`@media print`) | paper `#FFFFFF`, card-2 `#F3F6FA`, line `#D9E0EA`, text `#0B1220`, muted `#4A5568`, mint `#0B8F66` | branded PDF |
+
+Components:
+- **Overview** `.roverview`: report title (`--t-xl`), event count, prepared time, sports; actions Download PDF
+  (primary), Expand all, Collapse all; stats `.rstats` (wager supported / lean only / no wager, strongest and least
+  certain forecast); untranslated-content note when the report language differs from the UI language.
+- **Match navigation** `.mnavr`: sticky (top 112px below 1280, 60px above), horizontally scrolling chips `.mchip`
+  (44px high) with number, short team names, primary probability and verdict dot; `aria-current` on the active one;
+  click scrolls the card into view (smooth unless reduced motion) and focuses it.
+- **Match card** `.mcard` (grid; 1 column, 2 columns from 1100px): number, sport chip, local kickoff time; teams with
+  `Crest` (ESPN logo from the event summary when reachable, else initials in sport colour); primary prediction
+  block `.primary` (selection `--t-l`, probability `--t-xl` in sport colour, animated bar `.pbar` with the scenario
+  range band `.pbar-range`, range text, three-pip confidence meter); verified price `.odds` (book, decimal +
+  American, implied, value); verdict block `.verdict` with plain-language meaning; two-sentence explanation
+  `.why` (tagged "Not translated" when foreign).
+- **Closed panels** `.rpanel` (`<details>`, 44px summary with count pill and chevron): Alternative predictions
+  (top 12 outcomes with bars), Bookmaker comparison (`.ptable`: market, outcome, Swarm %, bookmaker, decimal,
+  American, implied, value; player markets in a nested closed `<details>`), Momentum and previous meetings,
+  Lineups injuries and news, Strengths weaknesses and risks, Complete Swarm analysis (labelled notes plus the full
+  section rendered by `Markdown`, never raw), Sources (links with access times).
+- **Method** `.rmethod`: "How the Swarm researched this report" panel (intro + tail rendered).
+- In `ReportView` (`pages.tsx`) the verification card is retitled "Verification and downloads"; the earlier
+  structured cards and the original report text move into closed `.rmore` panels when the visual report exists.
+
+Motion: cards rise in (`rise`, .5s), bars grow from 0 (`grow`, 1.1s, `transform: scaleX`), panels fade in; all off
+under `prefers-reduced-motion`.
+
+Responsive: 320–420px tighter padding, smaller crests (36px), odds grid 2 columns with the bookmaker on its own row,
+probability `--t-l`; grid children have `min-width:0` so nothing overflows (measured 0px overflow at 320/390/1440).
+Print/PDF (`printReport`): every panel opens, `body.printing` hides everything that is not the report or one of its
+ancestors (`:has`), light paper theme, branded header `.print-head` (IMD PICKS, report id, prepared time), cards
+`break-inside: avoid-page`, colours kept with `print-color-adjust: exact`.

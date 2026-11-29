@@ -1,3 +1,38 @@
+# Validation record: V15.1 premium report design fix (2026-11-29, this round)
+
+| Check | Command | Result |
+|---|---|---|
+| Production build | `cd web && npm run build` | ok: `tsc --noEmit` clean, Vite wrote `dist/` (existing >500 kB chunk warning) |
+| Typecheck | `npx tsc --noEmit` | clean |
+| Report reader tests | `node --test tests/reportdoc.test.mjs` | 6/6 pass: real report hash, 4 events with exact primary/verdict/price, extracted text exists verbatim in the source, 14-event fixture with all verdict kinds, JSON-only reports, odds conversion |
+| Whole suite | `node --test worker/test/*.test.mjs tests/*.test.mjs server/indexer.test.mjs` | 114 tests: 112 pass, 1 fail, 1 skipped. The failure ("contract source copies are identical") opens `../src/ImdPicksCheckout.sol` relative to `web/` and fails identically on the unchanged source |
+| Translations | `node scripts/i18n-check.mjs` | every new string has 9 languages; the check still lists pre-existing V14 checkout strings (pages.tsx:978, 1008, 1042 …) that were already untranslated |
+| Browser, real report | Chromium (Playwright, libraries unpacked outside the repo) on the production `dist/` at `#/r/0x6e8a…4ade/26522806`, live Ethereum + IPFS + api.imd.fun | renders 4 match cards from the verified Markdown-only report at 320, 390, 1440; 29 panels closed by default; no Markdown syntax in cards; horizontal overflow 0px at all widths (was 614px at 390 before the `min-width:0` fix); chip 3 scrolls card 3 into view and sets `aria-current`; Expand all / Collapse all work; PDF printed (37 A4 pages) |
+| Browser, 14-event fixture | same component through a scratch harness | 14 cards, 93 closed panels, overflow 0px at 320/390/1440, navigation, expand/collapse and PDF (38 pages) work |
+| Design probe | `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` | 16/16 checks passed (home page at 320/390/1440). The 390 screenshot (`artifacts/v15.1/screenshots/home-390-taste.png`) shows the brand, "Beyond the Odds.", the one-line description and **Select events** |
+
+Limitations: ESPN requests were refused by CORS through this sandbox's proxy, so crests rendered as initials in the
+screenshots (the code requests ESPN logos the same way the event pages already do); ESPN-based settlement on the
+report page was not exercised here. The PDF is produced through the browser print dialog (Save as PDF), not a
+generated file; Safari/Firefox print output was not checked. Contrast of new sport colours on the card background
+was not measured by tool beyond the probe's home-page check. No payment, contract or Swarm job was run.
+
+## Better Interface review (six domains) of the visual report
+
+Coverage: contents, `better-interface` workflow, core principles of all six domains applied while building; rendered
+checks done in Chromium as listed above.
+
+| Domain | Finding (file:line) | Fix / status |
+|---|---|---|
+| Layout | Grid children grew to the chip row, 614px overflow at 390 — web/src/styles.css (rdash grid) | `min-width:0` on report grid children; measured 0px |
+| Layout | Long team names squeezed the `vs` row at 320 — web/src/reportdash.tsx:136 | smaller crests and `--t-s` names under 420px, names wrap |
+| Accessibility | Probability bars are visual only — web/src/reportdash.tsx:Bar | `role="img"` with an `aria-label` giving probability and range |
+| Accessibility | Navigation state — web/src/reportdash.tsx:ReportDashboard nav | real buttons, 44px targets, `aria-current`, card focus after jump, reduced-motion scrolling |
+| Writing | "No pick" read as "no prediction" — web/src/reportdash.tsx:VERDICT | verdict label plus one plain sentence; forecast always shown beside it |
+| Typography | No new sizes; only the existing six-step scale; tabular numerals for all numbers | — |
+| Colors | One colour per sport, verdict colours separate from sport colours; value sign uses mint/red plus a +/− sign, never colour alone | — |
+| UI | Raw Markdown or JSON never shown by default; the full section and original text sit in closed panels; empty states say "not stated" | — |
+
 # Validation record: V11 revision (2026-11-29, this round)
 
 | Check | Command (from `web/` unless noted) | Result |

@@ -1,3 +1,40 @@
+# IMD PICKS
+
+## V15.1 premium report design fix (2026-11-29, this round)
+
+Source note: the hosted V15 preview (imdpicks-v15-preview.imd.site) serves the same bundle as the `dist/` handed
+to this job (`assets/index-GI_zC3mX.js`), so that source was the base. It contains no cricket or Hindi code;
+those features from the V15 brief are not in the delivered V15 source and were not part of this round.
+
+What changed (presentation only; contracts, checkout, pricing, rewards, burns, wallets, swap, accounting,
+verification and the Swarm brief are untouched):
+- `web/src/reportdoc.ts`: report reader for Markdown-only and structured reports (verbatim extraction).
+- `web/src/reportdash.tsx`: visual report: overview, 1–14 match navigation, sport-coloured match cards with crests,
+  primary prediction with animated probability bar, confidence, verified price, verdict, short explanation; every
+  other part of the research in closed panels; branded PDF via the print dialog (Save as PDF).
+- `web/src/pages.tsx`: `ReportView` shows the visual report first; verification/downloads stay; structured cards and
+  the original text move into closed panels. Hash-failed text is never parsed into cards.
+- `web/src/styles.css`, `web/src/i18n-ui/v19.ts` (55 strings × 9 languages), `DESIGN.md`.
+- Tests: `web/tests/reportdoc.test.mjs` with `web/tests/fixtures/real-nhl-4.report.md` (the delivered artifact,
+  sha256 `ce596c4e…943d` as in the on-chain manifest) and `web/tests/fixtures/report-14.fixture.md` (labelled test data).
+- Evidence: `artifacts/v15.1/` (screenshots, two PDFs, browser and probe results); record in `artifacts/validation.md`.
+
+Language: labels follow the selected language. The brief for new reports already asks for report.md in the customer's
+language plus report.en.md (`web/src/orders.ts`); historical reports in another language are marked "Not translated".
+
+Install, preview, rebuild (Node 20+):
+
+```
+cd web
+npm ci
+npm run build        # tsc --noEmit + vite build → ../dist (relative ./ asset URLs)
+npm run preview      # or serve ../dist with any static server
+node --test tests/reportdoc.test.mjs
+```
+
+Open `#/r/0x6e8a732a747f7d75a6df723b4742aa6b094bbe228f7671d71258e1e939734ade/26522806` to see the real report.
+Do not deploy to imdpicks.com; the preview is published from the committed `dist/` by the platform.
+
 # IMD PICKS · Beyond the Odds
 
 You select the games. The Swarm does the thinking. Pick 1 to 14 upcoming UFC, NHL, NFL, NBA, MLB, tennis and football events. For **1 IMD (1–4 events), 1.5 IMD (5–9) or 2 IMD (10–14), plus Ethereum gas**, the IMD Swarm forms its own probabilities and tests them against the bookmaker's. Every analysis and result stays public on Ethereum.
