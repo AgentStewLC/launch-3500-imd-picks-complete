@@ -90,7 +90,14 @@ if (!checkSplit(LEGS_V2) || !checkSplit(LEGS_V1)) throw new Error("IMD PICKS pay
  * and the defined failure and refund paths. The live token and Intake price checks are separate prerequisites:
  * passing them alone never opens payment.
  */
-export const PAID_RESEARCH_OPEN = false;
+const BUILD_ENV: Record<string, string | undefined> = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
+/**
+ * ACTIVATION SWITCH (owner). Paid research opens only when the site is built with VITE_PAID_RESEARCH_OPEN=true AND a
+ * settlement Worker URL (VITE_IMD_ARCHIVE_URL, https). Even then every charge also needs a fresh `accepting: true`
+ * from that Worker's /capacity (src/capacity.ts), which its own PAYMENTS_OPEN variable controls: the Worker is the
+ * kill switch that needs no rebuild. This committed export is built without the flag, so payment is closed.
+ */
+export const PAID_RESEARCH_OPEN: boolean = BUILD_ENV.VITE_PAID_RESEARCH_OPEN === "true" && /^https:\/\/[^\s]+$/.test(BUILD_ENV.VITE_IMD_ARCHIVE_URL ?? "");
 
 /**
  * The deployed IMD PICKS contracts on Ethereum Mainnet (launch job 0be50153-c313-4f1a-a2ad-ae2051dd66d9). Source:
