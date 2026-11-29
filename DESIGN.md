@@ -223,7 +223,7 @@ Components:
   click scrolls the card into view (smooth unless reduced motion) and focuses it.
 - **Match card** `.mcard` (grid; 1 column, 2 columns from 1100px): number, sport chip, local kickoff time; teams with
   `Crest` (ESPN logo from the event summary when reachable, else initials in sport colour); primary prediction
-  block `.primary` (selection `--t-l`, probability `--t-xl` in sport colour, animated bar `.pbar` with the scenario
+  block `.rprimary` (selection `--t-l`, probability `--t-xl` in sport colour, animated bar `.pbar` with the scenario
   range band `.pbar-range`, range text, three-pip confidence meter); verified price `.odds` (book, decimal +
   American, implied, value); verdict block `.verdict` with plain-language meaning; two-sentence explanation
   `.why` (tagged "Not translated" when foreign).
@@ -241,6 +241,11 @@ under `prefers-reduced-motion`.
 
 Responsive: 320–420px tighter padding, smaller crests (36px), odds grid 2 columns with the bookmaker on its own row,
 probability `--t-l`; grid children have `min-width:0` so nothing overflows (measured 0px overflow at 320/390/1440).
-Print/PDF (`printReport`): every panel opens, `body.printing` hides everything that is not the report or one of its
+Download PDF (`downloadReportPdf`, `web/src/reportpdf.ts`): draws A4 pages on a canvas (navy cover band, mint rule,
+IMD PICKS wordmark, verdict tally, overview table, one section per match with probability bar, prices, verdict and
+explanation; footer with disclaimer, report id and page number), embeds them as JPEG and saves a `.pdf` file with
+link areas for sources. The foreign-language note names the report language in the reader's language
+(`langName`, `Intl.DisplayNames`, e.g. "anglais"), never a bare code.
+Print report (`printReport`): every panel opens, `body.printing` hides everything that is not the report or one of its
 ancestors (`:has`), light paper theme, branded header `.print-head` (IMD PICKS, report id, prepared time), cards
 `break-inside: avoid-page`, colours kept with `print-color-adjust: exact`.

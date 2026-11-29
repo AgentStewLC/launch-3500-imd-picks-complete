@@ -445,7 +445,7 @@ details.terms[open]>p{margin-top:var(--s2)}
 .vs .side:last-child{flex-direction:row-reverse;text-align:end}
 .crest{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 20%,var(--card-2));border:1px solid color-mix(in srgb,var(--c) 45%,transparent);color:var(--c);font:600 var(--t-xs)/1 var(--font-display);overflow:hidden}
 .crest img{width:34px;height:34px;object-fit:contain}
-.primary{display:grid;gap:var(--s2);padding:var(--s4);border-radius:var(--r-s);background:#080E1999;border:1px solid var(--line)}
+.rprimary{display:grid;gap:var(--s2);padding:var(--s4);border-radius:var(--r-s);background:#080E1999;border:1px solid var(--line)}
 .primary-pick{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s1) var(--s2);font-size:var(--t-l);font-family:var(--font-display);line-height:1.2}
 .primary-pick .muted{font-size:var(--t-s);font-family:var(--font-body)}
 .primary-p{margin-inline-start:auto;color:var(--c);font-size:var(--t-xl);font-weight:600}
@@ -500,7 +500,7 @@ details.terms[open]>p{margin-top:var(--s2)}
   .mcards{grid-template-columns:minmax(0,1fr)}
   .mcard{break-inside:avoid-page;animation:none;background:#fff;border:1px solid var(--line);border-top:4px solid var(--c);box-shadow:none}
   .mcard::before{display:none}
-  .primary{background:#F7F9FC}
+  .rprimary{background:#F7F9FC}
   .pbar-fill,.rpanel-body{animation:none}
   .rpanel>summary::after{display:none}
   .sport-chip,.primary-p{color:#0B1220}
@@ -508,7 +508,7 @@ details.terms[open]>p{margin-top:var(--s2)}
   .table-scroll{overflow:visible}
 }
 /* Grid children default to min-width:auto and would grow to the chip row or a long name; keep them inside 320–390. */
-.rdash>*,.roverview>*,.mcard>*,.mcards>li,.primary>*,.rpanel-body>*{min-width:0}
+.rdash>*,.roverview>*,.mcard>*,.mcards>li,.rprimary>*,.rpanel-body>*{min-width:0}
 .vs .side>span:last-child{min-width:0}
 @media (max-width:420px){.vs{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);font-size:var(--t-s)}.crest{width:36px;height:36px}.crest img{width:28px;height:28px}}
 /* V15.1 revision: report title leads, one compact tally row, picker above the first card, flatter card interiors. */
@@ -523,7 +523,7 @@ details.terms[open]>p{margin-top:var(--s2)}
 .rhigh .rstats>div{background:none;border-radius:0;border-top:1px solid var(--line);padding:var(--s2) 0}
 @media (min-width:900px){.rhigh .rstats{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4)}}
 .mnavr{margin-block:calc(var(--s2)*-1) 0}
-.primary{padding:0;background:none;border:0;border-radius:0}
+.rprimary{padding:0;background:none;border:0;border-radius:0}
 .odds>div{background:none;border-radius:0;padding:0 var(--s3);border-inline-start:2px solid var(--line)}
 .odds>div:first-child{border-inline-start-color:var(--c);padding-inline-start:var(--s3)}
 .rpanel{background:none;border:0;border-radius:0;border-top:1px solid var(--line)}

@@ -11,13 +11,18 @@ verification and the Swarm brief are untouched):
 - `web/src/reportdoc.ts`: report reader for Markdown-only and structured reports (verbatim extraction).
 - `web/src/reportdash.tsx`: visual report: overview, 1–14 match navigation, sport-coloured match cards with crests,
   primary prediction with animated probability bar, confidence, verified price, verdict, short explanation; every
-  other part of the research in closed panels; branded PDF via the print dialog (Save as PDF).
+  other part of the research in closed panels; branded PDF file download (web/src/reportpdf.ts) and a separate Print report action.
 - `web/src/pages.tsx`: `ReportView` shows the visual report first; verification/downloads stay; structured cards and
   the original text move into closed panels. Hash-failed text is never parsed into cards.
 - `web/src/styles.css`, `web/src/i18n-ui/v19.ts` (55 strings × 9 languages), `DESIGN.md`.
 - Tests: `web/tests/reportdoc.test.mjs` with `web/tests/fixtures/real-nhl-4.report.md` (the delivered artifact,
   sha256 `ce596c4e…943d` as in the on-chain manifest) and `web/tests/fixtures/report-14.fixture.md` (labelled test data).
-- Evidence: `artifacts/v15.1/` (screenshots, two PDFs, browser and probe results); record in `artifacts/validation.md`.
+- Evidence: `artifacts/v15.1/`: 13 real Chromium captures in `screenshots/` (the real report 0x6e8a…734ade at 320, 390
+  and 1440, French UI, the 14-event TEST FIXTURE at 390 and 1440, page 1 of each generated PDF), the real report's
+  downloaded PDF `IMD-PICKS-report-6e8a732a.pdf` (13 pages), browser logs and the final probe result `taste-final.json`.
+  The 14-event fixture PDF (14 pages, 2.77 MB) was generated and checked but is not committed, to stay within the
+  8 MiB submission budget; its page 1 is `screenshots/fixture-14-events-pdf-page-1.jpg`. Each file is listed in
+  `artifacts/validation.md` (V15.1 revision section).
 
 Language: labels follow the selected language. The brief for new reports already asks for report.md in the customer's
 language plus report.en.md (`web/src/orders.ts`); historical reports in another language are marked "Not translated".

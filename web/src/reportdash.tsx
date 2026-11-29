@@ -4,7 +4,7 @@
  * in closed panels below each card. Every number and sentence comes from the report (see reportdoc.ts).
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { useLang, useT } from "./i18n";
+import { LANGS, LOCALES, useLang, useT, type Lang } from "./i18n";
 import { leagueByName, pct, timeFmt } from "./games";
 import { Markdown } from "./markdown";
 import { alternatives, american, decText, primaryPrice, sameEvent, type DocEvent, type Price, type ReportDoc, type Verdict } from "./reportdoc";
@@ -62,6 +62,11 @@ export const marketText = (t: (s: string) => string, m?: string) => {
   if (!m) return m;
   const k = MARKETS.find((x) => m.toLowerCase() === x.toLowerCase() || m.toLowerCase().startsWith(`${x.toLowerCase()} `));
   return k ? t(k) + m.slice(k.length) : m;
+};
+/** The report language as a name in the reader's language ("anglais" in French), never a bare code like "en". */
+export const langName = (code: string, ui: Lang) => {
+  try { const n = new Intl.DisplayNames([LOCALES[ui] ?? ui], { type: "language" }).of(code); if (n && n.toLowerCase() !== code.toLowerCase()) return n; } catch { /* unsupported code or engine */ }
+  return LANGS.find((l) => l.id === code)?.label ?? code;
 };
 export const evText = (x?: number) => (x === undefined ? "–" : `${x >= 0 ? "+" : ""}${(x * 100).toFixed(1)}%`);
 
@@ -123,7 +128,7 @@ function MatchCard({ e, sent, lang, foreign, active }: { e: DocEvent; sent?: Sen
         {e.sides.length === 2 && <span className="sr">{e.label}</span>}
       </h3>
 
-      <div className="primary">
+      <div className="rprimary">
         <p className="fine">{t("Primary Swarm prediction")}{sport ? ` · ${t(sport)}` : ""}</p>
         {e.primary ? <>
           <p className="primary-pick"><span className="strong">{e.primary.selection}</span>{e.primary.market && <span className="muted"> · {marketText(t, e.primary.market)}</span>}<span className="primary-p num">{e.primary.probability !== undefined ? pct(e.primary.probability, 1) : ""}</span></p>
@@ -234,7 +239,7 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
           <div><dt>{t("Strongest forecast")}</dt><dd><span className="strong">{stats.strongest.primary!.selection}</span> <span className="num">{pct(stats.strongest.primary!.probability, 1)}</span> <span className="fine">· {stats.strongest.label}</span></dd></div>
           {stats.weakest && <div><dt>{t("Least certain forecast")}</dt><dd><span className="strong">{stats.weakest.primary!.selection}</span> <span className="num">{pct(stats.weakest.primary!.probability, 1)}</span> <span className="fine">· {stats.weakest.label}</span></dd></div>}
         </dl>}
-        {foreign && <p className="note" role="note">{t("The Swarm wrote this report in {l}. Labels are shown in your language; the Swarm's explanations are not translated.", { l: reportLang })}</p>}
+        {foreign && <p className="note" role="note">{t("The Swarm wrote this report in {l}. Labels are shown in your language; the Swarm's explanations are not translated.", { l: langName(reportLang, lang) })}</p>}
       </section>}
       {(doc.intro || doc.tail) && <section className="card rmethod">
         <Panel title={t("How the Swarm researched this report")}><div className="report-text" lang={reportLang}><Markdown text={[doc.intro, doc.tail].filter(Boolean).join("\n\n").replace(/<\/?(details|summary)>/gi, "")} /></div></Panel>

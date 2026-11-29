@@ -1,3 +1,93 @@
+# Validation record: V15.1 revision — report screenshots and PDF evidence (2026-11-29, this round)
+
+Reviewer finding 9c321b14 reproduced: `artifacts/v15.1/` was not in the tree, so the screenshots the previous answer
+named were never delivered. They have now been captured again and committed. Every image below is a real headless
+Chromium capture (Playwright 1.x, `chromium_headless_shell-1255`, run from `test/scratch/cap/`, not submitted) of
+the committed production export `dist/`, served by a local static server. The real report loads live from Ethereum
+Mainnet and IPFS. None of them is a mockup.
+Sandbox setup used for the captures (outside the repository): browser libraries unpacked locally, plus a local
+fontconfig with DejaVu fonts. Without fontconfig, Skia drew no text at all. The site's own Inter and Space Grotesk
+woff2 files ship in `dist/assets/` and are the fonts shown in the captures.
+
+## Screenshots: `artifacts/v15.1/screenshots/`
+
+| File | What it shows |
+|---|---|
+| `real-report-320-first-screen.png` | Real report `#/r/0x6e8a732a…939734ade/26522806` at 320×844: title "IMD PICKS · Four NHL games", verdict tally, Download PDF / Copy share link / Expand all, match chips, card 1 |
+| `real-report-390-first-screen.png` | The same report at 390×844: Vancouver Canucks @ Boston Bruins card, primary prediction Boston Bruins · Moneyline 74.7%, bar with range 65.4%–82.7%, confidence medium, DraftKings 1.336 (−298), implied 74.9%, value −0.2%, verdict "No wager" |
+| `real-report-390-boston-card.png` | The whole Boston card at 390: crests (initials, see limitations), prediction, price, verdict, short explanation, 8 closed panels |
+| `real-report-390-bookmaker-comparison.png` | The Boston card's "Bookmaker comparison (110)" panel after one click: game markets table (moneyline, total 6.5, puck line, DraftKings) and the closed "Player markets (104)" sub-panel |
+| `real-report-1440-first-screen.png` | The real report at 1440×900: all 4 chips with probabilities and verdict dots, cards 1 and 2 side by side |
+| `real-report-1440-full.jpg` | The full real report page at 1440 (every panel closed by default), down to the verification/downloads card and footer |
+| `case-french-390.png` | The real report with the French UI at 390: labels in French ("Télécharger le PDF", "Pas de pari", "Vainqueur", "Fourchette"); the report text stays as delivered and is marked untranslated |
+| `real-report-pdf-page-1.jpg` | Page 1 of the downloaded real-report PDF, extracted byte-for-byte from the PDF's first JPEG page: cover band, tally, overview table, match 1 |
+| `fixture-14-events-390-first-screen.png` | **TEST FIXTURE** `web/tests/fixtures/report-14.fixture.md` (invented data, labelled on screen) in the production `ReportDashboard` at 390: 14 events across 8 sports, tally 3/4/7, chips, card 1 |
+| `fixture-14-events-390-full.jpg` | **TEST FIXTURE**: the full 14-card page at 390 |
+| `fixture-14-events-1440-first-screen.png` | **TEST FIXTURE** at 1440: chips for 14 matches, two-column cards with sport colours |
+| `fixture-14-events-pdf-page-1.jpg` | **TEST FIXTURE**: page 1 of its generated 14-page PDF |
+
+The fixture runs in a scratch harness (`test/scratch/harness/`, not submitted). The harness renders the production
+`ReportDashboard`, `parseMarkdown`, `downloadReportPdf` and `styles.css`. The CSS file it emits has the same content
+hash as the export's (`index-BToNCCzS.css`).
+
+## PDF: `artifacts/v15.1/IMD-PICKS-report-6e8a732a.pdf`
+
+This is the file the **Download PDF** button saved for the real report: `%PDF-1.4`, 13 A4 pages, 4,170,462 bytes.
+The 14-event fixture PDF (`IMD-PICKS-report-14-event-TEST-FIXTURE.pdf`, 14 pages, 2,766,035 bytes) was generated the
+same way. It is **not committed**: with it, the evidence would exceed the 8 MiB submission budget. Its page 1 is
+committed as an image instead.
+
+## Interaction results (`artifacts/v15.1/real-browser-log.txt`, `fixture-browser-log.txt`)
+
+| Check | Real report (live chain + IPFS) | 14-event fixture |
+|---|---|---|
+| Cards rendered | 4 at 320, 390, 1440 | 14 at 320, 390, 1440 (14 chips) |
+| Panels closed by default | 36 | 107 |
+| Raw Markdown in cards (`#`, `**`, `|---`) | none | none |
+| Horizontal overflow | 0px at 320 / 390 / 1440 | 0px at 320 / 390 / 1440 |
+| Chip navigation | chip 3 gets `aria-current`, card 3 scrolls to 290px from the top | chip 14 gets `aria-current`, card 14 scrolls to 439px, focus on `#ev-14` |
+| Expand all / Collapse all | — | Expand all opens every top-level panel (the 14 nested "Full section as delivered" sub-panels stay closed on purpose); Collapse all leaves 0 open |
+| Panel click | "Bookmaker comparison" opens | — |
+| Download PDF | `IMD-PICKS-report-6e8a732a.pdf` saved, 13 pages | `…-TEST-FIXTURE.pdf` saved, 14 pages |
+| Page errors | none | none |
+| Console errors | only ESPN CORS refusals from `localhost` (scoreboards and NHL summaries) | none |
+
+## Defect found in the captures and fixed
+
+- `web/src/reportdash.tsx:242` (the foreign-language note): the French UI said "Le Swarm a rédigé ce rapport **en en**".
+  The raw language code was being inserted. A new `langName` helper (`web/src/reportdash.tsx:67`) uses
+  `Intl.DisplayNames` in the reader's locale, falling back to the native label. After a rebuild the browser shows
+  "…rédigé ce rapport en anglais…" (`case-french-390.png`, `real-browser-log.txt`).
+
+- `web/src/styles.css:448,503,511,526` (class collision, introduced in the previous V15.1 revision): the report's
+  primary-prediction block used the class `.primary`. Its rules (`.primary{display:grid;…}` and the later
+  `.primary{padding:0;background:none;border:0;border-radius:0}`) also matched every `.btn.primary` button on the site.
+  Measured in Chromium at 390: "Select events" and "Connect" had `padding-left/right: 0px` (their box width equalled
+  the text width), and they had square corners. The block is now `.rprimary` (`web/src/reportdash.tsx:131`, styles.css,
+  DESIGN.md). After the rebuild both buttons measure 16px padding on each side (133px and 95px wide), and all the
+  captures above were re-taken on that build.
+
+## Commands after the last source change
+
+| Check | Command | Result |
+|---|---|---|
+| Production build + typecheck | `cd web && npm run build` | ok: `tsc --noEmit` clean; Vite wrote `dist/` (`index-Ccx3lrle.js`, `index-BToNCCzS.css`; the existing >500 kB chunk warning) |
+| Typecheck | `cd web && npx tsc --noEmit` | clean |
+| Report tests | `node --test tests/reportdoc.test.mjs tests/revision-v15-1.test.mjs` | 12/12 pass |
+| Whole suite | `node --test worker/test/*.test.mjs tests/*.test.mjs server/indexer.test.mjs` | 120 tests: 118 pass, 1 fail, 1 skipped. The failure ("contract source copies are identical", `web/tests/checkout.test.mjs:38`) reads `../src/ImdPicksCheckout.sol`, and that file does not exist at the repository root. This predates the round; contracts were not touched |
+| Design probe | `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` | **16/16 passed** at 320/390/1440 (`artifacts/v15.1/taste-final.json`) |
+
+Better Interface (this revision): Writing — the language note now names a language, not a code. UI/Layout — primary
+buttons have their padding and radius back (class collision above). Accessibility,
+layout, typography, colours and UI are unchanged from the review below, and the captures re-confirm 0px overflow and
+the closed-by-default panels.
+
+Limitations: ESPN refuses cross-origin requests from `localhost`, so team crests show as initials and ESPN-based
+settlement was not exercised. On the published preview origin the logos load as they do on the event pages. Firefox,
+Safari and real phones were not tested. Contrast was not measured with a tool beyond the probe. At 320 the
+narrow team-name column breaks "Vancouver" mid-word (`real-report-320-first-screen.png`; `overflow-wrap:anywhere`),
+which is cosmetic and left as is. No payment, contract or Swarm job was run.
+
 # Validation record: V15.1 premium report design fix (2026-11-29, this round)
 
 | Check | Command | Result |
@@ -9,7 +99,7 @@
 | Translations | `node scripts/i18n-check.mjs` | every new string has 9 languages; the check still lists pre-existing V14 checkout strings (pages.tsx:978, 1008, 1042 …) that were already untranslated |
 | Browser, real report | Chromium (Playwright, libraries unpacked outside the repo) on the production `dist/` at `#/r/0x6e8a…4ade/26522806`, live Ethereum + IPFS + api.imd.fun | renders 4 match cards from the verified Markdown-only report at 320, 390, 1440; 29 panels closed by default; no Markdown syntax in cards; horizontal overflow 0px at all widths (was 614px at 390 before the `min-width:0` fix); chip 3 scrolls card 3 into view and sets `aria-current`; Expand all / Collapse all work; PDF printed (37 A4 pages) |
 | Browser, 14-event fixture | same component through a scratch harness | 14 cards, 93 closed panels, overflow 0px at 320/390/1440, navigation, expand/collapse and PDF (38 pages) work |
-| Design probe | `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` | 16/16 checks passed (home page at 320/390/1440). The 390 screenshot (`artifacts/v15.1/screenshots/home-390-taste.png`) shows the brand, "Beyond the Odds.", the one-line description and **Select events** |
+| Design probe | `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` | 16/16 checks passed (home page at 320/390/1440). The 390 screenshot (JPEG copy committed as `artifacts/v15.1/screenshots/home-390-taste.jpg`, re-taken on the final export) shows the brand, "Beyond the Odds.", the one-line description and **Select events** |
 
 Limitations: ESPN requests were refused by CORS through this sandbox's proxy, so crests rendered as initials in the
 screenshots (the code requests ESPN logos the same way the event pages already do); ESPN-based settlement on the
