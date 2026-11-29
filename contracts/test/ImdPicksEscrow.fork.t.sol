@@ -256,4 +256,23 @@ contract ImdPicksEscrowForkTest is Base {
         assertEq(c0 - IMD.balanceOf(TIER_CUSTOMER), 5e17, "only the 0.5 Swarm share was spent");
         assertEq(esc.totalRefunded(), 15e17, "1.5 refunded");
     }
+
+    /// V10.1: the pinned Swarm treasury is the live Intake's payTo; if the Intake owner moves it, pay reverts.
+    function test_fork_V10_1_pinnedTreasury_and_payToChange_reverts() public {
+        if (!on) return;
+        assertEq(esc.SWARM_TREASURY(), INTAKE.payTo(), "pinned treasury == live Intake payTo");
+        address other = address(0xBAD7EA5);
+        vm.prank(INTAKE_OWNER);
+        (bool ok,) = address(INTAKE).call(abi.encodeWithSignature("setPayTo(address)", other));
+        assertTrue(ok, "owner setPayTo on the fork");
+        assertEq(INTAKE.payTo(), other, "moved on the fork");
+        uint256 c0 = IMD.balanceOf(CUSTOMER);
+        vm.startPrank(CUSTOMER);
+        IMD.approve(address(esc), 1e18);
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.SwarmTreasuryChanged.selector, other));
+        esc.pay("fork-moved", 4, uint40(block.timestamp + 1 hours), 1e18, bytes('{"objective":"IMD PICKS fork test","events":[]}'));
+        vm.stopPrank();
+        assertEq(IMD.balanceOf(CUSTOMER), c0, "customer whole");
+        assertEq(IMD.balanceOf(other), 0, "replacement got nothing");
+    }
 }

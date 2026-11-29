@@ -25,6 +25,8 @@ export const EXPECTED = {
   BURN: "0x000000000000000000000000000000000000dEaD",
   WALLET_1: "0x83027AD9d0D5374335086c539dADD1db983441B0",
   WALLET_2: "0xA02c46e76283677Ca4cB7cf152474477C0f40A88",
+  /** V10.1: the Swarm treasury pinned in the escrow; every payment reverts unless Intake.payTo() is this address. */
+  SWARM_TREASURY: "0x4e0fA57Bde726079356537E2F34d671E9F41ADbc",
   PRICE_TIER_1: 10n ** 18n,
   PRICE_TIER_2: 15n * 10n ** 17n,
   PRICE_TIER_3: 2n * 10n ** 18n,
@@ -67,6 +69,7 @@ const intake = parseAbi([
   "function requests(bytes32) view returns (address payer, address callbackTarget, bytes4 callbackSelector, bool completed)",
   "event Completed(bytes32 indexed requestId, uint8 status, bytes32 resultHash, string uri, bool delivered)",
   "event Requested(bytes32 indexed requestId, address indexed payer, bytes32 indexed action, bytes body, address callbackTarget, bytes4 callbackSelector, address asset, uint256 amount)",
+  "function payTo() view returns (address)",
 ]);
 
 /** Reads the escrow's constants and refuses it unless every one matches EXPECTED. Returns the list of mismatches. */
@@ -99,6 +102,10 @@ export async function verifyEscrow(pc: PublicClient, escrow: Address): Promise<s
   }
   const dec = await pc.readContract({ address: EXPECTED.IMD, abi: erc20, functionName: "decimals" }).catch(() => -1);
   if (dec !== 18) bad.push(`IMD decimals ${dec}, expected 18`);
+  // V10.1: the Intake must still forward to the pinned treasury; otherwise every pay reverts, so checkout stays closed.
+  const payTo = await pc.readContract({ address: EXPECTED.INTAKE, abi: intake, functionName: "payTo" }).catch(() => null);
+  if (!payTo) bad.push("Intake payTo unreadable");
+  else if (getAddress(payTo) !== getAddress(EXPECTED.SWARM_TREASURY)) bad.push(`Intake payTo is ${payTo}, expected the pinned Swarm treasury ${EXPECTED.SWARM_TREASURY}`);
   return bad;
 }
 
@@ -256,17 +263,65 @@ export function phaseOf(o: EscrowOrder | null, nowSec = Math.floor(Date.now() / 
   if (o.status === "Failed") return "failed"; // the Swarm reported a failure: the 0.5 IMD escrow is refundable now
   return "refunded";
 }
+/**
+ * V8.1 verification state of a delivered order: "checking" while the verifier may still attest (inside VERIFY_WINDOW of
+ * the callback), "expired" once an unattested delivery became refundable, "verified" after attestation, null otherwise.
+ */
+export function verificationOf(o: EscrowOrder | null, nowSec = Math.floor(Date.now() / 1000)): "checking" | "expired" | "verified" | null {
+  if (!o || o.status !== "Delivered") return null;
+  if (o.verifiedAt) return "verified";
+  return nowSec > o.reportedAt + VERIFY_WINDOW_S ? "expired" : "checking";
+}
+/**
+ * Whether checkout must keep polling an order: while the Swarm runs, and while a delivered report waits for its
+ * verification outcome (attested, rejected or the verify window expiring), so the customer sees the final state.
+ */
+export const keepPolling = (o: EscrowOrder | null, nowSec = Math.floor(Date.now() / 1000)) =>
+  phaseOf(o, nowSec) === "researching" || verificationOf(o, nowSec) === "checking";
+/**
+ * V10 duplicate-charge gate across both payment engines. A selection that already opened a legacy Intake request from
+ * this payer (`legacy`, from orders.findOnchainDuplicate) is never offered a new escrow charge, unless the escrow itself
+ * shows the explicit new-order path after a refund. A lookup that has not answered (undefined) or failed ("error")
+ * keeps payment closed.
+ */
+export function escrowPayGate(f: { latest: EscrowOrder | null; canPay: boolean } | null, legacy: { requestId: Hash } | null | "error" | undefined): "ok" | "checking" | "lookup-failed" | "legacy-paid" | "escrow-paid" {
+  if (!f || legacy === undefined) return "checking";
+  if (legacy === "error") return "lookup-failed";
+  if (!f.canPay) return "escrow-paid";
+  if (legacy && f.latest?.status !== "Refunded") return "legacy-paid";
+  return "ok";
+}
 /** Seconds until a timeout refund opens for a running order, or 0. */
 export const refundOpensIn = (o: EscrowOrder, nowSec = Math.floor(Date.now() / 1000)) => Math.max(0, o.deliverBy - nowSec + 1);
 
-/** Lifetime totals straight from the contract (developer accounting). */
-export async function accounting(pc: PublicClient, escrow: Address) {
-  const names = ["totalPaid", "totalSwarmFunded", "totalBurned", "totalWallet1", "totalWallet2", "totalRefunded", "totalEscrowed"] as const;
-  const vals = await Promise.all(names.map((functionName) => pc.readContract({ address: escrow, abi: escrowAbi, functionName }) as Promise<bigint>));
-  const balance = await pc.readContract({ address: EXPECTED.IMD, abi: erc20, functionName: "balanceOf", args: [escrow] });
-  const t = Object.fromEntries(names.map((n, i) => [n, vals[i]])) as Record<(typeof names)[number], bigint>;
-  const reconciles = t.totalPaid === t.totalSwarmFunded + t.totalBurned + t.totalWallet1 + t.totalWallet2 + t.totalRefunded + t.totalEscrowed && balance >= t.totalEscrowed;
-  return { ...t, balance, reconciles };
+export const ACCOUNTING_FIELDS = ["totalPaid", "totalSwarmFunded", "totalBurned", "totalWallet1", "totalWallet2", "totalRefunded", "totalEscrowed"] as const;
+export type AccountingTotals = Record<(typeof ACCOUNTING_FIELDS)[number], bigint>;
+/** The exact identity: paid = Swarm + burned + wallet 1 + wallet 2 + refunds + escrowed, and the balance covers the escrow. */
+export const reconciles = (t: AccountingTotals, balance: bigint) =>
+  t.totalPaid === t.totalSwarmFunded + t.totalBurned + t.totalWallet1 + t.totalWallet2 + t.totalRefunded + t.totalEscrowed && balance >= t.totalEscrowed;
+/**
+ * Lifetime totals straight from the contract (developer accounting), as ONE snapshot: the block number is read first
+ * (or given) and all seven counters and the IMD balance are read at that same block, so a settlement or refund mined
+ * between two reads can never produce a false mismatch. Call it again for a fresh snapshot.
+ */
+export async function accounting(pc: PublicClient, escrow: Address, blockNumber?: bigint) {
+  const block = blockNumber ?? (await pc.getBlockNumber());
+  const vals = await Promise.all(ACCOUNTING_FIELDS.map((functionName) => pc.readContract({ address: escrow, abi: escrowAbi, functionName, blockNumber: block }) as Promise<bigint>));
+  const balance = await pc.readContract({ address: EXPECTED.IMD, abi: erc20, functionName: "balanceOf", args: [escrow], blockNumber: block });
+  const t = Object.fromEntries(ACCOUNTING_FIELDS.map((n, i) => [n, vals[i]])) as AccountingTotals;
+  return { ...t, balance, block, reconciles: reconciles(t, balance) };
+}
+
+/** V10: one escrow settlement, by transaction: which Intake request it closes and exactly what it sent where. */
+export type EscrowSettlement = { tx: Hash; orderId: Hash; requestId: Hash; burn: bigint; wallet1: bigint; wallet2: bigint; block: bigint };
+/** Joins OrderSettled to its OrderPaid (order id -> request id). A settlement whose payment is not in `events` is left out. */
+export function settlementsOf(events: EscrowEvent[]): EscrowSettlement[] {
+  const req = new Map<string, Hash>();
+  for (const e of events) if (e.name === "OrderPaid" && e.orderId && isBytes32(e.args.requestId)) req.set(e.orderId.toLowerCase(), e.args.requestId);
+  return events.flatMap((e) => {
+    const requestId = e.name === "OrderSettled" && e.orderId ? req.get(e.orderId.toLowerCase()) : undefined;
+    return requestId ? [{ tx: e.tx, orderId: e.orderId!, requestId, burn: BigInt(e.args.burned as bigint), wallet1: BigInt(e.args.wallet1 as bigint), wallet2: BigInt(e.args.wallet2 as bigint), block: e.block }] : [];
+  });
 }
 
 /** An escrow event. `orderId` is null for CallbackIgnored, the one event that names no order. */

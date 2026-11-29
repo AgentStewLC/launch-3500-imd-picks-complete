@@ -1,4 +1,4 @@
-# IMD PICKS V10: payment distribution report
+# IMD PICKS V10: payment distribution report (revised in V10.1)
 
 Scope: payment distribution and the components that depend on it. Customer prices are unchanged from V9: 1 IMD for 1–4
 events, 1.5 IMD for 5–9, 2 IMD for 10–14, plus gas. Design, sports, languages, intelligence, learning, reports and
@@ -7,7 +7,13 @@ and no `VITE_IMD_ESCROW` is set).
 
 ## 1. Pre-implementation check: does 0.5 IMD fund complete Swarm research for up to 14 events?
 
-**Result: yes, nothing blocks it.** Read on Ethereum Mainnet at block 26,517,065 (public endpoint of record:
+**Result (corrected in V10.1): 0.5 IMD opens the Intake job and funded a historical 14-bout report. Complete V10
+delivery at V9 depth and quality is unverified.** This is recorded as an open **release blocker** (activation step 11 in
+`docs/ACTIVATION.md`), pending evidence that only the requester or the Swarm operator can supply. Payment stays paused,
+so nothing is sold on the unverified claim. The earlier wording ("yes, nothing blocks it") overstated the evidence and
+is withdrawn.
+
+Read on Ethereum Mainnet at block 26,517,065, rechecked at 26,517,210 (public endpoint of record:
 `https://ethereum-rpc.publicnode.com`):
 
 | Fact | Value | How |
@@ -15,24 +21,41 @@ and no `VITE_IMD_ESCROW` is set).
 | Intake `priceOf("job.open@job-1", IMD)` | `500000000000000000` (0.5 IMD) | `cast call 0xa43e…DE82 "priceOf(bytes32,address)"` |
 | IMD `decimals()` / `symbol()` | 18 / `IMD` | `cast call` |
 | Intake `callbackGas()` | 200,000 | `cast call` |
-| Intake `payTo()` | `0x4e0fA57Bde726079356537E2F34d671E9F41ADbc` | `cast call` |
+| Intake `payTo()` | `0x4e0fA57Bde726079356537E2F34d671E9F41ADbc` (now pinned in the escrow as `SWARM_TREASURY`) | `cast call` |
 | IMD at the burn address `0x…dEaD` | 875.58 IMD | `balanceOf` |
 
-- **The Intake sells one job at a flat price per action and asset.** `priceOf(action, asset)` takes no body size or
-  event-count input, so a 14-event job and a 1-event job cost the same 0.5 IMD. The full price is paid, so the job is
-  completely funded at every tier.
-- A 14-event body measures 7.1 KB, inside the Intake's 16,384-byte limit (`test_fork_gasFigures`). The fork tests
-  open real Intake jobs for 1, 5, 12 and 14 events with exactly 0.5 IMD (`test_fork_V10_tiers_realIntake_settle`,
-  `test_fork_V10_tier3_failure_refund`).
-- **Depth is set by the brief, not by an overpayment.** V9 sent 0.75 or 1 IMD for larger tiers, but the Intake
-  charges 0.5 per job, so the extra amount did not buy plane-guaranteed depth. The V10 job brief still asks for
-  standard, extended or deep research by tier (`web/src/orders.ts` `fundingLine`), and states that the job is funded
-  at the Intake's full price.
-- **Residual risks (stated, not hidden):**
-  - The Intake owner can change the price (`setPrice` is in the bytecode). If it goes above 0.5 IMD, `pay` reverts
-    for every tier before any charge, and the site keeps payment closed.
-  - How much compute the Swarm spends inside a job is not observable on chain. The report's agent list and the
-    verifier gate are the evidence.
+What the evidence establishes:
+
+- **Funding of the job opening.** The Intake sells one job at a flat price per action and asset. `priceOf(action,
+  asset)` takes no body size or event-count input, so a 14-event job and a 1-event job open for the same 0.5 IMD.
+- **The body fits.** A 14-event body measures 7.1 KB, inside the Intake's 16,384-byte limit (`test_fork_gasFigures`).
+- **The fork tests prove payment mechanics only, not research.** `test_fork_V10_tiers_realIntake_settle` opens real
+  Intake jobs for 1, 5, 12 and 14 events with exactly 0.5 IMD, but its body is a fixture with `"events":[]`, and the
+  delivery is a synthetic callback (`ipfs://bafytier`) with a synthetic attestation (`keccak256("artifacts")`). No
+  event was researched and no artifact was fetched. These tests show that funds move correctly; they are no evidence of
+  research depth or quality.
+- **One historical data point.** A 0.5 IMD Intake job did deliver a 14-bout UFC report (Intake logs at blocks
+  26,510,890 and 26,510,925, status 0; recovered copy `artifacts/samples/recovered-ufc-report.v2.json`). Its schema-2
+  recovery reports no agents (`agents.reported = false`) and there is no V9 report of the same events to compare it
+  with, so it shows that 14 events can be delivered for 0.5 IMD, not that V9 depth and quality are preserved.
+
+What is missing (release blocker, pending the requester or the Swarm operator):
+
+1. An attributable 0.5 IMD run of a production-shaped 14-event brief (the real `jobBody()` output with 14 listed
+   events), with its report, agent list and artifacts.
+2. A comparable V9 baseline: the same or a similar 14-event selection researched under V9 funding, so depth (agents,
+   sources, markets covered) and quality can be compared.
+3. A sign-off from the requester or the Swarm operator that the two match.
+
+These require a live paid job, which this round may not run (no live transactions). Until they exist, the site says
+only "0.5 IMD opens one Swarm job for your selection" (`web/src/tiers.tsx`), and `PAID_RESEARCH_OPEN` stays false.
+
+Residual risks (stated, not hidden):
+
+- The Intake owner can change the price (`setPrice`). Above 0.5 IMD, `pay` reverts for every tier before any charge.
+- The Intake owner can move `payTo` (`setPayTo`). Since V10.1, `pay` then reverts (`SwarmTreasuryChanged`) and charges
+  nothing; see "Treasury migration" in `docs/ACTIVATION.md`.
+- How much compute the Swarm spends inside a job is not observable on chain.
 
 ## 2. What changed
 
@@ -82,3 +105,21 @@ mirror (`tests/pricing.test.mjs`).
 
 The dry run used `0x…0001` as a simulation-only verifier. A real deployment needs the requester's keeper address (see
 `docs/ACTIVATION.md`).
+
+## 5. V10.1 revision (reviewer findings)
+
+| Finding | Fix | Evidence |
+|---|---|---|
+| Swarm funding sign-off cited a job-opening fork test as research evidence | §1 rewritten: job opening funded; V9-depth delivery unverified, recorded as release blocker (activation step 11). Checkout terms now say "0.5 IMD opens one Swarm job for your selection" (9 languages, `web/src/i18n-ui/v15.ts`) | this file §1, `web/src/tiers.tsx` |
+| Swarm recipient could change after deployment (Intake `payTo` is owner-settable) | `SWARM_TREASURY` constant; `_submit` reverts `SwarmTreasuryChanged` unless `INTAKE.payTo()` equals it, and checks the treasury's balance rose by exactly 0.5 IMD. `Deploy.s.sol` and `verifyEscrow` read it back | reviewer proof `Proof_4dc28df9a6d7` fails on the old escrow (`0 != 500000000000000000`) and passes now; `test_V10_1_swarmTreasuryChanged_reverts_noCharge`, `testFuzz_V10_1_anyOtherTreasury_reverts`, fork `test_fork_V10_1_pinnedTreasury_and_payToChange_reverts` (real Intake, owner `setPayTo` on the fork) |
+| Activation commands could not be followed | `docs/ACTIVATION.md` §5: variables at the repo root, `( cd … && … )` subshells, `--rpc-url "$RPC_URL"` on every `cast` call, `--accounting` step, `${VAR:?}` guards | `bash -n` passes; read-back commands run against Mainnet |
+| Dashboard left V10 settle legs unattributed | `engine/legs.ts` `classifyLegs`: escrow legs bound by `OrderSettled` (amount for amount) joined to `OrderPaid` (order → request); direct legs keep the calldata rule; per-engine breakdown shown | `web/tests/revision-v10-1.test.mjs` |
+| Escrow checkout skipped the legacy Intake duplicate lookup | `findOnchainDuplicate` runs on load and again at approval and payment; `sdk.escrowPayGate` closes payment while it is pending or failed, or when a legacy request exists (except after an escrow refund) | `web/tests/revision-v10-1.test.mjs` |
+| Accounting read counters at different blocks | `sdk.accounting` reads one block, then all 7 counters and the balance at it; the ledger shows the block and reads a fresh snapshot on request | `web/tests/revision-v10-1.test.mjs` |
+| On-time unverified report shown as "No report by the deadline" | `sdk.verificationOf`: "Report received. We're checking its files." then "We couldn't verify the report within 6 hours…"; polling continues until verification has an outcome | `web/tests/revision-v10-1.test.mjs` |
+| Split charts: hidden tier captions, unequal scales | visible figure captions, fixed label / track / value columns (`.bars.aligned`) | `web/src/charts.tsx`, `web/src/styles.css` |
+
+Contract results this round: **97 passed, 0 failed** (70 escrow unit/fuzz, 11 reserve, 1 invariant suite, 15 fork on
+real IMD + Intake at block 26,517,210), `docs/validation/contracts-test-results-v10-1.txt`. Deployment dry run with a
+simulation-only verifier `0x…0001`: pre-checks and read-backs pass including the pinned treasury, 4,477,468 gas
+(`docs/validation/deploy-dry-run-v10-1.txt`).

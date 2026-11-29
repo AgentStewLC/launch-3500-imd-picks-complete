@@ -139,7 +139,7 @@ export async function findOnchainDuplicate(payer: Address, slipId: Hash, legacyI
   // A plain transfer with no request id (sent by an older checkout) is only a candidate inside this request's window,
   // before the payer's next request; even there it proves nothing, so it is reported for reconciliation, never attached.
   const next = logs.filter((l) => l.blockNumber > hit.blockNumber).reduce<bigint | null>((m, l) => (m === null || l.blockNumber < m ? l.blockNumber : m), null);
-  const out: Duplicate = { requestId: hit.args.requestId as Hash, tx: hit.transactionHash as Hash, legacy: { dev: [], dev2: [], burn: [] } };
+  const out: Duplicate = { requestId: hit.args.requestId as Hash, tx: hit.transactionHash as Hash, block: hit.blockNumber, legacy: { dev: [], dev2: [], burn: [] } };
   // A request paid under split version 1 sent 0.25 IMD to wallet 1; one paid under version 2 sends 0.125 to each wallet.
   for (const { step, to: dest, amount: share, tag } of [...LEGS_V2, ...legsFor({ devOk: true })].filter((x, i, a) => a.findIndex((y) => y.step === x.step && y.amount === x.amount) === i)) {
     const field = txField(step);
@@ -157,7 +157,7 @@ export async function findOnchainDuplicate(payer: Address, slipId: Hash, legacyI
   }
   return out;
 }
-export type Duplicate = { requestId: Hash; tx: Hash; devTx?: Hash; dev2Tx?: Hash; burnTx?: Hash; split?: number; legacy: Record<LegStep, Hash[]> };
+export type Duplicate = { requestId: Hash; tx: Hash; block?: bigint; devTx?: Hash; dev2Tx?: Hash; burnTx?: Hash; split?: number; legacy: Record<LegStep, Hash[]> };
 /** Steps that have no request-bound leg but a same-amount transfer without a request id: they need reconciliation, not another transfer. */
 export const needsReconciliation = (d: Duplicate) => (["dev", "dev2", "burn"] as const).filter((s) => !d[txField(s)] && d.legacy[s].length > 0);
 

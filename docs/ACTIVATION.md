@@ -1,4 +1,4 @@
-# IMD PICKS V10: production activation guide
+# IMD PICKS V10.1: production activation guide
 
 Payment stays **paused** until every step below is done and signed off. This repository deployed nothing and
 sent no transaction. The guide is for the requester's separately authorized deployment. It supersedes the
@@ -23,6 +23,7 @@ described the V7/V8 constants: a 1 IMD flat price, `RESULT_TIMEOUT`, no `VERIFIE
 | `BURN` | `0x000000000000000000000000000000000000dEaD`. IMD has no `burn()`, and `transfer(address(0))` reverts. |
 | `WALLET_1` | `0x83027AD9d0D5374335086c539dADD1db983441B0` |
 | `WALLET_2` | `0xA02c46e76283677Ca4cB7cf152474477C0f40A88` |
+| `SWARM_TREASURY` | `0x4e0fA57Bde726079356537E2F34d671E9F41ADbc` (Intake `payTo()` at block 26,517,210). `pay` reverts unless `INTAKE.payTo()` equals it. |
 | Prices | 1–4 events 1 IMD; 5–9 events 1.5 IMD; 10–14 events 2 IMD (unchanged from V9) |
 | `SWARM_SHARE` | 0.5 IMD for every tier |
 | Split on a verified, on-time delivery | 1 IMD: 0.5 Swarm / 0.25 burn / 0.125 / 0.125. 1.5 IMD: 0.5 / 0.5 / 0.25 / 0.25. 2 IMD: 0.5 / 0.75 / 0.375 / 0.375 |
@@ -67,52 +68,99 @@ just before deploying.
 
 ## 5. Activation checklist (in order; stop at the first failure)
 
+Run every block from the **repository root** in one `bash` shell. Steps that need another directory run in their own
+`( cd … && … )` subshell, so the shell always returns to the root. Fill in the variables of step 0 first; each later
+step refuses to run (`${VAR:?}`) while a value it needs is missing. Every `cast` call names its RPC explicitly.
+
 ```bash
-# 0. Tooling: Foundry >= 1.9 and solc 0.8.28. forge installs solc on first use; on a read-only
-#    machine download it and point FOUNDRY_SOLC at the binary (sha256 9a0fb7e0db2c0641dbae1c5cc645dc686820c83af516226abb1c0a2f76636f25).
-cd contracts
+set -euo pipefail
+# 0. Configuration. Fill in the values only the requester has; nothing here is a default.
+export RPC_URL="https://ethereum-rpc.publicnode.com"   # any Ethereum Mainnet JSON-RPC with eth_getLogs
+export ETH_RPC_URL="$RPC_URL"                          # deploy.sh reads ETH_RPC_URL
+export VERIFIER_ADDRESS=""                             # the archive keeper's address (constructor; required)
+export DEPLOYER_ACCOUNT="imd-deployer"                 # a `cast wallet import` keystore name (broadcast only)
+export DEPLOY_REFUND_RESERVE="1"                       # 1 = also deploy the optional reserve, 0 = escrow only
+export ESCROW_ADDRESS=""                               # filled in after step 5, from the deploy output
+export RESERVE_ADDRESS=""                              # filled in after step 5 when the reserve is deployed
+export START_BLOCK=""                                  # the deployment receipt's blockNumber (step 5)
+export RESERVE_FUND_WEI=""                             # optional reserve funding, in wei (e.g. 5000000000000000000 = 5 IMD)
+export ARCHIVE_URL=""                                  # https URL of the indexer host (step 8), for the site build
+IMD=0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7
+INTAKE=0xa43e6F75ee006411F79Ac1C84120606C2330DE82
+# Tooling: Foundry >= 1.9 and solc 0.8.28. forge installs solc on first use; on a read-only machine download it and
+# export FOUNDRY_SOLC=/path/to/solc-0.8.28 (sha256 9a0fb7e0db2c0641dbae1c5cc645dc686820c83af516226abb1c0a2f76636f25).
 
 # 1. Unit, fuzz (1000 runs) and invariant (128 x 60) tests; refreshes contracts/abi/ImdPicksEscrow.json.
-./test.sh
+( cd contracts && ./test.sh )
 # 2. Mainnet-fork tests against the real IMD token and Intake (nothing is broadcast).
-FORK_URL=https://ethereum-rpc.publicnode.com ./test.sh --match-path test/ImdPicksEscrow.fork.t.sol
+( cd contracts && FORK_URL="$RPC_URL" ./test.sh --match-path test/ImdPicksEscrow.fork.t.sol )
 # 3. Web, SDK and keeper tests, typecheck and translation coverage.
-cd ../web && npm ci && node --test tests/*.test.mjs server/indexer.test.mjs && npx tsc --noEmit -p server/tsconfig.json && node scripts/i18n-check.mjs && cd ../contracts
+( cd web && npm ci && node --test tests/*.test.mjs server/indexer.test.mjs && npx tsc --noEmit && npx tsc --noEmit -p server/tsconfig.json && node scripts/i18n-check.mjs )
 
-# 4. Dry run on a fork with the real verifier address. No key, no broadcast.
-ETH_RPC_URL=https://ethereum-rpc.publicnode.com VERIFIER_ADDRESS=<keeper address> DEPLOY_REFUND_RESERVE=1 ./deploy.sh dry
+# 4. Pre-deployment read-back of the live Intake: price 0.5 IMD, stipend >= 100k, payTo = the pinned Swarm treasury.
+cast call "$INTAKE" "priceOf(bytes32,address)(uint256)" "$(cast format-bytes32-string job.open@job-1)" "$IMD" --rpc-url "$RPC_URL"
+cast call "$INTAKE" "callbackGas()(uint64)" --rpc-url "$RPC_URL"
+test "$(cast call "$INTAKE" "payTo()(address)" --rpc-url "$RPC_URL")" = "0x4e0fA57Bde726079356537E2F34d671E9F41ADbc"
+#    Dry run on a fork with the real verifier address. No key, no broadcast.
+( cd contracts && : "${VERIFIER_ADDRESS:?set VERIFIER_ADDRESS in step 0}" && ./deploy.sh dry )
 
 # 5. AUTHORIZED deployment only: the requester signs with their own keystore.
-cast wallet import imd-deployer --interactive
-ETH_RPC_URL=https://ethereum-rpc.publicnode.com VERIFIER_ADDRESS=<keeper address> DEPLOYER_ACCOUNT=imd-deployer \
-  DEPLOY_REFUND_RESERVE=1 ./deploy.sh broadcast        # verifies source on Sourcify (or Etherscan with ETHERSCAN_API_KEY)
+cast wallet import "$DEPLOYER_ACCOUNT" --interactive    # once, on the requester's machine
+( cd contracts && : "${VERIFIER_ADDRESS:?}" && ./deploy.sh broadcast )   # verifies on Sourcify (Etherscan with ETHERSCAN_API_KEY)
+#    Now set ESCROW_ADDRESS, RESERVE_ADDRESS and START_BLOCK in step 0 from the printed addresses and the receipt.
 
-# 6. Read back the live constants (expect 10, 5e17, and the three splits).
-cast call <escrow> "ENGINE_VERSION()(uint256)"; cast call <escrow> "SWARM_SHARE()(uint256)"; cast call <escrow> "VERIFIER()(address)"
-for n in 1 5 14; do cast call <escrow> "distributionOf(uint256)(uint256,uint256,uint256,uint256,uint256)" $n; done
+# 6. Read back the live constants (expect 10, 5e17, the verifier, the pinned treasury, and the three splits).
+: "${ESCROW_ADDRESS:?set ESCROW_ADDRESS from step 5}"
+cast call "$ESCROW_ADDRESS" "ENGINE_VERSION()(uint256)" --rpc-url "$RPC_URL"
+cast call "$ESCROW_ADDRESS" "SWARM_SHARE()(uint256)" --rpc-url "$RPC_URL"
+cast call "$ESCROW_ADDRESS" "VERIFIER()(address)" --rpc-url "$RPC_URL"
+cast call "$ESCROW_ADDRESS" "SWARM_TREASURY()(address)" --rpc-url "$RPC_URL"
+for n in 1 5 14; do cast call "$ESCROW_ADDRESS" "distributionOf(uint256)(uint256,uint256,uint256,uint256,uint256)" "$n" --rpc-url "$RPC_URL"; done
 
-# 7. Optional reserve funding (irrecoverable by design): approve, then fund.
-cast send 0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7 "approve(address,uint256)" <reserve> <amount> --account imd-deployer
-cast send <reserve> "fund(uint256)" <amount> --account imd-deployer
+# 7. Optional reserve funding (irrecoverable by design): approve exactly, then fund.
+if [ -n "$RESERVE_ADDRESS" ] && [ -n "$RESERVE_FUND_WEI" ]; then
+  cast send "$IMD" "approve(address,uint256)" "$RESERVE_ADDRESS" "$RESERVE_FUND_WEI" --account "$DEPLOYER_ACCOUNT" --rpc-url "$RPC_URL"
+  cast send "$RESERVE_ADDRESS" "fund(uint256)" "$RESERVE_FUND_WEI" --account "$DEPLOYER_ACCOUNT" --rpc-url "$RPC_URL"
+fi
 
-# 8. Start the indexer/keeper (always-on host).
-cd web && ESCROW_ADDRESS=<escrow> START_BLOCK=<deploy block> RPC_URL=<rpc> RESERVE_ADDRESS=<reserve> \
-  KEEPER_PRIVATE_KEY=<from secret store> PORT=8080 DATA_DIR=/var/lib/imd-picks node server/indexer.ts
+# 8. Start the indexer/keeper on the always-on host. KEEPER_PRIVATE_KEY is the key of VERIFIER_ADDRESS, exported from
+#    a secret store in that host's environment (never written into this repository or this file).
+( cd web && : "${START_BLOCK:?}" "${KEEPER_PRIVATE_KEY:?export it from the secret store}" && \
+  ESCROW_ADDRESS="$ESCROW_ADDRESS" START_BLOCK="$START_BLOCK" RPC_URL="$RPC_URL" RESERVE_ADDRESS="$RESERVE_ADDRESS" \
+  PORT=8080 DATA_DIR=/var/lib/imd-picks node server/indexer.ts )
+#    Same-block accounting snapshot from the operator console (prints the block it was read at and reconciles: true).
+( cd web && ESCROW_ADDRESS="$ESCROW_ADDRESS" RPC_URL="$RPC_URL" RESERVE_ADDRESS="$RESERVE_ADDRESS" node server/indexer.ts --accounting )
 
 # 9. Rebuild the site against the deployment; payment stays closed (PAID_RESEARCH_OPEN = false).
-cd web && VITE_IMD_ESCROW=<escrow> VITE_IMD_ESCROW_BLOCK=<deploy block> VITE_IMD_ARCHIVE_URL=https://<indexer host> npm run build
+( cd web && : "${START_BLOCK:?}" "${ARCHIVE_URL:?}" && VITE_IMD_ESCROW="$ESCROW_ADDRESS" VITE_IMD_ESCROW_BLOCK="$START_BLOCK" VITE_IMD_ARCHIVE_URL="$ARCHIVE_URL" npm run build )
 ```
 
 10. **End-to-end verification on Mainnet, with payment still closed to the public.** From an operator wallet, run one
     order per tier (1, 5 and 14 events) with `sdk.pay` or `cast send`. Confirm on Etherscan:
-    - Intake `payTo` received exactly 0.5 IMD per order.
-    - After the keeper's `verifyDelivery` + `settle`, the burn address received 0.25 / 0.5 / 0.75, and each wallet received 0.125 / 0.25 / 0.375.
-    - `node server/indexer.ts --accounting` reports `reconciles: true`.
+    - the pinned Swarm treasury `0x4e0fA57Bde726079356537E2F34d671E9F41ADbc` (= Intake `payTo`) received exactly 0.5 IMD per order;
+    - after the keeper's `verifyDelivery` + `settle`, the burn address received 0.25 / 0.5 / 0.75, and each wallet received 0.125 / 0.25 / 0.375;
+    - `node server/indexer.ts --accounting` (step 8) reports `reconciles: true` for one block, and `#/admin` shows the
+      same snapshot block and the three settle legs attributed to their requests.
 
     Run one refund path as well: either a short `deliverBy` that lapses, or a rejected delivery. Confirm the payer
     receives price − 0.5 and, with a funded reserve, 0.5 more after the grace.
-11. **Open payment.** Only after step 10 is signed off: set `PAID_RESEARCH_OPEN = true` in `web/src/config.ts` (a
-    source change, deliberately not an environment variable), rebuild, and publish the new `dist/`.
+11. **Research-quality sign-off (release blocker, open).** 0.5 IMD opens the Intake job and funded a historical
+    14-bout report, but complete V10 delivery at V9 depth and quality is unverified (`docs/V10_REPORT.md` §1). Before
+    opening payment, the requester or the Swarm operator must supply an attributable 0.5 IMD run of a
+    production-shaped 14-event brief and a comparable V9 baseline, and sign off that depth and quality match.
+12. **Open payment.** Only after steps 10 and 11 are signed off: set `PAID_RESEARCH_OPEN = true` in `web/src/config.ts`
+    (a source change, deliberately not an environment variable), rebuild, and publish the new `dist/`.
+
+### Treasury migration
+
+The escrow pins the Swarm treasury (`SWARM_TREASURY = 0x4e0fA57Bde726079356537E2F34d671E9F41ADbc`, the Intake's
+`payTo()` read at block 26,517,210). Every `pay` reads `INTAKE.payTo()` and reverts with `SwarmTreasuryChanged`,
+charging nothing, if it differs; it also proves the treasury's balance rose by exactly 0.5 IMD. If the Intake owner
+moves `payTo` (an authorized migration by IdentityMD), the escrow therefore pauses itself for new orders instead of
+redirecting the Swarm share, and the site refuses the escrow at load (`verifyEscrow`: "Intake payTo is …"). Open orders
+are unaffected: settle and refund never touch the treasury. To resume, confirm the new treasury with IdentityMD,
+change the constant in a new escrow source, re-run steps 1–10 and deploy a new escrow; the old one keeps serving its
+open orders until they are final.
 
 ### Rollback
 

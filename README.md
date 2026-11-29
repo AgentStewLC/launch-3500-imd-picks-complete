@@ -20,10 +20,12 @@ Payment engine (optional, needs Foundry; nothing is deployed):
 ```bash
 cd contracts && ./test.sh                                                # unit, fuzz, invariant tests; refreshes abi/
 cd contracts && FORK_URL=https://ethereum-rpc.publicnode.com FORK_BLOCK=26516781 ./test.sh   # plus the mainnet-fork tests (pinned block)
-cd contracts && ./deploy.sh dry                                          # deployment simulation on a fork (no key, no broadcast)
+(cd contracts && VERIFIER_ADDRESS="<keeper address>" ./deploy.sh dry)    # deployment simulation on a fork (no key, no broadcast); VERIFIER_ADDRESS is required
 cd web && node --test tests/*.test.mjs server/indexer.test.mjs           # engine, pricing, knowledge, revision, indexer/keeper tests
 cd web && node scripts/gen-abi.mjs && npx tsc --noEmit -p server         # TS ABI and indexer typecheck
 ```
+
+Production deployment and activation (V10.1, the only current checklist): [`docs/ACTIVATION.md`](docs/ACTIVATION.md). The older deployment notes in `docs/OPERATIONS.md` and `docs/PAYMENT_ENGINE.md` are superseded.
 
 `dist/` is the committed static export. Vite uses `base: "./"`, so every asset URL is relative. Fonts and photos are bundled locally, and the export works at an IPFS gateway subpath or an ENS name. Nothing was published from here.
 

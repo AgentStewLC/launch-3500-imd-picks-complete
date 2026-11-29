@@ -10,7 +10,7 @@ abstract contract Fixture is Base {
     ImdPicksEscrow internal esc;
     MockIMD internal imd;
     MockIntake internal intake;
-    address internal constant TREASURY = address(0x7EA5);
+    address internal constant TREASURY = 0x4e0fA57Bde726079356537E2F34d671E9F41ADbc; // pinned SWARM_TREASURY
     address internal constant WRITER = address(0x3217E2);
     address internal constant ALICE = address(0xA11CE);
     address internal constant BOB = address(0xB0B);

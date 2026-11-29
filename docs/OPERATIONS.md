@@ -1,5 +1,9 @@
 # IMD PICKS payment engine: deployment, operations and production activation
 
+> **Superseded for deployment.** The deployment commands and activation checklist below describe V7/V8 (flat 1 IMD,
+> no `VERIFIER_ADDRESS`, no pinned treasury) and are outdated. Use the versioned checklist in
+> [`docs/ACTIVATION.md`](ACTIVATION.md) (V10.1). The operations, archive and monitoring sections remain valid.
+
 Source and procedures only. **Nothing was deployed, signed or sent in this round.** The website keeps paid research paused (`PAID_RESEARCH_OPEN = false` in `web/src/config.ts:93`, `ESCROW = null`) until a separately authorized deployment and a genuine end-to-end live verification complete the checklist at the end of this file.
 
 The final security report is `docs/SECURITY_AUDIT.md` (round V at the end). The integration guide is `docs/PAYMENT_ENGINE.md`.

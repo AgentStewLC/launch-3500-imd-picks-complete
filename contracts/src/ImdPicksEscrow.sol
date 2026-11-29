@@ -46,8 +46,9 @@ import {IERC20Min, IIntake} from "./Interfaces.sol";
 /// archive outage or a silent verifier never strands the customer's 0.5 IMD. Attestation is only possible inside
 /// the window and refund of an unverified delivery only after it, so settle and refund still never race.
 ///
-/// There is no owner, no admin, no upgrade, no pause, no withdraw and no setter. Recipients,
-/// amounts, token, Intake and action are compile-time constants. The only external parties that
+/// There is no owner, no admin, no upgrade, no pause, no withdraw and no setter. Recipients (including the
+/// Swarm treasury, checked against the Intake's payTo on every payment), amounts, token, Intake and action are
+/// compile-time constants. The only external parties that
 /// can change an order's state are the payer (pay) and the
 /// Intake (its two callbacks); `settle` and `refund` are permissionless but can only move escrowed
 /// IMD to the fixed recipients or back to the payer.
@@ -61,6 +62,13 @@ contract ImdPicksEscrow {
     address public constant BURN = 0x000000000000000000000000000000000000dEaD;
     address public constant WALLET_1 = 0x83027AD9d0D5374335086c539dADD1db983441B0;
     address public constant WALLET_2 = 0xA02c46e76283677Ca4cB7cf152474477C0f40A88;
+    /// @notice V10.1: the Swarm treasury that must receive every 0.5 IMD Swarm share. The Intake forwards payments
+    /// to its owner-configurable `payTo`; this escrow pins the value read on Ethereum Mainnet (Intake.payTo() at
+    /// block 26,517,210) and `pay` reverts, charging nothing, whenever the Intake's `payTo` differs from it or the
+    /// treasury's balance does not rise by exactly the share. A future treasury migration by the Intake owner
+    /// therefore pauses this escrow (every pay reverts) instead of redirecting funds; resuming needs a new,
+    /// separately authorized escrow deployment pinned to the new treasury (docs/ACTIVATION.md, "Treasury migration").
+    address public constant SWARM_TREASURY = 0x4e0fA57Bde726079356537E2F34d671E9F41ADbc;
     /// @dev The string job.open + at sign + job-1, right-padded to 32 bytes.
     bytes32 public constant ACTION = "job.open@job-1";
 
@@ -191,6 +199,7 @@ contract ImdPicksEscrow {
     error BadArtifacts();
     error ZeroVerifier();
     error PriceMismatch(uint256 expected, uint256 price);
+    error SwarmTreasuryChanged(address payTo);
     error NotATierPrice(uint256 price);
 
     /// @param verifier The archive keeper's address (V8.1 artifact gate). Required; it holds no funds and no other power.
@@ -471,10 +480,15 @@ contract ImdPicksEscrow {
     }
 
     /// @dev Buys one Swarm job for exactly `share` (SWARM_SHARE, 0.5 IMD), approving exactly that amount and proving
-    /// afterwards that exactly that amount left and no allowance remains.
+    /// afterwards that exactly that amount left, that the pinned SWARM_TREASURY received exactly that amount, and
+    /// that no allowance remains. Reverts (the whole payment, so the payer is charged nothing) if the Intake's
+    /// `payTo` is not SWARM_TREASURY.
     function _submit(bytes32 orderId, bytes calldata body, uint256 share) private returns (bytes32 requestId) {
         uint256 price = INTAKE.priceOf(ACTION, address(IMD));
         if (price == 0 || price > share) revert IntakePriceAboveShare(price);
+        address payTo = INTAKE.payTo();
+        if (payTo != SWARM_TREASURY) revert SwarmTreasuryChanged(payTo);
+        uint256 treasuryBefore = IMD.balanceOf(SWARM_TREASURY);
         uint256 before = IMD.balanceOf(address(this));
         _call(abi.encodeCall(IERC20Min.approve, (address(INTAKE), share)));
         requestId = INTAKE.requestWithFailure(
@@ -482,6 +496,8 @@ contract ImdPicksEscrow {
         );
         uint256 spent = before - IMD.balanceOf(address(this));
         if (spent != share) revert TokenTransferMismatch(share, spent);
+        uint256 received = IMD.balanceOf(SWARM_TREASURY) - treasuryBefore;
+        if (received != share) revert TokenTransferMismatch(share, received);
         if (IMD.allowance(address(this), address(INTAKE)) != 0) {
             _call(abi.encodeCall(IERC20Min.approve, (address(INTAKE), 0)));
         }

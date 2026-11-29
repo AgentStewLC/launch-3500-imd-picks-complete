@@ -239,6 +239,9 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 .bar-f{display:block;height:100%;background:var(--mint);border-radius:4px;transition:width .4s var(--ease)}
 .bar-f.book{background:var(--book)}
 .bar-l{color:var(--muted)}
+.bars.aligned li{grid-template-columns:8rem minmax(0,1fr) 5rem}
+.bars.aligned .bar-v{text-align:right}
+.bars-cap{font-weight:600;margin:0 0 var(--s2)}
 .cmp{display:grid;gap:var(--s2)}
 .chart svg{width:100%;height:auto}
 .axis{stroke:var(--line-2);stroke-width:1}

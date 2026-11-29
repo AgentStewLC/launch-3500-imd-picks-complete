@@ -1,4 +1,5 @@
 import { parseBundle, type Bundle } from "./engine/report";
+import { classifyLegs, type LegInput, type LegSettlement } from "./engine/legs";
 import { hexToString, keccak256, sha256, type Address, type Hash } from "viem";
 import { ARCHIVE_URL, BURN, BURN_SHARE, DEV_SHARE_V1, IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, LEGS_V2, WALLET_1, WALLET_2, W1_SHARE, W2_SHARE, erc20Abi, intakeAbi, publicClient, type LegTag } from "./config";
 import { leagueByName, LEAGUES } from "./games";
@@ -430,7 +431,7 @@ export function scanAnalyses(): Promise<Analysis[]> {
 /** Forgets the stored archive, so the next read starts again from the Intake's deployment block (Retry). */
 export const rescan = () => { archive = null; };
 
-export type LegTx = { to: LegTag; from: Address; value: bigint; tx: Hash; block: bigint; requestId?: Hash; why?: string };
+export type LegTx = { to: LegTag; from: Address; value: bigint; tx: Hash; block: bigint; requestId?: Hash; why?: string; engine?: "escrow" | "direct" };
 /**
  * The developer and burn transfers sent by IMD PICKS payers, read from the IMD token's own Transfer logs, split by
  * whether the chain itself binds them to one IMD PICKS request. Checkout sends each leg as
@@ -450,7 +451,11 @@ export function legRequestId(input: string, to: LegTag): Hash | null {
   const dest = (to === "developer" ? WALLET_1 : to === "developer2" ? WALLET_2 : BURN).slice(2).toLowerCase().padStart(64, "0");
   return x.length === 202 && x.startsWith(`0xa9059cbb${dest}`) ? (`0x${x.slice(138)}` as Hash) : null;
 }
-export async function scanLegs(rows: Analysis[]): Promise<{ attributed: LegTx[]; unattributed: LegTx[] }> {
+/**
+ * V10: `opts.escrow` and `opts.settlements` (the escrow's OrderSettled joined to OrderPaid, `sdk.settlementsOf`) bind the
+ * escrow's settle transfers to their request; legacy direct legs keep the calldata rule. See engine/legs.ts.
+ */
+export async function scanLegs(rows: Analysis[], opts: { escrow?: Address | null; settlements?: readonly LegSettlement[] } = {}): Promise<{ attributed: LegTx[]; unattributed: LegTx[] }> {
   const payers = [...new Set(rows.map((r) => r.payer))];
   if (!payers.length) return { attributed: [], unattributed: [] };
   const from = rows.reduce((m, r) => (r.block < m ? r.block : m), rows[0].block);
@@ -460,27 +465,19 @@ export async function scanLegs(rows: Analysis[]): Promise<{ attributed: LegTx[];
     chunks((fromBlock, toBlock) => publicClient.getLogs({ address: IMD, event: ev, args: { from: payers, to: leg.to }, fromBlock, toBlock }), from, head)));
   const map = (to: LegTx["to"]) => (l: (typeof found)[number][number]): LegTx => ({ to, from: l.args.from as Address, value: l.args.value ?? 0n, tx: l.transactionHash, block: l.blockNumber });
   const legs = found.flatMap((list, i) => list.map(map(LEGS_V2[i].tag))).sort((a, b) => Number(a.block - b.block));
-  // Each leg's transaction input, read once per hash. A failed read rejects: totals are never guessed.
-  const inputs = new Map<Hash, { input: string; to?: string | null; from: string }>();
-  const hashes = [...new Set(legs.map((l) => l.tx))];
+  // Each direct leg's transaction input, read once per hash (escrow settlements are bound by their events instead).
+  // A failed read rejects: totals are never guessed.
+  const inputs = new Map<string, LegInput>();
+  const esc = opts.escrow?.toLowerCase();
+  const hashes = [...new Set(legs.filter((l) => l.from.toLowerCase() !== esc).map((l) => l.tx))];
   for (let i = 0; i < hashes.length; i += 8) {
     await Promise.all(hashes.slice(i, i + 8).map(async (h) => { const t = await publicClient.getTransaction({ hash: h }); inputs.set(h, { input: t.input.toLowerCase(), to: t.to, from: t.from }); }));
   }
-  const byId = new Map(rows.map((r) => [r.requestId.toLowerCase(), r]));
-  const taken = new Set<string>();
-  const attributed: LegTx[] = [], unattributed: LegTx[] = [];
-  for (const l of legs) {
-    const t = inputs.get(l.tx)!;
-    // Wallet 1 took 0.25 IMD under split version 1 (before wallet 2 existed) and takes 0.125 under version 2.
-    const shares = l.to === "developer" ? [W1_SHARE, DEV_SHARE_V1] : l.to === "developer2" ? [W2_SHARE] : [BURN_SHARE];
-    const id = legRequestId(t.input, l.to);
-    const r = id ? byId.get(id) : undefined;
-    const why = !id ? "no request id in the transaction" : !r ? "names no IMD PICKS request" : t.to?.toLowerCase() !== IMD.toLowerCase() ? "not a direct IMD transfer"
-      : r.payer.toLowerCase() !== l.from.toLowerCase() || t.from.toLowerCase() !== l.from.toLowerCase() ? "not sent by that request's payer"
-      : !shares.includes(l.value) ? "not the checkout amount" : l.block < r.block ? "sent before the request" : taken.has(`${id}:${l.to}`) ? "a second leg for the same request" : null;
-    if (why) unattributed.push({ ...l, why });
-    else { taken.add(`${id}:${l.to}`); attributed.push({ ...l, requestId: r!.requestId }); }
-  }
+  // Wallet 1 took 0.25 IMD under split version 1 (before wallet 2 existed) and takes 0.125 under version 2.
+  const { attributed, unattributed } = classifyLegs(legs, inputs, rows, {
+    imd: IMD, requestIdOf: legRequestId, shares: { developer: [W1_SHARE, DEV_SHARE_V1], developer2: [W2_SHARE], burn: [BURN_SHARE] },
+    escrow: opts.escrow, settlements: opts.settlements,
+  });
   const desc = (a: LegTx, b: LegTx) => Number(b.block - a.block);
   return { attributed: attributed.sort(desc), unattributed: unattributed.sort(desc) };
 }

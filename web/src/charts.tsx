@@ -1,12 +1,17 @@
 /** Small, dependency-free SVG charts. Each one states its empty state instead of drawing placeholder data. */
 export type Bar = { label: string; value: number; note?: string };
 
-export function Bars({ data, max, unit = "", empty, label }: { data: Bar[]; max?: number; unit?: string; empty: string; label: string }) {
+/**
+ * `caption` shows the figure's label as visible text. `aligned` gives every row (and every chart drawn with it) the same
+ * label, track and value columns, so equal values have equal fill lengths across charts.
+ */
+export function Bars({ data, max, unit = "", empty, label, caption, aligned }: { data: Bar[]; max?: number; unit?: string; empty: string; label: string; caption?: boolean; aligned?: boolean }) {
   if (!data.length) return <div className="chart empty-chart" role="img" aria-label={`${label}: ${empty}`}><p className="muted">{empty}</p></div>;
   const m = max ?? Math.max(...data.map((d) => d.value), 1e-9);
   return (
-    <figure className="chart" aria-label={label}>
-      <ul className="bars">{data.map((d) => (
+    <figure className="chart" aria-label={caption ? undefined : label}>
+      {caption && <figcaption className="bars-cap">{label}</figcaption>}
+      <ul className={aligned ? "bars aligned" : "bars"}>{data.map((d) => (
         <li key={d.label}><span className="bar-l">{d.label}</span><span className="bar-t" aria-hidden="true"><span className="bar-f" style={{ width: `${Math.max(2, (d.value / m) * 100)}%` }} /></span><span className="bar-v num">{d.note ?? `${d.value}${unit}`}</span></li>
       ))}</ul>
     </figure>

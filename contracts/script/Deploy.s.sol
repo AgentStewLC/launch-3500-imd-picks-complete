@@ -34,6 +34,7 @@ contract Deploy {
         require(ok && abi.decode(ret, (uint8)) == 18, "IMD decimals != 18");
         uint256 price = INTAKE.priceOf("job.open@job-1", address(IMD));
         require(price > 0 && price <= 5e17, "Intake price no longer fits the 0.5 IMD Swarm share");
+        require(INTAKE.payTo() == 0x4e0fA57Bde726079356537E2F34d671E9F41ADbc, "Intake payTo differs from the pinned Swarm treasury");
         require(INTAKE.callbackGas() >= 100_000, "Intake callback stipend too low for onResult");
         bool withReserve = vm.envOr("DEPLOY_REFUND_RESERVE", uint256(0)) == 1;
 
@@ -57,6 +58,7 @@ contract Deploy {
         _split(esc, 15e17, 5e17, 25e16); // 5-9 events:   0.5 Swarm, 0.50 burn, 0.250 + 0.250
         _split(esc, 2e18, 75e16, 375e15); // 10-14 events: 0.5 Swarm, 0.75 burn, 0.375 + 0.375
         require(esc.SWARM_SHARE() == 5e17, "swarm share");
+        require(esc.SWARM_TREASURY() == 0x4e0fA57Bde726079356537E2F34d671E9F41ADbc && INTAKE.payTo() == esc.SWARM_TREASURY(), "swarm treasury");
         require(esc.VERIFIER() == verifier, "verifier");
         require(esc.MAX_DELIVERY_WINDOW() == 3 days && esc.MIN_DELIVERY_WINDOW() == 10 minutes && esc.ENGINE_VERSION() == 10 && esc.MAX_EVENTS() == 14, "limits");
         require(esc.ACTION() == bytes32("job.open@job-1"), "action");
@@ -68,6 +70,7 @@ contract Deploy {
         if (withReserve) emit log_named_address("ImdPicksRefundReserve", address(reserve));
         emit log_named_uint("Intake price (wei)", price);
         emit log_named_uint("Intake callbackGas", INTAKE.callbackGas());
+        emit log_named_address("Swarm treasury (pinned = Intake.payTo)", esc.SWARM_TREASURY());
     }
 
     function _split(ImdPicksEscrow esc, uint256 price, uint256 burn, uint256 wallet) private pure {

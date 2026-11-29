@@ -853,4 +853,35 @@ contract ImdPicksEscrowTest is Fixture {
         }
         assertEq(imd.balanceOf(address(esc)), 0, "escrow empty");
     }
+
+    /// V10.1: the Swarm recipient is pinned. If the Intake owner moves payTo, every payment reverts and charges nothing.
+    function test_V10_1_swarmTreasuryChanged_reverts_noCharge() public {
+        assertEq(esc.SWARM_TREASURY(), 0x4e0fA57Bde726079356537E2F34d671E9F41ADbc, "pinned treasury");
+        address other = address(0xBAD7EA5);
+        intake.init(other, WRITER);
+        vm.startPrank(ALICE);
+        imd.approve(address(esc), 2e18);
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.SwarmTreasuryChanged.selector, other));
+        esc.pay("moved", 14, uint40(block.timestamp + 1 hours), 2e18, BODY);
+        vm.stopPrank();
+        assertEq(imd.balanceOf(ALICE), 100e18, "payer whole");
+        assertEq(imd.balanceOf(other), 0, "replacement treasury got nothing");
+        assertEq(esc.totalPaid(), 0, "no order recorded");
+        // Restoring the pinned treasury restores payments.
+        intake.init(TREASURY, WRITER);
+        _payN(ALICE, "moved", 14);
+        assertEq(imd.balanceOf(TREASURY), 5e17, "pinned treasury +0.5");
+    }
+
+    function testFuzz_V10_1_anyOtherTreasury_reverts(address other, uint8 n) public {
+        vm.assume(other != TREASURY);
+        n = uint8(bound(n, 1, 14));
+        intake.init(other, WRITER);
+        vm.startPrank(ALICE);
+        imd.approve(address(esc), _p(n));
+        vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.SwarmTreasuryChanged.selector, other));
+        esc.pay("fz-moved", n, uint40(block.timestamp + 1 hours), _p(n), BODY);
+        vm.stopPrank();
+        assertEq(imd.balanceOf(ALICE), 100e18, "payer whole");
+    }
 }

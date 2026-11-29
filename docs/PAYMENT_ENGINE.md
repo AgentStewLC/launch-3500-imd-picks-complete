@@ -1,5 +1,8 @@
 # IMD PICKS payment engine: integration guide
 
+> **Deployment and activation:** follow [`docs/ACTIVATION.md`](ACTIVATION.md) (V10.1). Where this guide's "Going live"
+> or deployment notes differ, they are outdated.
+
 Source only. **Nothing was deployed, signed or sent.** The live site keeps using the existing checkout, and paid research stays paused (`PAID_RESEARCH_OPEN = false`), until a separately authorized deployment completes the steps in "Going live" below.
 
 ## Verified facts (read-only, Ethereum Mainnet, chain id 1, block ≈ 26,515,633, 2026-11-28)

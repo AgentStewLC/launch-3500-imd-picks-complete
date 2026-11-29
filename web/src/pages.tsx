@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { backtestLine, runBacktest, type Backtest, type Snapshot } from "./backtest";
 import { formatUnits, verifyMessage, type Address, type Hash, type Hex } from "viem";
-import { BURN, DEVELOPER, ESCROW, IMD, INTAKE, OPERATORS, PAID_RESEARCH_OPEN, TOKENS, WALLET_2, confirmedWei, legsFor, erc20Abi, errText, etherscan, publicClient, short } from "./config";
+import { BURN, DEVELOPER, ESCROW, ESCROW_FROM_BLOCK, IMD, INTAKE, OPERATORS, PAID_RESEARCH_OPEN, TOKENS, WALLET_2, confirmedWei, legsFor, erc20Abi, errText, etherscan, publicClient, short } from "./config";
 import { dateFmt, deleteSaved, loadSaved, pct, stampFmt, useSaved, useSlip, timeFmt } from "./games";
 import { anySent, fullyPaid, hasOpenHash, okField, ordersOf, reconcileOrder, saveOrder, txField, type Order } from "./orders";
 import { Bars, Calibration, Compare, Line } from "./charts";
@@ -821,7 +821,9 @@ export function Admin() {
 function Economy() {
   const d = useAsync(async () => {
     const rows = await scanAnalyses();
-    const legs = await scanLegs(rows);
+    // V10: escrow settlements are bound to their request by the escrow's own OrderSettled + OrderPaid events.
+    const settlements = ESCROW ? sdk.settlementsOf(await sdk.escrowEvents(publicClient, ESCROW, ESCROW_FROM_BLOCK, await publicClient.getBlockNumber())) : [];
+    const legs = await scanLegs(rows, { escrow: ESCROW, settlements });
     const dead = await publicClient.readContract({ address: IMD, abi: erc20Abi, functionName: "balanceOf", args: [BURN] });
     return { rows, legs, dead };
   }, []);
@@ -834,6 +836,9 @@ function Economy() {
   const dev2 = legs.filter((l) => l.to === "developer2").reduce((s, l) => s + l.value, 0n);
   const LEGNAME: Record<string, string> = { developer: "Wallet 1", developer2: "Wallet 2", burn: "Burned" };
   const burn = legs.filter((l) => l.to === "burn").reduce((s, l) => s + l.value, 0n);
+  // Per payment engine: the escrow is the Intake payer of every V10 order, so its Swarm funding is the escrow's own Requested rows.
+  const viaEscrow = (x: bigint, f: (l: LegTx) => boolean) => imd(legs.filter((l) => l.engine === "escrow" && f(l)).reduce((s, l) => s + l.value, 0n) + x);
+  const escSwarm = ESCROW ? rows.filter((r) => r.payer.toLowerCase() === ESCROW!.toLowerCase()).reduce((s, r) => s + r.amount, 0n) : 0n;
   return (
     <>
       <h1 className="page-h">Admin · internal accounting</h1>
@@ -849,15 +854,16 @@ function Economy() {
         <Stat k="IMD burned by IMD PICKS, bound to a request" v={v(imd(burn))} />
         <Stat k="All IMD ever at the burn address" v={d.data ? imd(d.data.dead) : v("")} />
       </div>
-      <div className="card"><h2>Where each payment goes, by tier</h2>{DISTRIBUTION.map((d) => <Bars key={d.label} data={[{ label: "Swarm research", value: d.swarm, note: `${d.swarm} IMD` }, { label: "Burned", value: d.burn, note: `${d.burn} IMD` }, { label: "Wallet 1", value: d.w, note: `${d.w} IMD` }, { label: "Wallet 2", value: d.w, note: `${d.w} IMD` }]} max={0.75} empty="" label={d.label} />)}</div>
+      {ESCROW && d.data && <p className="fine">Of these totals, through the payment contract (V10 escrow): Swarm {viaEscrow(escSwarm, () => false)} IMD, burned {viaEscrow(0n, (l) => l.to === "burn")} IMD, wallet 1 {viaEscrow(0n, (l) => l.to === "developer")} IMD, wallet 2 {viaEscrow(0n, (l) => l.to === "developer2")} IMD. The rest came from direct four-transfer checkouts. Each transfer is counted once, by the rule of the engine that sent it.</p>}
+      <div className="card"><h2>Where each payment goes, by tier</h2>{DISTRIBUTION.map((d) => <Bars key={d.label} data={[{ label: "Swarm research", value: d.swarm, note: `${d.swarm} IMD` }, { label: "Burned", value: d.burn, note: `${d.burn} IMD` }, { label: "Wallet 1", value: d.w, note: `${d.w} IMD` }, { label: "Wallet 2", value: d.w, note: `${d.w} IMD` }]} max={0.75} empty="" label={d.label} caption aligned />)}</div>
       <section className="stack">
         <h2>Transfers</h2>
         {d.data && rows.length === 0 && <p className="muted">No IMD PICKS payments yet.</p>}
         <ul className="history">
           {rows.map((r) => <li key={r.tx} className="hist-row card"><span className="hist-main"><span>Swarm research · {imd(r.amount)} IMD</span><span className="fine">block {r.block.toString()} · from {short(r.payer)}</span></span><Tx h={r.tx} /></li>)}
-          {legs.map((l) => <li key={l.tx + l.to} className="hist-row card"><span className="hist-main"><span>{LEGNAME[l.to]} · {imd(l.value)} IMD</span><span className="fine">block {l.block.toString()} · from {short(l.from)} · for request {short(l.requestId!)}</span></span><Tx h={l.tx} /></li>)}
+          {legs.map((l) => <li key={l.tx + l.to} className="hist-row card"><span className="hist-main"><span>{LEGNAME[l.to]} · {imd(l.value)} IMD</span><span className="fine">block {l.block.toString()} · {l.engine === "escrow" ? "settled by the payment contract" : `from ${short(l.from)}`} · for request {short(l.requestId!)}</span></span><Tx h={l.tx} /></li>)}
         </ul>
-        <p className="fine">Swarm payments are the Intake's own Requested events. A wallet 1, wallet 2 or burn transfer is counted only when its transaction names the request it pays for: checkout appends the request id to the transfer's calldata.</p>
+        <p className="fine">Swarm payments are the Intake's own Requested events. A wallet 1, wallet 2 or burn transfer is counted only when it is bound to the request it pays for: a direct checkout appends the request id to the transfer's calldata, and a payment-contract settlement emits OrderSettled with the exact amounts for an order whose OrderPaid names the request.</p>
       </section>
       {loose.length > 0 && (
         <section className="stack">

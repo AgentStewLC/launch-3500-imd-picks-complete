@@ -182,6 +182,19 @@ export const escrowAbi = [
  },
  {
   "type": "function",
+  "name": "SWARM_TREASURY",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "address",
+    "internalType": "address"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "TIER_2_MIN_EVENTS",
   "inputs": [],
   "outputs": [
@@ -1253,6 +1266,17 @@ export const escrowAbi = [
   "type": "error",
   "name": "Reentrancy",
   "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "SwarmTreasuryChanged",
+  "inputs": [
+   {
+    "name": "payTo",
+    "type": "address",
+    "internalType": "address"
+   }
+  ]
  },
  {
   "type": "error",
