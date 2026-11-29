@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+﻿import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { backtestLine, runBacktest, type Backtest, type Snapshot } from "./backtest";
 import { formatUnits, verifyMessage, type Address, type Hash, type Hex } from "viem";
-import { BURN, DEPLOYMENT, DEVELOPER, ESCROW, ESCROW_FROM_BLOCK, IMD, INTAKE, OPERATORS, PAID_RESEARCH_OPEN, TOKENS, WALLET_2, confirmedWei, legsFor, erc20Abi, errText, etherscan, publicClient, short } from "./config";
+import { BURN, DEVELOPER, ESCROW, ESCROW_FROM_BLOCK, IMD, INTAKE, OPERATORS, TOKENS, WALLET_2, confirmedWei, legsFor, erc20Abi, errText, etherscan, publicClient, short } from "./config";
 import { dateFmt, deleteSaved, loadSaved, pct, stampFmt, useSaved, useSlip, timeFmt } from "./games";
 import { anySent, fullyPaid, hasOpenHash, okField, ordersOf, reconcileOrder, saveOrder, txField, type Order } from "./orders";
 import { Bars, Calibration, Compare, Line } from "./charts";
@@ -14,9 +14,12 @@ import { enableNotifications, markSeen, notifyOnce, notifyState } from "./prefs"
 import { useSchedule, tooSoon } from "./games";
 import { useRef } from "react";
 import { setQuestion } from "./prefs";
+import { ActivationCard, useCheckoutOrderIds } from "./atomic";
+import { useCheckoutLive } from "./live";
 import { DeploymentCard, EscrowAttemptStatus, EscrowLedger, EscrowOrders, useEscrowOrders } from "./escrow";
 import { netPaid } from "./engine/sdk";
 import * as sdk from "./engine/sdk";
+import * as co from "./engine/checkout";
 import { validateBundle } from "./engine/report";
 import { PRICE_TIERS, escrowRefundOf, imd as imdText, splitOf } from "./engine/pricing";
 /** V10 admin chart: each tier's exact distribution, from the same integer split the contract uses. */
@@ -43,7 +46,7 @@ export const ReadFailed = ({ what, err, retry, inline }: { what: string; err: st
   if (inline) return <div className="load-fail" role="alert"><p className="err-text">{t("{x} is unavailable.", { x: what })}</p><button className="btn small ghost" onClick={again} aria-label={t("Retry {x}", { x: what })}>{t("Retry")}</button></div>;
   return <div className="note err" role="alert"><p>{t("{x} could not be read from Ethereum, so totals are shown as unknown, not zero.", { x: what })} {err}</p><button className="btn small ghost retry" onClick={again}>{t("Retry")}</button></div>;
 };
-const imd = (v: bigint) => Number(formatUnits(v, 18)).toLocaleString(undefined, { maximumFractionDigits: 2 });
+const imd = (v: bigint) => Number(formatUnits(v, 18)).toLocaleString(undefined, { maximumFractionDigits: 3 });
 const Tx = ({ h, label }: { h?: string; label?: string }) => { const t = useT(); return h ? <a href={etherscan("tx", h)} target="_blank" rel="noreferrer">{label ?? short(h)}</a> : <span className="muted">{t("not sent")}</span>; };
 export const shareHash = (a: { requestId: string; block: bigint }) => `#/r/${a.requestId}/${a.block}`;
 
@@ -325,7 +328,7 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   // V8.1 localized report view: built from the verified structured predictions in the reader's language. Names,
   // prices, probabilities, source links and source times are copied unchanged; only labels, dates and verdicts localize.
   const localRows = games.map((g, i) => ({ label: g.label ?? "", start: g.start ? timeFmt(g.start) : "—", winner: (g as { likelyWinner?: string }).likelyWinner ?? "—",
-    p: g.probability !== undefined ? pct(g.probability) : "—", verdict: g.verdict === "insufficient-evidence" ? t("Insufficient evidence") : g.pick && g.verdict !== "no-pick" ? `${t("Pick")}: ${g.pick.market ?? ""} · ${g.pick.selection ?? ""}` : t("No pick"),
+    p: g.winnerProbability !== undefined ? pct(g.winnerProbability) : "—", verdict: g.verdict === "insufficient-evidence" ? t("Insufficient evidence") : g.pick && g.verdict !== "no-pick" ? `${t("Pick")}: ${g.pick.market ?? ""} · ${g.pick.selection ?? ""}` : t("No pick"),
     odds: v2.events[i]?.markets?.flatMap((m) => m.outcomes.filter((o) => o.odds?.decimal).map((o) => `${o.label} ${o.odds!.decimal}${o.odds!.sportsbook ? ` (${o.odds!.sportsbook}${o.odds!.observedAt ? `, ${o.odds!.observedAt}` : ""})` : ""}`)).join("; ") || "—",
     sources: (v2.events[i]?.sources ?? []).map((x) => `${x.url}${x.accessedAt ? ` (${x.accessedAt})` : ""}`) }));
   const localMd = [`# ${title}`, "", t("Generated from the verified structured predictions in your language. Names, prices, probabilities, source links and times are unchanged; the original report below is the verified text."), "",
@@ -406,6 +409,7 @@ function PickCard({ g, e, sent }: { g: ReturnType<typeof normGame>; e?: EventV2;
     <li className="card pick">
       <div className="pick-head"><span><span className="league">{g.league}</span><span className="block strong">{g.label}</span></span>
         <span className={`badge ${nopick ? "s4" : "s1"}`}>{insufficient ? t("Insufficient evidence") : nopick ? t("No pick") : `${g.pick?.selection ?? ""}${g.pick?.market ? ` · ${g.pick.market}` : ""}`}</span></div>
+      {nopick && !insufficient && g.likelyWinner && <div className="note"><strong>{t("Most probable winner")}: {g.likelyWinner}{g.winnerProbability !== undefined ? ` · ${pct(g.winnerProbability)}` : ""}</strong><p>{t("Forecast only — no wager recommended. See the original report for the Swarm’s primary prediction.")}</p></div>}
       {!nopick && <Compare swarm={g.probability} book={g.bookmakerProbability} />}
       {e && e.markets.length > 0 ? <MarketTable e={e} /> : !!g.markets?.length && <Markets list={g.markets} />}
       <dl className="facts">
@@ -816,7 +820,7 @@ export function Admin() {
       <button className="btn primary" disabled={busy || !client} onClick={signIn}>{t(busy ? "Confirm in your wallet…" : "Sign in to open accounting")}</button>
       {err && <p className="note err" role="alert">{err}</p>}</div>;
   }
-  return <><DeploymentCard /><Economy /><EscrowLedger /></>;
+  return <><ActivationCard /><Economy /><details className="card"><summary>Legacy V10 escrow (historical orders only)</summary><DeploymentCard /><EscrowLedger /></details></>;
 }
 function Economy() {
   const d = useAsync(async () => {
@@ -824,6 +828,19 @@ function Economy() {
     // V10: escrow settlements are bound to their request by the escrow's own OrderSettled + OrderPaid events.
     const settlements = ESCROW ? sdk.settlementsOf(await sdk.escrowEvents(publicClient, ESCROW, ESCROW_FROM_BLOCK, await publicClient.getBlockNumber())) : [];
     const legs = await scanLegs(rows, { escrow: ESCROW, settlements });
+    const atomicRows = rows.filter(r => r.payer.toLowerCase() === co.CHECKOUT.toLowerCase());
+    if (atomicRows.length && await co.checkoutLive(publicClient as never) !== "verified") throw new Error("V14 checkout code could not be verified");
+    for (const r of atomicRows) {
+      const receipt = await publicClient.getTransactionReceipt({ hash: r.tx });
+      const p = co.purchasedIn(receipt.logs);
+      if (receipt.status !== "success" || !p || p.requestId.toLowerCase() !== r.requestId.toLowerCase() || p.swarm !== r.amount || p.price !== p.swarm + p.burn + p.wallet1 + p.wallet2) throw new Error("V14 purchase could not be reconciled");
+      for (const [to, value] of [["developer", p.wallet1], ["developer2", p.wallet2], ["burn", p.burn]] as const) {
+        const matches = legs.unattributed.filter(l => l.tx === r.tx && l.to === to && l.from.toLowerCase() === co.CHECKOUT.toLowerCase());
+        if (matches.reduce((a,l) => a+l.value,0n) !== value) throw new Error("V14 transfer could not be reconciled");
+        legs.unattributed = legs.unattributed.filter(l => !matches.includes(l));
+        legs.attributed.push(...matches.map(l => ({ ...l, requestId: r.requestId, why: undefined })));
+      }
+    }
     const dead = await publicClient.readContract({ address: IMD, abi: erc20Abi, functionName: "balanceOf", args: [BURN] });
     return { rows, legs, dead };
   }, []);
@@ -842,7 +859,7 @@ function Economy() {
   return (
     <>
       <h1 className="page-h">Admin · internal accounting</h1>
-      <p className="muted lede-s">V10 distribution, prices unchanged: 1 IMD for 1–4 events, 1.5 IMD for 5–9, 2 IMD for 10–14. Every order sends exactly 0.5 IMD to Swarm research; the rest is split by the contract itself, with no withdrawal step, 50% burned and 25% to each developer wallet (1 IMD: 0.5 / 0.25 / 0.125 / 0.125; 1.5 IMD: 0.5 / 0.5 / 0.25 / 0.25; 2 IMD: 0.5 / 0.75 / 0.375 / 0.375). Earlier four-transfer orders kept their 1 IMD split: Analyses paid before wallet 2 was added sent 0.25 to wallet 1. These totals are read from Ethereum, for every IMD PICKS payment since the Intake was deployed.</p>
+      <p className="muted lede-s">V14 distribution, prices unchanged: 1 IMD for 1–4 events, 1.5 IMD for 5–9, 2 IMD for 10–14. Every order sends exactly 0.5 IMD to Swarm research; the rest is split by the contract itself, with no withdrawal step, 50% burned and 25% to each developer wallet (1 IMD: 0.5 / 0.25 / 0.125 / 0.125; 1.5 IMD: 0.5 / 0.5 / 0.25 / 0.25; 2 IMD: 0.5 / 0.75 / 0.375 / 0.375). Earlier four-transfer orders kept their 1 IMD split: Analyses paid before wallet 2 was added sent 0.25 to wallet 1. These totals are read from Ethereum, for every IMD PICKS payment since the Intake was deployed.</p>
       {d.loading && <p className="muted" role="status">Reading IMD transfers on Ethereum…</p>}
       {d.err && <ReadFailed what="The IMD PICKS payment ledger" err={d.err} retry={d.retry} />}
       <div className="stats">
@@ -854,7 +871,7 @@ function Economy() {
         <Stat k="IMD burned by IMD PICKS, bound to a request" v={v(imd(burn))} />
         <Stat k="All IMD ever at the burn address" v={d.data ? imd(d.data.dead) : v("")} />
       </div>
-      {ESCROW && d.data && <p className="fine">Of these totals, through the payment contract (V10 escrow): Swarm {viaEscrow(escSwarm, () => false)} IMD, burned {viaEscrow(0n, (l) => l.to === "burn")} IMD, wallet 1 {viaEscrow(0n, (l) => l.to === "developer")} IMD, wallet 2 {viaEscrow(0n, (l) => l.to === "developer2")} IMD. The rest came from direct four-transfer checkouts. Each transfer is counted once, by the rule of the engine that sent it.</p>}
+      {ESCROW && d.data && <p className="fine">Of these totals, through the payment contract (V10 escrow): Swarm {viaEscrow(escSwarm, () => false)} IMD, burned {viaEscrow(0n, (l) => l.to === "burn")} IMD, wallet 1 {viaEscrow(0n, (l) => l.to === "developer")} IMD, wallet 2 {viaEscrow(0n, (l) => l.to === "developer2")} IMD. Other totals include V14 atomic purchases and legacy direct checkouts. Each transfer is counted once, by the rule of the engine that sent it.</p>}
       <div className="card"><h2>Where each payment goes, by tier</h2>{DISTRIBUTION.map((d) => <Bars key={d.label} data={[{ label: "Swarm research", value: d.swarm, note: `${d.swarm} IMD` }, { label: "Burned", value: d.burn, note: `${d.burn} IMD` }, { label: "Wallet 1", value: d.w, note: `${d.w} IMD` }, { label: "Wallet 2", value: d.w, note: `${d.w} IMD` }]} max={0.75} empty="" label={d.label} caption aligned />)}</div>
       <section className="stack">
         <h2>Transfers</h2>
@@ -863,7 +880,7 @@ function Economy() {
           {rows.map((r) => <li key={r.tx} className="hist-row card"><span className="hist-main"><span>Swarm research · {imd(r.amount)} IMD</span><span className="fine">block {r.block.toString()} · from {short(r.payer)}</span></span><Tx h={r.tx} /></li>)}
           {legs.map((l) => <li key={l.tx + l.to} className="hist-row card"><span className="hist-main"><span>{LEGNAME[l.to]} · {imd(l.value)} IMD</span><span className="fine">block {l.block.toString()} · {l.engine === "escrow" ? "settled by the payment contract" : `from ${short(l.from)}`} · for request {short(l.requestId!)}</span></span><Tx h={l.tx} /></li>)}
         </ul>
-        <p className="fine">Swarm payments are the Intake's own Requested events. A wallet 1, wallet 2 or burn transfer is counted only when it is bound to the request it pays for: a direct checkout appends the request id to the transfer's calldata, and a payment-contract settlement emits OrderSettled with the exact amounts for an order whose OrderPaid names the request.</p>
+        <p className="fine">V14 rewards and burns are matched to the verified checkout Purchased event and token transfers in the same transaction. Swarm payments are the Intake's own Requested events. A wallet 1, wallet 2 or burn transfer is counted only when it is bound to the request it pays for: a direct checkout appends the request id to the transfer's calldata, and a payment-contract settlement emits OrderSettled with the exact amounts for an order whose OrderPaid names the request.</p>
       </section>
       {loose.length > 0 && (
         <section className="stack">
@@ -895,13 +912,22 @@ export function Dashboard() {
   // request ids are matched here alongside the requests this wallet paid directly.
   const esc = useEscrowOrders(address as Address | undefined);
   const all = useAsync(async () => (address ? scanAnalyses() : []), [address]);
-  const mineIds = new Set((esc.data ?? []).map((c) => c.order.requestId.toLowerCase()));
+  // V14: checkout-contract orders name the checkout as the Intake payer; their ids come from the contract's storage.
+  const live = useCheckoutLive();
+  const atomic = useAsync(async () => {
+    if (!address) return { customer: address, orders: [] as co.CheckoutOrder[] };
+    if (live !== "verified") throw new Error("V14 checkout not verified");
+    return { customer: address, orders: await co.ordersOf(publicClient as never, address as Address) };
+  }, [address, live]);
+  const atomicOrders = atomic.data?.customer === address ? atomic.data?.orders ?? [] : [];
+  const atomicIds = new Set(atomicOrders.map(o => o.requestId.toLowerCase()));
+  const mineIds = new Set([...(esc.data ?? []).map((c) => c.order.requestId.toLowerCase()), ...atomicIds]);
   const chain = { ...all, data: all.data?.filter((a) => (address && a.payer.toLowerCase() === address.toLowerCase()) || mineIds.has(a.requestId.toLowerCase())) };
   const [tick, setTick] = useState(0);
   // Each read continues from the last block read, so a job completed since then appears without rereading the archive.
   useEffect(() => { const i = setInterval(() => setTick((x) => x + 1), 120_000); return () => clearInterval(i); }, []);
-  useEffect(() => { if (tick) { chain.retry(); esc.reload(); } }, [tick]); // eslint-disable-line
-  useEffect(() => { chain.data?.forEach((a) => a.outcome && notifyOnce(a.requestId, tr("IMD PICKS report ready"), `${tr(a.games === 1 ? "1 event" : "{n} events", { n: a.games })}: ${tr(a.outcome.status === 0 ? "Report delivered" : STATUS[a.outcome.status])}`)); }, [all.data, esc.data]); // eslint-disable-line
+  useEffect(() => { if (tick) { chain.retry(); esc.reload(); atomic.retry(); } }, [tick]); // eslint-disable-line
+  useEffect(() => { chain.data?.forEach((a) => a.outcome && notifyOnce(a.requestId, tr("IMD PICKS report ready"), `${tr(a.games === 1 ? "1 event" : "{n} events", { n: a.games })}: ${tr(a.outcome.status === 0 ? "Report delivered" : STATUS[a.outcome.status])}`)); }, [all.data, esc.data, atomic.data]); // eslint-disable-line
   const saved = useSaved();
   const slip = useSlip();
   const bals = useAsync(async () => (address ? Promise.all(TOKENS.filter((t) => t.symbol === "USDC" || t.symbol === "USDT").map(async (t) => ({ t, v: await publicClient.readContract({ address: t.address, abi: erc20Abi, functionName: "balanceOf", args: [address as Address] }) }))) : []), [address]);
@@ -915,10 +941,18 @@ export function Dashboard() {
   void ver;
   // Integer wei from each order's own versioned legs and their confirmation flags, shown to 3 decimals (0.125 steps).
   // Escrow orders add their tier price each (V9), minus refunds, straight from the escrow's events.
-  const spent = orders.reduce((s, o) => s + confirmedWei(o), 0n) + netPaid(esc.data ?? []);
+  const escrowIds = new Set((esc.data ?? []).map(c => c.order.requestId.toLowerCase()));
+  const localLegacy = orders.filter(o => !o.requestId || (!atomicIds.has(o.requestId.toLowerCase()) && !escrowIds.has(o.requestId.toLowerCase())));
+  const localIds = new Set(localLegacy.filter(o => o.requestId).map(o => o.requestId!.toLowerCase()));
+  const localHashes = new Set(localLegacy.filter(o => o.requestTx).map(o => o.requestTx!.toLowerCase()));
+  const recoveredDirect = (chain.data ?? []).filter(a => address && a.payer.toLowerCase() === address.toLowerCase() && !localIds.has(a.requestId.toLowerCase()) && !localHashes.has(a.tx.toLowerCase()));
+  const atomicSpent = atomicOrders.reduce((sum, o) => sum + o.price, 0n);
+  const spent = localLegacy.reduce((sum, o) => sum + confirmedWei(o), 0n) + netPaid(esc.data ?? []) + atomicSpent + recoveredDirect.reduce((sum, a) => sum + a.amount, 0n);
   const txs = [
+    ...(chain.data ?? []).filter(a => atomicIds.has(a.requestId.toLowerCase())).map(a => ({ l: t("Payment of {p} IMD", { p: imdText(atomicOrders.find(o => o.requestId.toLowerCase() === a.requestId.toLowerCase())!.price) }), h: a.tx, at: undefined as number | undefined })),
+    ...recoveredDirect.map(a => ({ l: `Legacy Swarm payment: ${imdText(a.amount)} IMD`, h: a.tx, at: undefined as number | undefined })),
     ...(esc.data ?? []).flatMap((c) => c.txs.map((x) => ({ l: x.name === "OrderPaid" ? t("Payment of {p} IMD", { p: imdText(x.amount) }) : t("Refund of {p} IMD", { p: imdText(x.amount) }), h: x.tx, at: undefined as number | undefined }))),
-    ...orders.flatMap((o) => paymentRows(o, true).filter(([, h]) => h).map(([l, h]) => ({ l, h: h!, at: o.createdAt as number | undefined }))),
+    ...localLegacy.flatMap((o) => paymentRows(o, true).filter(([, h]) => h).map(([l, h]) => ({ l, h: h!, at: o.createdAt as number | undefined }))),
   ];
   return (
     <>
@@ -928,7 +962,8 @@ export function Dashboard() {
           <Stat k="ETH" v={fmt(ethBalance, 18, 4)} />
           <Stat k="IMD" v={fmt(balance, 18, 3)} />
           {bals.data?.map(({ t, v }) => <Stat key={t.symbol} k={t.symbol} v={fmt(v, t.decimals, 2)} />)}
-          <Stat k={t("Total IMD spent here, confirmed")} v={fmt(spent, 18, 3)} />
+          <Stat k={t("V14 IMD paid, confirmed")} v={atomic.loading ? "…" : atomic.err || !atomic.data || atomic.data.customer !== address ? t("Unknown") : fmt(atomicSpent, 18, 3)} />
+          <Stat k={t("Known IMD paid (legacy history may be incomplete)")} v={atomic.loading || all.loading || esc.loading ? "…" : atomic.err || all.err || esc.err || !atomic.data || atomic.data.customer !== address ? t("Unknown") : fmt(spent, 18, 3)} />
         </div>
       )}
       <section className="stack">
@@ -943,7 +978,12 @@ export function Dashboard() {
       </section>
       {address && (
         <>
-          <EscrowOrders {...esc} />
+          {atomic.err && <ReadFailed what="V14 orders" err={atomic.err} retry={atomic.retry} />}
+          <section className="stack"><h2>V14 checkout orders</h2>
+            {atomic.loading && <p className="muted">Reading checkout orders…</p>}
+            {atomicOrders.map(o => { const a = chain.data?.find(r => r.requestId.toLowerCase() === o.requestId.toLowerCase()); return <div className="hist-row card" key={o.requestId}><span className="hist-main">{a ? <a href={shareHash(a)}>{o.events} events · {imdText(o.price)} IMD</a> : <span>{o.events} events · {imdText(o.price)} IMD</span>}<span className="fine">{short(o.requestId)}</span></span>{a && <Tx h={a.tx} />}</div>; })}
+          </section>
+          <details className="card"><summary>Legacy escrow orders</summary><EscrowOrders {...esc} /></details>
           <section className="stack"><h2>{t("Research")}</h2>{orders.length ? <OrderList list={orders} /> : <p className="muted">{t("No analyses paid from {a} in this browser.", { a: short(address) })}</p>}</section>
           <section className="stack"><h2>{t("Recovered from Ethereum")}</h2>
             <p className="muted">{t("Every analysis this wallet paid for, read from public Intake logs, so reports survive a cleared browser, another device or a reconnected wallet. Checked again every two minutes.")}</p>
@@ -953,7 +993,7 @@ export function Dashboard() {
             <ul className="history">{chain.data?.map((a) => <AnalysisRow key={a.requestId} a={a} />)}</ul>
           </section>
           <section className="stack"><h2>{t("Transactions")}</h2>
-            {txs.length === 0 ? <p className="muted">{t("No IMD PICKS transactions from this browser yet.")}</p> :
+            {txs.length === 0 ? <p className="muted">{t("No confirmed IMD PICKS transactions recovered yet.")}</p> :
               <ul className="ledger card">{txs.map((x) => <li key={x.h + x.l}><span>{t(x.l)}{x.at !== undefined ? ` · ${dateFmt(x.at)}` : ""}</span><Tx h={x.h} /></li>)}</ul>}
             <p className="fine">{t("Swaps are listed on")} <a href={etherscan("address", address)} target="_blank" rel="noreferrer">{t("Etherscan for {a}", { a: short(address) })}</a>.</p>
           </section>
@@ -987,15 +1027,13 @@ export function How() {
       <div className="card"><h2>{t("What the Swarm does")}</h2><p>{t("The IMD Swarm is a network of AI agents run by IdentityMD. Each analysis buys one job through the IdentityMD Intake contract. The brief gives the Swarm freedom to investigate and asks for independent sport specialists, a statistical model, an advocate for each side, a critical reviewer and a mandatory final consensus. It covers styles, momentum, injuries and health, opponent quality, competition level, experience, tactics, fatigue and recovery, coaching, motivation, travel, weather and news, and for UFC striking, wrestling, grappling, cardio, durability, fight IQ and paths to victory, without automatically favouring veterans or unbeaten prospects. It may answer \"insufficient evidence\" instead of inventing certainty. How many agents take part is decided by the Swarm and the budget; the page shows the count only when the report states it.")}</p></div>
       <div className="card" id="terms"><h2>{t("Payment terms and disclosures")}</h2><TierTable n={0} /><ul className="dots">
         <li>{t("The price depends on the number of events: 1–4 events 1 IMD, 5–9 events 1.5 IMD, 10–14 events 2 IMD, plus Ethereum gas paid to the network. A follow-up question is a new analysis priced the same way, disclosed before checkout.")}</li>
-        <li>{t("Approve exactly the tier price if needed, then confirm one payment to the IMD PICKS payment contract ({c}). 0.5 IMD pays the Swarm job, whatever the number of events. The rest of the price is refundable if the job fails, if the report is not delivered by the deadline shown at checkout (before your earliest event starts), or if its files cannot be verified within 6 hours. Every transfer is public on Etherscan, and the token is {k} (18 decimals).", { c: ESCROW ? short(ESCROW) : t("not deployed yet"), k: short(IMD) })}</li>
-        <li>{t("The refund reserve is funded separately and is not part of your payment. While it holds at least {s} IMD it can return the other {s} IMD after a Swarm failure, an empty result or no report by the deadline, starting one day after the order's last possible delivery time. It does not return it after a report that was delivered and then rejected or left unverified, after a refusal, or after a late report. Its balance is public and may be zero.", { s: "0.5" })}</li>
-        <li>{t("The payment contract {c} and the refund reserve {r} are live on Ethereum Mainnet. Customer payments stay closed until the backend and a full research delivery are verified.", { c: short(DEPLOYMENT.escrow), r: short(DEPLOYMENT.reserve) })}</li>
-        <li>{t("The same selection from the same wallet is never charged twice: earlier payments are checked on Ethereum before anything is sent, and an unfinished payment resumes instead of starting again.")}</li>
-        <li>{t("There is no paid re-run: each order is charged its tier price once. After a refund, a new analysis is a new order. Orders paid before the payment contract keep the earlier four-payment terms.")}</li>
+        <li>{t("Approve exactly the tier price if needed, then confirm one payment to the V14 checkout contract.")} <a href={etherscan("address", co.CHECKOUT)}>{short(co.CHECKOUT)}</a>. {t("0.5 IMD funds Swarm research; the remaining amount is distributed to the burn address and developer wallets in the same transaction.")}</li>
+        <li>{t("Payment is final. There is no refund if the Swarm refuses the job or does not deliver. The same selection cannot be charged twice from this wallet.")}</li>
+        <li>{t("Earlier escrow orders retain their original refund terms.")}</li>
         <li>{t("Reports are AI research, not financial or betting advice, and can be wrong.")}</li>
       </ul></div>
       <div className="card"><h2>{t("Not available")}</h2><ul className="dots">
-        {!ESCROW && <li>{t("Automatic refunds once a Swarm job is open. No escrow contract is deployed, so a failed job is flagged with its receipts instead.")}</li>}
+        <li>{t("Automatic refunds for V14 purchases are not available.")}</li>
         <li>{t("Injury and lineup notifications. No licensed injury or lineup feed is connected; the Swarm researches injuries inside each analysis.")}</li>
         <li>{t("Athlete photos for every fighter and player. ESPN's public schedule supplies team logos and some athlete images; others show an initial.")}</li>
         <li>{t("WalletConnect and Coinbase Smart Wallet. MetaMask and Rabby connect directly; on a phone, open the site in the MetaMask or Coinbase Wallet browser.")}</li>
@@ -1014,7 +1052,9 @@ function Tutorial() {
   const announced = useAnnounced();
   const { address, chainId, ethBalance, balance, openSheet, switchChain } = useWallet();
   const slip = useSlip();
-  const paid = address ? ordersOf(address).some((o) => o.requestOk) : false;
+  const live = useCheckoutLive();
+  const atomic = useCheckoutOrderIds(address as Address | undefined);
+  const paid = !!address && (atomic.ids.length > 0 || ordersOf(address).some(o => o.requestOk));
   const steps: { k: string; done: boolean; body: string; act?: [string, () => void] | [string, string] }[] = [
     { k: "Get a wallet", done: announced.length > 0, body: "Install MetaMask or Rabby as a browser extension, or open this site inside the MetaMask app on a phone. Write the recovery phrase on paper; nobody from IMD PICKS will ever ask for it.", act: ["Get MetaMask", "https://metamask.io/download/"] },
     { k: "Connect it", done: !!address, body: "Press Connect and choose your wallet. Connecting shares only your public address.", act: ["Connect wallet", () => openSheet(true)] },
@@ -1022,8 +1062,8 @@ function Tutorial() {
     { k: "Add some ETH", done: (ethBalance ?? 0n) > 0n, body: "Buy ETH on an exchange and send it to your address on Ethereum Mainnet. ETH pays network gas, usually a few dollars per transaction." },
     { k: "Get IMD", done: (balance ?? 0n) >= 10n ** 18n, body: "Open Swap, choose ETH to IMD, check the minimum received and confirm. 1 IMD buys an analysis of up to 4 events, 1.5 IMD up to 9, 2 IMD up to 14.", act: ["Open Swap", "#/swap"] },
     { k: "Select events", done: slip.length > 0, body: "On Sports, add 1 to 14 events from any sports. Each event shows when its research closes.", act: ["Browse sports", "#/sports"] },
-    PAID_RESEARCH_OPEN ? { k: "Request research", done: paid, body: "Open your selection, press Research and confirm each wallet prompt. Your report appears under My Research.", act: ["My Picks", "#/picks"] }
-      : { k: "Request research", done: paid, body: "Paid research is paused. You can browse events and save selections.", act: ["My Picks", "#/picks"] },
+    live === "verified" ? { k: "Request research", done: paid, body: "Open your selection, press Research and confirm each wallet prompt. Your report appears under My Research.", act: ["My Picks", "#/picks"] }
+      : { k: "Request research", done: paid, body: "Checkout is not currently verified. You can browse events and save selections.", act: ["My Picks", "#/picks"] },
   ];
   const cur = steps.findIndex((s) => !s.done);
   return (
@@ -1057,3 +1097,4 @@ export function Safe() {
     </section>
   );
 }
+
