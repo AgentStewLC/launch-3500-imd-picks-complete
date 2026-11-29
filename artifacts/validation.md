@@ -1,3 +1,47 @@
+# Validation record: deployed-contract integration (2026-11-29, this round)
+
+Actual results; logs under `docs/validation/*-integration.txt`, `deployment-verification-mainnet.txt`,
+`backend-check-results.txt`.
+
+| Check | Result |
+|---|---|
+| `contracts/verify-deployment.sh` (read-only, Mainnet) | all checks passed: bytecode identical outside immutables (11,765 / 6,464 bytes), constructor args, token, treasury, recipients, all 14 event counts, block 26,517,914, tx 0x663752c3…1221e |
+| `contracts/test.sh` offline | 167 passed, 0 failed, 15 skipped (fork suite) |
+| Fork suite on Mainnet block 26,518,027 | 15 passed |
+| `node --test tests/*.test.mjs server/indexer.test.mjs` | 65 passed, 0 failed (new `tests/deployed.test.mjs`: 6) |
+| `tsc --noEmit` (site and server) | clean |
+| `node scripts/i18n-check.mjs` | PASS |
+| `npm run build` | ok (existing chunk-size warning) |
+| Server-side render of new components + `dist/` checks | 11/11 passed |
+| Backend services run locally (indexer read-only on Mainnet, ingest live, learner, monitor, backup + restore), installer `bash -n` + `DRY_RUN=1` | passed; Docker absent, so image build and `compose up` **not run** |
+| Design probe `taste.mjs --out test/scratch/taste` | **did not run**: Playwright installed outside the repository, but Chromium cannot start (libnspr4, libnss3, libatk, X11 libraries missing, no root). No screenshots exist for this round |
+
+Interaction validation: no browser could run, so the primary interactions were validated by unit tests of the logic
+they call (pricing for every tier, deadline floors for every count, escrow/reserve verification, reserve answers,
+indexer gates) and by server-side rendering of the new components. Not performed: clicking through the export,
+console/resource checks, overflow and contrast measurement at 320/390/1440. The first screen (hero h1, slogan, one
+line, **Select events**) and `index.html` meta tags are unchanged from the V10.1 export that the probe passed 16/16.
+
+## Better Interface review of this round's changes (six domains, without a browser)
+
+Coverage: the guide's contents, its `better-interface` workflow and the core principles of accessibility, layout,
+writing, typography, colors and UI were applied to the changed components (`ReserveLine`, `DeploymentCard`,
+`EscrowLedger`, the payment terms). Rendered checks are recorded as unperformed above.
+
+| Domain | Finding (file:line) | Fix |
+|---|---|---|
+| Writing | The reserve disclosure promised a top-up after "an unverifiable report", but the deployed reserve refuses any order whose report was delivered (`report-delivered`) and waits one day after the 3-day outer bound — web/src/tiers.tsx:48, web/src/pages.tsx:991 | Rewritten in 10 languages; also states the balance may be zero (it is 0 now) |
+| Accessibility | Reserve answer must be announced without stealing focus — web/src/escrow.tsx:224 | `role="status"` on the sentence, `role="alert"` only for a failed top-up; the button renders only when the action is possible |
+| Layout | Inside the flex `.wrap-row` the reserve answer would squeeze beside the badge at 320–390 — web/src/styles.css:406 | `.reserve-line` takes the full row (`flex-basis: 100%`) and wraps |
+| Typography / colors | First draft used raw 8px/4px — web/src/styles.css:406 | Replaced with `--s2`/`--s1`; no new sizes or colours; existing `.fine`, `.note`, `.btn` reused |
+| UI | Ledger history covered only the last 50,000 blocks and its error had no recovery — web/src/escrow.tsx:379 | Reads from the deployment block; Retry added. `DeploymentCard` (web/src/escrow.tsx:316) shows live verification and "Check again" |
+| UI (states) | A deadline the deployed escrow would reject could be offered — web/src/engine/deadline.ts:144 | Offered only at floor + 3 min; tested for every event count |
+
+Remaining limitations: no rendered observation, screenshot or contrast measurement this round; translations are the
+worker's own and not native-reviewed.
+
+---
+
 # Validation record: V8 payment security, dynamic deadlines, knowledge engine (2026-11-28, this round)
 
 The commands and their real outputs are listed in README.md ("V8") and in `docs/validation/*-v8.txt`.

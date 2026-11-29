@@ -1,4 +1,4 @@
-import { createPublicClient, fallback, http, parseAbi, stringToHex, type Address } from "viem";
+import { createPublicClient, fallback, getAddress, http, parseAbi, stringToHex, type Address } from "viem";
 import { mainnet } from "viem/chains";
 import { parseEscrow } from "./engine/sdk";
 
@@ -93,13 +93,30 @@ if (!checkSplit(LEGS_V2) || !checkSplit(LEGS_V1)) throw new Error("IMD PICKS pay
 export const PAID_RESEARCH_OPEN = false;
 
 /**
- * ImdPicksEscrow (contracts/src/ImdPicksEscrow.sol). NOT DEPLOYED: null in this export, so the existing checkout is used.
- * After a separate, authorized deployment, build with VITE_IMD_ESCROW=<address>; the checkout then verifies every
- * constant of that contract on chain (token, Intake, recipients, amounts) and refuses it if any differs.
+ * The deployed IMD PICKS contracts on Ethereum Mainnet (launch job 0be50153-c313-4f1a-a2ad-ae2051dd66d9). Source:
+ * github.com/identity-md-launches/launch-3528-imd-picks, copied unchanged into contracts/src. Verified read-only by
+ * contracts/verify-deployment.sh (docs/validation/deployment-verification-mainnet.txt): runtime bytecode equals the
+ * build outside immutables, constructor arguments, token, treasury and recipients match. Both were created by the
+ * project factory in one transaction. These are compile-time constants: no URL, storage or build variable can replace
+ * them, and the checkout still re-reads every constant on chain (verifyEscrow / verifyReserve) and refuses on a mismatch.
  */
-export const ESCROW: Address | null = parseEscrow((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_IMD_ESCROW);
-/** The escrow's deployment block (VITE_IMD_ESCROW_BLOCK), where its event reads start; 0 when not set. */
-export const ESCROW_FROM_BLOCK: bigint = (() => { const v = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_IMD_ESCROW_BLOCK; return v && /^\d+$/.test(v) ? BigInt(v) : 0n; })();
+export const DEPLOYMENT = Object.freeze({
+  chainId: 1,
+  escrow: getAddress("0xa1988b43dafb75f25adfaa6752bdc5d966038e98"),
+  reserve: getAddress("0xc93f2cbc2e3c9ef3772af8a6160ef36422772584"),
+  verifier: getAddress("0x3322e6dd06ade8377f1f1bcb766f6133d7b64d69"),
+  block: 26_517_914n,
+  tx: "0x663752c3a7787961cb82bab2344039843db626df6673496ca5c4b9bad591221e" as const,
+  factory: getAddress("0xff03410d0fe5fa8f7f59f743de35e333d9857120"),
+  job: "0be50153-c313-4f1a-a2ad-ae2051dd66d9",
+  source: "https://github.com/identity-md-launches/launch-3528-imd-picks",
+});
+/** ImdPicksEscrow: checkout, refunds, report recovery and accounting read and pay this contract only. */
+export const ESCROW: Address | null = parseEscrow(DEPLOYMENT.escrow);
+/** The escrow's deployment block: every event read starts here. */
+export const ESCROW_FROM_BLOCK: bigint = DEPLOYMENT.block;
+/** ImdPicksRefundReserve: separately funded; can return the 0.5 IMD Swarm share for no-report outcomes, never anything else. */
+export const RESERVE: Address = DEPLOYMENT.reserve;
 
 /**
  * The verified report archive (VITE_IMD_ARCHIVE_URL): the base URL of the indexer's read-only HTTP API

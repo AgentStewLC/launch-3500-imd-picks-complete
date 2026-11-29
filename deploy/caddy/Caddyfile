@@ -1,0 +1,31 @@
+# ARCHIVE_DOMAIN and ACME_EMAIL come from deploy/.env. Caddy obtains and renews the certificate itself.
+{
+	email {$ACME_EMAIL}
+	admin 127.0.0.1:2019
+}
+
+{$ARCHIVE_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+	# Read-only API only. Nothing that signs or changes state is reachable from outside.
+	@write not method GET HEAD OPTIONS
+	respond @write 405
+	handle /status.json {
+		root * /srv/data/status
+		file_server
+	}
+	handle /k/* {
+		reverse_proxy ingest:8788
+	}
+	handle /accounting* {
+		respond 403
+	}
+	handle {
+		reverse_proxy indexer:8787
+	}
+}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { backtestLine, runBacktest, type Backtest, type Snapshot } from "./backtest";
 import { formatUnits, verifyMessage, type Address, type Hash, type Hex } from "viem";
-import { BURN, DEVELOPER, ESCROW, ESCROW_FROM_BLOCK, IMD, INTAKE, OPERATORS, PAID_RESEARCH_OPEN, TOKENS, WALLET_2, confirmedWei, legsFor, erc20Abi, errText, etherscan, publicClient, short } from "./config";
+import { BURN, DEPLOYMENT, DEVELOPER, ESCROW, ESCROW_FROM_BLOCK, IMD, INTAKE, OPERATORS, PAID_RESEARCH_OPEN, TOKENS, WALLET_2, confirmedWei, legsFor, erc20Abi, errText, etherscan, publicClient, short } from "./config";
 import { dateFmt, deleteSaved, loadSaved, pct, stampFmt, useSaved, useSlip, timeFmt } from "./games";
 import { anySent, fullyPaid, hasOpenHash, okField, ordersOf, reconcileOrder, saveOrder, txField, type Order } from "./orders";
 import { Bars, Calibration, Compare, Line } from "./charts";
@@ -14,7 +14,7 @@ import { enableNotifications, markSeen, notifyOnce, notifyState } from "./prefs"
 import { useSchedule, tooSoon } from "./games";
 import { useRef } from "react";
 import { setQuestion } from "./prefs";
-import { EscrowAttemptStatus, EscrowLedger, EscrowOrders, useEscrowOrders } from "./escrow";
+import { DeploymentCard, EscrowAttemptStatus, EscrowLedger, EscrowOrders, useEscrowOrders } from "./escrow";
 import { netPaid } from "./engine/sdk";
 import * as sdk from "./engine/sdk";
 import { validateBundle } from "./engine/report";
@@ -816,7 +816,7 @@ export function Admin() {
       <button className="btn primary" disabled={busy || !client} onClick={signIn}>{t(busy ? "Confirm in your wallet…" : "Sign in to open accounting")}</button>
       {err && <p className="note err" role="alert">{err}</p>}</div>;
   }
-  return <><Economy /><EscrowLedger /></>;
+  return <><DeploymentCard /><Economy /><EscrowLedger /></>;
 }
 function Economy() {
   const d = useAsync(async () => {
@@ -988,7 +988,8 @@ export function How() {
       <div className="card" id="terms"><h2>{t("Payment terms and disclosures")}</h2><TierTable n={0} /><ul className="dots">
         <li>{t("The price depends on the number of events: 1–4 events 1 IMD, 5–9 events 1.5 IMD, 10–14 events 2 IMD, plus Ethereum gas paid to the network. A follow-up question is a new analysis priced the same way, disclosed before checkout.")}</li>
         <li>{t("Approve exactly the tier price if needed, then confirm one payment to the IMD PICKS payment contract ({c}). 0.5 IMD pays the Swarm job, whatever the number of events. The rest of the price is refundable if the job fails, if the report is not delivered by the deadline shown at checkout (before your earliest event starts), or if its files cannot be verified within 6 hours. Every transfer is public on Etherscan, and the token is {k} (18 decimals).", { c: ESCROW ? short(ESCROW) : t("not deployed yet"), k: short(IMD) })}</li>
-        <li>{t("The refund reserve is funded separately and is not part of your payment. While it holds funds it returns the 0.5 IMD Swarm share after a Swarm failure, an unverifiable report or no report by the deadline; refusals and late reports are not topped up.")}</li>
+        <li>{t("The refund reserve is funded separately and is not part of your payment. While it holds at least {s} IMD it can return the other {s} IMD after a Swarm failure, an empty result or no report by the deadline, starting one day after the order's last possible delivery time. It does not return it after a report that was delivered and then rejected or left unverified, after a refusal, or after a late report. Its balance is public and may be zero.", { s: "0.5" })}</li>
+        <li>{t("The payment contract {c} and the refund reserve {r} are live on Ethereum Mainnet. Customer payments stay closed until the backend and a full research delivery are verified.", { c: short(DEPLOYMENT.escrow), r: short(DEPLOYMENT.reserve) })}</li>
         <li>{t("The same selection from the same wallet is never charged twice: earlier payments are checked on Ethereum before anything is sent, and an unfinished payment resumes instead of starting again.")}</li>
         <li>{t("There is no paid re-run: each order is charged its tier price once. After a refund, a new analysis is a new order. Orders paid before the payment contract keep the earlier four-payment terms.")}</li>
         <li>{t("Reports are AI research, not financial or betting advice, and can be wrong.")}</li>

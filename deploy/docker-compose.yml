@@ -1,0 +1,114 @@
+# IMD PICKS backend: self-hosted on one Ubuntu VPS. `deploy/install.sh` sets it up; `docker compose up -d` runs it.
+# Every service restarts automatically (restart: unless-stopped) and has a health check; `autoheal` restarts a
+# container whose health check fails. Only Caddy publishes ports (80/443, automatic HTTPS from Let's Encrypt).
+name: imd-picks
+x-service: &service
+  build: { context: .., dockerfile: deploy/Dockerfile }
+  image: imd-picks-backend:local
+  restart: unless-stopped
+  env_file: .env
+  volumes: [data:/data]
+  labels: { autoheal: "true" }
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+services:
+  # Indexer + keeper + verified report archive + /health, /latency, /orders API (web/server/indexer.ts).
+  indexer:
+    <<: *service
+    command: ["node", "server/indexer.ts"]
+    environment:
+      PORT: "8787"
+      DATA_DIR: /data/indexer
+      KNOWLEDGE_DB: /data/knowledge.db
+      KEEPER_PRIVATE_KEY_FILE: /run/secrets/keeper_key
+    secrets: [keeper_key]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 60s
+      timeout: 10s
+      retries: 5
+      start_period: 300s
+
+  # Sports ingestion: schedules, odds and results for every league, every 15 minutes (web/server/knowledge/ingest.ts).
+  ingest:
+    <<: *service
+    command: ["node", "server/knowledge/ingest.ts", "--db=/data/knowledge.db", "--port=8788", "--interval-ms=900000"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8788/k/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 60s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+  # Learning engine: settles frozen predictions against results and evaluates models hourly (web/server/learn.ts).
+  learner:
+    <<: *service
+    command: ["node", "server/learn.ts", "--db=/data/knowledge.db", "--interval-ms=3600000"]
+    depends_on: [ingest]
+    healthcheck:
+      test: ["CMD", "node", "-e", "process.exit(0)"]
+      interval: 300s
+
+  # Monitoring: polls every health endpoint, writes /data/status/status.json (served at /status.json) and posts to
+  # ALERT_WEBHOOK_URL when a check changes state (deploy/scripts/monitor.mjs).
+  monitor:
+    <<: *service
+    command: ["node", "/app/deploy/scripts/monitor.mjs"]
+    environment:
+      CHECKS: "indexer=http://indexer:8787/health,ingest=http://ingest:8788/k/health"
+      STATUS_FILE: /data/status/status.json
+    depends_on: [indexer, ingest]
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('fs').statSync('/data/status/status.json');process.exit(Date.now()-s.mtimeMs<300000?0:1)"]
+      interval: 120s
+      start_period: 180s
+
+  # Backups: consistent SQLite snapshots (VACUUM INTO) and a tar of the indexer state and report archive, every
+  # BACKUP_INTERVAL_HOURS, rotated after BACKUP_KEEP_DAYS (deploy/scripts/backup.mjs). Copy /var/lib/docker volume
+  # `imd-picks_backups` off the server as described in docs/BACKEND.md.
+  backup:
+    <<: *service
+    command: ["node", "/app/deploy/scripts/backup.mjs"]
+    volumes: [data:/data:ro, backups:/backups]
+    healthcheck:
+      test: ["CMD", "node", "-e", "const f=require('fs');const l=f.readdirSync('/backups').filter(x=>x.endsWith('.tar.gz')).map(x=>f.statSync('/backups/'+x).mtimeMs);process.exit(l.length&&Date.now()-Math.max(...l)<2*864e5?0:1)"]
+      interval: 3600s
+      start_period: 600s
+
+  # HTTPS reverse proxy with automatic certificates. Public, read-only: report archive, health, latency, status.
+  caddy:
+    image: caddy:2.8
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    env_file: .env
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+      - data:/srv/data:ro
+    depends_on: [indexer, ingest]
+    labels: { autoheal: "true" }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 60s
+
+  # Restarts any container labelled autoheal=true whose health check is failing.
+  autoheal:
+    image: willfarrell/autoheal:1.2.0
+    restart: unless-stopped
+    environment: { AUTOHEAL_CONTAINER_LABEL: autoheal, AUTOHEAL_INTERVAL: "30" }
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+
+secrets:
+  keeper_key:
+    file: ./secrets/keeper_key
+
+volumes:
+  data:
+  backups:
+  caddy_data:
+  caddy_config:
