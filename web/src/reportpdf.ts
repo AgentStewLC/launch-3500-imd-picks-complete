@@ -7,6 +7,7 @@
 import { tr } from "./i18n";
 import { pct, timeFmt } from "./games";
 import { alternatives, american, decText, primaryPrice, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
+import { combine, condText, jointBounds, winningCondition } from "./conditions";
 import { VERDICT, colorOf, evText, marketText } from "./reportdash";
 
 const W = 1190, H = 1684, M = 64, PW = 595.28, PH = 841.89, FOOT = 70;
@@ -99,6 +100,8 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string) 
       x.fillStyle = color; x.fillRect(M, by + 4, bw * e.primary.probability, 10); pg.y += 30;
     }
     pg.text([e.primary.range ? tr("Range {a}–{b}", { a: pct(e.primary.range[0], 1), b: pct(e.primary.range[1], 1) }) : "", tr("Confidence: {c}", { c: e.primary.confidence ? tr(e.primary.confidence) : tr("not stated") })].filter(Boolean).join(" · "), { size: 18, color: MUTED });
+    // V16: the winning condition, in the same words as the web card.
+    pg.text(`${tr("How it wins")}: ${condText(winningCondition(e.primary.market, e.primary.selection, { line: e.primary.line, sport: league }), tr)}`, { size: 18, color: INK });
   } else pg.text(tr("No primary prediction is stated for this event."), { color: MUTED });
   pg.text(price ? `${price.book ?? tr("Bookmaker")} ${decText(price.decimal)} (${american(price.decimal)}) · ${tr("Implied")} ${price.implied !== undefined ? pct(price.implied, 1) : "–"} · ${tr("Value")} ${evText(price.ev)}` : tr("No verified price for this selection in the report."), { size: 20, weight: price ? 600 : 400, color: price ? INK : MUTED });
   // Verdict pill.
@@ -179,6 +182,13 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   pg.text(o.verify, { size: 17, color: MUTED, gap: 18 });
   // Overview of every match on the cover.
   pg.table(["#", tr("Event"), tr("Primary Swarm prediction"), tr("Swarm"), tr("Verdict")], doc.events.map((e) => [String(e.n), e.label, e.primary ? `${e.primary.selection}${e.primary.market ? ` · ${marketText(tr, e.primary.market)}` : ""}` : "–", e.primary?.probability !== undefined ? pct(e.primary.probability, 1) : "–", tr(VERDICT[e.verdict].label)]), [0.4, 3, 3.2, 1, 1.6], MINT);
+  // V16: combined odds and supported bounds, same rules as the web overview.
+  if (doc.events.length > 1) {
+    const legs = doc.events.map((e) => { const p = primaryPrice(e); return { decimal: p?.decimal ?? null, book: p?.book ?? null, probability: e.primary?.probability ?? null }; });
+    const c = combine(legs), j = jointBounds(legs.map((l) => l.probability));
+    pg.text(`${tr("Approximate combined odds")}: ${c.decimal !== null ? `${c.decimal.toFixed(2)} (${c.american})` : "–"} · ${tr("Chance all forecasts win")}: ${j ? `${pct(j.lower, 1)}–${pct(j.upper, 1)}` : "–"}`, { size: 18, weight: 600, color: INK });
+    pg.text([c.missing > 0 ? tr("{n} of {m} selections have no verified price, so the combined total is incomplete.", { n: c.missing, m: legs.length }) : "", c.crossBook ? tr("Cross-book product: theoretical, not an executable offer.") : "", j && j.independent !== null ? tr("If the events were independent (an assumption, not a forecast): {p}.", { p: pct(j.independent, 1) }) : "", tr("Probabilities are uncalibrated estimates unless the report cites a settled track record.")].filter(Boolean).join(" "), { size: 16, color: MUTED });
+  }
   doc.events.forEach((e, i) => { if (i === 0) pg.y += 10; eventBlock(pg, e, e.league ?? o.leagues[i], e.start ?? o.starts[i]); });
   if (doc.disclaimer) pg.text(doc.disclaimer, { size: 16, color: MUTED });
   const bytes = pdfFrom(pg.done(), pg.links, title);

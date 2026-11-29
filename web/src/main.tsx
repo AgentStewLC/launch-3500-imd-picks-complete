@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from "react";
+import { StrictMode, useEffect, useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { IMD, etherscan, short } from "./config";
@@ -10,6 +10,7 @@ import { priceText } from "./tiers";
 import { Swap } from "./swap";
 import { Admin, Dashboard, HomePerformance, How, MyResearch, ReadFailed, Record, ResearchIndex, ResearchView, shareHash } from "./pages";
 import { scanAnalyses, type Analysis } from "./swarm";
+import { sportFor } from "./sports";
 import { AccountControl, WalletProvider } from "./wallet";
 
 const NAV = [
@@ -92,9 +93,9 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
         {next.length > 0 && <p className="fine">{t("Percentages beside each name are the bookmaker's no-vig probabilities from the ESPN line, not the Swarm's.")}</p>}
       </section>
       <section className="stack" aria-labelledby="sp-h">
-        <h2 id="sp-h">{t("Seven sports, one analysis")}</h2>
+        <h2 id="sp-h">{t("Twenty sports, one analysis")}</h2>
         <ul className="sport-tiles">{SPORTS.map((s) => (
-          <li key={s}><a className="tile" href="#/sports"><img src={`./img/${PHOTOS[s]}.webp`} alt="" loading="lazy" width={640} height={400} /><span>{t(s)}</span></a></li>
+          <li key={s}><a className="tile" href="#/sports">{PHOTOS[s] ? <img src={`./img/${PHOTOS[s]}.webp`} alt="" loading="lazy" width={640} height={400} /> : <span className="tile-art" style={{ "--c": sportFor(s)?.color ?? "#40E5AC" } as CSSProperties} aria-hidden="true" />}<span>{t(s)}</span></a></li>
         ))}</ul>
       </section>
       <section className="steps three" aria-label={t("How it works")}>

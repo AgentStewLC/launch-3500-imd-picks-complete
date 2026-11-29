@@ -7,8 +7,12 @@ import { formScore, lineLabels, summaryOf, type Summary } from "./insight";
 import { QUESTION_MAX, setQuestion, toggleFavorite, useFavorites, useQuestion } from "./prefs";
 import { TierTable, priceText } from "./tiers";
 import { cleanLabel } from "./engine/labels";
+import { dedupe, search, suggest } from "./search";
+import { researchOnly } from "./sports";
+import { countdownBand } from "./conditions";
 
-export type League = { id: number; sport: string; name: string; path: string; teams: boolean };
+/** `field`: many entrants (golf, racing), labelled by the event name. `optional`: added in V16 and not verified this round; a failed feed is listed as unavailable coverage, not as an error. */
+export type League = { id: number; sport: string; name: string; path: string; teams: boolean; field?: boolean; optional?: boolean };
 export const LEAGUES: League[] = [
   { id: 0, sport: "UFC", name: "UFC", path: "mma/ufc", teams: false },
   { id: 1, sport: "NHL", name: "NHL", path: "hockey/nhl", teams: true },
@@ -21,8 +25,19 @@ export const LEAGUES: League[] = [
   { id: 8, sport: "Football", name: "MLS", path: "soccer/usa.1", teams: true },
   { id: 9, sport: "Tennis", name: "ATP", path: "tennis/atp", teams: false },
   { id: 10, sport: "Tennis", name: "WTA", path: "tennis/wta", teams: false },
+  // V16: appended only (ids are part of stored selection keys and of legacy job bodies; never renumber).
+  { id: 11, sport: "Football", name: "Bundesliga", path: "soccer/ger.1", teams: true, optional: true },
+  { id: 12, sport: "Football", name: "Serie A", path: "soccer/ita.1", teams: true, optional: true },
+  { id: 13, sport: "Football", name: "Ligue 1", path: "soccer/fra.1", teams: true, optional: true },
+  { id: 14, sport: "Football", name: "Europa League", path: "soccer/uefa.europa", teams: true, optional: true },
+  { id: 15, sport: "Football", name: "FIFA World Cup", path: "soccer/fifa.world", teams: true, optional: true },
+  { id: 16, sport: "Golf", name: "PGA Tour", path: "golf/pga", teams: false, field: true, optional: true },
+  { id: 17, sport: "Golf", name: "LPGA", path: "golf/lpga", teams: false, field: true, optional: true },
+  { id: 18, sport: "Motorsports", name: "Formula 1", path: "racing/f1", teams: false, field: true, optional: true },
+  { id: 19, sport: "Rugby", name: "Six Nations", path: "rugby/180659", teams: true, optional: true },
+  { id: 20, sport: "Volleyball", name: "NCAA Women's Volleyball", path: "volleyball/womens-college-volleyball", teams: true, optional: true },
 ];
-export const SPORTS = ["UFC", "NHL", "NFL", "NBA", "MLB", "Tennis", "Football"];
+export const SPORTS = ["UFC", "NHL", "NFL", "NBA", "MLB", "Tennis", "Football", "Golf", "Motorsports", "Rugby", "Volleyball"];
 export const leagueByName = (n: string) => LEAGUES.find((l) => l.name === n || l.name.toLowerCase() === n.toLowerCase());
 /**
  * Measured Swarm delivery latency, read from the indexer's /latency endpoint when an archive is configured
@@ -78,7 +93,7 @@ const num = (v: unknown) => { const n = typeof v === "number" ? v : parseFloat(S
 type RawOdds = { provider?: { displayName?: string; name?: string }; details?: string; overUnder?: number; drawOdds?: { moneyLine?: number };
   homeTeamOdds?: { moneyLine?: number }; awayTeamOdds?: { moneyLine?: number };
   moneyline?: { home?: { close?: { odds?: string }; open?: { odds?: string } }; away?: { close?: { odds?: string }; open?: { odds?: string } }; draw?: { close?: { odds?: string } } } };
-type RawComp = { id?: string; date?: string; startDate?: string; venue?: { fullName?: string }; odds?: RawOdds[]; status?: { type?: { state?: string } };
+type RawComp = { type?: { abbreviation?: string; text?: string }; id?: string; date?: string; startDate?: string; venue?: { fullName?: string }; odds?: RawOdds[]; status?: { type?: { state?: string } };
   competitors?: { homeAway?: string; records?: { summary?: string }[]; team?: { displayName?: string; logo?: string }; athlete?: { displayName?: string; fullName?: string; flag?: { href?: string } } }[] };
 type Raw = { id?: string; name?: string; date?: string; competitions?: RawComp[]; groupings?: { competitions?: RawComp[] }[]; status?: { type?: { state?: string } } };
 
@@ -103,11 +118,12 @@ export function parse(json: { events?: Raw[] }, lg: League): Game[] {
         name: x.team?.displayName ?? x.athlete?.displayName ?? x.athlete?.fullName ?? "TBD", logo: x.team?.logo ?? x.athlete?.flag?.href,
         record: x.records?.[0]?.summary, side: x.homeAway === "home" ? "home" as const : x.homeAway === "away" ? "away" as const : undefined,
       }));
-      if (comps.length < 2 || comps.some((x) => x.name === "TBD")) continue;
+      if (lg.field) comps = comps.filter((x) => x.name !== "TBD").slice(0, 12);
+      if (comps.length < 2 || (!lg.field && comps.some((x) => x.name === "TBD"))) continue;
       if (lg.teams) comps = [...comps].sort((a) => (a.side === "away" ? -1 : 1));
       out.push({
         key: `${lg.id}:${ev.id}:${c.id ?? ev.id}`, espnId: String(c.id ?? ev.id), league: lg, title: lg.teams ? lg.name : String(ev.name ?? lg.name),
-        label: clean(lg.teams ? `${comps[0].name} at ${comps[1].name}` : `${comps[0].name} vs ${comps[1].name}`),
+        label: lg.field ? clean(`${ev.name ?? lg.name}${c.type?.text ? ` · ${c.type.text}` : ""}`) : clean(lg.teams ? `${comps[0].name} at ${comps[1].name}` : `${comps[0].name} vs ${comps[1].name}`),
         start: String(c.date ?? c.startDate ?? ev.date), competitors: comps, venue: c.venue?.fullName, odds: parseOdds(c.odds?.[0]),
       });
     }
@@ -133,8 +149,9 @@ export async function loadGames(signal: AbortSignal) {
   const events = res.flatMap((r) => (r.status === "fulfilled" ? r.value : []))
     .filter((g) => new Date(g.start).getTime() > Date.now())
     .sort((a, b) => +new Date(a.start) - +new Date(b.start));
-  const failed = LEAGUES.filter((_, i) => res[i].status === "rejected").map((l) => l.name);
-  return { events, failed, at: Date.now() };
+  const failed = LEAGUES.filter((l, i) => res[i].status === "rejected" && !l.optional).map((l) => l.name);
+  const unavailable = LEAGUES.filter((l, i) => res[i].status === "rejected" && l.optional).map((l) => l.name);
+  return { events: dedupe(events), failed, unavailable, at: Date.now() };
 }
 
 /**
@@ -246,7 +263,8 @@ export function Countdown({ to }: { to: string }) {
   // Units localized with Intl (e.g. "1 h 05 min", "1 Std., 5 Min.", "1時間5分"); numbers stay numbers.
   const u = (v: number, unit: "day" | "hour" | "minute") => new Intl.NumberFormat(locale(), { style: "unit", unit, unitDisplay: "short" }).format(v);
   const txt = p.d > 0 ? `${u(p.d, "day")} ${u(p.h, "hour")}` : p.h > 0 ? `${u(p.h, "hour")} ${u(p.m, "minute")}` : u(Math.max(1, p.m), "minute");
-  return <span className="countdown num">{t("Closes in {x}", { x: txt })}</span>;
+  const band = countdownBand(ms / 60_000);
+  return <span className={`countdown num cd-${band.band}`} title={band.locked ? t("Locked: research closes in 30 minutes or less.") : undefined}>{t("Closes in {x}", { x: txt })}{band.locked && <span className="sr"> · {t("Locked: research closes in 30 minutes or less.")}</span>}</span>;
 }
 /** One line saying how the deadlines are set: measured, or conservative defaults until measured. */
 export function DeadlineBasis() {
@@ -386,10 +404,11 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
   const picked = useMemo(() => new Set(s.map((g) => g.key)), [s]);
   const leagues = LEAGUES.filter((l) => sport === "All" || l.sport === sport);
   const shown = useMemo(() => {
-    const x = q.trim().toLowerCase();
-    return (all ?? []).filter((g) => (sport === "All" || sport === "Favorites" || g.league.sport === sport) && (sport !== "Favorites" || g.competitors.some((c) => favs.includes(c.name)))
-      && (league === "all" || g.league.name === league) && inDay(g, day) && (!x || `${g.label} ${g.title} ${g.league.name}`.toLowerCase().includes(x))).slice(0, limit ?? 160);
+    const base = (all ?? []).filter((g) => (sport === "All" || sport === "Favorites" || g.league.sport === sport) && (sport !== "Favorites" || g.competitors.some((c) => favs.includes(c.name)))
+      && (league === "all" || g.league.name === league) && inDay(g, day));
+    return search(base, q).slice(0, limit ?? 160);
   }, [all, sport, league, q, day, limit, favs]);
+  const sugg = useMemo(() => suggest(all ?? [], q), [all, q]);
   const counts = useMemo(() => Object.fromEntries(SPORTS.map((x) => [x, (all ?? []).filter((g) => g.league.sport === x).length])), [all]);
   const favCount = (all ?? []).filter((g) => g.competitors.some((c) => favs.includes(c.name))).length;
   // A league that did not answer is unknown, not empty: no zero count and no "no events" sentence is shown for it.
@@ -417,15 +436,17 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
               <select value={league} onChange={(e) => setLeague(e.target.value)}><option value="all">{t("All leagues")}</option>{leagues.map((l) => <option key={l.id} value={l.name}>{l.name}</option>)}</select></label>}
             <label className="field-inline"><span>{t("Date")}</span>
               <select value={day} onChange={(e) => setDay(e.target.value)}>{DAYS.map((d) => <option key={d.id} value={d.id}>{t(d.label)}</option>)}</select></label>
-            <label className="search"><span className="sr">{t("Search teams, fighters or players")}</span>
-              <input type="search" placeholder={t("Search teams, fighters, players")} value={q} onChange={(e) => setQ(e.target.value)} /></label>
+            <label className="search"><span className="sr">{t("Search teams, players, competitions, countries, dates, bookmakers")}</span>
+              <input type="search" list="ev-suggest" autoComplete="off" placeholder={t("Search teams, players, competitions, countries, dates, bookmakers")} value={q} onChange={(e) => setQ(e.target.value)} />
+              <datalist id="ev-suggest">{sugg.map((x) => <option key={`${x.kind}:${x.value}`} value={x.value}>{x.label}</option>)}</datalist></label>
           </div>
         </div>
       )}
       <p className="hint" role="status">{hint ?? t("Tap an event to add it. Select 1 to {n} events from any sports.", { n: MAX_GAMES })}</p>
+      {!compact && <p className="fine">{t("Also researched by the Swarm, no free schedule feed yet: {x}.", { x: researchOnly().map((x) => t(x.name)).join(", ") })}</p>}
       {!compact && <DeadlineBasis />}
       {(err || (data && data.failed.length > 0)) && (
-        <div className="load-fail" role="alert"><p className="err-text">{err || data!.failed.length === LEAGUES.length ? t("ESPN schedules could not be loaded.") : t("ESPN did not answer for: {x}.", { x: data!.failed.join(", ") })}</p>
+        <div className="load-fail" role="alert"><p className="err-text">{err || data!.failed.length === LEAGUES.filter((l) => !l.optional).length ? t("ESPN schedules could not be loaded.") : t("ESPN did not answer for: {x}.", { x: data!.failed.join(", ") })}</p>
           <button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button></div>
       )}
       {!all && !err && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}

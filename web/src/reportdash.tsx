@@ -7,10 +7,12 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { LANGS, LOCALES, useLang, useT, type Lang } from "./i18n";
 import { leagueByName, pct, timeFmt } from "./games";
 import { Markdown } from "./markdown";
+import { combine, condText, freshness, jointBounds, winningCondition } from "./conditions";
+import { SPORTS20 } from "./sports";
 import { alternatives, american, decText, primaryPrice, sameEvent, type DocEvent, type Price, type ReportDoc, type Verdict } from "./reportdoc";
 
 /** One colour per sport; DESIGN.md lists them. Unknown leagues use the brand mint. */
-export const SPORT_COLOR: Record<string, string> = { NHL: "#38BDF8", NBA: "#FB923C", NFL: "#A78BFA", MLB: "#F87171", UFC: "#FACC15", Football: "#84CC16", Tennis: "#E879F9", Cricket: "#2DD4BF" };
+export const SPORT_COLOR: Record<string, string> = { ...Object.fromEntries(SPORTS20.map((s) => [s.name, s.color])), NHL: "#38BDF8", NBA: "#FB923C", NFL: "#A78BFA", MLB: "#F87171", UFC: "#FACC15", Football: "#84CC16", Tennis: "#E879F9", Cricket: "#2DD4BF" };
 export const sportOf = (league?: string) => {
   if (!league) return undefined;
   const l = leagueByName(league);
@@ -18,6 +20,10 @@ export const sportOf = (league?: string) => {
   if (/soccer|premier|liga|serie a|bundesliga|ligue|mls|uefa|champions/i.test(league)) return "Football";
   if (/atp|wta|tennis/i.test(league)) return "Tennis";
   if (/ipl|t20|odi|test|cricket|bbl/i.test(league)) return "Cricket";
+  if (/golf|pga|lpga|dp world/i.test(league)) return "Golf";
+  if (/formula|\bf1\b|motogp|nascar|indycar|grand prix/i.test(league)) return "Motorsports";
+  if (/rugby|six nations|super rugby|nrl/i.test(league)) return "Rugby";
+  if (/volleyball|vnl/i.test(league)) return "Volleyball";
   return league.toUpperCase() in SPORT_COLOR ? league.toUpperCase() : undefined;
 };
 export const colorOf = (league?: string) => SPORT_COLOR[sportOf(league) ?? ""] ?? "#40E5AC";
@@ -110,7 +116,10 @@ function MatchCard({ e, sent, lang, foreign, active }: { e: DocEvent; sent?: Sen
   const conf = CONF(e.primary?.confidence);
   const start = e.start ?? sent?.start;
   const why = e.explanation ?? e.topics.support[0];
-  const short = why ? why.split(/(?<=[.!?。])\s+/).slice(0, 2).join(" ") : undefined;
+  // V16: the "why" paragraph is the Swarm's own words, cut to at most three sentences; never written by the site.
+  const short = why ? why.split(/(?<=[.!?。।])\s+/).slice(0, 3).join(" ") : undefined;
+  const cond = e.primary ? winningCondition(e.primary.market, e.primary.selection, { line: e.primary.line, sport: sport ?? league }) : undefined;
+  const fresh = freshness(price?.at);
   const extra = [...e.notes.filter((x) => x.label && !/^probability and price$/i.test(x.label))];
   return (
     <li id={`ev-${e.n}`} className={`mcard${active ? " is-active" : ""}`} style={{ "--c": color } as CSSProperties} tabIndex={-1}>
@@ -137,22 +146,23 @@ function MatchCard({ e, sent, lang, foreign, active }: { e: DocEvent; sent?: Sen
             {e.primary.range && <span className="fine num">{t("Range {a}–{b}", { a: pct(e.primary.range[0], 1), b: pct(e.primary.range[1], 1) })}</span>}
             <span className="conf" aria-label={t("Confidence: {c}", { c: e.primary.confidence ? t(e.primary.confidence) : t("not stated") })}><span className="fine">{t("Confidence")}</span><span className="dots3" aria-hidden="true">{[1, 2, 3].map((k) => <i key={k} className={k <= conf ? "on" : ""} />)}</span><span className="fine">{e.primary.confidence ? t(e.primary.confidence) : t("not stated")}</span></span>
           </div>
+          {cond && <p className="wincond"><span className="strong">{t("How it wins")}:</span> {condText(cond, t)}</p>}
         </> : <p className="muted">{t("No primary prediction is stated for this event.")}</p>}
       </div>
 
       <div className="odds-row">
-        {price ? <dl className="odds">
+        {price ? <><dl className="odds">
           <div><dt>{price.book ?? t("Bookmaker")}</dt><dd className="num strong">{decText(price.decimal)} <span className="muted">({american(price.decimal)})</span></dd></div>
           <div><dt>{t("Implied")}</dt><dd className="num">{price.implied !== undefined ? pct(price.implied, 1) : "–"}</dd></div>
           <div><dt>{t("Value")}</dt><dd className={`num ${price.ev === undefined ? "" : price.ev >= 0 ? "good-t" : "bad-t"}`}>{evText(price.ev)}</dd></div>
-        </dl> : <p className="fine">{t("No verified price for this selection in the report.")}</p>}
+        </dl>{price.at && <p className="fine num odds-at">{t("Observed {d}", { d: Number.isNaN(Date.parse(price.at)) ? price.at : timeFmt(price.at) })}{fresh ? ` · ${t("{n} min old", { n: fresh.minutes })}` : ""}</p>}</> : <p className="fine">{t("No verified price for this selection in the report.")}</p>}
       </div>
 
       <div className={`verdict ${v.cls}`}>
-        <p className="strong">{t(v.label)}{e.verdictText && verdictTextDiffers(e.verdictText, v.label) && norm(e.verdictText) !== norm(t(v.label)) ? <span className="muted"> · <span lang={lang}>{e.verdictText}</span></span> : null}</p>
+        <p className="strong"><span className="fine">{t("Wagering verdict")}: </span>{t(v.label)}{e.verdictText && verdictTextDiffers(e.verdictText, v.label) && norm(e.verdictText) !== norm(t(v.label)) ? <span className="muted"> · <span lang={lang}>{e.verdictText}</span></span> : null}</p>
         {!short && <p className="fine">{t(v.hint)}</p>}
       </div>
-      {short && <p className="why" lang={lang}>{short}{foreign && <span className="untranslated fine"> {t("Not translated")}</span>}</p>}
+      {short && <div className="why-box"><h4>{t("Why the Swarm chose this")}</h4><p className="why" lang={lang}>{short}{foreign && <span className="untranslated fine"> {t("Not translated")}</span>}</p></div>}
 
       <div className="panels">
         {(alts.length > 0 || e.winner) && <Panel title={t("Alternative predictions")} n={alts.length}>
@@ -208,6 +218,12 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
   const go = (n: number) => { setActive(n); const el = document.getElementById(`ev-${n}`); el?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); el?.focus({ preventScroll: true }); };
   const toggleAll = () => { const open = !allOpen; root.current?.querySelectorAll<HTMLDetailsElement>("details.rpanel").forEach((d) => { d.open = open; }); setAllOpen(open); };
   const makePdf = () => { if (!onPdf || pdf === "busy") return; setPdf("busy"); onPdf().then(() => setPdf("idle"), () => setPdf("err")); };
+  // V16 overview: approximate combined odds of the primary forecasts (only when every one has a verified price) and
+  // the Fréchet bounds on all of them winning; the independence product is shown as a labelled assumption.
+  const combo = useMemo(() => {
+    const legs = ev.map((e) => { const p = primaryPrice(e); return { decimal: p?.decimal ?? null, book: p?.book ?? null, probability: e.primary?.probability ?? null }; });
+    return { c: combine(legs), j: jointBounds(legs.map((l) => l.probability)) };
+  }, [ev]);
   if (!ev.length) return null;
   return (
     <div className="rdash" ref={root}>
@@ -233,6 +249,17 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
           <span className="mchip-n num">{e.n}</span><span className="mchip-l">{e.sides.length === 2 ? `${e.sides[0].split(" ").slice(-1)[0]} · ${e.sides[1].split(" ").slice(-1)[0]}` : e.label}</span>{e.primary?.probability !== undefined && <span className="num fine">{pct(e.primary.probability)}</span>}<span className={`vdot ${VERDICT[e.verdict].cls}`} aria-label={t(VERDICT[e.verdict].label)} />
         </button></li>;
       })}</ol></nav>}
+      {ev.length > 1 && <section className="card rcombo" aria-labelledby="combo-h">
+        <h2 id="combo-h">{t("Combined selection")}</h2>
+        <dl className="odds">
+          <div><dt>{t("Approximate combined odds")}</dt><dd className="num strong">{combo.c.decimal !== null ? <>{combo.c.decimal.toFixed(2)} <span className="muted">({combo.c.american})</span></> : "–"}</dd></div>
+          <div><dt>{t("Chance all forecasts win")}</dt><dd className="num">{combo.j ? `${pct(combo.j.lower, 1)}–${pct(combo.j.upper, 1)}` : "–"}</dd></div>
+        </dl>
+        {combo.c.missing > 0 && <p className="fine">{t("{n} of {m} selections have no verified price, so the combined total is incomplete.", { n: combo.c.missing, m: ev.length })}</p>}
+        {combo.c.crossBook && <p className="fine">{t("Cross-book product: theoretical, not an executable offer.")}</p>}
+        {combo.j && <p className="fine">{t("Supported bounds without a joint model: {a}–{b}.", { a: pct(combo.j.lower, 1), b: pct(combo.j.upper, 1) })} {combo.j.independent !== null && t("If the events were independent (an assumption, not a forecast): {p}.", { p: pct(combo.j.independent, 1) })}</p>}
+        <p className="fine">{t("Probabilities are uncalibrated estimates unless the report cites a settled track record.")}</p>
+      </section>}
       <ol className="mcards">{ev.map((e, i) => <MatchCard key={e.n} e={e} sent={sentOf(e, i)} lang={reportLang} foreign={foreign} active={active === e.n} />)}</ol>
       {(stats.strongest || foreign) && <section className="rhigh" aria-label={t("Highlights")}>
         {stats.strongest && <dl className="rstats">

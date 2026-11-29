@@ -3,9 +3,10 @@ import { FR_FLOW } from "./i18n-flow";
 import { DICTS, FR_NEW } from "./i18n-langs";
 import { FR_PAY, PAY_DICTS } from "./i18n-pay";
 import { FR_UI, SAME, UI_DICTS } from "./i18n-ui";
+import { V16_DICTS } from "./i18n-v16";
 
 /**
- * Eleven languages. Strings are written in English in the source and looked up by that text, so a missing entry
+ * Twelve languages (V16 recovers Hindi, requested in V15). Strings are written in English in the source and looked up by that text, so a missing entry
  * falls back (Nigerian Pidgin → English, others → English) instead of showing a key. Every language has an entry for every
  * interface string: i18n-langs.ts (core), i18n-pay.ts (checkout, wallet, tutorial) and i18n-ui/ (everything else);
  * scripts/i18n-check.mjs fails the moment a t()/tr() string lacks one. `{n}` placeholders are filled from the second argument.
@@ -14,11 +15,11 @@ export const LANGS = [
   { id: "en", label: "English", short: "EN" }, { id: "fr", label: "Français", short: "FR" }, { id: "es", label: "Español", short: "ES" },
   { id: "ru", label: "Русский", short: "RU" }, { id: "ja", label: "日本語", short: "JA" }, { id: "zh", label: "中文", short: "ZH" },
   { id: "pt", label: "Português", short: "PT" }, { id: "it", label: "Italiano", short: "IT" }, { id: "th", label: "ไทย", short: "TH" },
-  { id: "en-NG", label: "English (Nigeria)", short: "EN-NG" }, { id: "pcm", label: "Naijá (Pidgin)", short: "PCM" },
+  { id: "en-NG", label: "English (Nigeria)", short: "EN-NG" }, { id: "pcm", label: "Naijá (Pidgin)", short: "PCM" }, { id: "hi", label: "हिन्दी", short: "HI" },
 ] as const;
 export type Lang = (typeof LANGS)[number]["id"];
 /** Intl locale per language, used for dates and numbers. */
-export const LOCALES: Record<Lang, string> = { en: "en-US", fr: "fr-FR", es: "es-ES", ru: "ru-RU", ja: "ja-JP", zh: "zh-CN", pt: "pt-BR", it: "it-IT", th: "th-TH", "en-NG": "en-NG", pcm: "en-NG" };
+export const LOCALES: Record<Lang, string> = { en: "en-US", fr: "fr-FR", es: "es-ES", ru: "ru-RU", ja: "ja-JP", zh: "zh-CN", pt: "pt-BR", it: "it-IT", th: "th-TH", "en-NG": "en-NG", pcm: "en-NG", hi: "hi-IN" };
 const KEY = "imd-picks:lang";
 const isLang = (v: unknown): v is Lang => LANGS.some((l) => l.id === v);
 /**
@@ -100,12 +101,12 @@ const FR: Record<string, string> = {
 };
 
 const dictsFor = (l: Lang): Record<string, string>[] =>
-  l === "fr" ? [FR, FR_FLOW, FR_NEW, FR_PAY, FR_UI, SAME] : [DICTS[l], PAY_DICTS[l], UI_DICTS[l]].filter(Boolean);
+  l === "fr" ? [V16_DICTS.fr, FR, FR_FLOW, FR_NEW, FR_PAY, FR_UI, SAME] : [V16_DICTS[l], (DICTS as Record<string, Record<string, string>>)[l], (PAY_DICTS as Record<string, Record<string, string>>)[l], (UI_DICTS as Record<string, Record<string, string>>)[l]].filter(Boolean);
 /** True when `l` has its own entry for the English source string `s` (English and en-NG use the source text). */
 export const hasEntry = (l: Lang, s: string) => l === "en" || l === "en-NG" || dictsFor(l).some((d) => s in d);
 
 export function tr(s: string, v?: Record<string, string | number>) {
-  let out = lang === "en" || lang === "en-NG" ? s : lang === "fr" ? FR[s] ?? FR_FLOW[s] ?? FR_NEW[s] ?? FR_PAY[s] ?? FR_UI[s] ?? SAME[s] ?? s : DICTS[lang]?.[s] ?? PAY_DICTS[lang]?.[s] ?? UI_DICTS[lang]?.[s] ?? s;
+  let out = lang === "en" || lang === "en-NG" ? s : V16_DICTS[lang]?.[s] !== undefined ? V16_DICTS[lang][s] : lang === "fr" ? FR[s] ?? FR_FLOW[s] ?? FR_NEW[s] ?? FR_PAY[s] ?? FR_UI[s] ?? SAME[s] ?? s : (DICTS as Record<string, Record<string, string>>)[lang]?.[s] ?? (PAY_DICTS as Record<string, Record<string, string>>)[lang]?.[s] ?? (UI_DICTS as Record<string, Record<string, string>>)[lang]?.[s] ?? s;
   if (v) for (const k in v) out = out.split(`{${k}}`).join(String(v[k]));
   return out;
 }

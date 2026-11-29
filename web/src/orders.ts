@@ -4,11 +4,12 @@ import type { Game } from "./games";
 import { eventsOf, legRequestId, objectiveOf, scanChunks } from "./swarm";
 import { cleanQuestion } from "./prefs";
 import { BRIEF_VERSION } from "./predict";
+import { MASTER_RULES, protocolLines } from "./sports";
 import { REPORT_SCHEMA } from "./engine/report";
 import { imd, splitOf, tierFor } from "./engine/pricing";
 
 /** English names of the report languages, for the brief. Nigerian English is written as English with Nigerian conventions. */
-export const REPORT_LANGS: Record<string, string> = { en: "English", fr: "French", es: "Spanish", ru: "Russian", ja: "Japanese", zh: "Simplified Chinese", pt: "Portuguese", it: "Italian", th: "Thai", "en-NG": "Nigerian English", pcm: "Nigerian Pidgin" };
+export const REPORT_LANGS: Record<string, string> = { en: "English", fr: "French", es: "Spanish", ru: "Russian", ja: "Japanese", zh: "Simplified Chinese", pt: "Portuguese", it: "Italian", th: "Thai", "en-NG": "Nigerian English", pcm: "Nigerian Pidgin", hi: "Hindi" };
 /** The brief line asking for the customer's language, with the English original alongside so nothing is lost in translation. */
 export const languageLine = (lang = "en") => (lang === "en" || !REPORT_LANGS[lang] ? "" :
   `Report language: ${REPORT_LANGS[lang]} (${lang}). Write report.md in ${REPORT_LANGS[lang]} and add report.en.md with the same content in English. Keep names, numbers, probabilities, prices, sportsbooks, dates and source links exactly as they are; translate only the prose. report.json stays in English.`);
@@ -95,6 +96,8 @@ export function jobBody(games: Game[], question = "", feedback = "", lang = "en"
     "Sport-specific: NHL starting goalies, special teams, back-to-backs and travel; NFL quarterback health, offensive and defensive line matchups, weather and rest; NBA rest, back-to-backs, rotation minutes and pace; MLB starting pitchers, bullpen usage, park and weather; tennis surface, serve and return, fatigue from earlier rounds and retirements; football (soccer) expected lineups, rotation, xG trends, home advantage and fixture congestion.",
     "Markets: do not stop at the winner. Research every market with a reliable price: UFC winner, rounds, totals, KO/TKO, submission, decision, goes the distance; NHL winner, puck line, goals, scorers, assists, shots, saves; NBA winner, spread, totals, points, rebounds, assists, three-pointers; NFL winner, spread, totals, touchdowns, passing/rushing/receiving yards; MLB winner, run line, totals, hits, strikeouts, home runs; football winner, draw, goals, BTTS, scorers, assists, corners; tennis winner, sets, games, handicaps, aces, double faults. Skip a market rather than invent a price or statistic. For each, give your probability, the bookmaker's implied probability at the price you observed and the expected value. Name separately the selection with the highest probability and the one with the best value; they are often different. Compare risk, uncertainty and data quality, and flag correlated selections.",
     "Calibrate: compare your probabilities with how similar past calls resolved, without hindsight or information published after this request. For each event name the most probable winner when the evidence permits, separately from statistical value against the bookmaker. Say \"insufficient evidence\" instead of inventing certainty. For every event, always state one primary evidence-supported prediction in report.md, even if the wagering verdict is no-pick. Identify its market, selection, estimated probability, confidence and reasoning, and distinguish highest probability from best estimated value. In report.json identify the corresponding outcome using the existing mostLikely and bestValue fields where supported; keep the wagering verdict separate and never mark an unsupported wager as pick. If evidence is genuinely insufficient, explain why rather than inventing a prediction. For multiple events, summarize one primary prediction per event and give a combined success probability only when supported by a defensible joint model. Never guarantee a result. Cite every source with URL and access time.",
+    ...protocolLines(sorted.map((g) => g.league.sport)),
+    ...MASTER_RULES,
     fundingLine(sorted.length),
     ...(feedback ? [`IMD PICKS verified record so far, settled before this request (use it to correct systematic bias, never to copy): ${feedback}`] : []),
     "Report the agents that actually took part, by role; never state a count that did not run. Never favour favourites, underdogs, veterans or newcomers by default.",

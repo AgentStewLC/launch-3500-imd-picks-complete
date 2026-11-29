@@ -533,3 +533,13 @@ details.terms[open]>p{margin-top:var(--s2)}
 .ptable .block{display:block}
 @media (max-width:420px){.odds>div,.odds>div:first-child{padding-inline:var(--s2)}.odds>div:nth-child(2){border-inline-start-color:var(--line)}}
 @media print{.rtally>span+span{border-color:#ccc}.rpanel{border-top:1px solid #ccc}.table-scroll{overflow:visible}}
+
+/* V16: winning condition, why box, price freshness, combined overview, countdown bands, artwork tiles */
+.wincond{margin:.5rem 0 0;padding:.5rem .75rem;border-left:3px solid var(--c,#40E5AC);background:rgba(255,255,255,.04);border-radius:0 8px 8px 0;font-size:.9375rem;line-height:1.5}
+.why-box{margin-top:.75rem}.why-box h4{margin:0 0 .25rem;font-size:.875rem;color:var(--muted)}
+.odds-at{margin:.25rem 0 0}
+.rcombo{margin:1rem 0;display:grid;gap:.5rem}.rcombo h2{margin:0;font-size:1.25rem}.rcombo p{margin:0}
+.countdown.cd-green{color:#4ADE80}.countdown.cd-yellow{color:#FACC15}.countdown.cd-red{color:#F87171;font-weight:600}
+.tile-art{display:block;aspect-ratio:16/10;width:100%;background:radial-gradient(120% 90% at 20% 10%,color-mix(in srgb,var(--c) 70%,transparent),transparent 60%),linear-gradient(135deg,#052e22,#0b1512 70%);transition:transform .4s ease}
+.tile:hover .tile-art{transform:scale(1.03)}
+@media (prefers-reduced-motion:reduce){.tile-art{transition:none}}
