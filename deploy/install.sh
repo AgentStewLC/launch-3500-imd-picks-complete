@@ -53,7 +53,10 @@ if [ "$DRY" != 1 ]; then
   chmod 600 "$ENV"
   mkdir -p "$DIR/deploy/secrets"; chmod 700 "$DIR/deploy/secrets"
   [ -f "$DIR/deploy/secrets/keeper_key" ] || : > "$DIR/deploy/secrets/keeper_key"
-  chmod 644 "$DIR/deploy/secrets/keeper_key" # read by the container user; the directory is 700. Empty = read-only keeper.
+  # The key file is readable by its owner only: the container's `node` user (uid 1000), never group or world.
+  # (Earlier installers used 0644, which let every local account read the verifier key.) Empty = read-only keeper.
+  chown 1000:1000 "$DIR/deploy/secrets/keeper_key" 2>/dev/null || echo "warning: could not chown keeper_key to uid 1000; run the installer as root" >&2
+  chmod 600 "$DIR/deploy/secrets/keeper_key"
   grep -q '^ARCHIVE_DOMAIN=.\+' "$ENV" || { echo "Set ARCHIVE_DOMAIN (a DNS name pointing at this VPS) in $ENV, then re-run." >&2; exit 2; }
   grep -q '^ACME_EMAIL=.\+' "$ENV" || { echo "Set ACME_EMAIL in $ENV, then re-run." >&2; exit 2; }
 fi

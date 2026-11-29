@@ -1,4 +1,25 @@
-# Validation record: deployed-contract integration (2026-11-29, this round)
+# Validation record: V11 revision (2026-11-29, this round)
+
+| Check | Command (from `web/` unless noted) | Result |
+|---|---|---|
+| Production build | `npm run build` | ok. `tsc --noEmit` is clean; Vite wrote `dist/` (`index-CoFRcusM.js`; the existing >500 kB chunk warning) |
+| Typecheck: Worker, server | `npx tsc --noEmit -p worker`, `npx tsc --noEmit -p server` | clean (server after the `node-shim.d.ts` `listen` fix) |
+| Translations | `node scripts/i18n-check.mjs` | PASS, 643 strings in 9 non-English languages |
+| Worker bundle | `node worker/build.mjs` | `web/worker/dist/worker.js` 393,983 bytes |
+| Unit and simulated tests | `node --test worker/test/*.test.mjs tests/*.test.mjs server/indexer.test.mjs` | **101 passed, 0 failed** (`artifacts/unit-results.txt`) |
+| New regressions vs the previous source | `tests/revision-v11.test.mjs` run against `git show HEAD:` copies of `swarm.ts` and `i18n.ts` | 4 of 4 failed before the fix and 4 of 4 pass after it |
+| Design probe | `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` (repo root, Playwright outside the repo) | 16/16 checks passed at 320, 390 and 1440 (`artifacts/taste-results.txt`). The 390 screenshot shows the logo, nav, "Beyond the Odds.", the one-line description and **Select events** on the first screen |
+| Browser interactions | Chromium on `dist/` at 390×844 (`test/scratch/browser-check.mjs`, not submitted) | fr-FR and ja-JP first visits give English; a saved `fr` gives French. With ESPN aborted, Select events opens Sports with the outage alert and Retry, no "No upcoming events" claim, every chip shows "–" ("Schedule unavailable"), and there are no page errors |
+
+Better Interface review of the changed UI (six domains):
+- Accessibility: the unavailable count has screen-reader text and a `title` (`web/src/games.tsx:398`). The alert stays `role="alert"` and Retry is a real button. `html lang` follows the language used (en by default).
+- Layout: chip widths shrink ("–" instead of a number). The probe found no horizontal overflow at 320, 390 or 1440.
+- Writing: "Schedule unavailable" states only what is known. The empty-slate sentence is no longer shown when it would be untrue.
+- Typography and colours: no new sizes or colours. The "–" reuses `.count`.
+- UI: the primary action is unchanged. The language default is English with the explicit choice persisted.
+- Remaining limitations: the probe does not measure text over images (28 boxes). The live ESPN feed was unreachable from this sandbox, so a page with real events was not rendered this round. Every Worker and payment result is **simulated**; nothing was run live on Mainnet.
+
+# Validation record: deployed-contract integration (2026-11-29, previous round)
 
 Actual results; logs under `docs/validation/*-integration.txt`, `deployment-verification-mainnet.txt`,
 `backend-check-results.txt`.
@@ -198,3 +219,15 @@ Applied while building. Only the checks that work without a browser were possibl
 ## Revision 2026-11-28 (review findings)
 - Better Interface review of the changed views (writing, UI, accessibility; layout, typography and colour are unchanged). Writing: the failure copy now states what happened, what was spent, and the one action available ("Get 0.5 IMD back now; the other 0.5 IMD paid for the Swarm job. To try again, start a new analysis for 1 IMD.", `web/src/escrow.tsx:44`). UI: the action the contract could not honour is gone (the re-run button, `web/src/escrow.tsx:45` before). Accessibility: the failure state keeps `role="alert"`, and the order lookup on the report page uses `role="status"` while loading (`web/src/escrow.tsx`, EscrowAttemptStatus).
 - The taste probe and rendered checks were not performed: Chromium could not load libglib-2.0.so.0 on this machine. The previous round's probe result (artifacts/taste-results.txt) applies to the unchanged layout only.
+
+## Revision 2026-11-29: Sports page horizontal scroll during an ESPN outage
+
+Finding `9ea7f753…` (Schedule unavailable label widens the Sports page at 320 and 390).
+
+- **Reproduced** on the committed `dist/` before the fix (served statically, Chromium headless shell 1248, ESPN requests aborted, `#/sports`, 2.5 s wait): `scrollWidth` 724 with `innerWidth` 390 or 320. `scrollTo(900,0)` left `scrollX` at 334 (390) and 404 (320). `#/`, `#/reports` and `#/how` stayed at viewport width. Cause: the `.sr` span (`position:absolute`, web/src/styles.css:25) inside each chip count had no positioned ancestor within the `overflow-x:auto` row `.chips`, so it escaped the scroller.
+- **Fix:** `.chips{position:relative;…}` (web/src/styles.css:103). The visible "–", the `title`, the alert and **Retry schedules** are unchanged.
+- **After rebuild**, same script: `#/sports` `scrollWidth` is 320 and 390, and `scrollX` stays 0 at both widths. The chips still extend past the row and scroll inside it. At 1440 there was no overflow before or after.
+- `tsc --noEmit`: clean. `npm run build`: built (only the existing chunk-size warning). `node --test web/tests/*.mjs`: 47 passed, 0 failed.
+- Design probe `taste.mjs --out test/scratch/taste`: **16/16** at 320, 390 and 1440 (`artifacts/taste-results.txt`). The 390 screenshot was opened: the logo, language and Connect controls, "Beyond the Odds.", the one-line description and **Select events** are on the first screen. ESPN was unreachable in the probe's browser too, so the home page showed its outage state.
+- Better Interface (layout domain): this fixes the "no horizontal page scroll" check. No other domain is affected by a one-property CSS change.
+- Simulated: the ESPN outage is simulated by blocking requests. No live payment or Swarm verification was part of this revision.

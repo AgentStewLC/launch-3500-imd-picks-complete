@@ -4,7 +4,35 @@ You select the games. The Swarm does the thinking. Pick 1 to 14 upcoming UFC, NH
 
 This is the existing IMD PICKS site, upgraded in place. Payment, wallet, swap, duplicate-payment, report retrieval and settlement logic from the earlier rounds is kept. Orders saved under `imd-picks:orders` still open, and on-chain bodies in both older formats still parse. The current domain, **imd-picks-you-select-the-ga-e617.imd.site**, is preserved: `canonical`, `og:url` and `og:image` point at it. The `imdpicksai.imd.site` alias is not configured, because hosting and naming are done by the IMD publisher after this job, not from this repository.
 
-## Deployed-contract integration (2026-11-29, this round)
+## V11 revision (2026-11-29, this round): reviewer findings
+
+Seven findings were reported, plus two advisory ones. Each was reproduced first. The regression tests fail on the
+previous source and pass now (the four frontend tests were run against both versions). The Worker findings were
+reproduced by reading the code and are covered by the new Worker tests. **Payments stay closed.** Nothing was
+deployed, signed or sent. Every result below is **simulated** (local escrow, Intake, gateway and D1 models), not live.
+
+| Finding | Fix | Evidence |
+| --- | --- | --- |
+| RPC credentials in public order, recovery and health JSON | `safeError` (`web/worker/src/keeper.ts:52`): any viem HTTP/RPC transport error becomes `rpc-unavailable (HTTP n)`. Other messages keep one line, with URLs, host/path strings and the configured secrets removed. `publicOrder` (`web/worker/src/index.ts:35`) is an explicit allow-list and re-sanitizes stored errors. `/health` `lastErrors` are sanitized too | `worker/test/revision.test.mjs`: a real viem `HttpRequestError` with `REVIEW_DUMMY_SECRET`; none of the three endpoints contains it |
+| Report with `markets: []` settled | `validate` (`web/src/engine/report.ts:58`) requires at least one market, each with at least two outcomes, a valid verdict (`no-pick` included), confidence and a risks list. The keeper rejects such a report as `report-incomplete` | metadata-only bundle: `rejectDelivery` + `refund`, no burn and no developer transfer |
+| Interrupted ingestion lost a paid order | `Store.ingest` (`web/worker/src/store.ts:69`) writes the seen marker and the order in one D1 `batch` (one transaction). The cursor only advances after the range commits. A failing pass records `pass: …` and the next pass replays | an injected D1 failure on the order write leaves 0 seen rows and no cursor; the replay rebuilds the order and refunds it after the deadline |
+| Reports over 1.5 MB settled without an archive | `putArtifact` (`store.ts:103`) stores bodies over 1,000,000 bytes as ordered chunks (`artifact_chunks`), and the keeper re-reads the stored bytes before an order counts as retrieved. Files over `ARCHIVE_MAX_BYTES` (20 MB) are never settled: they are retried, then refunded | a 1,500,979-byte report settles and `GET /reports/<id>/result` returns the identical bytes; above the limit, nothing is sent, then a refund |
+| Viewer dropped manifest files after the eighth | `fromManifest` (`web/src/swarm.ts:245`) reads `report.json`, then `report.md`, then the rest, up to 32 files (`MANIFEST_MAX_FILES`, the same bound and order in the Worker). Hashed files beyond the bound, and hashed entries without a URL, are listed as missing | `tests/revision-v11.test.mjs`: the reviewer's 8+2 manifest gives 10 artifacts, the structured report and the report.md text; a dropped report.json stays missing until `retryMissing` |
+| `docs/CLOUDFLARE.md` missing | written: D1, Worker paste, binding, variables, secrets, cron, Pages build flags, both switches, CORS, free-tier limits and cost, live checklist, simulated checks, the 0.5 IMD funding limit. README now links it as the current guide | [`docs/CLOUDFLARE.md`](docs/CLOUDFLARE.md) |
+| First visit used the browser language | `detect` (`web/src/i18n.ts:28`) returns the saved choice, else `en`. The selector still offers all 11 languages and saves the choice | Chromium on `dist/` at 390×844: fr-FR and ja-JP give `lang="en"` and "Beyond the Odds."; a saved `fr` gives "Au-delà des cotes." |
+| (advisory) `.dev.vars` not ignored | `.gitignore` ignores `.dev.vars` and `.dev.vars.*` and keeps `.dev.vars.example`. The template says `chmod 600` | `git check-ignore --no-index web/worker/.dev.vars` matches `.gitignore:8` |
+| (advisory) outage shown as an empty slate | an unanswered league shows "–" ("Schedule unavailable" for screen readers and as the tooltip, in 10 languages) instead of 0. The "No upcoming events" sentence is hidden while a league in view has failed (`web/src/games.tsx:397`, `:432`) | Chromium with every ESPN request aborted: the alert and Retry show, no empty-slate claim, every chip shows "–" |
+
+Also fixed: `web/server/node-shim.d.ts` typed `listen(port)` with one argument, so `tsc -p server` failed on
+`indexer.ts:460`. That was a pre-existing error.
+
+Checks run this round (from `web/`): `npm ci`; `npm run build` (tsc and Vite; the existing >500 kB chunk warning);
+`npx tsc --noEmit -p worker` and `-p server` (clean); `node scripts/i18n-check.mjs` (PASS, 643 strings);
+`node worker/build.mjs` (`web/worker/dist/worker.js`, 393,983 bytes);
+`node --test worker/test/*.test.mjs tests/*.test.mjs server/indexer.test.mjs` (**101 passed, 0 failed**,
+`artifacts/unit-results.txt`). The design probe passed 16/16 checks (`artifacts/taste-results.txt`).
+
+## Deployed-contract integration (2026-11-29, previous round)
 
 The escrow and refund reserve deployed by launch job `0be50153-c313-4f1a-a2ad-ae2051dd66d9` are verified on Ethereum
 Mainnet and integrated into checkout, refunds, report recovery, accounting, the developer dashboard and the keeper.
@@ -60,7 +88,7 @@ cd web && node --test tests/*.test.mjs server/indexer.test.mjs           # engin
 cd web && node scripts/gen-abi.mjs && npx tsc --noEmit -p server         # TS ABI and indexer typecheck
 ```
 
-Production deployment and activation (V10.1, the only current checklist): [`docs/ACTIVATION.md`](docs/ACTIVATION.md). The older deployment notes in `docs/OPERATIONS.md` and `docs/PAYMENT_ENGINE.md` are superseded.
+Production setup and activation (current): [`docs/CLOUDFLARE.md`](docs/CLOUDFLARE.md). It covers the settlement Worker (D1, cron, secrets, CORS), the Pages build, both activation switches (`PAYMENTS_OPEN` on the Worker, `VITE_PAID_RESEARCH_OPEN` at build time), free-tier limits and costs, and the owner's live checklist. `docs/ACTIVATION.md` (the always-on VM in `deploy/`) is the older alternative. Its contract constants still hold, but its keeper setup is superseded by the Worker. The deployment notes in `docs/OPERATIONS.md` and `docs/PAYMENT_ENGINE.md` are superseded.
 
 `dist/` is the committed static export. Vite uses `base: "./"`, so every asset URL is relative. Fonts and photos are bundled locally, and the export works at an IPFS gateway subpath or an ENS name. Nothing was published from here.
 

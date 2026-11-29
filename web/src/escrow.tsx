@@ -14,6 +14,7 @@ import * as sdk from "./engine/sdk";
 import { getLatency, liveSlip, recheckForPayment, useSlip, timeFmt } from "./games";
 import { deliverByFor, leadFor } from "./engine/deadline";
 import { useQuestion } from "./prefs";
+import { capacityOpen, refreshCapacity, useCapacity } from "./capacity";
 import { getFeedback } from "./swarm";
 import { findOnchainDuplicate, jobBody, type Duplicate } from "./orders";
 import { fmt, useDialog, useWallet } from "./wallet";
@@ -135,7 +136,9 @@ export function EscrowCheckout({ onClose }: { onClose: () => void }) {
   const verified = bad !== null && bad.length === 0;
   const gate = sdk.escrowPayGate(found, legacy === "error" ? "error" : legacy);
   const legacyDup = legacy && legacy !== "error" && gate === "legacy-paid" ? legacy : null;
-  const canPay = PAID_RESEARCH_OPEN && verified && gate === "ok" && !!q?.priceFits && !!q?.enoughImd && adult && slip.length > 0 && slip.length <= sdk.MAX_EVENTS;
+  const cap = useCapacity();
+  const swarmOpen = capacityOpen(cap);
+  const canPay = PAID_RESEARCH_OPEN && swarmOpen && verified && gate === "ok" && !!q?.priceFits && !!q?.enoughImd && adult && slip.length > 0 && slip.length <= sdk.MAX_EVENTS;
   const view: View = {
     phase: ph, order: o, now, paidBefore: !!o && o.status !== "None" && o.status !== "Refunded" && busy !== "pay",
     reportHref: o && reqAt?.requestId === o.requestId ? reportHrefOf(o.requestId, reqAt.block) : undefined,
@@ -146,6 +149,7 @@ export function EscrowCheckout({ onClose }: { onClose: () => void }) {
       <div ref={box} tabIndex={-1} className="sheet wide" role="dialog" aria-modal="true" aria-labelledby="esc-h" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head"><h2 id="esc-h">{!PAID_RESEARCH_OPEN ? t("Checkout preview") : t(slip.length === 1 ? "Pay {p} IMD for 1 event" : "Pay {p} IMD for {n} events", { n: slip.length, p: priceText(slip.length) })}</h2><button className="x" aria-label={t("Close")} onClick={onClose} disabled={!!busy}>×</button></div>
         {!PAID_RESEARCH_OPEN && <p className="note err" role="alert">{t("Paid research is paused while we verify report delivery and recovery.")} {t("Nothing can be charged. Your selection stays saved in this browser.")}</p>}
+        {PAID_RESEARCH_OPEN && !swarmOpen && <p className="note err" role="status">{cap ? t("The Swarm queue is full or the delivery service is not ready, so new paid orders are paused. Nothing was charged. Try again in a few minutes.") : t("Checking Swarm capacity…")}</p>}
         {bad && bad.length > 0 && <p className="note err" role="alert">{t("The payment contract did not verify, so payment is closed: {e}", { e: bad.join("; ") })}</p>}
         <section aria-labelledby="esc-sel"><h3 id="esc-sel">{t("Selected events")}</h3>
           <ul className="sel-list">{slip.map((g) => <li key={g.key}>{g.label}</li>)}</ul></section>
@@ -173,6 +177,8 @@ export function EscrowCheckout({ onClose }: { onClose: () => void }) {
                 // V10: no second charge for a selection already paid through either payment engine (fresh lookups).
                 const fresh = await legacyGuard();
                 // V8.1: eligibility, schedule and odds are rechecked HERE, at the charge boundary, not from the last render.
+                // Swarm capacity is rechecked at the charge boundary too: a busy or unready Swarm charges nothing.
+                if (!capacityOpen(await refreshCapacity())) throw new Error(t("The Swarm queue is full or the delivery service is not ready, so new paid orders are paused. Nothing was charged. Try again in a few minutes."));
                 const chk = await recheckForPayment(rawSlip);
                 if (chk.status === "unavailable") throw new Error(t("Could not confirm the schedule for {x}. Nothing was charged. Review your selection and try again.", { x: chk.unavailable.join(", ") || "ESPN" }));
                 if (chk.changed || !chk.eligible.length) { setRevised(chk.excluded.length + chk.moved.length); return; }

@@ -21,15 +21,11 @@ export type Lang = (typeof LANGS)[number]["id"];
 export const LOCALES: Record<Lang, string> = { en: "en-US", fr: "fr-FR", es: "es-ES", ru: "ru-RU", ja: "ja-JP", zh: "zh-CN", pt: "pt-BR", it: "it-IT", th: "th-TH", "en-NG": "en-NG", pcm: "en-NG" };
 const KEY = "imd-picks:lang";
 const isLang = (v: unknown): v is Lang => LANGS.some((l) => l.id === v);
-/** Picks the stored language, else the browser's: Pidgin and en-NG by exact tag, others by their primary subtag. */
-export const detect = (stored: string | null, nav?: string): Lang => {
-  if (isLang(stored)) return stored;
-  const n = (nav ?? "").toLowerCase();
-  if (n.startsWith("pcm")) return "pcm";
-  if (n === "en-ng") return "en-NG";
-  const p = n.split("-")[0];
-  return isLang(p) ? p : "en";
-};
+/**
+ * The stored language (an explicit choice in the selector, kept in localStorage), else English. The brief requires
+ * English for every new visitor, so the browser's language is deliberately not used; `nav` is accepted and ignored.
+ */
+export const detect = (stored: string | null, _nav?: string): Lang => (isLang(stored) ? stored : "en");
 const initial = (): Lang => {
   let v: string | null = null;
   try { v = localStorage.getItem(KEY); } catch { /* storage blocked */ }

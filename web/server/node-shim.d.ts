@@ -19,7 +19,7 @@ declare module "node:path" {
 declare module "node:http" {
   export type IncomingMessage = { url?: string; method?: string; headers?: Record<string, string | string[] | undefined> };
   export type ServerResponse = { writeHead(code: number, h: Record<string, string | number>): void; end(body?: string | Uint8Array): void };
-  const http: { createServer(fn: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>): { listen(port: number): void } };
+  const http: { createServer(fn: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>): { listen(port: number, host?: string): void } };
   export default http;
 }
 declare module "node:crypto" {

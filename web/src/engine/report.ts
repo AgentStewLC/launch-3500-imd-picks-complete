@@ -53,7 +53,15 @@ export function validate(r: Report): string[] {
   if (r.timing === "pre-event" && !r.deliveredAt) e.push("pre-event timing needs deliveredAt");
   if (!r.agents?.length || !r.agents.some((a) => a.participated)) e.push("agent participation must be recorded");
   if (!r.sources?.length) e.push("sources are required");
-  for (const m of r.markets ?? []) {
+  // Completeness: an event report is research only with at least one analysed market (a "no-pick" verdict counts; it
+  // still carries probabilities, confidence and arguments). Metadata, sources and agent labels alone are incomplete.
+  if (!Array.isArray(r.markets) || r.markets.length === 0) e.push("no market analysis: at least one market with probabilities, confidence, arguments and a verdict (no-pick included) is required");
+  for (const m of Array.isArray(r.markets) ? r.markets : []) {
+    if (!m || typeof m !== "object") { e.push("no market analysis: a market entry is not an object"); continue; }
+    if (!Array.isArray(m.outcomes) || m.outcomes.length < 2) { e.push(`${m.id}: no market analysis: a market needs at least two outcomes with probabilities`); continue; }
+    if (!["pick", "lean", "no-pick", "probability-only"].includes(m.verdict)) e.push(`${m.id}: verdict must be pick, lean, no-pick or probability-only`);
+    if (!["low", "medium", "high"].includes(m.confidence)) e.push(`${m.id}: confidence must be low, medium or high`);
+    if (!Array.isArray(m.risks)) e.push(`${m.id}: risks must be listed (an empty list when none)`);
     const sum = m.outcomes.reduce((a, o) => a + o.p, 0);
     if (!near(sum, 1, 0.005)) e.push(`${m.id}: probabilities sum to ${sum.toFixed(4)}`);
     if (!m.settlement) e.push(`${m.id}: settlement rule missing`);

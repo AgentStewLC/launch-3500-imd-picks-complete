@@ -222,6 +222,14 @@ const embedded = (text: string) => {
 };
 type ManifestFile = { name?: string; path?: string; url?: string; hash?: string; mediaType?: string; bytes?: number };
 const asManifest = (v: unknown) => (v && typeof v === "object" && Array.isArray((v as { files?: unknown }).files) ? ((v as { files: unknown[] }).files.filter((f) => f && typeof f === "object") as ManifestFile[]) : undefined);
+/** Files read per delivery, as in the settlement Worker (web/worker/src/keeper.ts MANIFEST_MAX_FILES). */
+export const MANIFEST_MAX_FILES = 32;
+const baseName = (f: ManifestFile) => (f.path ?? f.name ?? f.url ?? "").split(/[\\/]/).pop()!.split("?")[0].toLowerCase();
+/** report.json, then report.md, then the rest in manifest order: the report itself is never crowded out by attachments. */
+export const reportFirst = <T extends ManifestFile>(files: T[]) => {
+  const rank = (f: T) => (baseName(f) === "report.json" ? 0 : baseName(f) === "report.md" ? 1 : 2);
+  return files.map((f, i) => ({ f, i })).sort((a, b) => rank(a.f) - rank(b.f) || a.i - b.i).map((x) => x.f);
+};
 
 /**
  * Follows a delivery manifest: downloads each file it lists and checks it against the hash the manifest declares.
@@ -234,9 +242,11 @@ async function fromManifest(files: ManifestFile[], base: Omit<Fetched, "jsonOk">
   const bodies: Record<string, string> = {};
   const missing: string[] = [];
   let text: string | undefined, textUrl: string | undefined, json: Report | undefined, jsonOk = false, jsonSource: Fetched["jsonSource"];
-  for (const f of files.slice(0, 8)) {
-    if (!f.url) continue;
-    const name = f.path ?? f.name ?? f.url;
+  for (const [i, f] of reportFirst(files).entries()) {
+    const name = f.path ?? f.name ?? f.url ?? `file-${i}`;
+    // Past the bound a hashed (required) file is reported missing, never silently dropped.
+    if (i >= MANIFEST_MAX_FILES) { if (f.hash) missing.push(name); continue; }
+    if (!f.url) { if (f.hash) missing.push(name); continue; }
     const kind = /markdown|text\/plain/i.test(f.mediaType ?? "") || /\.md$/i.test(name) ? "md" : /json/i.test(f.mediaType ?? "") || /\.json$/i.test(name) ? "json" : null;
     if (!kind) { artifacts.push({ name, url: f.url, mediaType: f.mediaType, bytes: f.bytes, ok: null }); continue; }
     let body = prev?.bodies?.[name];
@@ -253,6 +263,7 @@ async function fromManifest(files: ManifestFile[], base: Omit<Fetched, "jsonOk">
     if (body === undefined) { if (f.hash) missing.push(name); continue; }
     bodies[name] = body;
     if (kind === "md") {
+      // The primary text is report.md (sorted first); any other Markdown is the text only when there is no report.md.
       text ??= body; textUrl ??= artifacts[artifacts.length - 1].url;
       const j = embedded(body) ?? fromSummaryTable(body); if (j && !json) { json = j; jsonOk = true; jsonSource = "embedded"; }
     } else {

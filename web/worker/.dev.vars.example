@@ -1,0 +1,11 @@
+# Template only. For `wrangler dev` on your own machine: `cp .dev.vars.example .dev.vars && chmod 600 .dev.vars`.
+# .dev.vars (and .dev.vars.*) is git-ignored by the repository's .gitignore; never commit it. In production set each
+# value in the Cloudflare dashboard as type "Secret" (encrypted, write-only); see docs/CLOUDFLARE.md.
+#
+# Private key of the escrow's immutable VERIFIER 0x3322e6dd06ade8377f1f1bcb766f6133d7b64d69 (32-byte hex).
+# The Worker refuses any other key. Leave unset for a read-only Worker (archive and status only, nothing is sent).
+VERIFIER_PRIVATE_KEY=
+# Random string of at least 32 characters for POST /admin/pass (e.g. `openssl rand -hex 32`).
+ADMIN_TOKEN=
+# An Ethereum Mainnet JSON-RPC URL with eth_getLogs (a provider URL may embed an API key, so it is a secret).
+RPC_URL=https://ethereum-rpc.publicnode.com
