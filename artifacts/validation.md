@@ -219,3 +219,15 @@ Applied while building. Only the checks that work without a browser were possibl
 ## Revision 2026-11-28 (review findings)
 - Better Interface review of the changed views (writing, UI, accessibility; layout, typography and colour are unchanged). Writing: the failure copy now states what happened, what was spent, and the one action available ("Get 0.5 IMD back now; the other 0.5 IMD paid for the Swarm job. To try again, start a new analysis for 1 IMD.", `web/src/escrow.tsx:44`). UI: the action the contract could not honour is gone (the re-run button, `web/src/escrow.tsx:45` before). Accessibility: the failure state keeps `role="alert"`, and the order lookup on the report page uses `role="status"` while loading (`web/src/escrow.tsx`, EscrowAttemptStatus).
 - The taste probe and rendered checks were not performed: Chromium could not load libglib-2.0.so.0 on this machine. The previous round's probe result (artifacts/taste-results.txt) applies to the unchanged layout only.
+
+## Revision 2026-11-29: Sports page horizontal scroll during an ESPN outage
+
+Finding `9ea7f753…` (Schedule unavailable label widens the Sports page at 320 and 390).
+
+- **Reproduced** on the committed `dist/` before the fix (served statically, Chromium headless shell 1248, ESPN requests aborted, `#/sports`, 2.5 s wait): `scrollWidth` 724 with `innerWidth` 390 or 320. `scrollTo(900,0)` left `scrollX` at 334 (390) and 404 (320). `#/`, `#/reports` and `#/how` stayed at viewport width. Cause: the `.sr` span (`position:absolute`, web/src/styles.css:25) inside each chip count had no positioned ancestor within the `overflow-x:auto` row `.chips`, so it escaped the scroller.
+- **Fix:** `.chips{position:relative;…}` (web/src/styles.css:103). The visible "–", the `title`, the alert and **Retry schedules** are unchanged.
+- **After rebuild**, same script: `#/sports` `scrollWidth` is 320 and 390, and `scrollX` stays 0 at both widths. The chips still extend past the row and scroll inside it. At 1440 there was no overflow before or after.
+- `tsc --noEmit`: clean. `npm run build`: built (only the existing chunk-size warning). `node --test web/tests/*.mjs`: 47 passed, 0 failed.
+- Design probe `taste.mjs --out test/scratch/taste`: **16/16** at 320, 390 and 1440 (`artifacts/taste-results.txt`). The 390 screenshot was opened: the logo, language and Connect controls, "Beyond the Odds.", the one-line description and **Select events** are on the first screen. ESPN was unreachable in the probe's browser too, so the home page showed its outage state.
+- Better Interface (layout domain): this fixes the "no horizontal page scroll" check. No other domain is affected by a one-property CSS change.
+- Simulated: the ESPN outage is simulated by blocking requests. No live payment or Swarm verification was part of this revision.
