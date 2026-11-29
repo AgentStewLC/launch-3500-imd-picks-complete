@@ -391,6 +391,11 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
   }, [all, sport, league, q, day, limit, favs]);
   const counts = useMemo(() => Object.fromEntries(SPORTS.map((x) => [x, (all ?? []).filter((g) => g.league.sport === x).length])), [all]);
   const favCount = (all ?? []).filter((g) => g.competitors.some((c) => favs.includes(c.name))).length;
+  // A league that did not answer is unknown, not empty: no zero count and no "no events" sentence is shown for it.
+  const failedNames = data?.failed ?? [];
+  const sportDown = (x: string) => LEAGUES.some((l) => l.sport === x && failedNames.includes(l.name));
+  const viewDown = failedNames.length > 0 && (sport === "All" || sport === "Favorites" || (league === "all" ? sportDown(sport) : failedNames.includes(league)));
+  const unavailable = <span className="count num" title={t("Schedule unavailable")}>–<span className="sr">{t("Schedule unavailable")}</span></span>;
   const onPick = (g: Game) => {
     const r = toggle(g);
     setHint(r === "full" ? t("You can select at most {n} events. Remove one to add this.", { n: MAX_GAMES }) : r === "too-soon" ? t("This event is past its research deadline for a selection of this size.") : r === "added" ? t("Added {x}.", { x: g.label }) : t("Removed {x}.", { x: g.label }));
@@ -403,7 +408,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
         <div className="filters">
           <div className="chips" role="group" aria-label={t("Filter by sport")}>
             {["All", ...SPORTS, "Favorites"].map((x) => (
-              <button key={x} className="chip" aria-pressed={sport === x} onClick={() => { setSport(x); setLeague("all"); }}>{t(x)}{all && x !== "All" ? <span className="count num">{x === "Favorites" ? favCount : counts[x]}</span> : null}</button>
+              <button key={x} className="chip" aria-pressed={sport === x} onClick={() => { setSport(x); setLeague("all"); }}>{t(x)}{all && x !== "All" ? ((x === "Favorites" ? favCount === 0 && failedNames.length > 0 : counts[x] === 0 && sportDown(x)) ? unavailable : <span className="count num">{x === "Favorites" ? favCount : counts[x]}</span>) : null}</button>
             ))}
           </div>
           <div className="filter-row">
@@ -424,7 +429,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
       )}
       {!all && !err && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}
       {all && sport === "Favorites" && favs.length === 0 && <p className="muted pad">{t("No favorites yet. Tap the star beside a team or athlete in a matchup.")}</p>}
-      {all && shown.length === 0 && !(sport === "Favorites" && favs.length === 0) && <p className="muted pad">{t(q ? "No upcoming {s}events match that search." : "No upcoming {s}events in this window.", { s: sport === "All" ? "" : `${t(sport)} ` })} {t("Team sports list the next 7 days, UFC and tennis the next 30.")}</p>}
+      {all && shown.length === 0 && !viewDown && !(sport === "Favorites" && favs.length === 0) && <p className="muted pad">{t(q ? "No upcoming {s}events match that search." : "No upcoming {s}events in this window.", { s: sport === "All" ? "" : `${t(sport)} ` })} {t("Team sports list the next 7 days, UFC and tennis the next 30.")}</p>}
       <ul className="grid">
         {shown.flatMap((g) => {
           const d = dayFmt(g.start);

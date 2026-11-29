@@ -15,15 +15,33 @@
  * Developer accounting is not served: it is read on chain in the site's signed-in #/admin view.
  */
 import { formatEther, type Hash } from "viem";
-import { pass, latencyOf, type Budget } from "./keeper.ts";
-import { Store, type D1 } from "./store.ts";
+import { pass, latencyOf, safeError, type Budget } from "./keeper.ts";
+import { Store, type D1, type OrderDoc } from "./store.ts";
 import { DEPLOYED, keeperAccount, viemChain } from "./chain.ts";
 
 export interface Env {
   DB: D1;
   RPC_URL?: string; VERIFIER_PRIVATE_KEY?: string; ADMIN_TOKEN?: string;
   ALLOWED_ORIGINS?: string; PAYMENTS_OPEN?: string; MAX_OPEN_ORDERS?: string; MIN_VERIFIER_WEI?: string;
-  SUBREQUEST_BUDGET?: string; RATE_LIMIT_PER_MIN?: string; STALE_MS?: string;
+  SUBREQUEST_BUDGET?: string; RATE_LIMIT_PER_MIN?: string; STALE_MS?: string; ARCHIVE_MAX_BYTES?: string;
+}
+const secretsOf = (env: Env) => [env.RPC_URL, env.VERIFIER_PRIVATE_KEY, env.ADMIN_TOKEN];
+
+/**
+ * The public shape of one order (recovery and status). An explicit allow-list of chain-derived fields: nothing is
+ * passed through by default, and the diagnostic error is re-sanitized (safeError) so no RPC URL, key or token can be
+ * reflected, including from rows an older Worker version wrote.
+ */
+export function publicOrder(d: OrderDoc, secrets: (string | undefined)[] = []) {
+  return {
+    orderId: d.orderId, payer: d.payer, events: d.events, clientOrderId: d.clientOrderId, requestId: d.requestId, paidTx: d.paidTx, paidBlock: d.paidBlock,
+    status: d.status, phase: d.phase, price: d.price, submittedAt: d.submittedAt, deliverBy: d.deliverBy, reportedAt: d.reportedAt, verifiedAt: d.verifiedAt,
+    swarmStatus: d.swarmStatus, uri: d.uri, resultHash: d.resultHash, reportComplete: d.reportComplete, missing: d.missing, files: d.files, purchased: d.purchased,
+    verification: d.verification, schemaErrors: d.schemaErrors, artifactsHash: d.artifactsHash, fetchAttempts: d.fetchAttempts,
+    lastError: d.lastError ? safeError(d.lastError, secrets) : undefined,
+    verifiedTx: d.verifiedTx, rejectedTx: d.rejectedTx, settledTx: d.settledTx, refundedTx: d.refundedTx, topUp: d.topUp, toppedUpTx: d.toppedUpTx,
+    pending: d.pending ? { kind: d.pending.kind, tx: d.pending.tx, at: d.pending.at } : undefined, latencySec: d.latencySec, history: d.history,
+  };
 }
 type Ctx = { waitUntil(p: Promise<unknown>): void };
 
@@ -73,7 +91,7 @@ export async function runPass(env: Env, deps: { chain?: import("./keeper.ts").Ch
   const store = new Store(env.DB);
   const v = deps.chain ? { chain: deps.chain, pc: null, problem: undefined } : viemChain(env.RPC_URL || DEFAULT_RPC, env.VERIFIER_PRIVATE_KEY, budget);
   const fetcher: typeof fetch = deps.fetcher ?? ((i, init) => fetch(i, init));
-  const r = await pass({ store, chain: v.chain, fetcher, budget, nowMs: deps.nowMs ?? Date.now, startBlock: deps.startBlock ?? DEPLOYED.block, reserve: true, log: (m) => console.log(m) });
+  const r = await pass({ store, chain: v.chain, fetcher, budget, nowMs: deps.nowMs ?? Date.now, startBlock: deps.startBlock ?? DEPLOYED.block, reserve: true, log: (m) => console.log(m), secrets: secretsOf(env), archiveMaxBytes: num(env.ARCHIVE_MAX_BYTES, 20_000_000) });
   if (r.ran) {
     await store.setMeta("keeperProblem", v.problem ?? "");
     if (v.pc && v.chain.keeper && budget.left > 0) { try { await store.setMeta("verifierWei", (await v.pc.getBalance({ address: v.chain.keeper.address as Hash })).toString()); } catch { /* next pass */ } }
@@ -122,17 +140,17 @@ export default {
       const c = await capacity(env, store);
       const problem = (await store.meta("keeperProblem")) || null;
       const healthy = !c.reasons.includes("keeper-not-running");
-      return json(env, req, { ok: healthy, keeperProblem: problem, head: await store.meta("head"), cursor: await store.meta("cursor"), lastPassAt: c.lastPassAt, queue: c.queue, lastErrors: JSON.parse((await store.meta("lastErrors")) ?? "[]") }, healthy ? 200 : 503);
+      return json(env, req, { ok: healthy, keeperProblem: problem, head: await store.meta("head"), cursor: await store.meta("cursor"), lastPassAt: c.lastPassAt, queue: c.queue, lastErrors: (JSON.parse((await store.meta("lastErrors")) ?? "[]") as string[]).map((x) => safeError(String(x), secretsOf(env))) }, healthy ? 200 : 503);
     }
     if (p === "/capacity") return json(env, req, await capacity(env, store), 200, { "cache-control": "public, max-age=20" });
     if (p === "/latency") return json(env, req, latencyOf(await store.all(), Number((await store.meta("lastPassAt")) ?? 0) || null), 200, { "cache-control": "public, max-age=30" });
     if (p === "/orders") {
       const payer = url.searchParams.get("payer") ?? "";
       if (!isAddr(payer)) return json(env, req, { error: "payer must be an address" }, 400);
-      return json(env, req, { payer: payer.toLowerCase(), orders: await store.byPayer(payer) });
+      return json(env, req, { payer: payer.toLowerCase(), orders: (await store.byPayer(payer)).map((d) => publicOrder(d, secretsOf(env))) });
     }
     let m = /^\/orders\/(0x[0-9a-fA-F]{64})$/.exec(p);
-    if (m) { const d = await store.get(m[1]); return d ? json(env, req, d) : json(env, req, { error: "unknown order" }, 404); }
+    if (m) { const d = await store.get(m[1]); return d ? json(env, req, publicOrder(d, secretsOf(env))) : json(env, req, { error: "unknown order" }, 404); }
     m = /^\/reports\/(0x[0-9a-fA-F]{64})$/.exec(p);
     if (m) { const files = await store.artifacts(m[1]); return files.length ? json(env, req, { requestId: m[1].toLowerCase(), files }) : json(env, req, { error: "not archived" }, 404); }
     m = /^\/reports\/(0x[0-9a-fA-F]{64})\/([^/]{1,200})$/.exec(p);

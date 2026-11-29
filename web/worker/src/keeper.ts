@@ -39,7 +39,30 @@ export type Budget = { left: number };
 export type Ctx = {
   store: Store; chain: Chain; fetcher: typeof fetch; budget: Budget; nowMs: () => number; log?: (m: string) => void;
   confirmations?: bigint; startBlock: bigint; maxOrdersPerPass?: number; maxLogBlocks?: bigint; archiveMaxBytes?: number; reserve: boolean;
+  /** Secret values (RPC_URL, keys, tokens) that must never appear in a stored or public error message. */
+  secrets?: (string | undefined)[];
 };
+
+/**
+ * A bounded, public description of a failure. Viem's HTTP/RPC errors carry the full request URL, which for a keyed
+ * provider embeds its API token, so any RPC transport failure becomes one generic code; every other message keeps its
+ * first line with URLs, host/path strings and the configured secrets removed. Applied before anything is stored,
+ * logged or served, and again on the way out (index.ts publicOrder) for rows written by older code.
+ */
+export function safeError(e: unknown, secrets: (string | undefined)[] = []): string {
+  const chain: { name?: unknown; message?: unknown; shortMessage?: unknown; status?: unknown; cause?: unknown }[] = [];
+  for (let x = e as { cause?: unknown } | undefined, i = 0; x && typeof x === "object" && i < 6; x = x.cause as typeof x, i++) chain.push(x as never);
+  const text = (x: unknown) => (typeof x === "string" ? x : "");
+  const all = [typeof e === "string" ? e : "", ...chain.map((x) => `${text(x.name)} ${text(x.message)}`)].join("\n");
+  if (/HttpRequestError|RpcRequestError|WebSocketRequestError|SocketClosedError|TimeoutError|HTTP request failed|Request body:|\bURL: /i.test(all)) {
+    const status = chain.map((x) => x.status).find((v) => typeof v === "number");
+    return `rpc-unavailable: the Ethereum RPC request failed${status ? ` (HTTP ${status})` : ""}; will retry`;
+  }
+  let m = (typeof e === "string" ? e : text(chain[0]?.shortMessage) || text(chain[0]?.message) || String(e)).split("\n")[0];
+  for (const s of secrets) if (s && s.length >= 8) m = m.split(s).join("[redacted]");
+  m = m.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, "[url]").replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?\/[^\s"'<>]*/gi, "[url]");
+  return m.slice(0, 240);
+}
 
 export const GATEWAYS = ["https://ipfs.filebase.io", "https://gateway.pinata.cloud", "https://dweb.link", "https://ipfs.io"];
 export const normHash = (h: string) => { const t = h.trim(); const x = (/^0x/i.test(t) ? `0x${t.slice(2)}` : `0x${t}`).toLowerCase(); return /^0x[0-9a-f]{64}$/.test(x) ? x : null; };
@@ -57,12 +80,14 @@ export function asManifest(bytes: Uint8Array): ManifestFile[] | undefined {
   let v: unknown;
   try { v = JSON.parse(new TextDecoder().decode(bytes)); } catch { return undefined; }
   if (!v || typeof v !== "object" || !Array.isArray((v as { files?: unknown }).files)) return undefined;
-  return ((v as { files: unknown[] }).files.filter((f) => f && typeof f === "object") as ManifestFile[]).slice(0, 32);
+  return reportFirst((v as { files: unknown[] }).files.filter((f) => f && typeof f === "object") as ManifestFile[]);
 }
 const ZERO = /^0x0{64}$/;
+/** Largest delivered file the archive keeps (stored in D1 chunks); larger deliveries are refunded, never settled. */
+export const ARCHIVE_MAX_BYTES = 20_000_000;
 const backoff = (n: number) => Math.min(3_600_000, 30_000 * 2 ** Math.min(n, 7));
 
-async function fetchVerified(ctx: Ctx, uri: string, expect?: string | null) {
+async function fetchVerified(ctx: Ctx, uri: string, expect?: string | null, maxBytes = Infinity) {
   const urls = uri.startsWith("ipfs://") ? GATEWAYS.map((g) => `${g}/ipfs/${uri.slice(7)}`) : /^https:\/\//.test(uri) ? [uri] : [];
   if (!urls.length) throw new Error(`unsupported URI scheme: ${uri.slice(0, 40)}`);
   const errs: string[] = [];
@@ -72,26 +97,41 @@ async function fetchVerified(ctx: Ctx, uri: string, expect?: string | null) {
     try {
       const res = await ctx.fetcher(url, { signal: AbortSignal.timeout(25_000) });
       if (!res.ok) { errs.push(`${new URL(url).host} HTTP ${res.status}`); continue; }
+      if (Number(res.headers.get("content-length") ?? 0) > maxBytes) throw new TooLarge(Number(res.headers.get("content-length")), maxBytes);
       const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.length > maxBytes) throw new TooLarge(bytes.length, maxBytes);
       const ok = hashOk(bytes, expect);
       if (ok === false) { errs.push(`${new URL(url).host} wrong bytes`); continue; }
       return { bytes, url, ok, type: res.headers.get("content-type") ?? undefined };
-    } catch (e) { errs.push(`${new URL(url).host} ${String((e as Error).message).slice(0, 60)}`); }
+    } catch (e) { if (e instanceof TooLarge) throw e; errs.push(`${new URL(url).host} ${safeError(e, ctx.secrets).slice(0, 60)}`); }
   }
   throw new Error(errs.join("; "));
 }
+/** A delivered file above the archive's supported size: never settled unarchived; retried, then refunded at VERIFY_WINDOW. */
+class TooLarge extends Error {
+  constructor(n: number, max: number) { super(`archive-too-large: a delivered file is ${n} bytes, above the supported ${max}; not settled (retried until the verification window closes, then refunded)`); }
+}
+/** Manifest entries processed per delivery; report.json and report.md first, whatever their position in the manifest. */
+export const MANIFEST_MAX_FILES = 32;
+const baseName = (f: ManifestFile) => (f.path ?? f.name ?? f.url ?? "").split(/[\\/]/).pop()!.split("?")[0].toLowerCase();
+export const reportFirst = <T extends ManifestFile>(files: T[]) => {
+  const rank = (f: T) => (baseName(f) === "report.json" ? 0 : baseName(f) === "report.md" ? 1 : 2);
+  return files.map((f, i) => ({ f, i })).sort((a, b) => rank(a.f) - rank(b.f) || a.i - b.i).map((x) => x.f);
+};
 
 /** Retrieves (or completes) one delivery into the D1 archive. Returns the report.json candidates' bytes. */
 async function retrieve(ctx: Ctx, d: OrderDoc): Promise<Uint8Array[]> {
   const rid = d.requestId!;
-  const max = ctx.archiveMaxBytes ?? 1_500_000;
+  const max = ctx.archiveMaxBytes ?? ARCHIVE_MAX_BYTES;
   let main = await ctx.store.artifact(rid, "result");
   let mainBytes = main?.body ?? null;
   if (!mainBytes) {
-    const got = await fetchVerified(ctx, d.uri!, d.resultHash);
-    mainBytes = got.bytes;
-    await ctx.store.putArtifact({ requestId: rid, name: "result", mediaType: got.type, hash: d.resultHash, hashOk: got.ok, size: got.bytes.length, source: got.url, body: got.bytes.length <= max ? got.bytes : null });
-    main = { name: "result", mediaType: got.type ?? null, hash: d.resultHash ?? null, hashOk: got.ok, size: got.bytes.length, body: got.bytes };
+    // Every byte is persisted (in chunks when large) before anything can count as retrieved: no settled order without its archive.
+    const got = await fetchVerified(ctx, d.uri!, d.resultHash, max);
+    await ctx.store.putArtifact({ requestId: rid, name: "result", mediaType: got.type, hash: d.resultHash, hashOk: got.ok, size: got.bytes.length, source: got.url, body: got.bytes });
+    main = await ctx.store.artifact(rid, "result");
+    if (!main?.body || main.body.length !== got.bytes.length) throw new Error("archive-write-incomplete: the report bytes were not stored completely; will retry");
+    mainBytes = main.body;
   }
   const files = asManifest(mainBytes);
   const cands: Uint8Array[] = [mainBytes];
@@ -100,16 +140,19 @@ async function retrieve(ctx: Ctx, d: OrderDoc): Promise<Uint8Array[]> {
   const missing: string[] = [];
   for (const [i, f] of files.entries()) {
     const name = f.path ?? f.name ?? f.url ?? `file-${i}`;
+    // Past the per-delivery bound a hashed file stays missing (never settled as complete); unhashed extras are not required.
+    if (i >= MANIFEST_MAX_FILES) { if (f.hash) missing.push(name); continue; }
     let have = await ctx.store.artifact(rid, name);
     if (!have?.body && f.url) {
       try {
-        const got = await fetchVerified(ctx, f.url, f.hash);
+        const got = await fetchVerified(ctx, f.url, f.hash, max);
         if (f.hash && got.ok !== true) throw new Error("hash not verifiable");
-        await ctx.store.putArtifact({ requestId: rid, name, mediaType: f.mediaType ?? got.type, hash: f.hash ?? null, hashOk: got.ok, size: got.bytes.length, source: got.url, body: got.bytes.length <= max ? got.bytes : null });
-        have = { name, mediaType: f.mediaType ?? null, hash: f.hash ?? null, hashOk: got.ok, size: got.bytes.length, body: got.bytes };
-      } catch (e) { ctx.log?.(`${rid} ${name}: ${String((e as Error).message).slice(0, 120)}`); }
+        await ctx.store.putArtifact({ requestId: rid, name, mediaType: f.mediaType ?? got.type, hash: f.hash ?? null, hashOk: got.ok, size: got.bytes.length, source: got.url, body: got.bytes });
+        have = await ctx.store.artifact(rid, name);
+        if (have && have.body?.length !== got.bytes.length) have = null;
+      } catch (e) { ctx.log?.(`${rid} ${name}: ${safeError(e, ctx.secrets).slice(0, 160)}`); }
     }
-    if (have?.body || (have && have.hashOk)) {
+    if (have?.body) {
       out.push({ name, hash: f.hash ?? null, hashOk: have.hashOk, size: have.size });
       if (have.body && /report\.json$/i.test(name) && have.hashOk !== false) cands.push(have.body);
     } else if (f.hash) missing.push(name);
@@ -155,14 +198,17 @@ export async function pass(ctx: Ctx, token = crypto.randomUUID()): Promise<PassR
       ctx.budget.left--;
       for (const ev of await ctx.chain.events(from, to)) {
         if (!ev.orderId) continue; // CallbackIgnored names no order
-        if (!(await ctx.store.markSeen(`${ev.tx}:${ev.logIndex}`))) continue;
+        const seenKey = `${ev.tx}:${ev.logIndex}`;
+        if (await ctx.store.isSeen(seenKey)) continue;
         const d: OrderDoc = (await ctx.store.get(ev.orderId)) ?? { orderId: ev.orderId.toLowerCase(), status: "Submitted", history: [] };
         d.history.push({ name: ev.name, block: ev.block.toString(), tx: ev.tx });
         const a = ev.args;
         if (ev.name === "OrderPaid") { d.payer = String(a.payer); d.events = Number(a.events); d.clientOrderId = String(a.clientOrderId); d.requestId = String(a.requestId); d.paidTx = ev.tx; d.paidBlock = ev.block.toString(); }
         if (ev.name === "OrderSettled") d.settledTx = ev.tx;
         if (ev.name === "OrderRefunded") d.refundedTx = ev.tx;
-        await ctx.store.put(d, { final: false, nextTryAt: 0, nowMs: ctx.nowMs() }); // touched: re-read on chain below
+        // The seen marker and the order are one D1 transaction: an interrupted write leaves neither, and the cursor
+        // below only moves after every log of the range is committed, so a replay rebuilds the order.
+        await ctx.store.ingest(seenKey, d, ctx.nowMs()); // touched: re-read on chain below
         res.ingested++;
       }
       await ctx.store.setMeta("cursor", to.toString());
@@ -176,12 +222,16 @@ export async function pass(ctx: Ctx, token = crypto.randomUUID()): Promise<PassR
       res.processed++;
       let next = ctx.nowMs() + 60_000;
       try { d.lastError = undefined; next = await work(ctx, d, res); }
-      catch (e) { d.lastError = String((e as Error).message).slice(0, 300); res.errors.push(`${d.orderId}: ${d.lastError}`); d.fetchAttempts = (d.fetchAttempts ?? 0) + 1; next = ctx.nowMs() + backoff(d.fetchAttempts); }
+      catch (e) { d.lastError = safeError(e, ctx.secrets); res.errors.push(`${d.orderId}: ${d.lastError}`); d.fetchAttempts = (d.fetchAttempts ?? 0) + 1; next = ctx.nowMs() + backoff(d.fetchAttempts); }
       const owesTopUp = ctx.reserve && !!ctx.chain.keeper && d.status === "Refunded" && !d.toppedUpTx && !["refused", "already-topped-up", "late-report", "report-delivered", "intake-completed"].includes(d.topUp ?? "");
       await ctx.store.put(d, { final: FINAL(d, owesTopUp), nextTryAt: next, nowMs: ctx.nowMs() });
     }
     await ctx.store.setMeta("lastPassAt", String(ctx.nowMs()));
     if (res.errors.length) await ctx.store.setMeta("lastErrors", JSON.stringify(res.errors.slice(0, 10)));
+  } catch (e) {
+    // Ingestion or storage failed: nothing past the last committed log range is marked done; the next pass replays it.
+    res.errors.push(`pass: ${safeError(e, ctx.secrets)}`);
+    try { await ctx.store.setMeta("lastErrors", JSON.stringify(res.errors.slice(0, 10))); } catch { /* storage down */ }
   } finally {
     await ctx.store.release(token);
   }
@@ -251,7 +301,7 @@ async function work(ctx: Ctx, d: OrderDoc, res: PassResult): Promise<number> {
     d.artifactsHash = artifactsHashOf(d.files ?? [], o.resultHash);
     if (!k) return ctx.nowMs() + 120_000; // read-only Worker: the archive is kept, nothing is sent
     if (v.ok) d.verifiedTx = await send("verifyDelivery", [o.resultHash, d.artifactsHash as Hash]);
-    else d.rejectedTx = await send("rejectDelivery", [stringToHex(d.schemaErrors?.some((e) => /purchased|no report|not one of/.test(e)) ? "report-incomplete" : "report-schema-invalid", { size: 32 })]);
+    else d.rejectedTx = await send("rejectDelivery", [stringToHex(d.schemaErrors?.some((e) => /purchased|no report|not one of|market analysis|has no reports/.test(e)) ? "report-incomplete" : "report-schema-invalid", { size: 32 })]);
   }
   if (!k) return ctx.nowMs() + 120_000;
   if (o.status === "Delivered" && o.verifiedAt > 0) d.settledTx = await send("settle");

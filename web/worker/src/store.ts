@@ -4,7 +4,10 @@
  */
 export interface D1Result { results?: unknown[]; meta?: { changes?: number } }
 export interface D1Stmt { bind(...v: unknown[]): D1Stmt; run(): Promise<D1Result>; all<T = unknown>(): Promise<{ results: T[] }>; first<T = unknown>(): Promise<T | null> }
-export interface D1 { prepare(sql: string): D1Stmt; exec(sql: string): Promise<unknown> }
+/** batch(): D1 runs the statements as one SQL transaction; if any fails, none is applied. */
+export interface D1 { prepare(sql: string): D1Stmt; exec(sql: string): Promise<unknown>; batch(stmts: D1Stmt[]): Promise<D1Result[]> }
+/** D1 limits a row or BLOB to 2,000,000 bytes, so larger artifacts are stored as ordered chunks below that. */
+export const CHUNK_BYTES = 1_000_000;
 
 export const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
@@ -14,6 +17,7 @@ export const SCHEMA = [
   "CREATE INDEX IF NOT EXISTS orders_open ON orders (final, next_try_at)",
   "CREATE TABLE IF NOT EXISTS seen (k TEXT PRIMARY KEY)",
   "CREATE TABLE IF NOT EXISTS artifacts (request_id TEXT NOT NULL, name TEXT NOT NULL, media_type TEXT, hash TEXT, hash_ok INTEGER, size INTEGER NOT NULL, source TEXT, body BLOB, PRIMARY KEY (request_id, name))",
+  "CREATE TABLE IF NOT EXISTS artifact_chunks (request_id TEXT NOT NULL, name TEXT NOT NULL, idx INTEGER NOT NULL, body BLOB NOT NULL, PRIMARY KEY (request_id, name, idx))",
 ];
 
 /** One order as the keeper tracks it. Everything here is public chain data or derived from public artifacts. */
@@ -56,16 +60,24 @@ export class Store {
   }
   async release(token: string) { await this.db.prepare("UPDATE meta SET v = '0|' WHERE k = 'lease' AND substr(v, instr(v, '|') + 1) = ?").bind(token).run(); }
 
-  /** Marks a log as applied; false when it already was (idempotent ingestion). */
-  async markSeen(k: string): Promise<boolean> { const r = await this.db.prepare("INSERT OR IGNORE INTO seen (k) VALUES (?)").bind(k).run(); return (r.meta?.changes ?? 0) === 1; }
+  /** Whether a log was already applied (idempotent ingestion). */
+  async isSeen(k: string): Promise<boolean> { return !!(await this.db.prepare("SELECT 1 AS x FROM seen WHERE k = ?").bind(k).first()); }
+  /**
+   * Applies one log: its seen marker and the order it changed, in one D1 transaction. A plain INSERT (not OR IGNORE),
+   * so a log applied concurrently aborts the whole batch instead of being appended to the order twice.
+   */
+  async ingest(seenKey: string, d: OrderDoc, nowMs: number) {
+    await this.db.batch([this.db.prepare("INSERT INTO seen (k) VALUES (?)").bind(seenKey), this.putStmt(d, { final: false, nextTryAt: 0, nowMs })]);
+  }
 
   async get(orderId: string): Promise<OrderDoc | null> {
     const r = await this.db.prepare("SELECT doc FROM orders WHERE order_id = ?").bind(orderId.toLowerCase()).first<{ doc: string }>();
     return r ? (JSON.parse(r.doc) as OrderDoc) : null;
   }
-  async put(d: OrderDoc, opts: { final: boolean; nextTryAt: number; nowMs: number }) {
-    await this.db.prepare("INSERT INTO orders (order_id, payer, request_id, status, final, next_try_at, updated_at, doc) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(order_id) DO UPDATE SET payer = excluded.payer, request_id = excluded.request_id, status = excluded.status, final = excluded.final, next_try_at = excluded.next_try_at, updated_at = excluded.updated_at, doc = excluded.doc")
-      .bind(d.orderId.toLowerCase(), d.payer?.toLowerCase() ?? null, d.requestId?.toLowerCase() ?? null, d.status, opts.final ? 1 : 0, opts.nextTryAt, opts.nowMs, JSON.stringify(d)).run();
+  async put(d: OrderDoc, opts: { final: boolean; nextTryAt: number; nowMs: number }) { await this.putStmt(d, opts).run(); }
+  private putStmt(d: OrderDoc, opts: { final: boolean; nextTryAt: number; nowMs: number }) {
+    return this.db.prepare("INSERT INTO orders (order_id, payer, request_id, status, final, next_try_at, updated_at, doc) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(order_id) DO UPDATE SET payer = excluded.payer, request_id = excluded.request_id, status = excluded.status, final = excluded.final, next_try_at = excluded.next_try_at, updated_at = excluded.updated_at, doc = excluded.doc")
+      .bind(d.orderId.toLowerCase(), d.payer?.toLowerCase() ?? null, d.requestId?.toLowerCase() ?? null, d.status, opts.final ? 1 : 0, opts.nextTryAt, opts.nowMs, JSON.stringify(d));
   }
   /** Open orders due for work, oldest deadline first (bounded per pass: the rest wait for the next minute). */
   async due(nowMs: number, limit: number): Promise<OrderDoc[]> {
@@ -84,14 +96,32 @@ export class Store {
     return Number((await this.db.prepare("SELECT COUNT(*) AS n FROM orders WHERE status = 'Submitted'").first<{ n: number }>())?.n ?? 0);
   }
 
+  /**
+   * Stores an artifact. A body above CHUNK_BYTES is written as ordered chunks first and the artifacts row (its size is
+   * the commit marker) last; artifact() returns a body only when the chunks add up to exactly that size.
+   */
   async putArtifact(a: { requestId: string; name: string; mediaType?: string; hash?: string | null; hashOk: boolean | null; size: number; source?: string; body: Uint8Array | null }) {
+    const rid = a.requestId.toLowerCase();
+    let inline = a.body;
+    if (a.body && a.body.length > CHUNK_BYTES) {
+      inline = null;
+      await this.db.prepare("DELETE FROM artifact_chunks WHERE request_id = ? AND name = ?").bind(rid, a.name).run();
+      for (let i = 0, o = 0; o < a.body.length; i++, o += CHUNK_BYTES)
+        await this.db.prepare("INSERT INTO artifact_chunks (request_id, name, idx, body) VALUES (?, ?, ?, ?)").bind(rid, a.name, i, a.body.subarray(o, o + CHUNK_BYTES)).run();
+    }
     await this.db.prepare("INSERT INTO artifacts (request_id, name, media_type, hash, hash_ok, size, source, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(request_id, name) DO UPDATE SET media_type = excluded.media_type, hash = excluded.hash, hash_ok = excluded.hash_ok, size = excluded.size, source = excluded.source, body = excluded.body")
-      .bind(a.requestId.toLowerCase(), a.name, a.mediaType ?? null, a.hash ?? null, a.hashOk === null ? null : a.hashOk ? 1 : 0, a.size, a.source ?? null, a.body).run();
+      .bind(rid, a.name, a.mediaType ?? null, a.hash ?? null, a.hashOk === null ? null : a.hashOk ? 1 : 0, a.size, a.source ?? null, inline).run();
   }
   async artifact(requestId: string, name: string): Promise<{ name: string; mediaType: string | null; hash: string | null; hashOk: boolean | null; size: number; body: Uint8Array | null } | null> {
     const r = await this.db.prepare("SELECT name, media_type, hash, hash_ok, size, body FROM artifacts WHERE request_id = ? AND name = ?").bind(requestId.toLowerCase(), name).first<{ name: string; media_type: string | null; hash: string | null; hash_ok: number | null; size: number; body: ArrayBuffer | Uint8Array | number[] | null }>();
     if (!r) return null;
-    const b = r.body == null ? null : r.body instanceof Uint8Array ? r.body : Array.isArray(r.body) ? new Uint8Array(r.body) : new Uint8Array(r.body);
+    const bin = (v: ArrayBuffer | Uint8Array | number[]) => (v instanceof Uint8Array ? v : Array.isArray(v) ? new Uint8Array(v) : new Uint8Array(v));
+    let b = r.body == null ? null : bin(r.body);
+    if (!b && r.size > CHUNK_BYTES) {
+      const parts = (await this.db.prepare("SELECT body FROM artifact_chunks WHERE request_id = ? AND name = ? ORDER BY idx").bind(requestId.toLowerCase(), name).all<{ body: ArrayBuffer | Uint8Array | number[] }>()).results.map((x) => bin(x.body));
+      const n = parts.reduce((s, p) => s + p.length, 0);
+      if (n === r.size) { b = new Uint8Array(n); let o = 0; for (const p of parts) { b.set(p, o); o += p.length; } }
+    }
     return { name: r.name, mediaType: r.media_type, hash: r.hash, hashOk: r.hash_ok === null ? null : r.hash_ok === 1, size: r.size, body: b };
   }
   async artifacts(requestId: string) {

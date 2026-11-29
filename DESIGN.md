@@ -60,7 +60,7 @@ Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the compone
 - **Upcoming events on Home:** only events more than 3 hours away (still open for research). Events with a bookmaker line come first; eligible events without one fill the remaining of four slots. When none qualify it says "No events open for research right now".
 - **Load failure** (`.load-fail`, `.err-text`): plain `--bad` text with a ghost **Retry** button below it, no filled surface. Used for ESPN schedule failures on Home and Sports (**Retry schedules** starts a fresh load for every view, keeping the selection and route) and for Ethereum read failures inside Home's Recent research and Verified performance cards ("Could not load from Ethereum. Totals are unavailable."). Elsewhere a read failure is the filled `.note.err` with Retry.
 - **Dates and times:** `timeFmt`, `dayFmt`, `stampFmt` and `dateFmt` in `games.tsx` format with the selected language (`fr-FR` for FR, the browser's English locale or `en-US` for EN) in the browser's own time zone, e.g. "samedi 28 novembre" and "sam. 28 nov., 19:27".
-- **Filters:** sport chips with live counts plus a **Favorites** chip. A League select appears when the sport has more than one league (football, tennis, or All). Also a Date select and search. Under the hint line, a fixed sentence explains the 3-hour research deadline.
+- **Filters:** sport chips with live counts plus a **Favorites** chip. When a sport's ESPN league did not answer and it has no events, the count is "–" (`.count`) with "Schedule unavailable" as screen-reader text and `title`, never a 0. The "No upcoming events" sentence appears only when every league in view loaded. A League select appears when the sport has more than one league (football, tennis, or All). Also a Date select and search. Under the hint line, a fixed sentence explains the 3-hour research deadline.
 - **Selection panel** (`.slip`):
   - n/14 with a meter, and the list with × remove
   - "Saved automatically in this browser" and Clear all
@@ -87,6 +87,7 @@ Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the compone
 - **Interactive tutorial** (`.tut`): seven steps, each read live from the wallet, balances and selection. The current step has a `--card-2` background, `aria-current="step"` and one action button. Done steps show a mint pip.
 - **Admin** (`#/admin`): the former Token Economy accounting. Another address sees "Restricted". The developer address alone is not enough: the card then offers **Sign in to open accounting**, which asks for a `personal_sign` of a one-time message (operator address, origin, ISO time, 16-byte nonce). The accounting renders only after the signature verifies against the developer address, by ecrecover or by ERC-1271 for a contract wallet. The proof lasts for the session and is dropped when the account changes.
 - **Home rows** (`.steps`, `.chart-grid`): `repeat(auto-fit, minmax(min(100%, 260px|320px), 1fr))`. Empty tracks collapse, so at 1440 the three step cards and the Recent research / Verified performance pair span the full 56–1384px content row (measured).
+- **Language default:** English for every new visitor whatever the browser language. The selector choice is saved (`imd-picks:lang`) and used on the next visit (`detect`, `web/src/i18n.ts:28`).
 - **Language** (`i18n.ts`, `i18n-flow.ts`, `i18n-langs.ts`, `i18n-pay.ts`, `i18n-ui/`): English source strings are the keys. French has its own tables (`i18n.ts`, `i18n-flow.ts`, plus `FR_NEW`, `FR_PAY`, `FR_UI`). The other eight languages use rows aligned with three key lists: core, payment and tutorial, and everything else. Landmark names (`aria-label`) go through the same lookup. Every interface string has an entry in every language, enforced by `web/scripts/i18n-check.mjs`. A missing entry would fall back to English. Operator-only accounting figures stay in English.
 - **Charts** (`charts.tsx`): SVG bars, calibration, line and Swarm-vs-bookmaker. Each has a stated empty state and never shows sample data.
 
@@ -190,3 +191,8 @@ No new tokens, fonts or sizes. The additions reuse the existing classes and spac
 - Customer copy: the reserve disclosure in *Payment terms* (`PayTerms`) and *How It Works* now states the
   report-delivered exception, the one-day-after-outer-bound timing and that the balance may be zero; *How It Works*
   names the two live contracts and that customer payments stay closed.
+
+## V11 revision (2026-11-29, from the final source)
+- No new tokens, sizes, families, weights or breakpoints. The probe again counts 4 sizes in use at 390 (5 with one-offs: 13, 15, 17, 22, 40px) and at 1440 (56px display).
+- Sport chips: "–" for an unavailable league (`web/src/games.tsx:398`), the same `.count num` style as the number.
+- Report viewer: reads `report.json`, then `report.md`, then attachments, up to 32 files. Missing required files are listed. The primary text is `report.md` (`web/src/swarm.ts:245`).

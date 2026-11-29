@@ -1,4 +1,25 @@
-# Validation record: deployed-contract integration (2026-11-29, this round)
+# Validation record: V11 revision (2026-11-29, this round)
+
+| Check | Command (from `web/` unless noted) | Result |
+|---|---|---|
+| Production build | `npm run build` | ok. `tsc --noEmit` is clean; Vite wrote `dist/` (`index-CoFRcusM.js`; the existing >500 kB chunk warning) |
+| Typecheck: Worker, server | `npx tsc --noEmit -p worker`, `npx tsc --noEmit -p server` | clean (server after the `node-shim.d.ts` `listen` fix) |
+| Translations | `node scripts/i18n-check.mjs` | PASS, 643 strings in 9 non-English languages |
+| Worker bundle | `node worker/build.mjs` | `web/worker/dist/worker.js` 393,983 bytes |
+| Unit and simulated tests | `node --test worker/test/*.test.mjs tests/*.test.mjs server/indexer.test.mjs` | **101 passed, 0 failed** (`artifacts/unit-results.txt`) |
+| New regressions vs the previous source | `tests/revision-v11.test.mjs` run against `git show HEAD:` copies of `swarm.ts` and `i18n.ts` | 4 of 4 failed before the fix and 4 of 4 pass after it |
+| Design probe | `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` (repo root, Playwright outside the repo) | 16/16 checks passed at 320, 390 and 1440 (`artifacts/taste-results.txt`). The 390 screenshot shows the logo, nav, "Beyond the Odds.", the one-line description and **Select events** on the first screen |
+| Browser interactions | Chromium on `dist/` at 390×844 (`test/scratch/browser-check.mjs`, not submitted) | fr-FR and ja-JP first visits give English; a saved `fr` gives French. With ESPN aborted, Select events opens Sports with the outage alert and Retry, no "No upcoming events" claim, every chip shows "–" ("Schedule unavailable"), and there are no page errors |
+
+Better Interface review of the changed UI (six domains):
+- Accessibility: the unavailable count has screen-reader text and a `title` (`web/src/games.tsx:398`). The alert stays `role="alert"` and Retry is a real button. `html lang` follows the language used (en by default).
+- Layout: chip widths shrink ("–" instead of a number). The probe found no horizontal overflow at 320, 390 or 1440.
+- Writing: "Schedule unavailable" states only what is known. The empty-slate sentence is no longer shown when it would be untrue.
+- Typography and colours: no new sizes or colours. The "–" reuses `.count`.
+- UI: the primary action is unchanged. The language default is English with the explicit choice persisted.
+- Remaining limitations: the probe does not measure text over images (28 boxes). The live ESPN feed was unreachable from this sandbox, so a page with real events was not rendered this round. Every Worker and payment result is **simulated**; nothing was run live on Mainnet.
+
+# Validation record: deployed-contract integration (2026-11-29, previous round)
 
 Actual results; logs under `docs/validation/*-integration.txt`, `deployment-verification-mainnet.txt`,
 `backend-check-results.txt`.

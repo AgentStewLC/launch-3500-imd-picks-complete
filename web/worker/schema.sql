@@ -30,3 +30,12 @@ CREATE TABLE IF NOT EXISTS artifacts (
   body BLOB,
   PRIMARY KEY (request_id, name)
 );
+-- Artifacts above 1,000,000 bytes (D1 caps a row/BLOB at 2,000,000): artifacts.body is NULL and the bytes are these
+-- ordered chunks. The artifacts row is written last; a body is served only when the chunks add up to its size.
+CREATE TABLE IF NOT EXISTS artifact_chunks (
+  request_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  idx INTEGER NOT NULL,
+  body BLOB NOT NULL,
+  PRIMARY KEY (request_id, name, idx)
+);
