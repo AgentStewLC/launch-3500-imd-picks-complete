@@ -1,0 +1,189 @@
+/**
+ * V15.1 branded PDF download. Draws the visual report (match cards, primary forecast, probability bar, verified price,
+ * verdict, explanation, every price table, findings and sources) onto A4 canvas pages, encodes each page as JPEG and
+ * writes a PDF file (application/pdf) with clickable source links. No library, no server: the file is made in the
+ * browser from the same verified report the page shows. Text is drawn with the page's fonts, so every script renders.
+ */
+import { tr } from "./i18n";
+import { pct, timeFmt } from "./games";
+import { alternatives, american, decText, primaryPrice, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
+import { VERDICT, colorOf, evText, marketText } from "./reportdash";
+
+const W = 1190, H = 1684, M = 64, PW = 595.28, PH = 841.89, FOOT = 70;
+const INK = "#0B1220", MUTED = "#4A5970", LINE = "#D5DEEA", NAVY = "#080E19", MINT = "#40E5AC";
+const VC: Record<string, string> = { "v-pick": "#12B886", "v-lean": "#F59F00", "v-none": "#7A879B" };
+const font = (w: number, px: number) => `${w} ${px}px Inter, "Noto Sans", "Noto Sans Devanagari", "Noto Sans JP", "Noto Sans SC", "Noto Sans Thai", system-ui, sans-serif`;
+type LinkBox = { page: number; x: number; y: number; w: number; h: number; url: string };
+
+class Pager {
+  c = document.createElement("canvas"); x = this.c.getContext("2d")!; y = M; page = 0;
+  jpegs: Uint8Array[] = []; links: LinkBox[] = [];
+  constructor(private head: string, private foot: string) { this.c.width = W; this.c.height = H; this.fresh(); }
+  private fresh() {
+    const x = this.x; x.fillStyle = "#FFFFFF"; x.fillRect(0, 0, W, H);
+    if (this.page > 0) { x.fillStyle = NAVY; x.fillRect(0, 0, W, 56); this.brand(M, 38, 24); x.fillStyle = "#C9D4E5"; x.font = font(400, 18); x.textAlign = "right"; x.fillText(clip(x, this.head, 700), W - M, 36); x.textAlign = "left"; this.y = 56 + 36; }
+    else this.y = M;
+  }
+  brand(px: number, py: number, size: number) { const x = this.x; x.font = font(700, size); x.fillStyle = "#FFFFFF"; x.fillText("IMD", px, py); x.fillStyle = MINT; x.fillText("PICKS", px + x.measureText("IMD ").width, py); }
+  private finish() {
+    const x = this.x; x.strokeStyle = LINE; x.lineWidth = 1; x.beginPath(); x.moveTo(M, H - FOOT + 10); x.lineTo(W - M, H - FOOT + 10); x.stroke();
+    x.fillStyle = MUTED; x.font = font(400, 16); x.fillText(clip(x, this.foot, W - 2 * M - 120), M, H - 30);
+    x.textAlign = "right"; x.fillText(tr("Page {n}", { n: this.page + 1 }), W - M, H - 30); x.textAlign = "left";
+    this.jpegs.push(dataBytes(this.c.toDataURL("image/jpeg", 0.86)));
+  }
+  next() { this.finish(); this.page++; this.fresh(); }
+  need(h: number) { if (this.y + h > H - FOOT - 10) this.next(); }
+  done() { this.finish(); return this.jpegs; }
+  /** Wrapped text; returns the lines drawn. Words wider than the column (or scripts without spaces) break by character. */
+  text(s: string, o: { size?: number; weight?: number; color?: string; x?: number; w?: number; lh?: number; gap?: number } = {}) {
+    const size = o.size ?? 21, lh = o.lh ?? Math.round(size * 1.45), x0 = o.x ?? M, w = o.w ?? W - 2 * M - (x0 - M);
+    this.x.font = font(o.weight ?? 400, size);
+    for (const l of wrap(this.x, s, w)) { this.need(lh); this.x.font = font(o.weight ?? 400, size); this.x.fillStyle = o.color ?? INK; this.x.fillText(l, x0, this.y + size); this.y += lh; }
+    this.y += o.gap ?? 6;
+  }
+  heading(s: string, color = INK) { this.need(60); this.y += 10; this.text(s, { size: 23, weight: 700, color, gap: 4 }); }
+  bullets(list: string[], color: string) { for (const s of [...new Set(list)]) { this.need(30); this.x.fillStyle = color; this.x.beginPath(); this.x.arc(M + 6, this.y + 14, 4, 0, 7); this.x.fill(); this.text(s, { x: M + 22, size: 19, color: INK, gap: 4 }); } }
+  table(head: string[], rows: string[][], widths: number[], color: string) {
+    const x = this.x, rh = 30, tw = W - 2 * M, sum = widths.reduce((a, b) => a + b, 0), cw = widths.map((v) => (v / sum) * tw);
+    const drawHead = () => { x.fillStyle = color + "26"; x.fillRect(M, this.y, tw, rh); x.fillStyle = INK; x.font = font(600, 16); let cx = M + 8; head.forEach((h, i) => { x.fillText(clip(x, h, cw[i] - 12), cx, this.y + 21); cx += cw[i]; }); this.y += rh; };
+    this.need(rh * 2); drawHead();
+    rows.forEach((r, k) => {
+      if (this.y + rh > H - FOOT - 10) { this.next(); drawHead(); }
+      if (k % 2) { x.fillStyle = "#F3F6FA"; x.fillRect(M, this.y, tw, rh); }
+      x.font = font(400, 16); let cx = M + 8;
+      r.forEach((v, i) => { x.fillStyle = /^\+/.test(v) && i === r.length - 1 ? "#0B8A5E" : /^[-−]/.test(v) && i === r.length - 1 ? "#C92A2A" : INK; x.fillText(clip(x, v, cw[i] - 12), cx, this.y + 21); cx += cw[i]; });
+      this.y += rh;
+    });
+    this.y += 10;
+  }
+}
+const dataBytes = (u: string) => { const b = atob(u.slice(u.indexOf(",") + 1)); const out = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i); return out; };
+function clip(x: CanvasRenderingContext2D, s: string, w: number) { if (x.measureText(s).width <= w) return s; let lo = 0, hi = s.length; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (x.measureText(s.slice(0, m) + "…").width <= w) lo = m; else hi = m - 1; } return s.slice(0, lo) + "…"; }
+function wrap(x: CanvasRenderingContext2D, s: string, w: number) {
+  const out: string[] = [];
+  for (const para of s.split("\n")) {
+    let line = "";
+    for (const word of para.split(/(\s+)/)) {
+      if (!word) continue;
+      const tryL = line + word;
+      if (x.measureText(tryL).width <= w) { line = tryL; continue; }
+      if (line.trim()) out.push(line.trimEnd());
+      line = word.trimStart();
+      while (x.measureText(line).width > w) { let k = line.length; while (k > 1 && x.measureText(line.slice(0, k)).width > w) k--; out.push(line.slice(0, k)); line = line.slice(k); }
+    }
+    if (line.trim()) out.push(line.trimEnd());
+  }
+  return out;
+}
+const priceRows = (list: Price[]) => list.map((p) => [marketText(tr, p.market) ?? "", p.outcome, p.probability !== undefined ? pct(p.probability, 1) : "–", p.book ?? "–", decText(p.decimal) ?? "–", american(p.decimal) ?? "–", p.implied !== undefined ? pct(p.implied, 1) : "–", evText(p.ev)]);
+const PRICE_HEAD = () => [tr("Market"), tr("Outcome"), tr("Swarm"), tr("Bookmaker"), tr("Decimal"), tr("American"), tr("Implied"), tr("Value")];
+
+function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string) {
+  const x = pg.x, color = colorOf(league), v = VERDICT[e.verdict], price = primaryPrice(e);
+  pg.need(470);
+  // Card header in the sport colour.
+  const top = pg.y; x.fillStyle = color + "2E"; x.fillRect(M, top, W - 2 * M, 112); x.fillStyle = color; x.fillRect(M, top, 10, 112);
+  x.beginPath(); x.arc(M + 52, top + 56, 24, 0, 7); x.fill(); x.fillStyle = NAVY; x.font = font(700, 22); x.textAlign = "center"; x.fillText(String(e.n), M + 52, top + 64); x.textAlign = "left";
+  x.fillStyle = MUTED; x.font = font(600, 17); x.fillText(clip(x, [league, startIso ? (Number.isNaN(Date.parse(startIso)) ? startIso : timeFmt(startIso)) : ""].filter(Boolean).join(" · "), W - 2 * M - 120), M + 96, top + 38);
+  x.fillStyle = INK; x.font = font(700, 30); x.fillText(clip(x, e.label, W - 2 * M - 120), M + 96, top + 80);
+  pg.y = top + 112 + 22;
+  pg.text(tr("Primary Swarm prediction"), { size: 18, color: MUTED, gap: 0 });
+  if (e.primary) {
+    const pTxt = e.primary.probability !== undefined ? pct(e.primary.probability, 1) : tr("Probability not stated");
+    x.font = font(700, 44); const pw = x.measureText(pTxt).width;
+    pg.need(60); x.fillStyle = INK; x.fillText(pTxt, W - M - pw, pg.y + 42);
+    pg.text(`${e.primary.selection}${e.primary.market ? ` · ${marketText(tr, e.primary.market)}` : ""}`, { size: 28, weight: 700, w: W - 2 * M - pw - 30, gap: 8 });
+    if (e.primary.probability !== undefined) {
+      pg.need(40); const bw = W - 2 * M, by = pg.y; x.fillStyle = "#E6ECF3"; x.fillRect(M, by, bw, 18);
+      if (e.primary.range) { x.fillStyle = color + "55"; x.fillRect(M + bw * e.primary.range[0], by, bw * (e.primary.range[1] - e.primary.range[0]), 18); }
+      x.fillStyle = color; x.fillRect(M, by + 4, bw * e.primary.probability, 10); pg.y += 30;
+    }
+    pg.text([e.primary.range ? tr("Range {a}–{b}", { a: pct(e.primary.range[0], 1), b: pct(e.primary.range[1], 1) }) : "", tr("Confidence: {c}", { c: e.primary.confidence ? tr(e.primary.confidence) : tr("not stated") })].filter(Boolean).join(" · "), { size: 18, color: MUTED });
+  } else pg.text(tr("No primary prediction is stated for this event."), { color: MUTED });
+  pg.text(price ? `${price.book ?? tr("Bookmaker")} ${decText(price.decimal)} (${american(price.decimal)}) · ${tr("Implied")} ${price.implied !== undefined ? pct(price.implied, 1) : "–"} · ${tr("Value")} ${evText(price.ev)}` : tr("No verified price for this selection in the report."), { size: 20, weight: price ? 600 : 400, color: price ? INK : MUTED });
+  // Verdict pill.
+  pg.need(56); x.font = font(700, 20); const lab = tr(v.label) + (e.verdictText ? ` · ${e.verdictText}` : ""); const lw = Math.min(W - 2 * M, x.measureText(lab).width + 32);
+  x.fillStyle = VC[v.cls] + "33"; x.fillRect(M, pg.y, lw, 40); x.fillStyle = VC[v.cls]; x.fillRect(M, pg.y, 6, 40); x.fillStyle = INK; x.fillText(clip(x, lab, lw - 28), M + 18, pg.y + 27); pg.y += 52;
+  if (e.explanation) pg.text(e.explanation, { size: 20 }); else if (e.topics.support[0]) pg.text(e.topics.support[0], { size: 20 });
+  const alts = alternatives(e).slice(0, 8);
+  if (alts.length) { pg.heading(tr("Alternative predictions")); pg.table([tr("Outcome"), tr("Market"), tr("Swarm")], alts.map((p) => [p.outcome, marketText(tr, p.market) ?? "", pct(p.probability, 1)]), [3, 3, 1], color); }
+  const games = e.prices.filter((p) => !p.prop), props = e.prices.filter((p) => p.prop);
+  if (games.length) { pg.heading(tr("Game markets")); pg.table(PRICE_HEAD(), priceRows(games), [2.2, 2.6, 1.1, 1.4, 1, 1, 1, 1], color); }
+  if (props.length) { pg.heading(tr("Player markets ({n})", { n: props.length })); pg.table(PRICE_HEAD(), priceRows(props), [2.6, 1.6, 1.1, 1.3, 1, 1, 1, 1], color); }
+  if (e.topics.support.length) { pg.heading(tr("Supporting evidence"), "#0B8A5E"); pg.bullets(e.topics.support, "#12B886"); }
+  if (e.topics.against.length) { pg.heading(tr("Evidence against"), "#B26A00"); pg.bullets(e.topics.against, "#F59F00"); }
+  if (e.findings.length) { pg.heading(tr("Key findings")); pg.bullets(e.findings, color); }
+  if (e.topics.momentum.length) { pg.heading(tr("Momentum and previous meetings")); pg.bullets(e.topics.momentum, color); }
+  if (e.topics.injuries.length) { pg.heading(tr("Lineups, injuries and news")); pg.bullets(e.topics.injuries, color); }
+  if (e.topics.risks.length) { pg.heading(tr("Risks and uncertainty"), "#C92A2A"); pg.bullets(e.topics.risks, "#E03131"); }
+  const notes = e.notes.filter((n) => n.label);
+  if (notes.length) { pg.heading(tr("Complete Swarm analysis")); for (const n of notes) { pg.text(n.label, { size: 19, weight: 700, gap: 0 }); pg.text(n.text, { size: 19 }); } }
+  if (e.sources.length) {
+    pg.heading(tr("Sources"));
+    for (const s of e.sources) {
+      pg.need(52); const y0 = pg.y, p0 = pg.page;
+      pg.text(`${s.label}${s.at ? ` · ${s.at}` : ""}`, { size: 18, color: "#1C64D8", gap: 0 }); pg.text(s.url, { size: 15, color: MUTED, gap: 6 });
+      if (pg.page === p0) pg.links.push({ page: p0, x: M, y: y0, w: W - 2 * M, h: pg.y - y0, url: s.url });
+    }
+  }
+  pg.y += 24;
+}
+
+const enc = new TextEncoder();
+const pdfText = (s: string) => { let h = "FEFF"; for (const ch of s) { const c = ch.codePointAt(0)!; if (c > 0xffff) { const v = c - 0x10000; h += ((0xd800 + (v >> 10)).toString(16) + (0xdc00 + (v & 0x3ff)).toString(16)).toUpperCase().padStart(8, "0"); } else h += c.toString(16).toUpperCase().padStart(4, "0"); } return `<${h}>`; };
+const pdfUri = (u: string) => `(${u.replace(/[^\x20-\x7e]/g, (c) => encodeURIComponent(c)).replace(/([\\()])/g, "\\$1")})`;
+/** A minimal PDF 1.4 file: one full-page JPEG per page plus URI link annotations. */
+export function pdfFrom(jpegs: Uint8Array[], links: LinkBox[], title: string, w = W, h = H): Uint8Array {
+  const parts: Uint8Array[] = [], offs: number[] = []; let len = 0;
+  const push = (d: Uint8Array | string) => { const b = typeof d === "string" ? enc.encode(d) : d; parts.push(b); len += b.length; };
+  const obj = (n: number, ...body: (Uint8Array | string)[]) => { offs[n] = len; push(`${n} 0 obj\n`); body.forEach(push); push("\nendobj\n"); };
+  push(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
+  const n = jpegs.length, info = 3 + n * 3, sx = PW / w, sy = PH / h;
+  obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  obj(2, `<< /Type /Pages /Count ${n} /Kids [${jpegs.map((_, i) => `${3 + i * 3} 0 R`).join(" ")}] >>`);
+  jpegs.forEach((j, i) => {
+    const pn = 3 + i * 3, cn = pn + 1, im = pn + 2;
+    const annots = links.filter((l) => l.page === i).map((l) => `<< /Type /Annot /Subtype /Link /Rect [${(l.x * sx).toFixed(2)} ${(PH - (l.y + l.h) * sy).toFixed(2)} ${((l.x + l.w) * sx).toFixed(2)} ${(PH - l.y * sy).toFixed(2)}] /Border [0 0 0] /A << /S /URI /URI ${pdfUri(l.url)} >> >>`).join(" ");
+    obj(pn, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 ${im} 0 R >> >> /Contents ${cn} 0 R${annots ? ` /Annots [${annots}]` : ""} >>`);
+    const content = `q ${PW} 0 0 ${PH} 0 0 cm /Im0 Do Q`;
+    obj(cn, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+    obj(im, `<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${j.length} >>\nstream\n`, j, "\nendstream");
+  });
+  obj(info, `<< /Title ${pdfText(title)} /Producer (IMD PICKS) /Creator (IMD PICKS report) >>`);
+  const xref = len;
+  push(`xref\n0 ${info + 1}\n0000000000 65535 f \n${offs.slice(1).map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`);
+  push(`trailer\n<< /Size ${info + 1} /Root 1 0 R /Info ${info} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  const out = new Uint8Array(len); let k = 0; for (const p of parts) { out.set(p, k); k += p.length; } return out;
+}
+
+/** Builds the branded PDF of a verified report and saves it as a file. */
+export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; requestId: string; title: string; verify: string; leagues: (string | undefined)[]; starts: (string | undefined)[] }) {
+  await document.fonts?.ready;
+  const title = doc.title ?? o.title;
+  const pg = new Pager(title, `${tr("Research, not advice. No result is guaranteed. 18+ only.")} · ${o.requestId.slice(0, 14)}…`);
+  const x = pg.x;
+  // Cover band.
+  x.fillStyle = NAVY; x.fillRect(0, 0, W, 300); x.fillStyle = MINT; x.fillRect(0, 296, W, 4);
+  pg.brand(M, 96, 44);
+  x.fillStyle = "#FFFFFF"; x.font = font(700, 40); wrap(x, title, W - 2 * M).slice(0, 2).forEach((l, i) => x.fillText(l, M, 168 + i * 50));
+  x.fillStyle = "#C9D4E5"; x.font = font(400, 20);
+  x.fillText(clip(x, [tr("{n} events", { n: doc.events.length }), doc.prepared ? tr("Prepared {d}", { d: Number.isNaN(Date.parse(doc.prepared)) ? doc.prepared : timeFmt(doc.prepared) }) : ""].filter(Boolean).join(" · "), W - 2 * M), M, 268);
+  pg.y = 330;
+  const by = (k: string) => doc.events.filter((e) => VERDICT[e.verdict].cls === k).length;
+  let cx = M;
+  for (const [cls, label] of [["v-pick", "Wager supported"], ["v-lean", "Lean only"], ["v-none", "No wager"]] as const) {
+    const s = `${by(cls)} ${tr(label)}`; x.font = font(700, 20); const w = x.measureText(s).width + 40;
+    x.fillStyle = VC[cls] + "33"; x.fillRect(cx, pg.y, w, 42); x.fillStyle = VC[cls]; x.fillRect(cx, pg.y, 6, 42); x.fillStyle = INK; x.fillText(s, cx + 20, pg.y + 28); cx += w + 14;
+  }
+  pg.y += 62;
+  pg.text(o.verify, { size: 17, color: MUTED, gap: 18 });
+  // Overview of every match on the cover.
+  pg.table(["#", tr("Event"), tr("Primary Swarm prediction"), tr("Swarm"), tr("Verdict")], doc.events.map((e) => [String(e.n), e.label, e.primary ? `${e.primary.selection}${e.primary.market ? ` · ${marketText(tr, e.primary.market)}` : ""}` : "–", e.primary?.probability !== undefined ? pct(e.primary.probability, 1) : "–", tr(VERDICT[e.verdict].label)]), [0.4, 3, 3.2, 1, 1.6], MINT);
+  doc.events.forEach((e, i) => { if (i === 0) pg.y += 10; eventBlock(pg, e, e.league ?? o.leagues[i], e.start ?? o.starts[i]); });
+  if (doc.disclaimer) pg.text(doc.disclaimer, { size: 16, color: MUTED });
+  const bytes = pdfFrom(pg.done(), pg.links, title);
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
+  const a = document.createElement("a"); a.href = url; a.download = o.fileName; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return bytes.length;
+}

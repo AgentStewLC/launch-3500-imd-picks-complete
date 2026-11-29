@@ -511,3 +511,25 @@ details.terms[open]>p{margin-top:var(--s2)}
 .rdash>*,.roverview>*,.mcard>*,.mcards>li,.primary>*,.rpanel-body>*{min-width:0}
 .vs .side>span:last-child{min-width:0}
 @media (max-width:420px){.vs{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);font-size:var(--t-s)}.crest{width:36px;height:36px}.crest img{width:28px;height:28px}}
+/* V15.1 revision: report title leads, one compact tally row, picker above the first card, flatter card interiors. */
+.rhead{display:grid;gap:var(--s2)}
+.rhead .page-h{font-size:var(--t-l);line-height:1.2}
+@media (min-width:900px){.rhead .page-h{font-size:var(--t-xl)}}
+.rtally{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s4);margin:0;font-size:var(--t-s)}
+.rtally>span{display:inline-flex;align-items:center;gap:var(--s2)}
+.rtally>span+span{padding-inline-start:var(--s4);border-inline-start:1px solid var(--line)}
+.rhigh{display:grid;gap:var(--s3)}
+.rhigh .rstats{grid-template-columns:minmax(0,1fr)}
+.rhigh .rstats>div{background:none;border-radius:0;border-top:1px solid var(--line);padding:var(--s2) 0}
+@media (min-width:900px){.rhigh .rstats{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4)}}
+.mnavr{margin-block:calc(var(--s2)*-1) 0}
+.primary{padding:0;background:none;border:0;border-radius:0}
+.odds>div{background:none;border-radius:0;padding:0 var(--s3);border-inline-start:2px solid var(--line)}
+.odds>div:first-child{border-inline-start-color:var(--c);padding-inline-start:var(--s3)}
+.rpanel{background:none;border:0;border-radius:0;border-top:1px solid var(--line)}
+.panels{gap:0}
+.table-scroll{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.table-scroll:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.ptable .block{display:block}
+@media (max-width:420px){.odds>div,.odds>div:first-child{padding-inline:var(--s2)}.odds>div:nth-child(2){border-inline-start-color:var(--line)}}
+@media print{.rtally>span+span{border-color:#ccc}.rpanel{border-top:1px solid #ccc}.table-scroll{overflow:visible}}

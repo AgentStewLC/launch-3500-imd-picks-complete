@@ -6,7 +6,8 @@ import { dateFmt, deleteSaved, loadSaved, pct, stampFmt, useSaved, useSlip, time
 import { anySent, fullyPaid, hasOpenHash, okField, ordersOf, reconcileOrder, saveOrder, txField, type Order } from "./orders";
 import { Bars, Calibration, Compare, Line } from "./charts";
 import { Markdown } from "./markdown";
-import { buildDoc } from "./reportdoc";
+import { buildDoc, type ReportDoc } from "./reportdoc";
+import { downloadReportPdf } from "./reportpdf";
 import { ReportDashboard, printReport } from "./reportdash";
 import { toV2, type Event as EventV2, type Market as MarketV2 } from "./predict";
 import { STATUS, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, eventsOf, fetchReport, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
@@ -14,7 +15,7 @@ import { fmt, useAnnounced, useWallet } from "./wallet";
 import { tr, useLang, useT } from "./i18n";
 import { enableNotifications, markSeen, notifyOnce, notifyState } from "./prefs";
 import { useSchedule, tooSoon } from "./games";
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { setQuestion } from "./prefs";
 import { ActivationCard, useCheckoutOrderIds } from "./atomic";
 import { useCheckoutLive } from "./live";
@@ -139,6 +140,7 @@ function Receipt({ o }: { o: Order }) {
 /** The public research page for one analysis, shareable by link. */
 export function ResearchView({ requestId, block, order }: { requestId: Hash; block: bigint; order?: Order }) {
   const t = useT();
+  const lang = useLang();
   const [tick, setTick] = useState(0);
   useEffect(() => { const t = setInterval(() => setTick((x) => x + 1), 60_000); return () => clearInterval(t); }, []);
   const a = useAsync(() => analysisById(requestId, block), [requestId, block, tick]);
@@ -189,13 +191,19 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
     ] : [{ label: "Report matches its on-chain hash", done: rep.data?.jsonOk === true || (rep.data?.hashOk === true && !rep.data.json), at: undefined, tx: undefined }]),
   ];
   const share = () => { navigator.clipboard?.writeText(location.href.replace(/#.*$/, "") + shareHash(x)).then(() => setCopied(true)).catch(() => setCopied(false)); };
+  // V15.1: once a verified report reads as match cards, its title leads the page and the delivery steps and receipt
+  // move into "Verification and downloads", so the first match card is on the first screen.
+  const prep = rep.data ? reportDocOf(rep.data, events, lang, reportLangOf(x.body)) : undefined;
+  const visual = !!prep?.doc.events.length;
+  const shareBtn = <button className="btn ghost small" onClick={share}>{t(copied ? "Link copied" : "Copy share link")}</button>;
+  const stepsEl = <ol className="stages progress">{steps.map((s) => (
+    <li key={s.label} className={`stage${s.done ? " done" : ""}`}><span className="pip" aria-hidden="true" /><span>{t(s.label, s.vars)}{s.done ? "" : ` (${t("waiting")})`}{s.at ? ` · ${stampFmt(s.at)}` : ""}{s.tx && <> · <Tx h={s.tx} label="tx" /></>}</span></li>
+  ))}</ol>;
   return (
     <section className="research stack" aria-labelledby="rs-h">
-      <div className="rc-head"><h1 id="rs-h" className="page-h">{t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })}</h1>
-        <button className="btn ghost small" onClick={share}>{t(copied ? "Link copied" : "Copy share link")}</button></div>
-      <ol className="stages progress">{steps.map((s) => (
-        <li key={s.label} className={`stage${s.done ? " done" : ""}`}><span className="pip" aria-hidden="true" /><span>{t(s.label, s.vars)}{s.done ? "" : ` (${t("waiting")})`}{s.at ? ` · ${stampFmt(s.at)}` : ""}{s.tx && <> · <Tx h={s.tx} label="tx" /></>}</span></li>
-      ))}</ol>
+      {!visual && <div className="rc-head"><h1 id="rs-h" className="page-h">{t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })}</h1>
+        {shareBtn}</div>}
+      {!visual && stepsEl}
       {!x.outcome && <Waiting paidAt={paidAt.data} />}
       {x.outcome && x.outcome.status !== 0 && (ESCROW && x.payer.toLowerCase() === ESCROW.toLowerCase() ? (
         <div className="card callout"><h2>{t("The Swarm did not deliver")}</h2>
@@ -204,14 +212,15 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
         <div className="card callout"><h2>{t("The Swarm did not deliver")}</h2>
           <p>{t(STATUS[x.outcome.status])}. {t("The rest of the payment is only sent after the Swarm request succeeds, so a request that reverts costs nothing more. Once a job is open, its share has already gone to the Swarm and burned IMD cannot return, so this site cannot refund automatically. The receipts on this page prove what was paid; keep the link and see Payment terms under How It Works.")}</p></div>
       ))}
-      {order && <Receipt o={order} />}
+      {order && !visual && <Receipt o={order} />}
       {rep.loading && x.outcome?.status === 0 && <p className="muted" role="status">{t("Downloading the Swarm report…")}</p>}
       {rep.err && <p className="note err">{t("The report at {u} could not be downloaded: {e}", { u: x.outcome?.uri ?? "", e: rep.err })}</p>}
       {rep.err && <button className="btn ghost small" onClick={rep.retry}>{t("Retry the download (no new payment)")}</button>}
       {!!rep.data?.missing?.length && <div className="note err" role="alert">
         <p>{t("The delivery manifest verified, but these report files are not downloaded yet: {x}. Files that verified are shown below.", { x: rep.data.missing.join(", ") })}</p>
         <button className="btn ghost small" onClick={retryFiles} disabled={retrying}>{t(retrying ? "Downloading the Swarm report…" : "Retry the download (no new payment)")}</button></div>}
-      {rep.data && <ReportView f={rep.data} events={events} title={t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })} requestId={requestId} onchain={x.outcome} reportLang={reportLangOf(x.body)} deliveredAtMs={typeof doneAt.data === "number" ? doneAt.data : undefined} timeErr={!!doneAt.err} retryTime={doneAt.retry} />}
+      {rep.data && <ReportView f={rep.data} events={events} title={t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })} requestId={requestId} onchain={x.outcome} reportLang={reportLangOf(x.body)} deliveredAtMs={typeof doneAt.data === "number" ? doneAt.data : undefined} timeErr={!!doneAt.err} retryTime={doneAt.retry}
+        prep={prep} share={shareBtn} status={visual ? stepsEl : undefined} receipt={visual && order ? <Receipt o={order} /> : undefined} />}
       <FollowUp events={events} />
       <details className="card"><summary>{t("Events sent to the Swarm")}</summary>
         <ul className="slip-list">{events.map((e) => <li key={e.label + e.start} className="slip-game"><span><span className="league">{e.league}</span><span className="block">{e.label}</span><span className="fine">{timeFmt(e.start)}</span></span></li>)}</ul>
@@ -301,7 +310,30 @@ const verifyNote = (f: Fetched) => {
 
 /** The language a paid brief asked the report in ("Report language: Japanese (ja)"); English for every earlier brief. */
 export const reportLangOf = (body: string) => /Report language: [^(\n]+\(([a-zA-Z-]+)\)/.exec(body)?.[1] ?? "en";
-export function ReportView({ f, events, title, requestId, onchain, reportLang = "en", deliveredAtMs, timeErr, retryTime }: { f: Fetched; events: ReturnType<typeof eventsOf>; title: string; requestId: string; onchain?: { resultHash: string; uri: string }; reportLang?: string; deliveredAtMs?: number; timeErr?: boolean; retryTime?: () => void }) {
+/**
+ * What the visual report may show: only text whose hash is confirmed and structured data whose hash is confirmed. When
+ * the verified delivery has a report.<lang>.md in the reader's language, that variant is used and is not flagged.
+ */
+export function reportDocOf(f: Fetched, events: ReturnType<typeof eventsOf>, lang: string, reportLang: string): { doc: ReportDoc; lang: string } {
+  const verifiedText = f.text && (f.artifacts ? f.textOk : f.hashOk === true) ? f.text : undefined;
+  const base = (l: string) => l.toLowerCase().split("-")[0];
+  let text = verifiedText, docLang = reportLang;
+  if (base(lang) !== base(reportLang) && f.bodies) {
+    const hit = Object.entries(f.bodies).find(([n]) => { const m = /(?:^|\/)report[._-]([a-z]{2,3}(?:-[a-z]+)?)\.md$/i.exec(n); return !!m && (m[1].toLowerCase() === lang.toLowerCase() || base(m[1]) === base(lang)); });
+    if (hit) { text = hit[1]; docLang = lang; }
+  }
+  const json = f.jsonOk ? f.json : undefined;
+  const known = events.map((e) => ({ label: e.label, espnId: e.espnId, league: e.league, start: e.start }));
+  return { doc: buildDoc(text, json?.games ?? [], { v3: json?.v3, known }), lang: docLang };
+}
+/** The opening prose of a report that has no recognisable event sections: its first paragraphs, never tables or code. */
+const summaryOf = (md: string) => {
+  let fence = false;
+  const out: string[] = [];
+  for (const l of md.split("\n")) { const tl = l.trim(); if (/^(```|~~~)/.test(tl)) { fence = !fence; continue; } if (fence || !tl || /^[#|<>{}\[\]-]/.test(tl) || /^\*\*[^*]+\*\*\s*$/.test(tl)) continue; out.push(tl.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")); if (out.join(" ").length > 420) break; }
+  return out.join(" ");
+};
+export function ReportView({ f, events, title, requestId, onchain, reportLang = "en", deliveredAtMs, timeErr, retryTime, prep, share, status, receipt }: { f: Fetched; events: ReturnType<typeof eventsOf>; title: string; requestId: string; onchain?: { resultHash: string; uri: string }; reportLang?: string; deliveredAtMs?: number; timeErr?: boolean; retryTime?: () => void; prep?: { doc: ReportDoc; lang: string }; share?: ReactNode; status?: ReactNode; receipt?: ReactNode }) {
   const t = useT();
   const lang = useLang();
   // The report prose is shown as delivered. When it is not in the reader's language, say so and mark its language.
@@ -338,20 +370,24 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   const cardRows = games.map((g) => ({ label: g.label ?? "", pick: g.verdict === "insufficient-evidence" ? t("Insufficient evidence") : g.pick && g.verdict !== "no-pick" ? `${g.pick.selection ?? ""} ${pct(g.probability)}` : t("No pick") }));
   // V15.1: the visual report. Built from the verified text (and the structured games when delivered); a text whose
   // hash failed is never parsed into cards.
-  const verifiedText = f.text && (f.artifacts ? f.textOk : f.hashOk !== false) ? f.text : undefined;
-  const doc = useMemo(() => buildDoc(verifiedText, f.json?.games ?? []), [verifiedText, f.json]);
+  const own = useMemo(() => (prep ? undefined : reportDocOf(f, events, lang, reportLang)), [prep, f, events, lang, reportLang]);
+  const { doc, lang: docLang } = prep ?? own!;
   const visual = doc.events.length > 0;
+  const pdfName = `IMD-PICKS-report-${requestId.slice(2, 10)}`;
+  const onPdf = () => downloadReportPdf(doc, { fileName: `${pdfName}.pdf`, requestId, title, verify: t(verifyNote(f)), leagues: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.league), starts: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.start) }).then(() => undefined);
   const md = f.artifacts ? (f.textOk && f.text ? f.text : undefined) : f.text && (!f.json || !f.jsonOk) ? f.text : undefined;
   return (
     <>
-      {visual && <ReportDashboard doc={doc} sent={events} reportLang={reportLang} title={title} reportId={requestId} onPdf={() => printReport(`IMD-PICKS-report-${requestId.slice(2, 10)}`)} />}
+      {visual && <ReportDashboard doc={doc} sent={events} reportLang={docLang} title={title} reportId={requestId} onPdf={onPdf} share={share} />}
       <div className="card no-print">
         <h2>{t(visual ? "Verification and downloads" : "Swarm report")}</h2>
+        {status}
         <p className={f.json && !f.jsonOk ? "note err" : "fine"}>{t(verifyNote(f))} <a href={f.url} target="_blank" rel="noreferrer">{t("Open the original")}</a>{f.siblingUrl && <> · <a href={f.siblingUrl} target="_blank" rel="noreferrer">report.json</a></>}</p>
         {f.json && !v2.agents.reported && <p className="fine">{t("Agent participation is not stated in this report.")}</p>}
         {f.json?.agents?.count !== undefined && <p>{t("The Swarm reports {n} agents took part", { n: f.json.agents.count })}{f.json.agents.roles?.length ? `: ${f.json.agents.roles.join(", ")}` : ""}.</p>}
         {f.json?.generatedAt && <p className="fine">{t("Generated {d}", { d: stampFmt(f.json.generatedAt) })}</p>}
         <div className="row-actions wrap-row">
+          {visual && <button className="btn ghost small" onClick={() => printReport(pdfName)}>{t("Print report")}</button>}
           {f.text && (f.hashOk === true || f.textOk) && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.md`, f.text!, "text/markdown")}>{t("Download report")}</button>}
           {f.json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.json`, JSON.stringify(f.json, null, 2), "application/json")}>{t("Download predictions (JSON)")}</button>}
           {f.json?.v3 ? <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.v3.json`, JSON.stringify({ ...f.json!.v3, reports: v3.reports, validation: v3.pending ? "pending: delivery time on Ethereum not read yet" : v3.errors }, null, 2), "application/json")}>{t("Download structured report (schema 3)")}</button>
@@ -372,6 +408,7 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
           <ul className="dots">{v2.validation.map((x, i) => <li key={i} className={x.level === "error" ? "bad-t" : ""}>{t(CHECKS[x.code] ?? x.code)} · <span className="fine">{x.where}</span></li>)}</ul></details>}
         {!!f.artifacts?.length && <ul className="ledger">{f.artifacts.map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noreferrer">{x.name}</a><span className="fine">{x.ok === true ? t("hash verified") : x.ok === false ? t("hash does not match, not shown") : x.err ? t("not downloaded: {e}", { e: x.err }) : t("not checked")}{x.bytes ? ` · ${t("{n} bytes", { n: x.bytes.toLocaleString() })}` : ""}</span></li>)}</ul>}
       </div>
+      {receipt}
       {games.length > 0 && (visual
         ? <details className="card rmore no-print"><summary><h2>{t("Results and structured market detail")}</h2></summary><ul className="pick-list">{games.map((g, i) => <PickCard key={i} g={g} e={v2.events[i]} sent={events.find((e) => e.espnId === g.espnId)} />)}</ul></details>
         : <ul className="pick-list">{games.map((g, i) => <PickCard key={i} g={g} e={v2.events[i]} sent={events.find((e) => e.espnId === g.espnId)} />)}</ul>)}
@@ -401,7 +438,12 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
       </div>}
       {md && (visual
         ? <details className="card report-text rmore no-print"><summary><h2>{t("Original report (verified text)")}</h2></summary>{foreign && <OriginalNote l={reportLang} />}<div lang={reportLang}><Markdown text={md.slice(0, 200_000)} /></div></details>
-        : <div className="card report-text"><h2>{t(f.artifacts ? "Report" : "Report text")}</h2>{foreign && <OriginalNote l={reportLang} />}<div lang={reportLang}>{f.artifacts || f.hashOk === true ? <Markdown text={md.slice(0, 200_000)} /> : <div className="pre">{md.slice(0, 60_000)}</div>}</div></div>)}
+        : <div className="card report-text">
+            <h2>{t(f.artifacts ? "Report" : "Report text")}</h2>
+            {(f.artifacts || f.hashOk === true) && summaryOf(md) && <p lang={reportLang}>{summaryOf(md)}</p>}
+            <p className="fine">{t("This report has no event sections the visual report can read. The original research is kept unchanged below.")}</p>
+            <details className="rpanel"><summary><span>{t("Original report (verified text)")}</span></summary><div className="rpanel-body">{foreign && <OriginalNote l={reportLang} />}<div lang={reportLang}>{f.artifacts || f.hashOk === true ? <Markdown text={md.slice(0, 200_000)} /> : <div className="pre">{md.slice(0, 60_000)}</div>}</div></div></details>
+          </div>)}
     </>
   );
 }
