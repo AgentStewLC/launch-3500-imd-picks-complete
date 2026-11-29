@@ -8,7 +8,8 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { formatEther, type Address, type Hash } from "viem";
-import { CHAIN_ID, ESCROW, ESCROW_FROM_BLOCK, PAID_RESEARCH_OPEN, errText, etherscan, publicClient, short } from "./config";
+import { CHAIN_ID, DEPLOYMENT, ESCROW, ESCROW_FROM_BLOCK, PAID_RESEARCH_OPEN, RESERVE, errText, etherscan, publicClient, short } from "./config";
+import { reserveStatus, reserveTotals, topUp, verifyReserve } from "./engine/reserve";
 import * as sdk from "./engine/sdk";
 import { getLatency, liveSlip, recheckForPayment, useSlip, timeFmt } from "./games";
 import { deliverByFor, leadFor } from "./engine/deadline";
@@ -195,6 +196,38 @@ export function EscrowCheckout({ onClose }: { onClose: () => void }) {
 
 const badgeClass = (ph: sdk.Phase) => (ph === "report-ready" || ph === "complete" ? "s1" : ph === "researching" ? "s2" : ph === "failed" || ph === "late" || ph === "refund-available" ? "s3" : "s4");
 
+/**
+ * The deployed refund reserve's answer for one refunded order, read live: whether the 0.5 IMD Swarm share can be
+ * returned, when, or why not. `topUp` is permissionless and pays only the order's payer; it is simulated first.
+ */
+export function ReserveLine({ orderId }: { orderId: Hash }) {
+  const t = useT();
+  const { client, refresh } = useWallet();
+  const [st, setSt] = useState<Awaited<ReturnType<typeof reserveStatus>> | "error" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [n, setN] = useState(0);
+  useEffect(() => { let live = true; reserveStatus(publicClient, RESERVE, orderId).then((x) => live && setSt(x), () => live && setSt("error")); return () => { live = false; }; }, [orderId, n]);
+  if (!st) return <p className="fine reserve-line" role="status">{t("Checking your order on Ethereum…")}</p>;
+  if (st === "error") return <p className="fine reserve-line">{t("{x} is unavailable.", { x: t("Refund reserve") })} <button className="btn small ghost" onClick={() => setN((x) => x + 1)}>{t("Retry")}</button></p>;
+  const text = st.why === "eligible" ? (st.covered ? "Refund reserve: the 0.5 IMD Swarm share can be returned to the paying wallet now." : "Refund reserve: eligible, but the reserve holds less than 0.5 IMD right now. Try again after it is funded.")
+    : st.why === "already-topped-up" ? "Refund reserve: the 0.5 IMD Swarm share was returned."
+    : st.why === "grace-pending" ? "Refund reserve: the 0.5 IMD Swarm share can be returned one day after this order's last possible delivery time."
+    : "Refund reserve: the 0.5 IMD Swarm share is not returned for this outcome.";
+  const go = async () => {
+    if (!client) return;
+    setBusy(true); setMsg(null);
+    try { await topUp(publicClient, client, RESERVE, orderId); } catch (e) { setMsg(errText(e)); } finally { setBusy(false); refresh(); setN((x) => x + 1); }
+  };
+  return (
+    <div className="reserve-line">
+      <p className="fine" role="status">{t(text)}</p>
+      {st.why === "eligible" && st.covered && <button className="btn small ghost" disabled={busy || !client} onClick={go}>{t("Return the 0.5 IMD Swarm share")}</button>}
+      {msg && <p className="note err" role="alert">{t(msg)}</p>}
+    </div>
+  );
+}
+
 /** One escrow order on My Research: status, the report link for its request, and the refund control. */
 export function EscrowOrderRow({ c, now, busy, onRefund }: { c: sdk.CustomerOrder; now: number; busy: boolean; onRefund: () => void }) {
   const t = useT();
@@ -210,6 +243,7 @@ export function EscrowOrderRow({ c, now, busy, onRefund }: { c: sdk.CustomerOrde
         <span className={`badge ${badgeClass(ph)}`}>{label}</span>
         {canRefund && <button className="btn small primary" disabled={busy} onClick={onRefund}>{t("Get {r} IMD back", { r })}</button>}
       </span>
+      {ph === "refunded" && <ReserveLine orderId={o.orderId} />}
     </li>
   );
 }
@@ -278,9 +312,38 @@ export function EscrowAttemptStatus({ requestId }: { requestId: Hash }) {
     : current && ph === "refunded" ? "This order was refunded: everything except the 0.5 IMD Swarm share went back to the paying wallet." : "This attempt ended. Open My Research for the current order status.")}</span>;
 }
 
-/** Internal developer accounting for the escrow (shown on #/admin after the operator signature). English, internal. */
+/** The deployed contracts and their on-chain verification (developer dashboard, English, internal). */
+export function DeploymentCard() {
+  const [chk, setChk] = useState<{ escrow: string[]; reserve: string[] } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    setChk(null); setErr(null);
+    Promise.all([sdk.verifyEscrow(publicClient, DEPLOYMENT.escrow), verifyReserve(publicClient, DEPLOYMENT.reserve, DEPLOYMENT.escrow)])
+      .then(([escrow, reserve]) => setChk({ escrow, reserve }), (e) => setErr(errText(e)));
+  }, [n]);
+  const line = (bad?: string[]) => (!bad ? "checking…" : bad.length ? `REFUSED: ${bad.join("; ")}` : "every constant matches");
+  return (
+    <section className="card stack" aria-labelledby="dep-h">
+      <h2 id="dep-h">Deployed contracts · Ethereum Mainnet</h2>
+      <dl className="facts">
+        <div><dt>ImdPicksEscrow</dt><dd><a href={etherscan("address", DEPLOYMENT.escrow)} target="_blank" rel="noreferrer">{short(DEPLOYMENT.escrow)}</a></dd></div>
+        <div><dt>ImdPicksRefundReserve</dt><dd><a href={etherscan("address", DEPLOYMENT.reserve)} target="_blank" rel="noreferrer">{short(DEPLOYMENT.reserve)}</a></dd></div>
+        <div><dt>Verifier (immutable constructor argument)</dt><dd><a href={etherscan("address", DEPLOYMENT.verifier)} target="_blank" rel="noreferrer">{short(DEPLOYMENT.verifier)}</a></dd></div>
+        <div><dt>Deployment block</dt><dd className="num">{DEPLOYMENT.block.toString()}</dd></div>
+        <div><dt>Deployment transaction (project factory, both contracts)</dt><dd><a href={etherscan("tx", DEPLOYMENT.tx)} target="_blank" rel="noreferrer">{short(DEPLOYMENT.tx)}</a></dd></div>
+        <div><dt>Escrow check (live)</dt><dd>{err ?? line(chk?.escrow)}</dd></div>
+        <div><dt>Reserve check (live)</dt><dd>{err ?? line(chk?.reserve)}</dd></div>
+        <div><dt>Customer payments</dt><dd>{PAID_RESEARCH_OPEN ? "open" : "closed (PAID_RESEARCH_OPEN = false)"}</dd></div>
+      </dl>
+      <p className="fine">Bytecode, constructor arguments and deployment block were checked against the source in contracts/src by contracts/verify-deployment.sh. <button className="btn small ghost" onClick={() => setN((x) => x + 1)}>Check again</button></p>
+    </section>
+  );
+}
+
+/** Internal developer accounting for the escrow and the reserve (shown on #/admin after the operator signature). English, internal. */
 export function EscrowLedger() {
-  const [d, setD] = useState<{ acc: Awaited<ReturnType<typeof sdk.accounting>>; events: sdk.EscrowEvent[] } | null>(null);
+  const [d, setD] = useState<{ acc: Awaited<ReturnType<typeof sdk.accounting>>; res: Awaited<ReturnType<typeof reserveTotals>>; events: sdk.EscrowEvent[] } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [n, setN] = useState(0);
   useEffect(() => {
@@ -290,24 +353,31 @@ export function EscrowLedger() {
     (async () => {
       // One snapshot: every counter and the balance are read at the same block, which the result shows.
       const head = await publicClient.getBlockNumber();
-      const acc = await sdk.accounting(publicClient, e, head);
-      const events = await sdk.escrowEvents(publicClient, e, head > 50_000n ? head - 50_000n : 0n, head);
-      setD({ acc, events });
+      const [acc, res, events] = await Promise.all([sdk.accounting(publicClient, e, head), reserveTotals(publicClient, RESERVE, head), sdk.escrowEvents(publicClient, e, ESCROW_FROM_BLOCK, head)]);
+      setD({ acc, res, events });
     })().catch((x) => setErr(errText(x)));
   }, [n]);
   const imd = (v: bigint) => Number(formatEther(v)).toLocaleString(undefined, { maximumFractionDigits: 3 });
-  if (!ESCROW) return <section className="card"><h2>Payment engine (escrow)</h2><p className="muted">Not deployed. ImdPicksEscrow is source-only in this export; after an authorized deployment, build with VITE_IMD_ESCROW set to its address and this ledger reads its totals and events.</p></section>;
+  if (!ESCROW) return null;
   return (
     <section className="card stack">
       <h2>Payment engine (escrow) · {short(ESCROW)}</h2>
-      {err && <p className="note err" role="alert">Could not read the escrow: {err}</p>}
+      {err && <p className="note err" role="alert">Could not read the escrow: {err} <button className="btn small ghost" onClick={() => setN((x) => x + 1)}>Retry</button></p>}
       {!d && !err && <p className="muted" role="status">Reading the escrow on Ethereum…</p>}
       {d && <>
         <p className={`note ${d.acc.reconciles ? "ok" : "err"}`}>{d.acc.reconciles ? "Reconciles exactly: paid = Swarm + burned + wallet 1 + wallet 2 + refunds + escrowed, and the balance covers the escrow." : "Does not reconcile. Investigate before anything else."} Snapshot at block {d.acc.block.toString()}. <button className="btn small ghost" onClick={() => setN((x) => x + 1)}>Read a fresh snapshot</button></p>
         <dl className="facts">
           {([["Paid by customers", d.acc.totalPaid], ["Swarm research funded", d.acc.totalSwarmFunded], ["Burned", d.acc.totalBurned], ["Wallet 1 rewards", d.acc.totalWallet1], ["Wallet 2 rewards", d.acc.totalWallet2], ["Refunded to customers", d.acc.totalRefunded], ["Held in escrow now", d.acc.totalEscrowed], ["Contract IMD balance", d.acc.balance]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="num">{imd(v)} IMD</dd></div>)}
         </dl>
-        <h3>Transaction history (last 50,000 blocks)</h3>
+        <h3>Refund reserve · {short(RESERVE)}</h3>
+        <dl className="facts">
+          {([["Funded (lifetime)", d.res.funded], ["Returned as Swarm-share top-ups", d.res.toppedUp], ["Available now", d.res.available]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="num">{imd(v)} IMD</dd></div>)}
+          <div><dt>Orders topped up</dt><dd className="num">{d.res.orders.toString()}</dd></div>
+          <div><dt>Top-ups the balance covers</dt><dd className="num">{d.res.coverage.toString()}</dd></div>
+        </dl>
+        {d.res.available === 0n && <p className="note err">The reserve is unfunded: refunds return the escrowed part only (price minus 0.5 IMD) until someone funds it.</p>}
+        <h3>Transaction history (since deployment block {ESCROW_FROM_BLOCK.toString()})</h3>
+        {d.events.length === 0 && <p className="muted">No escrow events yet.</p>}
         <ul className="history">{d.events.slice().reverse().map((e) => <li key={`${e.tx}:${e.logIndex}`} className="hist-row card"><span className="hist-main"><span>{e.name.replace(/^Order/, "")} · {e.orderId ? short(e.orderId) : `request ${short(String(e.args.requestId) as Hash)}`}</span><span className="fine">block {e.block.toString()}</span></span><a href={etherscan("tx", e.tx)} target="_blank" rel="noreferrer">Etherscan</a></li>)}</ul>
       </>}
     </section>

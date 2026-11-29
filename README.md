@@ -4,6 +4,41 @@ You select the games. The Swarm does the thinking. Pick 1 to 14 upcoming UFC, NH
 
 This is the existing IMD PICKS site, upgraded in place. Payment, wallet, swap, duplicate-payment, report retrieval and settlement logic from the earlier rounds is kept. Orders saved under `imd-picks:orders` still open, and on-chain bodies in both older formats still parse. The current domain, **imd-picks-you-select-the-ga-e617.imd.site**, is preserved: `canonical`, `og:url` and `og:image` point at it. The `imdpicksai.imd.site` alias is not configured, because hosting and naming are done by the IMD publisher after this job, not from this repository.
 
+## Deployed-contract integration (2026-11-29, this round)
+
+The escrow and refund reserve deployed by launch job `0be50153-c313-4f1a-a2ad-ae2051dd66d9` are verified on Ethereum
+Mainnet and integrated into checkout, refunds, report recovery, accounting, the developer dashboard and the keeper.
+**Customer payments stay closed** (`PAID_RESEARCH_OPEN = false`) until the backend runs and a real end-to-end research
+delivery is verified. Nothing was deployed, signed, funded or sent, and no private key was requested.
+
+- Escrow `0xa1988b43DaFB75f25aDFaa6752BdC5d966038E98`, reserve `0xC93f2CBc2E3C9EF3772aF8A6160ef36422772584`, verifier
+  `0x3322e6dd06ade8377f1f1bcb766f6133d7b64d69`, both created at block 26,517,914 in tx `0x663752c3…1221e`.
+  Verification, integration and **refund limitations**: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+- `contracts/src`, `contracts/test`, `contracts/script` are the deployed source (launch repository, unchanged).
+  `contracts/verify-deployment.sh` rebuilds it and checks bytecode, constructor arguments, recipients, every tier and
+  window, deployment block and tx on chain. `contracts/deploy.sh` keeps only a fork rehearsal (no broadcast).
+- Self-hosted backend (keeper, indexer, SQLite database, sports ingestion, learning engine, report archive,
+  monitoring, HTTPS, backups, automatic restarts) and one-command Ubuntu installer: [`docs/BACKEND.md`](docs/BACKEND.md), `deploy/`.
+- Prices and distribution are unchanged (1 / 1.5 / 2 IMD; Swarm 0.5; burn 0.25 / 0.5 / 0.75; each developer
+  0.125 / 0.25 / 0.375). Deadlines stay dynamic and never undercut the deployed 15 / 25 / 40-minute floors.
+
+### Commands run in this round, and results
+
+| Check | Command | Result |
+|---|---|---|
+| On-chain verification | `contracts/verify-deployment.sh` | **all checks passed** (`docs/validation/deployment-verification-mainnet.txt`) |
+| Contracts, offline | `contracts/test.sh` (fuzz 1000, invariant 128×60) | **167 passed, 0 failed, 15 skipped** (fork suite) (`docs/validation/contracts-test-results-integration.txt`) |
+| Contracts, Mainnet fork | `FORK_URL=https://ethereum-rpc.publicnode.com FORK_BLOCK=26518027 contracts/test.sh --match-path test/ImdPicksEscrow.fork.t.sol` | **15 passed** on the real IMD token and Intake (`docs/validation/contracts-fork-results-integration.txt`) |
+| Web, SDK, keeper tests | `cd web && node --test tests/*.test.mjs server/indexer.test.mjs` | **65 passed, 0 failed**, incl. new `tests/deployed.test.mjs` (all tiers, every event count's deadline floor, verifier mismatch refused) (`docs/validation/web-tests-integration.txt`) |
+| Typecheck | `npx tsc --noEmit`, `npx tsc --noEmit -p server/tsconfig.json` | clean |
+| Translations | `node scripts/i18n-check.mjs` | PASS, every string in 9 languages (new strings `web/src/i18n-ui/v16.ts`, worker translations, not native-reviewed) |
+| Production build | `npm run build` | ok (the existing >500 kB chunk warning) |
+| Render + export | server-side render of the new components and checks of `dist/` | **11/11 passed** (`docs/validation/render-export-integration.txt`) |
+| Backend | services run locally, read-only on Mainnet; installer dry run | passed; **Docker not available here, `compose up` not run** (`docs/validation/backend-check-results.txt`) |
+| Design probe | `taste.mjs` | **did not run**: Chromium cannot start on this machine (libnspr4, libnss3, libatk, X11 missing; no root). No screenshot or rendered measurement was made this round |
+
+Details and the Better Interface review: `artifacts/validation.md`.
+
 ## Install, preview, rebuild
 
 ```bash
@@ -15,7 +50,7 @@ npm run build     # tsc --noEmit, then vite build into ../dist
 npm run preview   # serves the built export
 ```
 
-Payment engine (optional, needs Foundry; nothing is deployed):
+Payment engine (optional, needs Foundry; the contracts are already deployed, see docs/DEPLOYMENT.md):
 
 ```bash
 cd contracts && ./test.sh                                                # unit, fuzz, invariant tests; refreshes abi/

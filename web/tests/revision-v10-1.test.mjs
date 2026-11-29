@@ -111,6 +111,7 @@ test("verifyEscrow: an Intake whose payTo is not the pinned Swarm treasury is re
       if (functionName === "decimals") return 18;
       if (functionName === "priceFor") { const n = Number(args[0]); return n >= 10 ? 2n * E : n >= 5 ? 3n * E / 2n : E; }
       if (functionName === "splitOf") { const p = args[0], r = p - E / 2n; return [E / 2n, r / 2n, r / 4n, r - r / 2n - r / 4n]; }
+      if (functionName === "minDeliveryWindowFor") { const n = Number(args[0]); return n >= 8 ? 2400n : n >= 4 ? 1500n : 900n; }
       return consts[functionName];
     },
   });

@@ -32,11 +32,21 @@ export const EXPECTED = {
   PRICE_TIER_3: 2n * 10n ** 18n,
   SWARM_SHARE: 5n * 10n ** 17n,
   MIN_DELIVERY_WINDOW: 600n,
+  /** Launch adaptation (deployed): the shortest delivery window pay() accepts, by event count. */
+  MIN_DELIVERY_WINDOW_SMALL: 900n,
+  MIN_DELIVERY_WINDOW_MEDIUM: 1500n,
+  MIN_DELIVERY_WINDOW_LARGE: 2400n,
+  /** The immutable verifier passed to the deployed escrow's constructor. */
+  VERIFIER: "0x3322e6dd06ade8377f1f1bcb766f6133d7b64d69",
   MAX_DELIVERY_WINDOW: 3n * 24n * 3600n,
   ENGINE_VERSION: 10n,
 } as const;
 /** Event counts checked against the deployed `priceFor` by verifyEscrow (every tier boundary). */
 export const PRICE_BOUNDARIES = [1, 4, 5, 9, 10, 14] as const;
+/** Event counts checked against the deployed `minDeliveryWindowFor` (every window boundary). */
+export const WINDOW_BOUNDARIES = [1, 3, 4, 7, 8, 14] as const;
+/** Mirror of ImdPicksEscrow.minDeliveryWindowFor: 15 min for 1-3 events, 25 for 4-7, 40 for 8-14 (seconds). */
+export const minDeliveryWindowFor = (events: number): number => (events >= 8 ? 2400 : events >= 4 ? 1500 : 900);
 /** The IdentityMD Intake's deployment block. The escrow calls the Intake, so none of its events can be older. */
 export const EARLIEST_BLOCK = 26_164_897n;
 /** Blocks per eth_getLogs request. A provider that refuses a window gets it again in halves, down to 250 blocks. */
@@ -99,6 +109,12 @@ export async function verifyEscrow(pc: PublicClient, escrow: Address): Promise<s
       const s = splitOf(t.price);
       if (sw !== s.swarm || bu !== s.burn || w1 !== s.wallet1 || w2 !== s.wallet2) bad.push(`splitOf(${t.price}) differs`);
     } catch { bad.push(`splitOf(${t.price}) unreadable`); }
+  }
+  for (const n of WINDOW_BOUNDARIES) {
+    try {
+      const w = (await pc.readContract({ address: escrow, abi: escrowAbi, functionName: "minDeliveryWindowFor", args: [BigInt(n)] })) as bigint;
+      if (w !== BigInt(minDeliveryWindowFor(n))) bad.push(`minDeliveryWindowFor(${n}) is ${w}, expected ${minDeliveryWindowFor(n)}`);
+    } catch { bad.push(`minDeliveryWindowFor(${n}) unreadable`); }
   }
   const dec = await pc.readContract({ address: EXPECTED.IMD, abi: erc20, functionName: "decimals" }).catch(() => -1);
   if (dec !== 18) bad.push(`IMD decimals ${dec}, expected 18`);

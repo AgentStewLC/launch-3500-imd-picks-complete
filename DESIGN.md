@@ -171,3 +171,22 @@ The interface is unchanged in this round: no token, colour, type size, family, c
 - **Dialogs** (`useDialog`, `web/src/wallet.tsx:143`): Tab and Shift+Tab wrap through links, buttons, inputs, selects, textareas, `[tabindex]` and native `summary` elements, so the checkout's **Payment terms, refunds and coverage** disclosure (`web/src/tiers.tsx:44`) can be reached and opened from the keyboard.
 - **Report view, delivery time pending** (`web/src/pages.tsx`): while the block time loads, a `.fine` status line says timing is checked once confirmed. If the read fails, a `.note.err` with a ghost **Retry** appears. The report body and every download button stay rendered.
 - **Late-refund line**: the report timeline states the order's own escrowed half (0.5, 0.75 or 1 IMD) and switches from "is refundable" to "was refunded" for a refunded order.
+
+
+## Deployed-contract integration components (this round)
+
+No new tokens, fonts or sizes. The additions reuse the existing classes and spacing scale (`--s1` 4px, `--s2`).
+
+- **`ReserveLine`** (`web/src/escrow.tsx`): under a refunded order in *Payment contract orders*. A `.reserve-line`
+  row (`flex-basis: 100%`, wraps, `gap: var(--s2)`, `margin-top: var(--s1)`, `web/src/styles.css` end) with one
+  `.fine` status sentence (`role="status"`) and, only when the reserve is eligible and funded, a `.btn.small.ghost`
+  "Return the 0.5 IMD Swarm share". A failed read shows the `.btn.small.ghost` Retry; an error uses `.note.err` with
+  `role="alert"`. At 320–390 the row wraps under the order title and badge; at desktop widths it spans the row.
+- **`DeploymentCard`** (`#/admin`, after the operator signature): `.card.stack` with an `h2` and the existing
+  `.facts` definition list (escrow, reserve, verifier, block, tx as Etherscan links, two live checks, payment status)
+  and a `.fine` line with a "Check again" `.btn.small.ghost`. `.facts` already reflows to one column on phones.
+- **`EscrowLedger`** gained an `h3` "Refund reserve" with a second `.facts` list and a `.note.err` when the reserve
+  is unfunded. The transaction history now starts at the deployment block.
+- Customer copy: the reserve disclosure in *Payment terms* (`PayTerms`) and *How It Works* now states the
+  report-delivered exception, the one-day-after-outer-bound timing and that the balance may be zero; *How It Works*
+  names the two live contracts and that customer payments stay closed.

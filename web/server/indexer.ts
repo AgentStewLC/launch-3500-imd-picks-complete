@@ -31,12 +31,13 @@
  * State is one JSON file written atomically (temp file + rename) after each pass.
  *
  * Environment:
- *   ESCROW_ADDRESS   deployed ImdPicksEscrow (required; nothing is deployed by this repository)
+ *   ESCROW_ADDRESS   ImdPicksEscrow (default: the deployed 0xa1988b43dafb75f25adfaa6752bdc5d966038e98)
  *   RPC_URL          Ethereum JSON-RPC (default https://ethereum-rpc.publicnode.com)
- *   START_BLOCK      first block to scan (the escrow's deployment block)
+ *   START_BLOCK      first block to scan (default 26517914, the escrow's deployment block)
  *   DATA_DIR         default ./imd-picks-data
- *   CONFIRMATIONS    default 3;  INTERVAL_MS default 30000;  PORT optional;  KEEPER_PRIVATE_KEY optional
- *   RESERVE_ADDRESS  optional deployed ImdPicksRefundReserve (verified against ESCROW_ADDRESS at start)
+ *   CONFIRMATIONS    default 3;  INTERVAL_MS default 30000;  PORT optional
+ *   KEEPER_PRIVATE_KEY_FILE / KEEPER_PRIVATE_KEY  optional, the VERIFIER's key (file preferred); absent = read-only
+ *   RESERVE_ADDRESS  ImdPicksRefundReserve (default: the deployed 0xc93f…2584; empty disables top-ups; verified at start)
  *   KNOWLEDGE_DB     optional knowledge DB file: verified on-time reports are registered there as immutable predictions
  *   HEALTH_STALE_MS  default 600000: /health answers 503 when no pass succeeded for this long
  *   --once           run a single pass and exit
@@ -54,6 +55,9 @@ import { parseBundle, purchasedEventIds, validateBundle, type Report } from "../
 import { hexToString, stringToHex } from "viem";
 import type { Db } from "./knowledge/store.ts";
 import { registerReport } from "./knowledge/track.ts";
+
+/** The deployed Ethereum Mainnet contracts (verified by contracts/verify-deployment.sh). */
+export const DEPLOYED = { escrow: "0xa1988b43dafb75f25adfaa6752bdc5d966038e98", reserve: "0xc93f2cbc2e3c9ef3772af8a6160ef36422772584", block: 26_517_914 } as const;
 
 /** One stored report file: the on-chain URI's bytes, or a file a verified manifest lists. */
 export type StoredFile = { name: string; path: string; bytes: number; hashOk: boolean | null; source: string; hash?: string };
@@ -453,17 +457,19 @@ export function handler(file: string, dataDir: string, staleMs = Number(process.
   };
 }
 function serve(port: number, file: string, dataDir: string) {
-  http.createServer(handler(file, dataDir)).listen(port);
+  http.createServer(handler(file, dataDir)).listen(port, process.env.HOST ?? "0.0.0.0");
 }
 
 async function main() {
-  const escrow = parseEscrow(process.env.ESCROW_ADDRESS);
-  if (!escrow) { console.error("ESCROW_ADDRESS is not set. The escrow is not deployed by this repository; set it after an authorized deployment."); process.exit(2); }
+  // Defaults: the deployed Mainnet contracts (docs/DEPLOYMENT.md). An override is still verified constant by constant.
+  const escrow = parseEscrow(process.env.ESCROW_ADDRESS || DEPLOYED.escrow);
+  if (!escrow) { console.error("ESCROW_ADDRESS is not an address"); process.exit(2); }
   const pc = createPublicClient({ chain: mainnet, transport: rpc(process.env.RPC_URL ?? "https://ethereum-rpc.publicnode.com") }) as PublicClient;
   const bad = await verifyEscrow(pc, escrow);
   if (bad.length) { console.error(`Refusing escrow ${escrow}:\n- ${bad.join("\n- ")}`); process.exit(3); }
-  const reserve = process.env.RESERVE_ADDRESS ? parseEscrow(process.env.RESERVE_ADDRESS) : undefined;
-  if (process.env.RESERVE_ADDRESS && !reserve) { console.error("RESERVE_ADDRESS is not an address"); process.exit(2); }
+  const reserveEnv = process.env.RESERVE_ADDRESS ?? DEPLOYED.reserve; // RESERVE_ADDRESS= (empty) disables top-ups
+  const reserve = reserveEnv ? parseEscrow(reserveEnv) : undefined;
+  if (reserveEnv && !reserve) { console.error("RESERVE_ADDRESS is not an address"); process.exit(2); }
   if (reserve) { const rb = await verifyReserve(pc, reserve, escrow); if (rb.length) { console.error(`Refusing reserve ${reserve}:\n- ${rb.join("\n- ")}`); process.exit(3); } }
   if (process.argv.includes("--accounting")) {
     // Operator console only: the same totals the signed-in #/admin view reads. Never exposed over HTTP.
@@ -472,12 +478,15 @@ async function main() {
   }
   const dataDir = path.resolve(process.env.DATA_DIR ?? "imd-picks-data");
   const file = path.join(dataDir, "state.json");
-  const key = process.env.KEEPER_PRIVATE_KEY as `0x${string}` | undefined;
+  // The verifier's key is supplied by the operator only: KEEPER_PRIVATE_KEY_FILE (a 0600 file / Docker secret) or
+  // KEEPER_PRIVATE_KEY. Without one the service runs read-only (indexer, archive, health) and signs nothing.
+  const keyFile = process.env.KEEPER_PRIVATE_KEY_FILE;
+  const key = ((keyFile && fs.existsSync(keyFile) ? fs.readFileSync(keyFile, "utf8").trim() : "") || process.env.KEEPER_PRIVATE_KEY || undefined) as `0x${string}` | undefined;
   const keeper = key ? createWalletClient({ account: privateKeyToAccount(key), chain: mainnet, transport: rpc(process.env.RPC_URL ?? "https://ethereum-rpc.publicnode.com") }) : undefined;
   // Optional: register verified on-time reports as immutable predictions in the knowledge DB (track record).
   const db = process.env.KNOWLEDGE_DB ? (await import("./knowledge/store.ts")).openDb(path.resolve(process.env.KNOWLEDGE_DB)) : undefined;
   const ctx: Ctx = { db, pc, escrow, reserve: reserve ?? undefined, dataDir, confirmations: BigInt(process.env.CONFIRMATIONS ?? 3), keeper, log: (m) => console.log(new Date().toISOString(), m) };
-  let s = loadState(file, BigInt(process.env.START_BLOCK ?? 0));
+  let s = loadState(file, BigInt(process.env.START_BLOCK || DEPLOYED.block));
   saveState(file, s);
   if (process.env.PORT) serve(Number(process.env.PORT), file, dataDir);
   const once = process.argv.includes("--once");
