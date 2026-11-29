@@ -1,5 +1,5 @@
 [profile.default]
-src = "contracts/src"
+src = "src"
 test = "contracts/test"
 script = "contracts/script"
 out = "out"
@@ -8,6 +8,7 @@ solc_version = "0.8.28"
 evm_version = "cancun"
 optimizer = true
 optimizer_runs = 200
+bytecode_hash = "none"
 
 [profile.default.fuzz]
 runs = 1000
