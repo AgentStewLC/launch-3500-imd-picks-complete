@@ -51,7 +51,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { mainnet } from "viem/chains";
 import { reserveStatus, topUp, verifyReserve } from "../src/engine/reserve.ts";
 import { EXPECTED, accounting, escrowEvents, getOrder, isBytes32, parseEscrow, phaseOf, refund, rejectDelivery, requestBody, settle, swarmProgress, verifyDelivery, verifyEscrow, type EscrowOrder } from "../src/engine/sdk.ts";
-import { parseBundle, purchasedEventIds, validateBundle, type Report } from "../src/engine/report.ts";
+import { bundleFromText, isReportCandidate, purchasedEventIds, validateBundle, type Report } from "../src/engine/report.ts";
 import { hexToString, stringToHex } from "viem";
 import type { Db } from "./knowledge/store.ts";
 import { registerReport } from "./knowledge/track.ts";
@@ -242,16 +242,16 @@ export const artifactsHashOf = (r: StoredReport, resultHash: string) =>
  * verified archive and validates it as imd-picks.report/3 against the chain's delivery time and the order's deadline.
  */
 export function verifyArchived(dataDir: string, r: StoredReport, o: { reportedAt: number; deliverBy: number; events: number }, purchased?: string[]): { ok: boolean; errors: string[]; reports: Report[] } {
-  const read = (p: string) => { try { return JSON.parse(fs.readFileSync(path.join(dataDir, p), "utf8")) as unknown; } catch { return undefined; } };
-  const cands = [r.path, ...r.files.filter((f) => /report\.json$/i.test(f.name) && f.hashOk !== false).map((f) => f.path)];
+  const read = (p: string) => { try { return bundleFromText(fs.readFileSync(path.join(dataDir, p), "utf8")); } catch { return null; } };
+  const cands = [r.path, ...r.files.filter((f) => isReportCandidate(f.name) && f.hashOk !== false).map((f) => f.path)];
   for (const p of cands) {
-    const b = parseBundle(read(p));
+    const b = read(p);
     if (!b) continue;
     // V9.1: exactly one report per purchased event (from the committed Intake request), never a partial bundle.
     const v = validateBundle(b, o.reportedAt * 1000, { deliverByMs: o.deliverBy * 1000, maxEvents: o.events, purchased, requireComplete: true });
     return { ok: v.errors.length === 0, errors: v.errors, reports: v.reports };
   }
-  return { ok: false, errors: ["no imd-picks.report/3 report.json among the verified artifacts"], reports: [] };
+  return { ok: false, errors: ["no imd-picks.report/3 bundle (report.json, or the fenced json block of report.md) among the verified artifacts"], reports: [] };
 }
 
 const fresh = (requestId: Hash, block?: string): Attempt => ({ requestId, block, fetchAttempts: 0, nextFetchAt: 0 });

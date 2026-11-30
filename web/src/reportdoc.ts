@@ -7,12 +7,12 @@
  * Only call it with verified inputs: the caller passes text whose hash matched and structured data whose hash matched.
  */
 import type { ReportGame } from "./swarm";
-import type { Bundle } from "./engine/report";
+import { espnIdOf, validate, validateBundle, type Bundle, type Report } from "./engine/report";
 
-export type Price = { market: string; line?: number; outcome: string; key?: string; probability?: number; range?: [number, number]; book?: string; decimal?: number; at?: string; implied?: number; ev?: number; prop: boolean; /** V16.1: the report's own words when it observed no price ("not observed"). */ unavailable?: string };
+export type Price = { market: string; line?: number; /** V16.1.1 market specification, as stated */ unit?: string; period?: string; rule?: string; outcome: string; key?: string; probability?: number; range?: [number, number]; book?: string; decimal?: number; at?: string; implied?: number; ev?: number; prop: boolean; /** V16.1: the report's own words when it observed no price ("not observed"). */ unavailable?: string };
 export type Link = { label: string; url: string; at?: string; /** V16.1: "report" when the report lists the source once for all events. */ scope?: "event" | "report" };
 export type Verdict = "pick" | "lean" | "no-pick" | "insufficient" | "unknown";
-export type Primary = { selection: string; market?: string; line?: number; key?: string; probability?: number; range?: [number, number]; confidence?: string; kind?: string; settlement?: string; /** V16.1 */ period?: string; lineText?: string; evidence?: string };
+export type Primary = { selection: string; market?: string; line?: number; /** V16.1.1 */ unit?: string; key?: string; probability?: number; range?: [number, number]; confidence?: string; kind?: string; settlement?: string; /** V16.1 */ period?: string; lineText?: string; evidence?: string };
 export type DocEvent = {
   n: number; label: string; sides: string[]; league?: string; start?: string; espnId?: string;
   /** V16.1: the report's stable event id ("tennis:espn:186853") and sport prefix, when stated. */
@@ -195,11 +195,21 @@ export function parseMarkdown(md: string, known: Known[] = []): ReportDoc {
     const cf2 = cf >= 0 ? cf : c(/prediction|prévision|pronóstico|previsão|previsione|прогноз|予測|预测|คาดการณ์|पूर्वानुमान/), cp2 = cp >= 0 ? cp : c(/^p\b|^p\s*\[/), cev = c(/^evidence/);
     t.rows.forEach((r, i) => {
       const cell = (r[ce] ?? "").replace(/\s*\([^)]*\)\s*$/, "");
-      const e = events.find((x) => sameEvent(x.label, cell)) ?? (events.length === t.rows.length ? events[i] : undefined);
+      // V16.1.1: a row joins its event by a stated id, else by a UNIQUE label match; position only when the row names no event.
+      const rid = /\b([a-z][a-z0-9-]*:espn:\d+)\b/i.exec(r.join(" "))?.[1];
+      const byLabel = events.filter((x) => sameEvent(x.label, cell));
+      const e = rid ? events.find((x) => x.eventId === rid) : byLabel.length === 1 ? byLabel[0] : !cell.trim() && events.length === t.rows.length ? events[i] : undefined;
       if (!e) return;
       if (e.verdict === "unknown" && cv >= 0) { e.verdictText = r[cv]; e.verdict = verdictOf(r[cv]); }
       if (!e.primary && cf2 >= 0 && r[cf2] && !/^[—–-]$/.test(r[cf2])) { const m = /^(.+?)\s*\(([^)]+)\)$/.exec(r[cf2]); const pr = probOf(r[cp2]); e.primary = { selection: (m ? m[1] : r[cf2]).replace(/\s+to win$/i, ""), market: m?.[2], probability: pr?.p, range: pr?.range, confidence: cc >= 0 ? confLevel(r[cc]) : undefined }; }
-      if (e.primary && e.primary.probability === undefined && cp2 >= 0) { const pr = probOf(r[cp2]); if (pr) { e.primary.probability = pr.p; e.primary.range ??= pr.range; } }
+      // The overview's probability fills a section's primary only when the row names the SAME selection (and market,
+      // when both state one); a probability for another side is never moved onto it.
+      if (e.primary && e.primary.probability === undefined && cp2 >= 0 && cf2 >= 0 && r[cf2]) {
+        const m = /^(.+?)\s*\(([^)]+)\)$/.exec(r[cf2]); const sel = (m ? m[1] : r[cf2]).replace(/\s+to win$/i, "");
+        const pr = probOf(r[cp2]);
+        if (pr && norm(sel) === norm(e.primary.selection) && (!m || !e.primary.market || mkey(m[2]) === mkey(e.primary.market))) { e.primary.probability = pr.p; e.primary.range ??= pr.range; }
+        else if (pr) (e as DocEvent & { mismatch?: string[] }).mismatch = [...((e as { mismatch?: string[] }).mismatch ?? []), `The overview table gives ${pr.p * 100}% for “${sel}”, not for the stated primary “${e.primary.selection}”; it is not used.`];
+      }
       if (e.primary && !e.primary.evidence && cev >= 0 && r[cev]) e.primary.evidence = r[cev];
     });
   }
@@ -392,19 +402,61 @@ const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./,
  * Swarm's designated outcome: the best-value outcome of a "pick" market, then of a "lean" market, otherwise the most
  * likely outcome of the winner market. Its interval, confidence, price and verdict are the market's own.
  */
-function fromV3(b: Bundle, mdDoc: ReportDoc): DocEvent[] {
-  return b.reports.map((r, i) => {
-    const label = r.event.name;
-    const md = mdDoc.events.find((e) => sameEvent(e.label, label)) ?? (mdDoc.events.length === b.reports.length ? mdDoc.events[i] : undefined);
+/** Why each schema-3 report was not projected: its validation errors, or an event that was not purchased. */
+export function v3Checks(b: Bundle, opts: { deliveredAtMs?: number; known?: Known[] } = {}) {
+  const want = (opts.known ?? []).map((k) => k.espnId).filter(Boolean) as string[];
+  return b.reports.map((r) => {
+    let errors: string[];
+    try {
+      errors = opts.deliveredAtMs !== undefined ? validateBundle({ schema: b.schema, reports: [r] }, opts.deliveredAtMs).errors.map((x) => x.replace(/^[^:]+:\s*/, ""))
+        : validate(r as Report).filter((x) => !/needs deliveredAt/.test(x));
+    } catch (e) { errors = [`unreadable report: ${String((e as Error)?.message ?? e).slice(0, 80)}`]; }
+    const id = espnIdOf(r?.event?.id);
+    if (want.length && (!id || !want.includes(id))) errors.push(`${String(r?.event?.id ?? "?")} is not one of the purchased events`);
+    return errors;
+  });
+}
+
+/**
+ * Schema 3 (imd-picks.report/3): one report per event, every market with its outcomes. V16.1.1: each report is
+ * validated (schema, delivered time when known, purchased ids) BEFORE projection; an invalid report contributes no
+ * numbers. Markdown prose joins a report only by the full event id ("tennis:espn:186853"), or, when no section states
+ * an id, by a unique label match; never by position. The event id, start and the forecast come from the verified JSON.
+ * The primary forecast is the best-value outcome of a "pick" market, then of a "lean" market, otherwise the most likely
+ * outcome of the winner market.
+ */
+function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; known?: Known[] } = {}): { events: DocEvent[]; problems: string[] } {
+  const problems: string[] = [];
+  const checks = v3Checks(b, opts);
+  const noIds = mdDoc.events.every((e) => !e.eventId && !e.espnId);
+  const used = new Set<DocEvent>();
+  const joinOf = (r: Report) => {
+    const id = String(r?.event?.id ?? ""), espn = espnIdOf(id);
+    const byId = mdDoc.events.find((e) => e.eventId ? e.eventId.toLowerCase() === id.toLowerCase() : !!espn && e.espnId === espn && (!e.sport || id.toLowerCase().startsWith(`${e.sport}:`)));
+    if (byId || !noIds) return byId;
+    const lab = mdDoc.events.filter((e) => sameEvent(e.label, r?.event?.name ?? ""));
+    const rivals = b.reports.filter((x) => lab[0] && sameEvent(lab[0].label, x?.event?.name ?? ""));
+    return lab.length === 1 && rivals.length === 1 ? lab[0] : undefined;
+  };
+  const events = b.reports.map((r, i): DocEvent => {
+    const label = String(r?.event?.name ?? `Event ${i + 1}`);
+    const md = joinOf(r);
+    if (md) used.add(md);
     const base = md ?? blank(i + 1, label);
+    const errs = checks[i];
+    if (errs.length) {
+      problems.push(`Event ${i + 1} (${label}): the structured report failed validation (${errs.slice(0, 3).join("; ")}${errs.length > 3 ? "; …" : ""}). Its numbers are not shown; the original research stays available.`);
+      return { ...base, n: i + 1, label: base.label || label, eventId: base.eventId, primary: md ? base.primary : undefined, prices: md ? base.prices : [] };
+    }
     const designated = r.markets.find((m) => m.verdict === "pick") ?? r.markets.find((m) => m.verdict === "lean") ?? r.markets.find((m) => ["moneyline", "1x2", "winner"].includes(m.kind)) ?? r.markets[0];
     const oid = designated && (designated.verdict === "pick" || designated.verdict === "lean") ? designated.bestValue ?? designated.mostLikely : designated?.mostLikely;
     const o = designated?.outcomes.find((x) => x.id === oid);
+    const spec = (m: (typeof r.markets)[number]) => { const x = m as { unit?: unknown; period?: unknown }; return { unit: str(x.unit), period: str(x.period), rule: m.settlement || undefined }; };
     // One row per verified observation: the outcome's price plus any further comparable observations (prices[]).
     // A price is attached only when it is usable (finite decimal above 1, named book, parseable observation time).
     const prices: Price[] = r.markets.flatMap((m) => m.outcomes.flatMap((x) => {
       const obs = [x.price, ...(((x as { prices?: unknown }).prices as typeof x.price[] | undefined) ?? [])].filter((q, k, a) => q && usablePrice(q) && a.findIndex((y) => y && y.book === q.book && y.decimal === q.decimal && y.observedAt === q.observedAt) === k);
-      const row = (pr?: typeof x.price): Price => ({ market: m.label, line: lineOf(m.line), outcome: x.label, key: `${m.id}/${x.id}`, probability: x.p, range: x.interval, book: pr?.book, decimal: pr?.decimal, at: pr?.observedAt,
+      const row = (pr?: typeof x.price): Price => ({ market: m.label, line: lineOf(m.line), ...spec(m), outcome: x.label, key: `${m.id}/${x.id}`, probability: x.p, range: x.interval, book: pr?.book, decimal: pr?.decimal, at: pr?.observedAt,
         implied: pr ? 1 / pr.decimal : undefined, ev: pr ? x.p * pr.decimal - 1 : undefined, prop: /player|prop/i.test(m.kind) });
       return obs.length ? obs.map(row) : [row(undefined)];
     }));
@@ -412,10 +464,15 @@ function fromV3(b: Bundle, mdDoc: ReportDoc): DocEvent[] {
     const winO = winM?.outcomes.find((x) => x.id === winM.mostLikely);
     const verdict: Verdict = !designated ? "unknown" : designated.verdict === "probability-only" ? "no-pick" : designated.verdict;
     const others = r.markets.filter((m) => m !== designated && (m.supporting.length || m.opposing.length || m.risks.length));
+    const primary: Primary | undefined = designated && o ? { selection: o.label, market: designated.label, line: lineOf(designated.line), ...(({ unit, period, rule }) => ({ unit, period, settlement: rule }))(spec(designated)), key: `${designated.id}/${o.id}`, probability: o.p, range: o.interval, confidence: designated.confidence, kind: designated.kind, evidence: designated.evidenceQuality } : undefined;
+    // Markdown prose that names a different primary selection is not merged silently: the verified JSON is shown and the conflict noted.
+    if (md?.primary && primary && !sameName(md.primary.selection, primary.selection)) problems.push(`Event ${i + 1} (${label}): the Markdown states “${md.primary.selection}” as the primary forecast but the verified structured report states “${primary.selection}”. The structured value is shown; check the original research.`);
+    if (!md && mdDoc.events.length) problems.push(`Event ${i + 1} (${label}): no Markdown section matches event ${r.event.id}, so only the structured fields are shown.`);
+    const why = (r as { primary?: { why?: unknown } }).primary?.why;
     return {
       ...base, n: i + 1, label: base.label || label, sides: r.event.participants?.length === 2 ? r.event.participants.map((p) => p.name) : base.sides.length ? base.sides : splitSides(label),
-      league: base.league ?? r.event.sport, start: base.start ?? r.event.start, espnId: base.espnId ?? r.event.id.split(":").pop(),
-      primary: designated && o ? { selection: o.label, market: designated.label, line: lineOf(designated.line), key: `${designated.id}/${o.id}`, probability: o.p, range: o.interval, confidence: designated.confidence, kind: designated.kind, settlement: designated.settlement || undefined } : base.primary,
+      league: base.league ?? r.event.sport, start: r.event.start ?? base.start, espnId: espnIdOf(r.event.id) ?? base.espnId ?? String(r.event.id).split(":").pop(), eventId: r.event.id, sport: String(r.event.id).split(":")[0] || base.sport,
+      primary, explanation: typeof why === "string" && why.trim() ? why.trim() : md && primary && md.primary && sameName(md.primary.selection, primary.selection) ? base.explanation : md && !md.primary ? base.explanation : undefined,
       verdict, verdictText: designated?.verdict === "probability-only" ? "Probability only" : base.verdictText,
       winner: winO ? { name: winO.label, probability: winO.p, text: base.winner?.text ?? "" } : base.winner,
       prices,
@@ -425,6 +482,12 @@ function fromV3(b: Bundle, mdDoc: ReportDoc): DocEvent[] {
         risks: [...new Set([...(designated?.risks ?? []), ...base.topics.risks])] },
     };
   });
+  // Markdown sections that no structured report covers stay visible as Markdown-only cards, with a note.
+  for (const e of mdDoc.events) if (!used.has(e) && !events.some((x) => x.eventId && e.eventId === x.eventId)) {
+    problems.push(`${e.label}: covered in the Markdown only, not in the verified structured report.`);
+    events.push({ ...e, n: events.length + 1 });
+  }
+  return { events, problems };
 }
 
 /**
@@ -432,24 +495,37 @@ function fromV3(b: Bundle, mdDoc: ReportDoc): DocEvent[] {
  * games (report.json, schema 2 flattened by the existing reader) give the numbers, and the matching Markdown section
  * adds the prose, prices, findings and sources it states. Markdown alone is read as written.
  */
-export function buildDoc(md: string | undefined, games: ReportGame[] = [], opts: { v3?: Bundle; known?: Known[] } = {}): ReportDoc {
+export function buildDoc(md: string | undefined, games: ReportGame[] = [], opts: { v3?: Bundle; known?: Known[]; deliveredAtMs?: number } = {}): ReportDoc {
   const doc = md ? parseMarkdown(md, opts.known) : { intro: "", tail: "", events: [], structured: false } as ReportDoc;
-  if (opts.v3?.reports?.length) return { ...doc, events: fromV3(opts.v3, doc), structured: true };
+  const mism = doc.events.flatMap((e) => (e as { mismatch?: string[] }).mismatch?.map((x) => `Event ${e.n} (${e.label}): ${x}`) ?? []);
+  if (mism.length) doc.problems = [...(doc.problems ?? []), ...mism];
+  if (opts.v3?.reports?.length) { const v = fromV3(opts.v3, doc, opts); const problems = [...(doc.problems ?? []), ...v.problems]; return { ...doc, events: v.events, structured: true, problems: problems.length ? problems : undefined }; }
   if (!games.length) return doc;
+  const extra: string[] = [];
   const events = games.map((g, i): DocEvent => {
-    const m = doc.events.find((e) => (g.espnId && e.espnId === g.espnId) || sameEvent(e.label, g.label ?? "")) ?? (doc.events.length === games.length ? doc.events[i] : undefined);
+    // V16.1.1: legacy games join a section by ESPN id, else a unique label match; never by position.
+    const lab = doc.events.filter((e) => sameEvent(e.label, g.label ?? ""));
+    const m = doc.events.find((e) => g.espnId && e.espnId === g.espnId) ?? (lab.length === 1 && games.filter((x) => sameEvent(lab[0].label, x.label ?? "")).length === 1 ? lab[0] : undefined);
     const sel = g.pick?.selection;
     const base: DocEvent = m ?? blank(i + 1, g.label ?? `Event ${i + 1}`);
-    const primary = m?.primary ?? (sel ? { selection: sel, market: g.pick?.market, line: lineOf(g.pick?.line), probability: asP(g.probability), confidence: confLevel(str(g.confidence)) } : g.likelyWinner ? { selection: g.likelyWinner, market: "Winner", probability: asP(g.winnerProbability), confidence: confLevel(str(g.confidence)) } : undefined);
+    const okP = (v?: number) => { const x = asP(v); return x !== undefined && x >= 0 && x <= 1 ? x : undefined; };
+    // Verified structured fields win over Markdown; the Markdown primary is used only when the JSON states none.
+    const fromJson: Primary | undefined = sel ? { selection: sel, market: g.pick?.market, line: lineOf(g.pick?.line), probability: okP(g.probability), confidence: confLevel(str(g.confidence)) } : g.likelyWinner ? { selection: g.likelyWinner, market: "Winner", probability: okP(g.winnerProbability), confidence: confLevel(str(g.confidence)) } : undefined;
+    if (fromJson && m?.primary && !sameName(m.primary.selection, fromJson.selection)) extra.push(`Event ${i + 1} (${g.label ?? ""}): the Markdown states “${m.primary.selection}” but the verified structured report states “${fromJson.selection}”. The structured value is shown.`);
+    // The same selection (also when the Markdown names it in another language, "Canadiens de Montréal") keeps the
+    // Markdown's wording; the verified JSON's probability wins when both state one.
+    const sameSel = !!(fromJson && m?.primary && sameName(m.primary.selection, fromJson.selection));
+    const primary = sameSel ? { ...m!.primary!, ...(fromJson!.probability !== undefined ? { probability: fromJson!.probability } : {}) } : fromJson ?? m?.primary;
     const prices = base.prices.length ? base.prices : (g.markets ?? []).map((x) => ({ market: x.market ?? "", line: lineOf((x as { line?: unknown }).line), outcome: x.selection ?? "", probability: asP(x.probability), book: x.sportsbook, decimal: typeof x.odds === "number" ? x.odds : numOf(String(x.odds ?? "")), implied: asP(x.bookmakerProbability), ev: x.value, prop: x.type === "player" }));
     const sources = base.sources.length ? base.sources : (g.sources ?? []).map((s) => (typeof s === "string" ? { label: s, url: s } : { label: s.title ?? s.url ?? "", url: s.url ?? "", at: s.accessedAt })).filter((s) => /^https?:/.test(s.url));
-    return { ...base, n: i + 1, league: base.league ?? g.league, start: base.start ?? g.start, espnId: base.espnId ?? g.espnId, primary,
+    return { ...base, n: i + 1, league: base.league ?? g.league, start: g.start ?? base.start, espnId: g.espnId ?? base.espnId, primary, explanation: fromJson && m?.primary && !sameSel ? undefined : base.explanation,
       verdict: base.verdict !== "unknown" ? base.verdict : pickVerdict(g), verdictText: base.verdictText,
       winner: base.winner ?? (g.likelyWinner ? { name: g.likelyWinner, probability: asP(g.winnerProbability), text: "" } : undefined),
       prices, sources,
       topics: { ...base.topics, support: base.topics.support.length ? base.topics.support : g.supporting ?? [], against: base.topics.against.length ? base.topics.against : g.opposing ?? [], risks: base.topics.risks.length ? base.topics.risks : [...(g.risks ?? []), ...(g.upsetRisk !== undefined && typeof g.upsetRisk === "string" ? [g.upsetRisk] : [])] } };
   });
-  return { ...doc, events, structured: true };
+  const problems = [...(doc.problems ?? []), ...extra];
+  return { ...doc, events, structured: true, problems: problems.length ? problems : undefined };
 }
 
 /** American odds from a decimal price (a conversion of the stated price, not a new quote). */

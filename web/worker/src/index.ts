@@ -63,7 +63,7 @@ export function originAllowed(origin: string | null, list: string): boolean {
 function headers(env: Env, req: Request, extra: Record<string, string> = {}): Headers {
   const h = new Headers({ "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cache-control": "no-store", ...extra });
   const origin = req.headers.get("origin");
-  if (originAllowed(origin, env.ALLOWED_ORIGINS ?? DEFAULT_ORIGINS)) { h.set("access-control-allow-origin", origin!); h.set("vary", "Origin"); h.set("access-control-allow-methods", "GET, OPTIONS"); h.set("access-control-max-age", "86400"); }
+  if (originAllowed(origin, env.ALLOWED_ORIGINS ?? DEFAULT_ORIGINS)) { h.set("access-control-allow-origin", origin!); h.set("vary", "Origin"); h.set("access-control-allow-methods", "GET, POST, OPTIONS"); h.set("access-control-allow-headers", "content-type"); h.set("access-control-max-age", "86400"); }
   return h;
 }
 const json = (env: Env, req: Request, v: unknown, status = 200, extra: Record<string, string> = {}) =>
@@ -116,6 +116,25 @@ export async function capacity(env: Env, store: Store, nowMs = Date.now()) {
   return { accepting: reasons.length === 0, reasons, queue, maxOpen, lastPassAt: last || null, verifierEth: key.account ? formatEther(wei) : null, escrow: DEPLOYED.escrow, chainId: DEPLOYED.chainId };
 }
 
+/** Largest admission-check payload forwarded: the Intake body limit plus the {action, input} wrapper. */
+export const ADMISSION_MAX_BYTES = 20_000;
+export const ADMISSION_URL = "https://api.imd.fun/requests/check";
+/**
+ * V16.1.1: the free admission check for the browser. api.imd.fun refuses browser origins on /requests/check, so the site
+ * posts the exact proposed job.open body here and the Worker forwards it unchanged (server-side, no key, no state). Only
+ * the {action:"job.open", input} shape is forwarded; the answer's status and JSON come back as they are.
+ */
+export async function admissionProxy(text: string, fetcher: typeof fetch = (i, init) => fetch(i, init)): Promise<[unknown, number]> {
+  if (new TextEncoder().encode(text).length > ADMISSION_MAX_BYTES) return [{ error: "too_large", detail: "the payload is larger than a job body can be" }, 413];
+  let v: { action?: unknown; input?: unknown };
+  try { v = JSON.parse(text); } catch { return [{ error: "invalid_request", detail: "not JSON" }, 400]; }
+  if (!v || v.action !== "job.open" || !v.input || typeof v.input !== "object") return [{ error: "invalid_request", detail: "only {action:\"job.open\", input} is checked" }, 400];
+  try {
+    const r = await fetcher(ADMISSION_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "job.open", input: v.input }), signal: AbortSignal.timeout(15_000) });
+    return [await r.json().catch(() => ({ error: "bad_gateway", detail: `admission answered HTTP ${r.status} without JSON` })), r.ok ? 200 : r.status];
+  } catch (e) { return [{ error: "unreachable", detail: safeError(e).slice(0, 120) }, 502]; }
+}
+
 export default {
   async scheduled(_e: unknown, env: Env, ctx: Ctx) { ctx.waitUntil(runPass(env).then((r) => console.log(JSON.stringify(r)))); },
 
@@ -133,6 +152,10 @@ export default {
       if (!(await authorized(req, env.ADMIN_TOKEN))) return new Response("unauthorized", { status: 401 });
       const r = await runPass(env);
       return new Response(JSON.stringify(r), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+    }
+    if (p === "/admission/check") {
+      if (req.method !== "POST") return json(env, req, { error: "method not allowed" }, 405);
+      return json(env, req, ...(await admissionProxy(await req.text())));
     }
     if (req.method !== "GET" && req.method !== "HEAD") return json(env, req, { error: "method not allowed" }, 405);
 

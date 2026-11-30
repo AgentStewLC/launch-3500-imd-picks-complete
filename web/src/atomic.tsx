@@ -7,13 +7,13 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { formatEther, type Address, type Hash } from "viem";
-import { CHAIN_ID, errText, etherscan, publicClient, short } from "./config";
+import { ARCHIVE_URL, CHAIN_ID, errText, etherscan, publicClient, short } from "./config";
 import * as co from "./engine/checkout";
-import { getLatency, liveSlip, recheckForPayment, useSlip } from "./games";
+import { getLatency, liveSlip, recheckForPayment, riskyOf, useSlip } from "./games";
 import { deliverByFor, leadFor } from "./engine/deadline";
 import { useQuestion } from "./prefs";
 import { getFeedback } from "./swarm";
-import { jobBody, outcomeOf, type Outcome } from "./orders";
+import { admissionCheck, jobBody, outcomeOf, type Outcome } from "./orders";
 import { fmt, useDialog, useWallet } from "./wallet";
 import { getLang, useT } from "./i18n";
 import { imd, priceFor } from "./engine/pricing";
@@ -47,6 +47,19 @@ function JobProgress({ requestId, block, onOpen }: { requestId: Hash; block: big
   );
 }
 
+/**
+ * V16.1.1: the admission gate for the exact body about to be paid for. With the settlement Worker configured it is the
+ * live, free POST /requests/check (through the Worker, since api.imd.fun refuses browser origins); without it, the
+ * admission limits measured against that API (8,000-character objective and rendered stage, 3,000 per stage, 16,384
+ * bytes), labelled as a local check. Any refusal blocks payment with its reason.
+ */
+export async function admit(job: { body: string; fits: boolean }) {
+  if (!job.fits) return { ok: false, live: false, reason: "This selection is too long for one Swarm job. Remove an event and try again." };
+  if (!ARCHIVE_URL) return { ok: true, live: false };
+  const r = await admissionCheck(job.body, ARCHIVE_URL);
+  return { ...r, live: true };
+}
+
 export function AtomicCheckout({ onClose }: { onClose: () => void }) {
   const t = useT();
   const rawSlip = useSlip();
@@ -62,6 +75,14 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [revised, setRevised] = useState(false);
   const [adult, setAdult] = useState(false);
+  const [adm, setAdm] = useState<{ ok: boolean; live: boolean; reason?: string } | null>(null);
+  // Delivery-risk acknowledgement in the shared sheet, keyed by the current risky set: every entry (dock, home, panel)
+  // reaches it, and deselecting or changing a risky event clears it.
+  const risky = riskyOf(slip);
+  const riskKey = risky.map((g) => g.key).join("|");
+  const [ack, setAck] = useState("");
+  useEffect(() => { if (ack && ack !== riskKey) setAck(""); }, [riskKey]); // eslint-disable-line
+  const acked = !risky.length || ack === riskKey;
   const box = useRef<HTMLDivElement>(null);
   useDialog(box);
   const open = live === "verified";
@@ -78,6 +99,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
     }
   };
   useEffect(() => { setQ(null); load().catch((e) => setMsg(errText(e))); }, [address, open, job.slipId, n]); // eslint-disable-line
+  useEffect(() => { let stop = false; setAdm(null); if (n > 0) admit(job).then((r) => { if (!stop) setAdm(r); }); return () => { stop = true; }; }, [job.body]); // eslint-disable-line
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose(); addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [busy, onClose]);
 
   const act = async (kind: NonNullable<typeof busy>, fn: () => Promise<unknown>) => {
@@ -85,7 +107,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
     try { await fn(); } catch (e) { setMsg(errText(e)); } finally { setBusy(null); refresh(); await load().catch(() => {}); }
   };
   const s = co.shares(Math.min(Math.max(n, 1), 14));
-  const canPay = job.fits && (open && !!q && q.intakeOk && q.enough && !q.existing && adult && n > 0 && n <= co.MAX_EVENTS && !paid);
+  const canPay = job.fits && !!adm?.ok && acked && (open && !!q && q.intakeOk && q.enough && !q.existing && adult && n > 0 && n <= co.MAX_EVENTS && !paid);
   const due = deliverByFor(slip);
 
   const pay = () => client && act("pay", async () => {
@@ -95,7 +117,12 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
     if (chk.status === "unavailable") throw new Error(t("Could not confirm the schedule for {x}. Nothing was charged. Review your selection and try again.", { x: chk.unavailable.join(", ") || "ESPN" }));
     if (chk.changed || !chk.eligible.length || priceFor(chk.eligible.length) !== q?.price) { setRevised(true); return; }
     if (!deliverByFor(chk.eligible)) throw new Error(t("This event is past its research deadline for a selection of this size."));
+    const after = riskyOf(chk.eligible).map((g) => g.key).join("|");
+    if (after && after !== ack) { setAck(""); throw new Error(t("Delivery risk changed for your selection. Read the warning and confirm it again.")); }
     const body = jobBody(chk.eligible, question, getFeedback(), getLang());
+    const a = await admit(body);
+    setAdm(a);
+    if (!a.ok) throw new Error(t("The Swarm's admission check refused this job, so nothing was charged: {x}", { x: a.reason ?? "" }));
     const b = await co.buy(publicClient as never, client, { selectionId: body.slipId, events: chk.eligible.length, body: body.body });
     setPaid({ requestId: b.requestId, block: b.block });
   });
@@ -115,7 +142,12 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
           <div><dt>{t(n === 1 ? "Complete analysis of 1 event" : "Complete analysis of {n} events", { n })}</dt><dd className="num">{priceText(n)} IMD</dd></div>
           {address && <div><dt>{t("Your IMD balance")}</dt><dd className="num">{fmt(q?.balance ?? balance, 18, 3)} IMD</dd></div>}
         </dl>
-        <TierTable n={n} compact />
+        {adm && !adm.ok && <p className="note err" role="alert">{t("The Swarm's admission check refused this job, so nothing was charged: {x}", { x: adm.reason ?? "" })}</p>}
+        {adm?.ok && <p className="fine">{t(adm.live ? "Admission check passed for this exact job." : "Admission limits checked in this browser; the live admission check runs through the settlement service when it is configured.")}</p>}
+        <p className="fine">{t("Payment is final. There is no refund if the Swarm refuses the job or does not deliver. The same selection cannot be charged twice from this wallet.")}</p>
+        <p className="fine">{n > 0 && due && t("Estimated delivery about {m} min after payment", { m: leadFor(n, getLatency()).estimatedDeliveryMin })}</p>
+        {risky.length > 0 && !paid && <div className="note warn" role="status"><p>{t("Delivery risk: the report may arrive close to the start of {x}.", { x: risky.map((g) => g.label).join(", ") })}</p>
+          <label className="check"><input type="checkbox" checked={ack === riskKey} onChange={(e) => setAck(e.target.checked ? riskKey : "")} /> {t("I understand the report could arrive late for these events.")}</label></div>}
         {paid ? <JobProgress requestId={paid.requestId} block={paid.block} onOpen={onClose} />
           : !address ? <button className="btn primary block" onClick={() => openSheet(true)}>{t("Connect a wallet to pay")}</button>
           : chainId !== CHAIN_ID ? <button className="btn primary block" onClick={switchChain}>{t("Switch to Ethereum")}</button>
@@ -129,9 +161,12 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
           </>}
         {revised && <p className="note err" role="alert">{t("Your selection changed while checkout was open (start times, prices or research deadlines). Review the revised selection above, then confirm again.")}</p>}
         {msg && <p className="note err" role="alert">{t(msg)}</p>}
-        <p className="fine">{t("One transaction pays {p} IMD: 0.5 IMD buys the Swarm job, {b} IMD is burned and {d} IMD goes to each developer wallet. If any part fails, the whole transaction reverts and nothing is charged.", { p: imd(s.price), b: imd(s.burn), d: imd(s.wallet1) })}</p>
-        <p className="fine">{t("Payment is final. There is no refund if the Swarm refuses the job or does not deliver. The same selection cannot be charged twice from this wallet.")}</p>
-        <p className="fine">{n > 0 && due && t("Estimated delivery about {m} min after payment", { m: leadFor(n, getLatency()).estimatedDeliveryMin })} <a href={etherscan("address", co.CHECKOUT)} target="_blank" rel="noreferrer">{short(co.CHECKOUT)}</a></p>
+        <details className="fees">
+          <summary>{t("Fee breakdown")}</summary>
+          <TierTable n={n} compact />
+          <p className="fine">{t("One transaction pays {p} IMD: 0.5 IMD buys the Swarm job, {b} IMD is burned and {d} IMD goes to each developer wallet. If any part fails, the whole transaction reverts and nothing is charged.", { p: imd(s.price), b: imd(s.burn), d: imd(s.wallet1) })}</p>
+          <p className="fine">{t("Checkout contract")} <a href={etherscan("address", co.CHECKOUT)} target="_blank" rel="noreferrer">{short(co.CHECKOUT)}</a></p>
+        </details>
       </div>
     </div>
   );

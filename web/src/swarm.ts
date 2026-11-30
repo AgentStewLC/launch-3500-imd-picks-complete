@@ -43,6 +43,8 @@ export type Fetched = {
   requestId?: string;
   /** The verified manifest's file list, the verified bodies by name, and the required files not verified yet. */
   manifest?: ManifestFile[]; bodies?: Record<string, string>; missing?: string[];
+  /** V16.1.1: the Swarm job id stated by the hash-verified delivery manifest (fallback for the Explorer link). */
+  jobId?: string;
 };
 
 /** Public IPFS gateways tried in order; the first can rate-limit (HTTP 429), so a CID is never tied to one. */
@@ -50,6 +52,7 @@ export type Fetched = {
  * Gateways in the order that served the delivered report on 2026-11-28: filebase and pinata returned the bytes;
  * ipfs.io and dweb.link answered HTTP 429 with a "switching to a service worker gateway" notice, so they are last.
  */
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const GATEWAYS = ["https://ipfs.filebase.io", "https://gateway.pinata.cloud", "https://dweb.link", "https://ipfs.io"];
 export const gateway = (u: string, i = 0) => (u.startsWith("ipfs://") ? `${GATEWAYS[i]}/ipfs/${u.slice(7)}` : u);
 /** The archived copy of one report artifact (`result` is the on-chain URI's file), when an archive is configured. */
@@ -293,7 +296,8 @@ export async function fetchReport(uri: string, resultHash?: Hash, requestId?: st
   const j = asReport(parsed);
   if (j) return { json: j, url, hashOk, jsonSource: "hashed", jsonOk: hashOk === true };
   const files = asManifest(parsed);
-  if (files && hashOk === true) return fromManifest(files, { url, hashOk, text, requestId });
+  const jobId = (parsed as { jobId?: unknown } | undefined)?.jobId;
+  if (files && hashOk === true) return fromManifest(files, { url, hashOk, text, requestId, jobId: typeof jobId === "string" && UUID_RE.test(jobId) ? jobId.toLowerCase() : undefined });
   // A fenced ```json block inside the hashed report.md is covered by the same hash.
   const e = embedded(text) ?? fromSummaryTable(text);
   if (e) return { json: e, text, url, hashOk, jsonSource: "embedded", jsonOk: hashOk === true };

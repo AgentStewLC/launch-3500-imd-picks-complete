@@ -125,9 +125,9 @@ test("V16.1 Track Record dates: block times are ms and are never multiplied agai
   assert.ok(!/dateFmt\(p\.at \* 1000\)/.test(src) && /dateFmt\(msOf\(p\.at\)\)/.test(src));
   assert.match(src, /export const msOf = \(t: number\) => \(t > 0 && t < 1e11 \? t \* 1000 : t\)/);
 });
-test("V16.1 brief: report.md stands alone and carries the JSON as a fenced block (the delivery has no report.json)", async () => {
+test("V16.1.1 brief: named report.json plus report.md that stands alone with the JSON as a fenced block", async () => {
   const src = (await import("node:fs")).readFileSync(new URL("../src/orders.ts", import.meta.url), "utf8");
-  assert.match(src, /delivery carries report\.md only/);
+  assert.match(src, /Write artifacts\/report\.json/);
   assert.match(src, /ONE fenced ```json block/);
   assert.match(src, /## Research log/);
   assert.match(src, /never describe simulated roles as independent agents/);

@@ -55,9 +55,11 @@ test("schema 3 is projected directly: designated outcome, interval, confidence, 
       supporting: ["Boston controls territory."], opposing: ["Vancouver goalie is hot."], risks: ["Lineup unconfirmed."],
       outcomes: [{ id: "bos", label: "Boston Bruins", p: 0.63, interval: [0.53, 0.73], price: { decimal: 1.8, book: "DraftKings", observedAt: "2026-11-29T09:00:00Z" }, breakEven: 0.5556, ev: 0.134 },
         { id: "van", label: "Vancouver Canucks", p: 0.37, interval: [0.27, 0.47] }] }],
-    sources: [{ url: "https://example.org/nhl", fetchedAt: "2026-11-29T09:01:00Z", kind: "odds" }], agents: [], timing: "pre-event", disclaimer: "x" }] };
+    sources: [{ url: "https://example.org/nhl", fetchedAt: "2026-11-29T09:01:00Z", kind: "odds" }], agents: [{ role: "research", model: "m", participated: true }], timing: "pre-event", disclaimer: "x" }] };
+  // V16.1.1: validated before projection (its outcomes are re-derived the way validate() recomputes them).
+  v3.reports[0].markets[0].outcomes[0] = { ...v3.reports[0].markets[0].outcomes[0], breakEven: 1 / 1.8, ev: 0.63 * 1.8 - 1 };
   const e = buildDoc(undefined, [], { v3 }).events[0];
-  assert.deepEqual(e.primary, { selection: "Boston Bruins", market: "Moneyline", line: undefined, key: "ml/bos", probability: 0.63, range: [0.53, 0.73], confidence: "medium", kind: "moneyline", settlement: "incl. OT" });
+  assert.deepEqual(e.primary, { selection: "Boston Bruins", market: "Moneyline", line: undefined, unit: undefined, period: undefined, settlement: "incl. OT", key: "ml/bos", probability: 0.63, range: [0.53, 0.73], confidence: "medium", kind: "moneyline", evidence: "moderate" });
   assert.equal(e.verdict, "lean");
   const p = primaryPrice(e); assert.equal(p.decimal, 1.8); assert.equal(p.book, "DraftKings"); assert.equal(p.at, "2026-11-29T09:00:00Z");
   assert.equal(e.sources[0].url, "https://example.org/nhl"); assert.equal(e.sources[0].at, "2026-11-29T09:01:00Z");

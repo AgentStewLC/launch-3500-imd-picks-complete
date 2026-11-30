@@ -16,7 +16,7 @@
  * invocation) reverts in simulation and sends nothing. At most one transaction is in flight per order.
  */
 import { hexToString, keccak256, sha256, stringToHex, type Hash, type Hex } from "viem";
-import { parseBundle, purchasedEventIds, validateBundle } from "../../src/engine/report.ts";
+import { bundleFromBytes, isReportCandidate, purchasedEventIds, validateBundle } from "../../src/engine/report.ts";
 import { VERIFY_WINDOW_S, phaseOf, type EscrowEvent, type EscrowOrder } from "../../src/engine/sdk.ts";
 import { FINAL, Store, type OrderDoc } from "./store.ts";
 
@@ -154,7 +154,7 @@ async function retrieve(ctx: Ctx, d: OrderDoc): Promise<Uint8Array[]> {
     }
     if (have?.body) {
       out.push({ name, hash: f.hash ?? null, hashOk: have.hashOk, size: have.size });
-      if (have.body && /report\.json$/i.test(name) && have.hashOk !== false) cands.push(have.body);
+      if (have.body && isReportCandidate(name) && have.hashOk !== false) cands.push(have.body);
     } else if (f.hash) missing.push(name);
   }
   d.files = out; d.missing = missing; d.reportComplete = missing.length === 0;
@@ -164,13 +164,12 @@ async function retrieve(ctx: Ctx, d: OrderDoc): Promise<Uint8Array[]> {
 /** The schema and coverage half of the gate (identical rules to web/server/indexer.ts verifyArchived). */
 export function checkReport(cands: Uint8Array[], o: { reportedAt: number; deliverBy: number; events: number }, purchased: string[]) {
   for (const c of cands) {
-    let v: unknown; try { v = JSON.parse(new TextDecoder().decode(c)); } catch { continue; }
-    const b = parseBundle(v);
+    const b = bundleFromBytes(c);
     if (!b) continue;
     const r = validateBundle(b, o.reportedAt * 1000, { deliverByMs: o.deliverBy * 1000, maxEvents: o.events, purchased, requireComplete: true });
     return { ok: r.errors.length === 0, errors: r.errors };
   }
-  return { ok: false, errors: ["no imd-picks.report/3 report.json among the verified artifacts"] };
+  return { ok: false, errors: ["no imd-picks.report/3 bundle (report.json, or the fenced json block of report.md) among the verified artifacts"] };
 }
 
 const fromOrder = (d: OrderDoc, o: EscrowOrder, nowSec: number) => {

@@ -1,4 +1,5 @@
 ﻿import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { explorerJobUrl, jobInfo, resolveJobId, terminal, type JobInfo } from "./explorer";
 import { PHOTO_NOTE } from "./i18n-v161";
 import { backtestLine, runBacktest, type Backtest, type Snapshot } from "./backtest";
 import { formatUnits, verifyMessage, type Address, type Hash, type Hex } from "viem";
@@ -200,13 +201,15 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
   const stepsEl = <ol className="stages progress">{steps.map((s) => (
     <li key={s.label} className={`stage${s.done ? " done" : ""}`}><span className="pip" aria-hidden="true" /><span>{t(s.label, s.vars)}{s.done ? "" : ` (${t("waiting")})`}{s.at ? ` · ${stampFmt(s.at)}` : ""}{s.tx && <> · <Tx h={s.tx} label="tx" /></>}</span></li>
   ))}</ol>;
+  const jobEl = x.outcome ? <SwarmJob tx={x.tx} requestId={requestId} fallbackJobId={rep.data?.hashOk === true ? rep.data.jobId : undefined} /> : null;
   return (
     <section className="research stack" aria-labelledby="rs-h">
       {!visual && <div className="rc-head"><h1 id="rs-h" className="page-h">{t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })}</h1>
         {shareBtn}</div>}
       {!visual && stepsEl}
+      {!visual && jobEl}
       {!x.outcome && <Waiting paidAt={paidAt.data} />}
-      {!x.outcome && <LiveSwarm events={events} />}
+      {!x.outcome && <LiveSwarm events={events} job={<SwarmJob tx={x.tx} requestId={requestId} live />} />}
       {x.outcome && x.outcome.status !== 0 && (ESCROW && x.payer.toLowerCase() === ESCROW.toLowerCase() ? (
         <div className="card callout"><h2>{t("The Swarm did not deliver")}</h2>
           <p>{t(STATUS[x.outcome.status])}. <EscrowAttemptStatus requestId={requestId} /> <a href="#/mine">{t("My Research")}</a></p></div>
@@ -222,7 +225,7 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
         <p>{t("The delivery manifest verified, but these report files are not downloaded yet: {x}. Files that verified are shown below.", { x: rep.data.missing.join(", ") })}</p>
         <button className="btn ghost small" onClick={retryFiles} disabled={retrying}>{t(retrying ? "Downloading the Swarm report…" : "Retry the download (no new payment)")}</button></div>}
       {rep.data && <ReportView f={rep.data} events={events} title={t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })} requestId={requestId} onchain={x.outcome} reportLang={reportLangOf(x.body)} deliveredAtMs={typeof doneAt.data === "number" ? doneAt.data : undefined} timeErr={!!doneAt.err} retryTime={doneAt.retry}
-        prep={prep} share={shareBtn} status={visual ? stepsEl : undefined} receipt={visual && order ? <Receipt o={order} /> : undefined} />}
+        prep={prep} share={shareBtn} status={visual ? <>{stepsEl}{jobEl}</> : undefined} receipt={visual && order ? <Receipt o={order} /> : undefined} />}
       <FollowUp events={events} />
       <details className="card"><summary>{t("Events sent to the Swarm")}</summary>
         <ul className="slip-list">{events.map((e) => <li key={e.label + e.start} className="slip-game"><span><span className="league">{e.league}</span><span className="block">{e.label}</span><span className="fine">{timeFmt(e.start)}</span></span></li>)}</ul>
@@ -234,10 +237,61 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
 
 /**
  * V16.1 Live Swarm panel while a job is open: the selected events directly, a decorative research network (static under
- * reduced motion) and the agent-activity state. No progress is invented: the Explorer job id is not exposed for an
- * Intake request id, so no Explorer job link or agent activity is shown until a service exposes them.
+ * reduced motion, labelled decorative) and, V16.1.1, the genuine job telemetry from SwarmJob. No progress is invented.
  */
-function LiveSwarm({ events }: { events: ReturnType<typeof eventsOf> }) {
+/**
+ * V16.1.1: the genuine Swarm job behind an Ethereum request, resolved through the public Intake API (exact Intake and
+ * requestId), else the job id of the hash-verified delivery manifest. Polls the job's public status while it runs and
+ * shows only what the API exposes: state, elapsed time, stages with their seat and agent ids, review submissions.
+ */
+export function SwarmJob({ tx, requestId, fallbackJobId, live = false }: { tx?: string; requestId: string; fallbackJobId?: string; live?: boolean }) {
+  const t = useT();
+  const [resolved, setResolved] = useState<{ id: string | null; via: "intake" | "manifest" | null; err?: string } | null>(null);
+  const [info, setInfo] = useState<JobInfo | null>(null);
+  const [infoErr, setInfoErr] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    let stop = false, timer: ReturnType<typeof setTimeout> | undefined;
+    const go = () => {
+      if (!tx) { setResolved({ id: fallbackJobId ?? null, via: fallbackJobId ? "manifest" : null }); return; }
+      resolveJobId(tx, requestId).then((id) => {
+        if (stop) return;
+        setResolved(id ? { id, via: "intake" } : { id: fallbackJobId ?? null, via: fallbackJobId ? "manifest" : null });
+        if (!id && !fallbackJobId && live) timer = setTimeout(go, 30_000);
+      }, (e) => { if (stop) return; setResolved({ id: fallbackJobId ?? null, via: fallbackJobId ? "manifest" : null, err: String((e as Error)?.message ?? e) }); if (live && !fallbackJobId) timer = setTimeout(go, 30_000); });
+    };
+    go();
+    return () => { stop = true; if (timer) clearTimeout(timer); };
+  }, [tx, requestId, fallbackJobId, live]);
+  const id = resolved?.id ?? null;
+  useEffect(() => {
+    if (!id) return;
+    let stop = false, timer: ReturnType<typeof setTimeout> | undefined;
+    const go = () => jobInfo(id).then((j) => { if (stop) return; setInfo(j); setInfoErr(false); setNow(Date.now()); if (!terminal(j.state)) timer = setTimeout(go, 20_000); },
+      () => { if (stop) return; setInfoErr(true); timer = setTimeout(go, 60_000); });
+    go();
+    return () => { stop = true; if (timer) clearTimeout(timer); };
+  }, [id]);
+  useEffect(() => { if (!info || terminal(info.state)) return; const i = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(i); }, [info]);
+  const startMs = info?.createdAt ? Date.parse(info.createdAt) : NaN;
+  const endMs = info && terminal(info.state) && info.updatedAt ? Date.parse(info.updatedAt) : now;
+  const mins = Number.isFinite(startMs) ? Math.max(0, Math.round((endMs - startMs) / 60_000)) : undefined;
+  return (
+    <dl className="facts swarm-job">
+      <div><dt>{t("Explorer")}</dt><dd>{!resolved ? t("Looking up the Swarm job for this request…")
+        : id ? <><a href={explorerJobUrl(id)} target="_blank" rel="noreferrer">{t("Open job {x} in Explorer", { x: id.slice(0, 8) })}</a><span className="fine block">{t(resolved.via === "intake" ? "Matched by the IMD Intake API to this exact Ethereum request." : "Job id from the hash-verified delivery manifest.")}</span></>
+        : resolved.err ? t("The IMD Intake API could not be read, so no job link is shown yet.") : t("The IMD Intake API has not mapped this request to a job yet.")}</dd></div>
+      {info && <div><dt>{t("Job status")}</dt><dd>{info.state}{mins !== undefined && <> · <span className="num">{t("{m} min", { m: mins })}</span></>}</dd></div>}
+      {info && <div><dt>{t("Stages and seats")}</dt><dd>{info.nodes.length ? <ul className="dots">{info.nodes.map((n) => <li key={n.key}>{n.key} · {n.state}{n.attempt ? ` · ${t("attempt {n}", { n: n.attempt })}` : ""}{n.seat ? ` · ${t("seat {s}", { s: n.seat })}` : ""}{n.agent ? ` · ${t("agent {a}", { a: n.agent })}` : ""}{n.model ? ` · ${n.model}` : ""}</li>)}</ul> : t("No stage assigned yet.")}
+        {info.nodes.length === 1 && <span className="fine block">{t("One seat took part in this job; roles named inside its report are perspectives of that seat, not independent agents.")}</span>}
+        {!info.nodes.some((n) => n.model) && <span className="fine block">{t("Models are not exposed by the job API.")}</span>}</dd></div>}
+      {info && <div><dt>{t("Submissions reviewed")}</dt><dd className="num">{info.reviews}</dd></div>}
+      {!info && id && (infoErr ? <div><dt>{t("Job status")}</dt><dd>{t("Agent activity unavailable")}</dd></div> : null)}
+    </dl>
+  );
+}
+
+function LiveSwarm({ events, job }: { events: ReturnType<typeof eventsOf>; job?: ReactNode }) {
   const t = useT();
   const nodes = Array.from({ length: 9 }, (_, i) => { const a = (i / 9) * Math.PI * 2; return { x: 100 + Math.cos(a) * 70, y: 60 + Math.sin(a) * 42 }; });
   return (
@@ -249,10 +303,7 @@ function LiveSwarm({ events }: { events: ReturnType<typeof eventsOf> }) {
         <circle className="hub" cx={100} cy={60} r={9} />
       </svg>
       <p className="fine">{t("Decorative: the network does not show real progress.")}</p>
-      <dl className="facts">
-        <div><dt>{t("Agent activity")}</dt><dd>{t("Agent activity unavailable")}</dd></div>
-        <div><dt>{t("Explorer")}</dt><dd>{t("Explorer does not yet resolve this Ethereum request to a job, so no link is shown.")}</dd></div>
-      </dl>
+      {job}
       <h3>{t("Events being researched")}</h3>
       <ul className="slip-list">{events.map((e) => <li key={e.label + e.start} className="slip-game"><span><span className="league">{e.league}</span><span className="block">{e.label}</span><span className="fine">{timeFmt(e.start)}</span></span></li>)}</ul>
     </section>
@@ -343,7 +394,7 @@ export const reportLangOf = (body: string) => /Report language: [^(\n]+\(([a-zA-
  * What the visual report may show: only text whose hash is confirmed and structured data whose hash is confirmed. When
  * the verified delivery has a report.<lang>.md in the reader's language, that variant is used and is not flagged.
  */
-export function reportDocOf(f: Fetched, events: ReturnType<typeof eventsOf>, lang: string, reportLang: string): { doc: ReportDoc; lang: string } {
+export function reportDocOf(f: Fetched, events: ReturnType<typeof eventsOf>, lang: string, reportLang: string, deliveredAtMs?: number): { doc: ReportDoc; lang: string } {
   const verifiedText = f.text && (f.artifacts ? f.textOk : f.hashOk === true) ? f.text : undefined;
   const base = (l: string) => l.toLowerCase().split("-")[0];
   let text = verifiedText, docLang = reportLang;
@@ -353,7 +404,7 @@ export function reportDocOf(f: Fetched, events: ReturnType<typeof eventsOf>, lan
   }
   const json = f.jsonOk ? f.json : undefined;
   const known = events.map((e) => ({ label: e.label, espnId: e.espnId, league: e.league, start: e.start }));
-  return { doc: buildDoc(text, json?.games ?? [], { v3: json?.v3, known }), lang: docLang };
+  return { doc: buildDoc(text, json?.games ?? [], { v3: json?.v3, known, deliveredAtMs: typeof deliveredAtMs === "number" && Number.isFinite(deliveredAtMs) ? deliveredAtMs : undefined }), lang: docLang };
 }
 /** The opening prose of a report that has no recognisable event sections: its first paragraphs, never tables or code. */
 const summaryOf = (md: string) => {
@@ -399,7 +450,7 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   const cardRows = games.map((g) => ({ label: g.label ?? "", pick: g.verdict === "insufficient-evidence" ? t("Insufficient evidence") : g.pick && g.verdict !== "no-pick" ? `${g.pick.selection ?? ""} ${pct(g.probability)}` : t("No pick") }));
   // V15.1: the visual report. Built from the verified text (and the structured games when delivered); a text whose
   // hash failed is never parsed into cards.
-  const own = useMemo(() => (prep ? undefined : reportDocOf(f, events, lang, reportLang)), [prep, f, events, lang, reportLang]);
+  const own = useMemo(() => (prep ? undefined : reportDocOf(f, events, lang, reportLang, confirmedMs)), [prep, f, events, lang, reportLang, confirmedMs]);
   const { doc, lang: docLang } = prep ?? own!;
   const visual = doc.events.length > 0;
   const pdfName = `IMD-PICKS-report-${requestId.slice(2, 10)}`;

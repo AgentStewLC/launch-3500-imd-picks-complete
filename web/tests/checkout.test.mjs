@@ -34,8 +34,23 @@ test("compiled address is the CREATE2 address of the committed init code", () =>
   assert.equal(d.value, 0n);
 });
 
-test("contract source copies are identical", () => {
-  assert.equal(fs.readFileSync("../contracts/src/ImdPicksCheckout.sol", "utf8"), fs.readFileSync("../src/ImdPicksCheckout.sol", "utf8"));
+// V16.1.1: the canonical tracked contract is contracts/src/ImdPicksCheckout.sol (the old second copy under src/ no longer
+// exists). Compiled with the repository's foundry.toml, its creation and runtime code must hash to the committed
+// deployment artifact, which is also the runtime the site accepts at the deployed address.
+test("canonical checkout contract compiles to the committed deployment artifact", async (t) => {
+  const src = fs.readFileSync("../contracts/src/ImdPicksCheckout.sol", "utf8");
+  assert.match(src, /contract ImdPicksCheckout\b/);
+  assert.ok(!fs.existsSync("../src/ImdPicksCheckout.sol"), "no stale second copy");
+  const { execFileSync } = await import("node:child_process");
+  let init, runtime;
+  try {
+    init = execFileSync("forge", ["inspect", "contracts/src/ImdPicksCheckout.sol:ImdPicksCheckout", "bytecode"], { cwd: "..", encoding: "utf8" }).trim();
+    runtime = execFileSync("forge", ["inspect", "contracts/src/ImdPicksCheckout.sol:ImdPicksCheckout", "deployedBytecode"], { cwd: "..", encoding: "utf8" }).trim();
+  } catch (e) { t.skip(`forge unavailable: ${String(e.message).slice(0, 80)}`); return; }
+  assert.equal(keccak256(init), dep.initCodeHash, "creation code hash");
+  assert.equal(keccak256(runtime), dep.runtimeHash, "runtime code hash");
+  assert.equal((runtime.length - 2) / 2, Number(dep.runtimeBytes));
+  assert.equal(co.RUNTIME_HASH, dep.runtimeHash);
 });
 
 test("only the exact committed runtime opens payment", () => {

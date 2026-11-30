@@ -144,6 +144,24 @@ export function parseBundle(v: unknown): Bundle | null {
   return null;
 }
 /**
+ * V16.1.1: the ONE parser for a delivered report file, shared by the browser, the settlement Worker and the indexer.
+ * A hash-verified standalone report.json is parsed whole; a hash-verified report.md (the Markdown fallback the brief asks
+ * for) yields the schema-3 bundle from its fenced ```json block, which the same artifact hash covers. Anything else is
+ * null. The caller still applies the same validateBundle gate (completeness, timing, schema) to either form.
+ */
+export function bundleFromText(text: string): Bundle | null {
+  const t = text.replace(/^\uFEFF/, "");
+  try { const b = parseBundle(JSON.parse(t)); if (b) return b; } catch { /* not whole-file JSON */ }
+  for (const m of t.matchAll(/```json[ \t]*\r?\n([\s\S]*?)\r?\n```/g)) {
+    try { const b = parseBundle(JSON.parse(m[1])); if (b) return b; } catch { /* not this block */ }
+  }
+  return null;
+}
+export const bundleFromBytes = (bytes: Uint8Array) => { try { return bundleFromText(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); } catch { return null; } };
+/** Delivered files that can carry the schema-3 bundle: report.json itself or report.md with its fenced block. */
+export const isReportCandidate = (name: string) => /(^|[\\/])report\.(json|md)$/i.test(name.split("?")[0]);
+
+/**
  * V9.1: the ESPN ids of the events a job body purchased, in body order ("1. [NHL] A at B | starts … | espn hockey/nhl 7").
  * The same line format jobBody() writes and eventsOf() reads. V9.2: checkout submits the body as
  * JSON.stringify({ skill, objective }), whose newlines are escaped, so the event lines are read from the parsed
