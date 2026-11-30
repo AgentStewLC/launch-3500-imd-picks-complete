@@ -1,8 +1,11 @@
 /**
  * V16 interface strings, one row per language in the order of V16_KEYS. English (and Nigerian English) use the
  * source text. Hindi (hi) was requested in V15 but missing from the V15.1 source; it is recovered here for the V16
- * strings and the core navigation below. Older strings without a Hindi entry fall back to English (disclosed in README).
+ * strings and the core navigation below. V16.1 adds i18n-hi.ts, so every interface string has a Hindi entry (scripts/i18n-check.mjs).
  */
+import { HI_ALL } from "./i18n-hi";
+import { V161_DICTS } from "./i18n-v161";
+
 export const V16_KEYS = [
   "How it wins", "Why the Swarm chose this", "Wagering verdict", "Observed {d}", "{n} min old",
   "Combined selection", "Approximate combined odds", "Cross-book product: theoretical, not an executable offer.",
@@ -86,7 +89,7 @@ const ROWS: Record<string, string[]> = {
     "गोल्फ़", "मोटरस्पोर्ट्स", "रग्बी", "वॉलीबॉल", "क्रिकेट", "मुक्केबाज़ी", "ई-स्पोर्ट्स", "हैंडबॉल", "घुड़दौड़", "टेबल टेनिस", "बैडमिंटन", "डार्ट्स", "स्नूकर"],
 };
 
-/** Hindi for the core navigation, checkout and report labels (recovered V15 scope; the rest falls back to English). */
+/** Hindi for the core navigation, checkout and report labels (recovered V15 scope; everything else is in i18n-hi.ts). */
 const HI_CORE: Record<string, string> = {
   "Home": "होम", "Sports": "खेल", "Research": "शोध", "Track record": "ट्रैक रिकॉर्ड", "How it works": "यह कैसे काम करता है", "Language": "भाषा",
   "Your selection": "आपका चयन", "Clear all": "सब हटाएँ", "Upcoming events": "आगामी इवेंट", "All": "सभी", "Favorites": "पसंदीदा", "League": "लीग", "All leagues": "सभी लीग", "Date": "तारीख",
@@ -99,6 +102,7 @@ const HI_CORE: Record<string, string> = {
   "NHL": "NHL", "NBA": "NBA", "NFL": "NFL", "MLB": "MLB", "UFC": "UFC", "Football": "फ़ुटबॉल", "Tennis": "टेनिस",
 };
 
+/** V16.1: Hindi now covers every interface string (HI_ALL), and every language gains the V16.1 rows (V161_DICTS). */
 export const V16_DICTS: Record<string, Record<string, string>> = Object.fromEntries(
-  Object.entries(ROWS).map(([l, row]) => [l, { ...(l === "hi" ? HI_CORE : {}), ...Object.fromEntries(V16_KEYS.map((k, i) => [k, row[i]])) }]),
+  Object.entries(ROWS).map(([l, row]) => [l, { ...(l === "hi" ? { ...HI_ALL, ...HI_CORE } : {}), ...V161_DICTS[l], ...Object.fromEntries(V16_KEYS.map((k, i) => [k, row[i]])) }]),
 );

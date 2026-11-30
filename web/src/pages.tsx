@@ -1,4 +1,5 @@
 ﻿import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { PHOTO_NOTE } from "./i18n-v161";
 import { backtestLine, runBacktest, type Backtest, type Snapshot } from "./backtest";
 import { formatUnits, verifyMessage, type Address, type Hash, type Hex } from "viem";
 import { BURN, DEVELOPER, ESCROW, ESCROW_FROM_BLOCK, IMD, INTAKE, OPERATORS, TOKENS, WALLET_2, confirmedWei, legsFor, erc20Abi, errText, etherscan, publicClient, short } from "./config";
@@ -1203,7 +1204,7 @@ export function Safe() {
       <div className="card"><p>{t("IMD PICKS is research, not betting advice, and it takes no bets. Probabilities are estimates and upsets happen. There is no guarantee of profit, and past results do not predict future ones. You must be 18 or older, or the legal age for sports betting where you live, and follow your local laws. Never stake money you need.")}</p>
         <p>{t("Need help? Call or text 1-800-GAMBLER (US), or visit")} <a href="https://www.ncpgambling.org/help-treatment/" target="_blank" rel="noreferrer">NCPG</a>, <a href="https://www.begambleaware.org/" target="_blank" rel="noreferrer">BeGambleAware</a> {t("or")} <a href="https://www.gamblingtherapy.org/" target="_blank" rel="noreferrer">Gambling Therapy</a>.</p></div>
       <div className="card"><p>{t("Your wallet stays yours. The site never asks for a recovery phrase or private key. Approvals are for the exact amount of one payment or one swap. Revoke any approval at")} <a href="https://revoke.cash" target="_blank" rel="noreferrer">revoke.cash</a>.</p>
-        <p className="fine">{t("Schedules, records, logos and odds come from ESPN's public site API and stay the property of their owners. Photos from Unsplash under the Unsplash License.")}</p></div>
+        <p className="fine">{t("Schedules, records, logos and odds come from ESPN's public site API and stay the property of their owners. Photos from Unsplash under the Unsplash License.")} {t(PHOTO_NOTE)} <a href="./photo-credits.html">{t("Photo credits")}</a></p></div>
     </section>
   );
 }

@@ -36,8 +36,11 @@ export const LEAGUES: League[] = [
   { id: 18, sport: "Motorsports", name: "Formula 1", path: "racing/f1", teams: false, field: true, optional: true },
   { id: 19, sport: "Rugby", name: "Six Nations", path: "rugby/180659", teams: true, optional: true },
   { id: 20, sport: "Volleyball", name: "NCAA Women's Volleyball", path: "volleyball/womens-college-volleyball", teams: true, optional: true },
+  // V16.1: ESPN's free cricket scoreboard (series ids). It rejects date ranges with 404, so loadLeague reads it day by day.
+  { id: 21, sport: "Cricket", name: "Big Bash League", path: "cricket/8044", teams: true, optional: true },
+  { id: 22, sport: "Cricket", name: "Indian Premier League", path: "cricket/8048", teams: true, optional: true },
 ];
-export const SPORTS = ["UFC", "NHL", "NFL", "NBA", "MLB", "Tennis", "Football", "Golf", "Motorsports", "Rugby", "Volleyball"];
+export const SPORTS = ["UFC", "NHL", "NFL", "NBA", "MLB", "Tennis", "Football", "Cricket", "Golf", "Motorsports", "Rugby", "Volleyball"];
 export const leagueByName = (n: string) => LEAGUES.find((l) => l.name === n || l.name.toLowerCase() === n.toLowerCase());
 /**
  * Measured Swarm delivery latency, read from the indexer's /latency endpoint when an archive is configured
@@ -136,8 +139,8 @@ async function loadLeague(lg: League, signal: AbortSignal): Promise<Game[]> {
   const now = new Date();
   const r = await fetch(`${ESPN}/${lg.path}/scoreboard?dates=${ymd(now)}-${ymd(new Date(now.getTime() + days * 864e5))}&limit=300`, { signal });
   if (r.ok) return parse(await r.json(), lg);
-  if (r.status !== 400) throw new Error(`${lg.name} ${r.status}`);
-  // Some leagues reject a date range: read the week day by day instead.
+  if (r.status !== 400 && !(lg.optional && r.status === 404)) throw new Error(`${lg.name} ${r.status}`);
+  // Some leagues reject a date range (400; ESPN cricket answers 404): read the week day by day instead.
   const each = await Promise.all(Array.from({ length: 7 }, (_, i) =>
     fetch(`${ESPN}/${lg.path}/scoreboard?dates=${ymd(new Date(now.getTime() + i * 864e5))}&limit=300`, { signal }).then((x) => (x.ok ? x.json() : { events: [] }))));
   const seen = new Set<string>();

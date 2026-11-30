@@ -10,7 +10,7 @@ import { priceText } from "./tiers";
 import { Swap } from "./swap";
 import { Admin, Dashboard, HomePerformance, How, MyResearch, ReadFailed, Record, ResearchIndex, ResearchView, shareHash } from "./pages";
 import { scanAnalyses, type Analysis } from "./swarm";
-import { sportFor } from "./sports";
+import { researchOnly, sportFor } from "./sports";
 import { AccountControl, WalletProvider } from "./wallet";
 
 const NAV = [
@@ -42,7 +42,10 @@ export function Mark({ size = 30 }: { size?: number }) {
 }
 const Brand = () => <span className="logo"><Mark /><span className="logo-word">IMD <span className="logo-accent">PICKS</span></span></span>;
 
-const PHOTOS: Record<string, string> = { NBA: "nba", NHL: "nhl", NFL: "nfl", MLB: "mlb", Tennis: "tennis", Football: "football", UFC: "ufc" };
+/** One photo per sport (credits and licences: docs/PHOTO_CREDITS.md). Keys are SPORTS names and the research-only sports' names. */
+const PHOTOS: Record<string, string> = { NBA: "nba", NHL: "nhl", NFL: "nfl", MLB: "mlb", Tennis: "tennis", Football: "football", UFC: "ufc",
+  Cricket: "cricket", Golf: "golf", Motorsports: "motorsports", Rugby: "rugby", Volleyball: "volleyball", Boxing: "boxing", Esports: "esports",
+  Handball: "handball", "Horse racing": "horse-racing", "Table tennis": "table-tennis", Badminton: "badminton", Darts: "darts", Snooker: "snooker" };
 
 function Home({ onCheckout }: { onCheckout: () => void }) {
   const t = useT();
@@ -93,8 +96,8 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
       </section>
       <section className="stack" aria-labelledby="sp-h">
         <h2 id="sp-h">{t("Browse available sports")}</h2>
-        <ul className="sport-tiles">{SPORTS.map((s) => (
-          <li key={s}><a className="tile" href="#/sports">{PHOTOS[s] ? <img src={`./img/${PHOTOS[s]}.webp`} alt="" loading="lazy" width={640} height={400} /> : <span className="tile-art" style={{ "--c": sportFor(s)?.color ?? "#40E5AC" } as CSSProperties} aria-hidden="true" />}<span>{t(s)}</span></a></li>
+        <ul className="sport-tiles">{[...SPORTS, ...researchOnly().map((x) => x.name)].map((s) => (
+          <li key={s}><a className="tile" href="#/sports">{PHOTOS[s] ? <img src={`./img/${PHOTOS[s]}.webp`} alt="" loading="lazy" width={640} height={400} /> : <span className="tile-art" style={{ "--c": sportFor(s)?.color ?? "#40E5AC" } as CSSProperties} aria-hidden="true" />}<span>{t(s)}{!SPORTS.includes(s) && <small className="tile-tag">{t("Research only")}</small>}</span></a></li>
         ))}</ul>
       </section>
       <section className="steps three" aria-label={t("How it works")}>
@@ -200,7 +203,7 @@ function App() {
       )}
       <footer className="foot wrap">
         <div className="foot-brand"><Brand /><p className="strong">{t("Beyond the Odds.")}</p><p className="fine">{t("Research, not betting advice. No profit is guaranteed. 18+ or the legal age where you live. Help: 1-800-GAMBLER.")}</p></div>
-        <p className="fine">{t("1 IMD for 1–4 events, 1.5 IMD for 5–9, 2 IMD for 10–14, plus gas.")} {t("Paid in the IMD token {token} on Ethereum Mainnet. Every payment is public on Etherscan.", { token: short(IMD) })} <a href={etherscan("token", IMD)} target="_blank" rel="noreferrer">Etherscan</a> · <a href="#/how">{t("Payment terms and disclosures")}</a></p>
+        <p className="fine">{t("1 IMD for 1–4 events, 1.5 IMD for 5–9, 2 IMD for 10–14, plus gas.")} {t("Paid in the IMD token {token} on Ethereum Mainnet. Every payment is public on Etherscan.", { token: short(IMD) })} <a href={etherscan("token", IMD)} target="_blank" rel="noreferrer">Etherscan</a> · <a href="#/how">{t("Payment terms and disclosures")}</a> · <a href="./photo-credits.html">{t("Photo credits")}</a></p>
       </footer>
       {/* V14: every new order goes through the atomic checkout contract (one transaction: Swarm job, burn, rewards). */}
       {pay && <AtomicCheckout onClose={() => setPay(false)} />}

@@ -556,3 +556,5 @@ details.terms[open]>p{margin-top:var(--s2)}
 .swarm-net .hub{fill:#40E5AC;opacity:1;animation:none}
 @keyframes swarm-pulse{0%,100%{opacity:.35}50%{opacity:1}}
 @media (prefers-reduced-motion:reduce){.swarm-net circle{animation:none;opacity:.8}}
+/* V16.1: research-only sport tiles (no free schedule feed, so not selectable yet) */
+.tile span .tile-tag{display:block;font-family:var(--font-body,inherit);font-weight:500;font-size:var(--t-xs,.75rem);color:var(--muted,#A7B5C9)}
