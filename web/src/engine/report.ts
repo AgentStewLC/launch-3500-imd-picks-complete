@@ -5,7 +5,20 @@
  * EV per unit = p * decimal - 1; edge = p - noVig; a "pick" needs a price, positive EV and evidence; a market with no
  * reliable price is reported without EV and can only be "no-pick" or "probability-only". Late reports are labelled.
  */
-export const REPORT_SCHEMA = "imd-picks.report/3";
+export const REPORT_SCHEMA_V3 = "imd-picks.report/3";
+/**
+ * V16.1.2: schema 4, written by every new job. It adds what the failed tennis job skipped and a prompt alone cannot
+ * enforce: research attempts for odds, current news, injuries/lineups and sport statistics (source, UTC time, result,
+ * gap reason), all sixteen master factors keyed by id, and an explicit primary: a declared market/outcome pair, or a
+ * documented insufficient-evidence decision (then markets may be empty). Schema 3 keeps its own rules for old jobs.
+ */
+export const REPORT_SCHEMA = "imd-picks.report/4";
+export type ReportSchema = typeof REPORT_SCHEMA | typeof REPORT_SCHEMA_V3;
+export const FACTOR_IDS = ["playing-style", "momentum", "recent-form", "injuries-health", "opponent-quality", "competition-level", "experience", "tactics", "fatigue", "recovery-schedule", "coaching", "motivation", "travel", "weather", "news", "overlooked-context"] as const;
+export const ATTEMPT_KINDS = ["odds", "news", "injuries-lineups", "sport-stats"] as const;
+export type Attempt = { kind: string; source: string; url?: string; at: string; result: "found" | "partial" | "not-found" | "blocked" | "failed"; reason?: string };
+export type Factor = { id: string; status: "checked" | "not-applicable" | "not-checked"; finding?: string; reason?: string };
+export type PrimaryDecl = { marketId?: string; outcomeId?: string; why?: string; decision?: "insufficient-evidence" };
 export type Price = { decimal: number; book: string; observedAt: string };
 /** `prices`: further comparable observations of the identical market, line, period and settlement (optional). */
 export type Outcome = { id: string; label: string; p: number; interval: [number, number]; price?: Price; prices?: Price[]; noVig?: number; breakEven?: number; ev?: number; edge?: number };
@@ -15,11 +28,13 @@ export type Market = {
   verdict: "pick" | "lean" | "no-pick" | "probability-only"; supporting: string[]; opposing: string[]; risks: string[];
 };
 export type Report = {
-  schema: typeof REPORT_SCHEMA; reportId: string; modelVersion: string; createdAt: string; deliveredAt?: string;
+  schema: ReportSchema; reportId: string; modelVersion: string; createdAt: string; deliveredAt?: string;
   event: { id: string; sport: string; name: string; start: string; participants: { id: string; name: string }[] };
   markets: Market[]; sources: { url: string; fetchedAt: string; kind: string }[];
   agents: { role: string; model: string; participated: boolean; summary?: string }[];
   timing: "pre-event" | "late"; disclaimer: string;
+  /** Schema 4 (optional in schema 3). */
+  primary?: PrimaryDecl; factors?: Factor[]; attempts?: Attempt[];
 };
 
 export const breakEven = (decimal: number) => 1 / decimal;
@@ -47,7 +62,10 @@ export function derive(m: Market): Market {
 const near = (a: number, b: number, tol = 1e-6) => Math.abs(a - b) <= tol;
 export function validate(r: Report): string[] {
   const e: string[] = [];
-  if (r.schema !== REPORT_SCHEMA) e.push(`schema must be ${REPORT_SCHEMA}`);
+  if (r.schema !== REPORT_SCHEMA && r.schema !== REPORT_SCHEMA_V3) e.push(`schema must be ${REPORT_SCHEMA} (or ${REPORT_SCHEMA_V3} for older jobs)`);
+  const v4 = r.schema === REPORT_SCHEMA;
+  const insufficient = v4 && r.primary?.decision === "insufficient-evidence";
+  if (v4) e.push(...v4Errors(r));
   if (!r.event?.id || !r.event.participants?.every((p) => p.id)) e.push("event and participant ids are required");
   if (!r.modelVersion) e.push("modelVersion is required");
   if (r.deliveredAt && Date.parse(r.deliveredAt) >= Date.parse(r.event.start) && r.timing !== "late") e.push("a report delivered at or after the start must be labelled late");
@@ -60,7 +78,7 @@ export function validate(r: Report): string[] {
   }
   // Completeness: an event report is research only with at least one analysed market (a "no-pick" verdict counts; it
   // still carries probabilities, confidence and arguments). Metadata, sources and agent labels alone are incomplete.
-  if (!Array.isArray(r.markets) || r.markets.length === 0) e.push("no market analysis: at least one market with probabilities, confidence, arguments and a verdict (no-pick included) is required");
+  if (!Array.isArray(r.markets) || (r.markets.length === 0 && !insufficient)) e.push("no market analysis: at least one market with probabilities, confidence, arguments and a verdict (no-pick included) is required");
   for (const m of Array.isArray(r.markets) ? r.markets : []) {
     if (!m || typeof m !== "object") { e.push("no market analysis: a market entry is not an object"); continue; }
     if (!Array.isArray(m.outcomes) || m.outcomes.length < 2) { e.push(`${m.id}: no market analysis: a market needs at least two outcomes with probabilities`); continue; }
@@ -94,6 +112,45 @@ export function validate(r: Report): string[] {
     }
     if (m.outcomes.every((o) => !o.price) && (m.verdict === "pick" || m.verdict === "lean")) e.push(`${m.id}: unpriced market can only be no-pick or probability-only`);
     if (!m.opposing?.length) e.push(`${m.id}: opposing arguments are required`);
+  }
+  return e;
+}
+
+const isoUtc = (s: unknown) => typeof s === "string" && /(Z|[+-]00:?00)$/.test(s) && !Number.isNaN(Date.parse(s));
+/** Schema-4 research checks. Each is a delivered field, never inferred from prose. */
+export function v4Errors(r: Report): string[] {
+  const e: string[] = [];
+  const at = Array.isArray(r.attempts) ? r.attempts : [];
+  if (!Array.isArray(r.attempts)) e.push("attempts are required (odds, news, injuries-lineups, sport-stats)");
+  for (const k of ATTEMPT_KINDS) {
+    const xs = at.filter((a) => a?.kind === k);
+    if (!xs.length) { e.push(`attempts: no ${k} attempt recorded`); continue; }
+    for (const a of xs) {
+      if (!String(a.source ?? "").trim()) e.push(`attempts/${k}: source is required`);
+      if (!isoUtc(a.at)) e.push(`attempts/${k}: at must be a UTC time`);
+      if (!["found", "partial", "not-found", "blocked", "failed"].includes(a.result)) e.push(`attempts/${k}: result must be found, partial, not-found, blocked or failed`);
+      if (a.result !== "found" && !String(a.reason ?? "").trim()) e.push(`attempts/${k}: a gap needs its reason`);
+      if (a.url !== undefined && !/^https?:\/\/\S+$/.test(a.url)) e.push(`attempts/${k}: url must be http(s)`);
+    }
+  }
+  const fs = Array.isArray(r.factors) ? r.factors : [];
+  const ids = fs.map((f) => f?.id);
+  for (const id of FACTOR_IDS) if (!ids.includes(id)) e.push(`factors: ${id} missing`);
+  if (new Set(ids).size !== ids.length) e.push("factors: an id is listed twice");
+  for (const f of fs) {
+    if (!(FACTOR_IDS as readonly string[]).includes(f?.id)) e.push(`factors: unknown id ${String(f?.id)}`);
+    if (!["checked", "not-applicable", "not-checked"].includes(f?.status)) e.push(`factors/${f?.id}: status must be checked, not-applicable or not-checked`);
+    if (f?.status === "checked" && !String(f.finding ?? "").trim()) e.push(`factors/${f.id}: a checked factor needs its finding`);
+    if (f && f.status !== "checked" && !String(f.reason ?? "").trim()) e.push(`factors/${f.id}: needs the reason it was not checked`);
+  }
+  const p = r.primary;
+  if (!p || typeof p !== "object") e.push("primary is required: {marketId, outcomeId, why} or {decision:\"insufficient-evidence\", why}");
+  else if (p.decision === "insufficient-evidence") { if (!String(p.why ?? "").trim()) e.push("primary: an insufficient-evidence decision needs its why"); }
+  else {
+    const m = Array.isArray(r.markets) ? r.markets.find((x) => x?.id === p.marketId) : undefined;
+    if (!m) e.push(`primary: market ${String(p.marketId)} is not in markets`);
+    else if (!m.outcomes?.some((o) => o.id === p.outcomeId)) e.push(`primary: outcome ${String(p.outcomeId)} is not an outcome of ${m.id}`);
+    if (!String(p.why ?? "").trim()) e.push("primary: why is required");
   }
   return e;
 }
@@ -134,13 +191,13 @@ export const leakFree = <T extends { recordedAt: number; knownAt?: number }>(row
  * reportedAt), never the time the report claims for itself: a report confirmed at or after its event's start, or after
  * the order's escrow deadline, must say timing "late" and is never pre-event.
  */
-export type Bundle = { schema: typeof REPORT_SCHEMA; requestId?: string; reports: Report[] };
+export type Bundle = { schema: ReportSchema; requestId?: string; reports: Report[] };
 export function parseBundle(v: unknown): Bundle | null {
   if (!v || typeof v !== "object") return null;
   const x = v as Partial<Bundle> & Partial<Report>;
-  if (x.schema !== REPORT_SCHEMA) return null;
+  if (x.schema !== REPORT_SCHEMA && x.schema !== REPORT_SCHEMA_V3) return null;
   if (Array.isArray(x.reports)) return x as Bundle;
-  if (x.event && Array.isArray(x.markets)) return { schema: REPORT_SCHEMA, reports: [x as Report] };
+  if (x.event && Array.isArray(x.markets)) return { schema: x.schema, reports: [x as Report] };
   return null;
 }
 /**
@@ -157,6 +214,31 @@ export function bundleFromText(text: string): Bundle | null {
   }
   return null;
 }
+/** Every bundle a text carries, whole-file JSON first, then each fenced block in order. */
+export function bundlesFromText(text: string): Bundle[] {
+  const t = text.replace(/^\uFEFF/, "");
+  const out: Bundle[] = [];
+  try { const b = parseBundle(JSON.parse(t)); if (b) out.push(b); } catch { /* not whole-file JSON */ }
+  for (const m of t.matchAll(/```json[ \t]*\r?\n([\s\S]*?)\r?\n```/g)) { try { const b = parseBundle(JSON.parse(m[1])); if (b) out.push(b); } catch { /* not this block */ } }
+  return out;
+}
+export const bundlesFromBytes = (bytes: Uint8Array) => { try { return bundlesFromText(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); } catch { return []; } };
+/**
+ * V16.1.2: the gate over every hash-verified candidate in JSON-first order. A candidate that fails validation does not
+ * veto the next one: the first fully valid bundle is used, and every rejected candidate is kept in `rejected` with its
+ * reasons, so the delivery record shows which file failed and which fallback was used.
+ */
+export function firstValid<T>(cands: { name: string; bundles: Bundle[] }[], check: (b: Bundle) => { errors: string[] } & T): { ok: boolean; errors: string[]; used?: string; rejected: { name: string; errors: string[] }[]; result?: T } {
+  const ordered = cands.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c.name) - rank(b.c.name) || a.i - b.i).map((x) => x.c);
+  const rejected: { name: string; errors: string[] }[] = [];
+  for (const c of ordered) for (const b of c.bundles) {
+    const r = check(b);
+    if (!r.errors.length) return { ok: true, errors: [], used: c.name, rejected, result: r };
+    rejected.push({ name: c.name, errors: r.errors });
+  }
+  return { ok: false, errors: rejected.flatMap((x) => x.errors.map((e) => `${x.name}: ${e}`)), rejected };
+}
+const rank = (n: string) => (/report\.json$/i.test(n) ? 0 : /report\.md$/i.test(n) ? 1 : 2);
 export const bundleFromBytes = (bytes: Uint8Array) => { try { return bundleFromText(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); } catch { return null; } };
 /** Delivered files that can carry the schema-3 bundle: report.json itself or report.md with its fenced block. */
 export const isReportCandidate = (name: string) => /(^|[\\/])report\.(json|md)$/i.test(name.split("?")[0]);
@@ -174,6 +256,17 @@ export function objectiveText(body: string): string {
 export function purchasedEventIds(body: string): string[] {
   return [...objectiveText(body).matchAll(/(?:^|\n)\d+\. \[[^\]\n]+\] [^\n]+? \| starts \S+ \| espn (\S+) (\S+)/g)].map((m) => m[2]);
 }
+/** V16.1.2: the ESPN feed path of each purchased event, in body order ("basketball/nba"), aligned with purchasedEventIds. */
+export function purchasedEventPaths(body: string): string[] {
+  return [...objectiveText(body).matchAll(/(?:^|\n)\d+\. \[[^\]\n]+\] [^\n]+? \| starts \S+ \| espn (\S+) (\S+)/g)].map((m) => m[1]);
+}
+const ALIAS: Record<string, string[]> = { soccer: ["football", "soccer"], mma: ["mma", "ufc"], racing: ["racing", "motorsport", "motorsports", "f1"] };
+/** The sport prefix of "<sport>:espn:<id>" fits a purchased feed path when it names the path's sport or league. */
+export function prefixFits(eventId: string, path: string) {
+  const pre = eventId.split(":")[0]?.toLowerCase() ?? "";
+  const [sport, league] = path.toLowerCase().split("/");
+  return [sport, league, ...(ALIAS[sport] ?? [])].includes(pre);
+}
 /** The ESPN id inside a report event id "<sport>:espn:<espn id>"; undefined for any other shape. */
 export const espnIdOf = (eventId: unknown) => (typeof eventId === "string" ? /^[a-z0-9.-]+:espn:([^:\s]+)$/i.exec(eventId)?.[1] : undefined);
 /**
@@ -181,7 +274,7 @@ export const espnIdOf = (eventId: unknown) => (typeof eventId === "string" ? /^[
  * body hash the escrow committed. Missing, duplicate and unrelated events are each an error, so a partial delivery
  * can never be attested or settled as the complete paid delivery.
  */
-export function completenessErrors(reports: { event?: { id?: unknown } }[], purchased: string[] | undefined, events: number | undefined): string[] {
+export function completenessErrors(reports: { event?: { id?: unknown } }[], purchased: string[] | undefined, events: number | undefined, paths?: string[]): string[] {
   const errors: string[] = [];
   if (!purchased) return ["the purchased event list (the Intake request body committed by the escrow) is not available"];
   const want = [...new Set(purchased)];
@@ -193,17 +286,18 @@ export function completenessErrors(reports: { event?: { id?: unknown } }[], purc
     if (!id) { errors.push(`${String(r?.event?.id ?? "?")}: event id is not "<sport>:espn:<espn id>"`); continue; }
     seen.set(id, (seen.get(id) ?? 0) + 1);
     if (!want.includes(id)) errors.push(`${String(r.event!.id)}: not one of the purchased events`);
+    else if (paths?.length === purchased.length && !prefixFits(String(r.event!.id), paths[purchased.indexOf(id)])) errors.push(`${String(r.event!.id)}: not one of the purchased events (purchased espn ${paths[purchased.indexOf(id)]} ${id})`);
   }
   for (const [id, n] of seen) if (n > 1 && want.includes(id)) errors.push(`espn ${id}: ${n} reports for one purchased event`);
   const missing = want.filter((id) => !seen.has(id));
   if (missing.length) errors.push(`${missing.length} purchased event${missing.length > 1 ? "s have" : " has"} no report: espn ${missing.join(", ")}`);
   return errors;
 }
-export function validateBundle(b: Bundle, confirmedAtMs: number, opts: { deliverByMs?: number; maxEvents?: number; purchased?: string[]; requireComplete?: boolean } = {}): { errors: string[]; reports: Report[] } {
+export function validateBundle(b: Bundle, confirmedAtMs: number, opts: { deliverByMs?: number; maxEvents?: number; purchased?: string[]; purchasedPaths?: string[]; requireComplete?: boolean } = {}): { errors: string[]; reports: Report[] } {
   const errors: string[] = [];
   if (!b.reports.length) errors.push("the bundle has no reports");
   if (opts.maxEvents && b.reports.length > opts.maxEvents) errors.push(`the bundle has ${b.reports.length} reports for ${opts.maxEvents} events`);
-  if (opts.requireComplete) errors.push(...completenessErrors(b.reports, opts.purchased, opts.maxEvents));
+  if (opts.requireComplete) errors.push(...completenessErrors(b.reports, opts.purchased, opts.maxEvents, opts.purchasedPaths));
   const reports = b.reports.map((r) => {
     const late = confirmedAtMs >= Date.parse(r?.event?.start ?? "") || (opts.deliverByMs !== undefined && confirmedAtMs > opts.deliverByMs);
     const fixed = { ...r, deliveredAt: new Date(confirmedAtMs).toISOString() } as Report;

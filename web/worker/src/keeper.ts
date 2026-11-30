@@ -16,7 +16,7 @@
  * invocation) reverts in simulation and sends nothing. At most one transaction is in flight per order.
  */
 import { hexToString, keccak256, sha256, stringToHex, type Hash, type Hex } from "viem";
-import { bundleFromBytes, isReportCandidate, purchasedEventIds, validateBundle } from "../../src/engine/report.ts";
+import { bundlesFromBytes, firstValid, isReportCandidate, purchasedEventIds, purchasedEventPaths, validateBundle } from "../../src/engine/report.ts";
 import { VERIFY_WINDOW_S, phaseOf, type EscrowEvent, type EscrowOrder } from "../../src/engine/sdk.ts";
 import { FINAL, Store, type OrderDoc } from "./store.ts";
 
@@ -134,7 +134,7 @@ async function retrieve(ctx: Ctx, d: OrderDoc): Promise<Uint8Array[]> {
     mainBytes = main.body;
   }
   const files = asManifest(mainBytes);
-  const cands: Uint8Array[] = [mainBytes];
+  const cands: Cand[] = [{ name: "result", body: mainBytes }];
   if (!files) { d.files = []; d.missing = []; d.reportComplete = main!.hashOk !== false; return cands; }
   const out: NonNullable<OrderDoc["files"]> = [];
   const missing: string[] = [];
@@ -154,7 +154,7 @@ async function retrieve(ctx: Ctx, d: OrderDoc): Promise<Uint8Array[]> {
     }
     if (have?.body) {
       out.push({ name, hash: f.hash ?? null, hashOk: have.hashOk, size: have.size });
-      if (have.body && isReportCandidate(name) && have.hashOk !== false) cands.push(have.body);
+      if (have.body && isReportCandidate(name) && have.hashOk !== false) cands.push({ name, body: have.body });
     } else if (f.hash) missing.push(name);
   }
   d.files = out; d.missing = missing; d.reportComplete = missing.length === 0;
@@ -162,14 +162,18 @@ async function retrieve(ctx: Ctx, d: OrderDoc): Promise<Uint8Array[]> {
 }
 
 /** The schema and coverage half of the gate (identical rules to web/server/indexer.ts verifyArchived). */
-export function checkReport(cands: Uint8Array[], o: { reportedAt: number; deliverBy: number; events: number }, purchased: string[]) {
-  for (const c of cands) {
-    const b = bundleFromBytes(c);
-    if (!b) continue;
-    const r = validateBundle(b, o.reportedAt * 1000, { deliverByMs: o.deliverBy * 1000, maxEvents: o.events, purchased, requireComplete: true });
-    return { ok: r.errors.length === 0, errors: r.errors };
-  }
-  return { ok: false, errors: ["no imd-picks.report/3 bundle (report.json, or the fenced json block of report.md) among the verified artifacts"] };
+type Cand = { name: string; body: Uint8Array };
+/**
+ * V16.1.2: every hash-verified candidate is validated in JSON-first order (report.json, then report.md's fenced block,
+ * then the on-chain bytes). An invalid preferred file no longer vetoes a complete valid fallback; the rejected files
+ * and the one used are returned for the delivery record. The same purchased-event, completeness and timing gate
+ * applies to every candidate.
+ */
+export function checkReport(cands: (Cand | Uint8Array)[], o: { reportedAt: number; deliverBy: number; events: number }, purchased: string[], purchasedPaths?: string[]) {
+  const list = cands.map((c, i) => (c instanceof Uint8Array ? { name: i === 0 ? "result" : `candidate-${i}`, body: c } : c));
+  const v = firstValid(list.map((c) => ({ name: c.name, bundles: bundlesFromBytes(c.body) })), (b) => validateBundle(b, o.reportedAt * 1000, { deliverByMs: o.deliverBy * 1000, maxEvents: o.events, purchased, purchasedPaths, requireComplete: true }));
+  if (!v.ok && !v.rejected.length) return { ok: false, errors: ["no imd-picks.report bundle (report.json, or the fenced json block of report.md) among the verified artifacts"], rejected: [] as { name: string; errors: string[] }[] };
+  return { ok: v.ok, errors: v.errors, used: v.used, rejected: v.rejected.map((r) => ({ name: r.name, errors: r.errors.slice(0, 5) })) };
 }
 
 const fromOrder = (d: OrderDoc, o: EscrowOrder, nowSec: number) => {
@@ -293,8 +297,10 @@ async function work(ctx: Ctx, d: OrderDoc, res: PassResult): Promise<number> {
       if (!body) throw new Error("the Intake request body is not readable yet");
       if (keccak256(body).toLowerCase() !== o.bodyHash.toLowerCase()) throw new Error("the Intake request body does not match the order's committed bodyHash");
       d.purchased = purchasedEventIds(hexToString(body));
+      d.purchasedPaths = purchasedEventPaths(hexToString(body));
     }
-    const v = checkReport(cands, o, d.purchased);
+    const v = checkReport(cands, o, d.purchased, d.purchasedPaths);
+    d.reportUsed = v.used; d.rejectedCandidates = v.rejected.length ? v.rejected : undefined;
     d.verification = v.ok ? "verified" : "invalid";
     d.schemaErrors = v.ok ? undefined : v.errors.slice(0, 20);
     d.artifactsHash = artifactsHashOf(d.files ?? [], o.resultHash);

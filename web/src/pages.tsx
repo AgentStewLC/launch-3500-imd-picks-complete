@@ -10,7 +10,7 @@ import { Bars, Calibration, Compare, Line } from "./charts";
 import { Markdown } from "./markdown";
 import { buildDoc, type ReportDoc } from "./reportdoc";
 import { downloadReportPdf } from "./reportpdf";
-import { ReportDashboard, printReport } from "./reportdash";
+import { ReportDashboard, langName, printReport } from "./reportdash";
 import { toV2, type Event as EventV2, type Market as MarketV2 } from "./predict";
 import { STATUS, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, eventsOf, fetchReport, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
 import { fmt, useAnnounced, useWallet } from "./wallet";
@@ -403,7 +403,7 @@ export function reportDocOf(f: Fetched, events: ReturnType<typeof eventsOf>, lan
     if (hit) { text = hit[1]; docLang = lang; }
   }
   const json = f.jsonOk ? f.json : undefined;
-  const known = events.map((e) => ({ label: e.label, espnId: e.espnId, league: e.league, start: e.start }));
+  const known = events.map((e) => ({ label: e.label, espnId: e.espnId, league: e.league, start: e.start, path: (e as { path?: string }).path }));
   return { doc: buildDoc(text, json?.games ?? [], { v3: json?.v3, known, deliveredAtMs: typeof deliveredAtMs === "number" && Number.isFinite(deliveredAtMs) ? deliveredAtMs : undefined }), lang: docLang };
 }
 /** The opening prose of a report that has no recognisable event sections: its first paragraphs, never tables or code. */
@@ -454,7 +454,8 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   const { doc, lang: docLang } = prep ?? own!;
   const visual = doc.events.length > 0;
   const pdfName = `IMD-PICKS-report-${requestId.slice(2, 10)}`;
-  const onPdf = () => downloadReportPdf(doc, { fileName: `${pdfName}.pdf`, requestId, title, verify: t(verifyNote(f)), leagues: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.league), starts: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.start) }).then(() => undefined);
+  const onPdf = () => downloadReportPdf(doc, { fileName: `${pdfName}.pdf`, requestId, title, verify: t(verifyNote(f)), leagues: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.league), starts: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.start),
+    langNote: docLang && docLang !== lang ? t("The Swarm wrote this report in {l}. Labels are shown in your language; the Swarm's explanations are not translated.", { l: langName(docLang, lang) }) : undefined }).then(() => undefined);
   const md = f.artifacts ? (f.textOk && f.text ? f.text : undefined) : f.text && (!f.json || !f.jsonOk) ? f.text : undefined;
   return (
     <>

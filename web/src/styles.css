@@ -1,3 +1,4 @@
+@import "./fonts/scripts.css";
 /* IMD PICKS, Beyond the Odds. One stylesheet; tokens first. See DESIGN.md. */
 @font-face{font-family:"Inter";src:url("./fonts/inter-latin-wght-normal.woff2") format("woff2");font-weight:100 900;font-display:swap}
 @font-face{font-family:"Space Grotesk";src:url("./fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");font-weight:300 700;font-display:swap}
@@ -5,7 +6,7 @@
 :root{
   --bg:#080E19;--card:#111C2C;--card-2:#172538;--line:#24354D;--line-2:#34496A;
   --text:#FFFFFF;--muted:#A9B6CA;--mint:#40E5AC;--mint-ink:#03140D;--mint-soft:#40E5AC1F;--bad:#FF8A80;--warn:#F2C14E;--book:#7C8DA8;
-  --font-body:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-display:"Space Grotesk","Inter",system-ui,sans-serif;
+  --font-body:"Inter","Noto Sans Devanagari","Noto Sans Thai","Noto Sans JP","Noto Sans SC",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-display:"Space Grotesk","Inter","Noto Sans Devanagari","Noto Sans Thai","Noto Sans JP","Noto Sans SC",system-ui,sans-serif;
   --t-xs:13px;--t-s:15px;--t-m:17px;--t-l:22px;--t-xl:28px;--t-2xl:40px;
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;--s8:72px;
   --r:16px;--r-s:10px;--ease:cubic-bezier(.2,.7,.2,1);--wrap:1360px;
@@ -565,3 +566,6 @@ details.terms[open]>p{margin-top:var(--s2)}
 .chip-unc{padding:.125rem .5rem;border:1px solid var(--line-2);border-radius:999px}
 .why-line{margin:.375rem 0 0;font-size:.9375rem;line-height:1.5}
 .odds-none{margin:0}
+
+/* V16.1.2: Chinese uses the Simplified Chinese face first (shared CJK code points). */
+html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans-serif;--font-display:"Space Grotesk","Inter","Noto Sans SC","Noto Sans JP",system-ui,sans-serif}

@@ -6,13 +6,13 @@ import { LOCALES, getLang, useT } from "./i18n";
 import { formScore, lineLabels, summaryOf, type Summary } from "./insight";
 import { QUESTION_MAX, setQuestion, toggleFavorite, useFavorites, useQuestion } from "./prefs";
 import { TierTable, priceText } from "./tiers";
-import { cleanLabel } from "./engine/labels";
 import { dedupe, search, suggest } from "./search";
 import { researchOnly } from "./sports";
 import { countdownBand } from "./conditions";
 
 /** `field`: many entrants (golf, racing), labelled by the event name. `optional`: added in V16 and not verified this round; a failed feed is listed as unavailable coverage, not as an error. */
-export type League = { id: number; sport: string; name: string; path: string; teams: boolean; field?: boolean; optional?: boolean };
+export type { League } from "./feed";
+import type { League } from "./feed";
 export const LEAGUES: League[] = [
   { id: 0, sport: "UFC", name: "UFC", path: "mma/ufc", teams: false },
   { id: 1, sport: "NHL", name: "NHL", path: "hockey/nhl", teams: true },
@@ -71,15 +71,14 @@ export const useLatency = () => useSyncExternalStore((f) => (latSubs.add(f), () 
 export const leadMin = (n: number) => leadFor(Math.max(1, n), latency).leadMin;
 const leadMs = (n: number) => leadMin(n) * 60_000;
 
-export type Competitor = { name: string; logo?: string; record?: string; side?: "home" | "away" };
-/** Bookmaker line as ESPN publishes it, with the provider named. American odds; no-vig probabilities are derived, not invented. */
-export type Odds = { provider: string; details?: string; overUnder?: number; home?: number; away?: number; draw?: number };
-export type Game = { key: string; league: League; label: string; title: string; start: string; competitors: Competitor[]; venue?: string; odds?: Odds; espnId: string };
+export type { Competitor, Odds, Game, Quote, DayGap } from "./feed";
+import { parse, ymd, feedGapsFor, type Competitor, type Odds, type Game, type DayGap } from "./feed";
+export { parse } from "./feed";
 
 /** American odds to the bookmaker's implied probability (vig included). */
 export const implied = (a: number) => (a > 0 ? 100 / (a + 100) : -a / (-a + 100));
 /** Implied probabilities with the bookmaker margin removed proportionally. Returns null when the book line is incomplete. */
-export function noVig(o?: Odds) {
+export function noVig(o?: Pick<Odds, "home" | "away" | "draw">) {
   if (!o || o.home === undefined || o.away === undefined) return null;
   const raw = { home: implied(o.home), away: implied(o.away), draw: o.draw !== undefined ? implied(o.draw) : 0 };
   const sum = raw.home + raw.away + raw.draw;
@@ -89,72 +88,35 @@ export const pct = (p?: number | null, d = 0) => (p === undefined || p === null 
 export const american = (a?: number) => (a === undefined ? "n/a" : a > 0 ? `+${a}` : `${a}`);
 
 const ESPN = "https://site.api.espn.com/apis/site/v2/sports";
-const ymd = (d: Date) => d.toISOString().slice(0, 10).replaceAll("-", "");
-const clean = cleanLabel;
-const num = (v: unknown) => { const n = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(/^EVEN$/i, "100")); return Number.isFinite(n) && n !== 0 ? n : undefined; };
-
-type RawOdds = { provider?: { displayName?: string; name?: string }; details?: string; overUnder?: number; drawOdds?: { moneyLine?: number };
-  homeTeamOdds?: { moneyLine?: number }; awayTeamOdds?: { moneyLine?: number };
-  moneyline?: { home?: { close?: { odds?: string }; open?: { odds?: string } }; away?: { close?: { odds?: string }; open?: { odds?: string } }; draw?: { close?: { odds?: string } } } };
-type RawComp = { type?: { abbreviation?: string; text?: string }; id?: string; date?: string; startDate?: string; venue?: { fullName?: string }; odds?: RawOdds[]; status?: { type?: { state?: string } };
-  competitors?: { homeAway?: string; records?: { summary?: string }[]; team?: { displayName?: string; logo?: string }; athlete?: { displayName?: string; fullName?: string; flag?: { href?: string } } }[] };
-type Raw = { id?: string; name?: string; date?: string; competitions?: RawComp[]; groupings?: { competitions?: RawComp[] }[]; status?: { type?: { state?: string } } };
-
-function parseOdds(r?: RawOdds): Odds | undefined {
-  if (!r) return undefined;
-  const o: Odds = {
-    provider: r.provider?.displayName ?? r.provider?.name ?? "Bookmaker", details: r.details, overUnder: r.overUnder,
-    home: num(r.moneyline?.home?.close?.odds ?? r.homeTeamOdds?.moneyLine ?? r.moneyline?.home?.open?.odds),
-    away: num(r.moneyline?.away?.close?.odds ?? r.awayTeamOdds?.moneyLine ?? r.moneyline?.away?.open?.odds),
-    draw: num(r.moneyline?.draw?.close?.odds ?? r.drawOdds?.moneyLine),
-  };
-  return o.details || o.home !== undefined ? o : undefined;
-}
-
-export function parse(json: { events?: Raw[] }, lg: League): Game[] {
-  const out: Game[] = [];
-  for (const ev of json.events ?? []) {
-    for (const c of [...(ev.competitions ?? []), ...(ev.groupings ?? []).flatMap((g) => g.competitions ?? [])]) {
-      const state = c.status?.type?.state ?? ev.status?.type?.state ?? "pre";
-      if (state !== "pre") continue;
-      let comps = (c.competitors ?? []).map((x) => ({
-        name: x.team?.displayName ?? x.athlete?.displayName ?? x.athlete?.fullName ?? "TBD", logo: x.team?.logo ?? x.athlete?.flag?.href,
-        record: x.records?.[0]?.summary, side: x.homeAway === "home" ? "home" as const : x.homeAway === "away" ? "away" as const : undefined,
-      }));
-      if (lg.field) comps = comps.filter((x) => x.name !== "TBD").slice(0, 12);
-      if (comps.length < 2 || (!lg.field && comps.some((x) => x.name === "TBD"))) continue;
-      if (lg.teams) comps = [...comps].sort((a) => (a.side === "away" ? -1 : 1));
-      out.push({
-        key: `${lg.id}:${ev.id}:${c.id ?? ev.id}`, espnId: String(c.id ?? ev.id), league: lg, title: lg.teams ? lg.name : String(ev.name ?? lg.name),
-        label: lg.field ? clean(`${ev.name ?? lg.name}${c.type?.text ? ` · ${c.type.text}` : ""}`) : clean(lg.teams ? `${comps[0].name} at ${comps[1].name}` : `${comps[0].name} vs ${comps[1].name}`),
-        start: String(c.date ?? c.startDate ?? ev.date), competitors: comps, venue: c.venue?.fullName, odds: parseOdds(c.odds?.[0]),
-      });
-    }
-  }
-  return out;
-}
-
-async function loadLeague(lg: League, signal: AbortSignal): Promise<Game[]> {
+async function loadLeague(lg: League, signal: AbortSignal): Promise<{ games: Game[]; gaps: DayGap[] }> {
   const days = lg.teams ? 7 : 30;
   const now = new Date();
   const r = await fetch(`${ESPN}/${lg.path}/scoreboard?dates=${ymd(now)}-${ymd(new Date(now.getTime() + days * 864e5))}&limit=300`, { signal });
-  if (r.ok) return parse(await r.json(), lg);
+  if (r.ok) return { games: parse(await r.json(), lg, new Date().toISOString()), gaps: [] };
   if (r.status !== 400 && !(lg.optional && r.status === 404)) throw new Error(`${lg.name} ${r.status}`);
   // Some leagues reject a date range (400; ESPN cricket answers 404): read the week day by day instead.
-  const each = await Promise.all(Array.from({ length: 7 }, (_, i) =>
-    fetch(`${ESPN}/${lg.path}/scoreboard?dates=${ymd(new Date(now.getTime() + i * 864e5))}&limit=300`, { signal }).then((x) => (x.ok ? x.json() : { events: [] }))));
+  // V16.1.2: every day keeps its own status. A failed day is a dated coverage gap, never an empty day; when every
+  // day fails the league is unreadable (the caller lists it as "Schedule unavailable" with a retry).
+  const dayKeys = Array.from({ length: 7 }, (_, i) => ymd(new Date(now.getTime() + i * 864e5)));
+  const each = await Promise.all(dayKeys.map((day) =>
+    fetch(`${ESPN}/${lg.path}/scoreboard?dates=${day}&limit=300`, { signal })
+      .then(async (x) => (x.ok ? { day, json: await x.json(), at: new Date().toISOString() } : { day, status: x.status }), (e) => ({ day, status: String((e as Error)?.name ?? "network") }))));
+  const gaps: DayGap[] = each.filter((x): x is { day: string; status: number | string } => "status" in x).map((x) => ({ league: lg.name, day: x.day, status: x.status }));
+  if (gaps.length === each.length) throw new Error(`${lg.name} ${gaps.map((g) => g.status).join("/")}`);
   const seen = new Set<string>();
-  return each.flatMap((j) => parse(j, lg)).filter((g) => !seen.has(g.key) && seen.add(g.key));
+  const games = each.flatMap((j) => ("json" in j ? parse(j.json, lg, j.at) : [])).filter((g) => !seen.has(g.key) && seen.add(g.key));
+  return { games, gaps };
 }
 
 export async function loadGames(signal: AbortSignal) {
   const res = await Promise.allSettled(LEAGUES.map((l) => loadLeague(l, signal)));
-  const events = res.flatMap((r) => (r.status === "fulfilled" ? r.value : []))
+  const events = res.flatMap((r) => (r.status === "fulfilled" ? r.value.games : []))
     .filter((g) => new Date(g.start).getTime() > Date.now())
     .sort((a, b) => +new Date(a.start) - +new Date(b.start));
   const failed = LEAGUES.filter((l, i) => res[i].status === "rejected" && !l.optional).map((l) => l.name);
   const unavailable = LEAGUES.filter((l, i) => res[i].status === "rejected" && l.optional).map((l) => l.name);
-  return { events: dedupe(events), failed, unavailable, at: Date.now() };
+  const gaps = res.flatMap((r) => (r.status === "fulfilled" ? r.value.gaps : []));
+  return { events: dedupe(events), failed, unavailable, gaps, at: Date.now() };
 }
 
 /**
@@ -208,10 +170,11 @@ export const excludedOf = (s: Game[]) => recheck(s, latency).excluded.map((x) =>
 export const tooSoon = (g: Game, n = slip.some((x) => x.key === g.key) ? slip.length : slip.length + 1) => deadlineState(g.start, n, latency).locked;
 /** Selected events whose remaining slack is within one estimated delivery: they need the customer's acknowledgement. */
 export const riskyOf = (s: Game[]) => s.filter((g) => deadlineState(g.start, s.length, latency).deliveryRisk);
-export function toggle(g: Game): "added" | "removed" | "full" | "too-soon" {
+export function toggle(g: Game): "added" | "removed" | "full" | "too-soon" | "unconfirmed" {
   if (slip.some((x) => x.key === g.key)) { setSlip(slip.filter((x) => x.key !== g.key)); return "removed"; }
   if (slip.length >= MAX_GAMES) return "full";
   if (tooSoon(g)) return "too-soon";
+  if (g.unconfirmed) return "unconfirmed";
   setSlip([...slip, g]);
   return "added";
 }
@@ -226,7 +189,9 @@ export async function recheckForPayment(s: Game[], now = () => Date.now()) {
   const t0 = Date.now();
   await Promise.all([refreshLatency(), refreshSchedule(true)]);
   const d = state.data;
-  const feed = d && d.at >= t0 ? d : null;
+  const fresh = d && d.at >= t0 ? d : null;
+  // V16.1.2: a selected fixture whose league (or whose own UTC day) could not be read is unverifiable, not removed.
+  const feed = fresh ? { ...fresh, failed: [...new Set([...fresh.failed, ...feedGapsFor(s, fresh.gaps ?? [], fresh.unavailable)])] } : null;
   const r = recheckAgainstFeed(s, feed, latency, now());
   if (r.status === "ok" && r.changed) setSlip(r.eligible);
   return r;
@@ -315,7 +280,7 @@ export function Matchup({ g }: { g: Game }) {
         </div>
       )}
       <dl className="facts mu-facts">
-        <div><dt>{t("Bookmaker no-vig")}</dt><dd>{g.odds ? g.odds.provider : t("No bookmaker line yet")}</dd></div>
+        <div><dt>{t("Bookmaker no-vig")}</dt><dd>{g.odds?.basis ? `${g.odds.basis.provider} · ${t(g.odds.basis.snapshot === "close" ? "Closing snapshot" : g.odds.basis.snapshot === "open" ? "Opening snapshot" : "Current snapshot")}` : g.odds ? t("Withheld: no single bookmaker snapshot prices every outcome") : t("No bookmaker line yet")}</dd></div>
         {g.odds?.details && labels.spread && <div><dt>{t(labels.spread)}</dt><dd className="num">{g.odds.details}</dd></div>}
         {g.odds?.overUnder !== undefined && <div><dt>{t(labels.total)}</dt><dd className="num">{g.odds.overUnder}</dd></div>}
         {nv && <div><dt>{t("Bookmaker margin")}</dt><dd className="num">{pct(nv.margin, 1)}</dd></div>}
@@ -323,7 +288,30 @@ export function Matchup({ g }: { g: Game }) {
         <div><dt>{t("Local time")}</dt><dd><time dateTime={g.start}>{timeFmt(g.start)}</time></dd></div>
         <div><dt>{t("Research closes")}</dt><dd><time dateTime={closesAt(g)}>{timeFmt(closesAt(g))}</time> <Countdown to={closesAt(g)} start={g.start} /></dd></div>
       </dl>
+      {!!g.odds?.quotes?.length && <QuoteTable g={g} />}
       <Center g={g} />
+    </div>
+  );
+}
+const dec = (a: number) => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
+/** V16.1.2: every bookmaker snapshot as published, both sides raw (American, decimal, implied). Nothing is blended across snapshots. */
+function QuoteTable({ g }: { g: Game }) {
+  const t = useT();
+  const o = g.odds!;
+  const [a, b] = g.competitors;
+  const cell = (v?: number) => v === undefined ? <span className="fine">{t("Not published")}</span> : <>{american(v)} <span className="fine">· {dec(v).toFixed(2)} · {pct(implied(v), 1)}</span></>;
+  return (
+    <div className="table-wrap">
+      <table className="cmp quotes">
+        <caption className="fine">{t("Moneyline as each bookmaker published it. Period and settlement rules: not stated by the feed.")} {o.readAt ? t("ESPN scoreboard read {d}; the bookmaker's own quote time is not published.", { d: stampFmt(o.readAt) }) : ""}</caption>
+        <thead><tr><th scope="col">{t("Bookmaker")}</th><th scope="col">{t("Snapshot")}</th><th scope="col">{a?.name ?? t("Away")}</th>{o.draws && <th scope="col">{t("Draw")}</th>}<th scope="col">{b?.name ?? t("Home")}</th><th scope="col">{t("Bookmaker margin")}</th></tr></thead>
+        <tbody>{o.quotes!.map((q, i) => {
+          const nv = q.complete ? noVig(q) : null;
+          return <tr key={i}><td>{q.provider}</td><td>{t(q.snapshot === "close" ? "Closing snapshot" : q.snapshot === "open" ? "Opening snapshot" : "Current snapshot")}</td>
+            <td className="num">{cell(a?.side === "home" ? q.home : q.away)}</td>{o.draws && <td className="num">{cell(q.draw)}</td>}<td className="num">{cell(b?.side === "away" ? q.away : q.home)}</td>
+            <td className="num">{nv ? pct(nv.margin, 1) : <span className="fine">{t("Incomplete snapshot")}</span>}</td></tr>;
+        })}</tbody>
+      </table>
     </div>
   );
 }
@@ -377,7 +365,7 @@ export function GameCard({ g, on, onPick }: { g: Game; on: boolean; onPick: (g: 
   const favs = useFavorites();
   const [open, setOpen] = useState(false);
   const nv = noVig(g.odds);
-  const soon = tooSoon(g);
+  const soon = tooSoon(g) || !!g.unconfirmed;
   const id = `mu-${g.key.replace(/[^a-z0-9]/gi, "")}`;
   return (
     <div className={`game${on ? " on" : ""}${soon && !on ? " off" : ""}`}>
@@ -388,8 +376,8 @@ export function GameCard({ g, on, onPick }: { g: Game; on: boolean; onPick: (g: 
             <span className="tside num">{c.record ? c.record : ""}{nv && c.side ? <span className="prob"> {pct(c.side === "home" ? nv.home : nv.away)}</span> : null}</span></span>
         ))}</span>
         <span className="game-foot">
-          <span className="fine">{soon ? t("Starts too soon to research") : g.odds ? `${g.odds.provider}${g.odds.details ? ` · ${t(lineLabels(g).spread ?? "")} ${g.odds.details}` : ""}${nv?.draw ? ` · ${t("Draw")} ${pct(nv.draw)}` : ""}` : t("No bookmaker line yet")}</span>
-          <span className="add">{on ? t("Added") : soon ? t("Closed") : t("Add")}</span>
+          <span className="fine">{g.unconfirmed ? t("Field and tee times not published yet. Selection opens when ESPN publishes them.") : soon ? t("Starts too soon to research") : g.odds ? `${g.odds.provider}${g.odds.details ? ` · ${t(lineLabels(g).spread ?? "")} ${g.odds.details}` : ""}${nv?.draw ? ` · ${t("Draw")} ${pct(nv.draw)}` : ""}` : t("No bookmaker line yet")}</span>
+          <span className="add">{on ? t("Added") : g.unconfirmed ? t("Field unconfirmed") : soon ? t("Closed") : t("Add")}</span>
         </span>
       </button>
       <button className="game-more" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{open ? t("Hide") : t("Compare")}</button>
@@ -420,13 +408,19 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
   const counts = useMemo(() => Object.fromEntries(SPORTS.map((x) => [x, (all ?? []).filter((g) => g.league.sport === x).length])), [all]);
   const favCount = (all ?? []).filter((g) => g.competitors.some((c) => favs.includes(c.name))).length;
   // A league that did not answer is unknown, not empty: no zero count and no "no events" sentence is shown for it.
+  // V16.1.2: an optional league whose every request failed is unreadable too (not "no events"); a sport or league view
+  // that depends on one shows "Schedule unavailable" with its retry control.
   const failedNames = data?.failed ?? [];
-  const sportDown = (x: string) => LEAGUES.some((l) => l.sport === x && failedNames.includes(l.name));
-  const viewDown = failedNames.length > 0 && (sport === "All" || sport === "Favorites" || (league === "all" ? sportDown(sport) : failedNames.includes(league)));
+  const downNames = [...failedNames, ...(data?.unavailable ?? [])];
+  const sportDown = (x: string) => LEAGUES.some((l) => l.sport === x && downNames.includes(l.name));
+  const viewDownNames = sport === "All" || sport === "Favorites" ? failedNames : league === "all" ? downNames.filter((n) => LEAGUES.some((l) => l.name === n && l.sport === sport)) : downNames.filter((n) => n === league);
+  const viewDown = viewDownNames.length > 0;
+  const viewGaps = (data?.gaps ?? []).filter((x) => (sport === "All" || sport === "Favorites" ? false : league === "all" ? LEAGUES.some((l) => l.name === x.league && l.sport === sport) : x.league === league));
+  const gapDay = (d: string) => dateFmt(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T12:00:00Z`);
   const unavailable = <span className="count num" title={t("Schedule unavailable")}>–<span className="sr">{t("Schedule unavailable")}</span></span>;
   const onPick = (g: Game) => {
     const r = toggle(g);
-    setHint(r === "full" ? t("You can select at most {n} events. Remove one to add this.", { n: MAX_GAMES }) : r === "too-soon" ? t("This event is past its research deadline for a selection of this size.") : r === "added" ? t("Added {x}.", { x: g.label }) : t("Removed {x}.", { x: g.label }));
+    setHint(r === "full" ? t("You can select at most {n} events. Remove one to add this.", { n: MAX_GAMES }) : r === "too-soon" ? t("This event is past its research deadline for a selection of this size.") : r === "unconfirmed" ? t("Field and tee times not published yet. Selection opens when ESPN publishes them.") : r === "added" ? t("Added {x}.", { x: g.label }) : t("Removed {x}.", { x: g.label }));
   };
   let dayHead = "";
   return (
@@ -453,8 +447,12 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
       <p className="hint" role="status">{hint ?? t("Tap an event to add it. Select 1 to {n} events from any sports.", { n: MAX_GAMES })}</p>
       {!compact && <p className="fine">{t("Also researched by the Swarm, no free schedule feed yet: {x}.", { x: researchOnly().map((x) => t(x.name)).join(", ") })}</p>}
       {!compact && <DeadlineBasis />}
-      {(err || (data && data.failed.length > 0)) && (
-        <div className="load-fail" role="alert"><p className="err-text">{err || data!.failed.length === LEAGUES.filter((l) => !l.optional).length ? t("ESPN schedules could not be loaded.") : t("ESPN did not answer for: {x}.", { x: data!.failed.join(", ") })}</p>
+      {(err || (data && viewDown)) && (
+        <div className="load-fail" role="alert"><p className="err-text">{err || data!.failed.length === LEAGUES.filter((l) => !l.optional).length ? t("ESPN schedules could not be loaded.") : <>{t("Schedule unavailable")}: {viewDownNames.join(", ")}</>}</p>
+          <button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button></div>
+      )}
+      {data && !viewDown && viewGaps.length > 0 && (
+        <div className="note warn" role="status"><p>{t("Coverage gap: these days could not be read, so events on them may be missing.")} {[...new Set(viewGaps.map((x) => x.league))].map((l) => `${l}: ${viewGaps.filter((x) => x.league === l).map((x) => gapDay(x.day)).join(", ")}`).join("; ")}</p>
           <button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button></div>
       )}
       {!all && !err && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}

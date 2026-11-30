@@ -9,7 +9,7 @@ import { leagueByName, pct, timeFmt } from "./games";
 import { Markdown } from "./markdown";
 import { combine, condText, freshness, jointBounds, winningCondition } from "./conditions";
 import { SPORTS20 } from "./sports";
-import { alternatives, american, decText, primaryPrice, sameEvent, type DocEvent, type Price, type ReportDoc, type Verdict } from "./reportdoc";
+import { alternatives, american, decText, marketLabel, primaryPrice, sameEvent, specOf, type DocEvent, type Price, type ReportDoc, type Verdict } from "./reportdoc";
 
 /** One colour per sport; DESIGN.md lists them. Unknown leagues use the brand mint. */
 export const SPORT_COLOR: Record<string, string> = { ...Object.fromEntries(SPORTS20.map((s) => [s.name, s.color])), NHL: "#38BDF8", NBA: "#FB923C", NFL: "#A78BFA", MLB: "#F87171", UFC: "#FACC15", Football: "#84CC16", Tennis: "#E879F9", Cricket: "#2DD4BF" };
@@ -74,6 +74,9 @@ export const langName = (code: string, ui: Lang) => {
   try { const n = new Intl.DisplayNames([LOCALES[ui] ?? ui], { type: "language" }).of(code); if (n && n.toLowerCase() !== code.toLowerCase()) return n; } catch { /* unsupported code or engine */ }
   return LANGS.find((l) => l.id === code)?.label ?? code;
 };
+/** V16.1.2: the second line of every market cell: period and settlement rule, "not stated" when absent. */
+export const specRest = (t: (s: string) => string, p: Parameters<typeof specOf>[0]) => { const s = specOf(p); return `${t("Period")}: ${s.period ?? t("not stated")} · ${t("Rule")}: ${s.rule ?? t("not stated")}`; };
+export const lineCell = (t: (s: string) => string, p: Parameters<typeof specOf>[0]) => { const s = specOf(p); return s.lineState === "stated" ? `${s.line}${s.unit ? ` ${s.unit}` : ""}` : s.lineState === "none" ? t("No line") : t("not stated"); };
 export const evText = (x?: number) => (x === undefined ? "–" : `${x >= 0 ? "+" : ""}${(x * 100).toFixed(1)}%`);
 
 function Bar({ p, range, color, label }: { p?: number; range?: [number, number]; color: string; label: string }) {
@@ -97,7 +100,7 @@ function PriceTable({ list, name }: { list: Price[]; name: string }) {
   return (
     <div className="table-scroll" role="region" aria-label={name} tabIndex={0}><table className="ptable">
       <thead><tr><th scope="col">{t("Market")}</th><th scope="col">{t("Outcome")}</th><th scope="col">{t("Swarm")}</th><th scope="col">{t("Bookmaker")}</th><th scope="col">{t("Decimal")}</th><th scope="col">{t("American")}</th><th scope="col">{t("Implied")}</th><th scope="col">{t("Value")}</th></tr></thead>
-      <tbody>{list.map((p, i) => <tr key={i}><td>{marketText(t, p.market)}</td><td className="strong">{p.outcome}</td><td className="num">{p.probability !== undefined ? pct(p.probability, 1) : "–"}</td><td>{p.book ?? "–"}{p.at && <span className="block fine num">{p.at}</span>}</td><td className="num">{decText(p.decimal) ?? "–"}</td><td className="num">{american(p.decimal) ?? "–"}</td><td className="num">{p.implied !== undefined ? pct(p.implied, 1) : "–"}</td><td className={`num ${p.ev === undefined ? "" : p.ev >= 0 ? "good-t" : "bad-t"}`}>{evText(p.ev)}</td></tr>)}</tbody>
+      <tbody>{list.map((p, i) => <tr key={i}><td>{marketLabel(p, (m) => marketText(t, m))}<span className="block fine">{specRest(t, p)}</span></td><td className="strong">{p.outcome}</td><td className="num">{p.probability !== undefined ? pct(p.probability, 1) : "–"}</td><td>{p.book ?? "–"}{p.at && <span className="block fine num">{p.at}</span>}</td><td className="num">{decText(p.decimal) ?? "–"}</td><td className="num">{american(p.decimal) ?? "–"}</td><td className="num">{p.implied !== undefined ? pct(p.implied, 1) : "–"}</td><td className={`num ${p.ev === undefined ? "" : p.ev >= 0 ? "good-t" : "bad-t"}`}>{evText(p.ev)}</td></tr>)}</tbody>
     </table></div>
   );
 }
@@ -145,12 +148,13 @@ function MatchCard({ e, sent, lang, foreign, active, doc }: { e: DocEvent; sent?
       <div className="rprimary">
         <p className="fine">{t("Primary Swarm prediction")}{sport ? ` · ${t(sport)}` : ""}</p>
         {e.primary ? <>
-          <p className="primary-pick"><span className="strong">{e.primary.selection}</span>{e.primary.market && <span className="muted"> · {marketText(t, e.primary.market)}</span>}<span className="primary-p num">{e.primary.probability !== undefined ? pct(e.primary.probability, 1) : ""}</span></p>
+          <p className="primary-pick"><span className="strong">{e.primary.selection}</span>{e.primary.market && <span className="muted"> · {marketLabel(e.primary, (m) => marketText(t, m))}</span>}<span className="primary-p num">{e.primary.probability !== undefined ? pct(e.primary.probability, 1) : ""}</span></p>
           <dl className="mkt-spec">
             <div><dt>{t("Market")}</dt><dd>{marketText(t, e.primary.market) ?? t("not stated")}</dd></div>
             <div><dt>{t("Selection")}</dt><dd>{e.primary.selection}</dd></div>
-            <div><dt>{t("Line")}</dt><dd className="num">{e.primary.lineText ?? (e.primary.line !== undefined ? String(e.primary.line) : t("No line"))}</dd></div>
+            <div><dt>{t("Line")}</dt><dd className="num">{lineCell(t, e.primary)}</dd></div>
             <div><dt>{t("Period")}</dt><dd>{e.primary.period ?? t("not stated")}</dd></div>
+            <div><dt>{t("Rule")}</dt><dd lang={e.primary.settlement ? lang : undefined}>{e.primary.settlement ?? t("not stated")}</dd></div>
           </dl>
           <Bar p={e.primary.probability} range={e.primary.range} color={color} label={e.primary.selection} />
           <div className="primary-meta">
@@ -184,7 +188,7 @@ function MatchCard({ e, sent, lang, foreign, active, doc }: { e: DocEvent; sent?
         {(alts.length > 0 || e.winner) && <Panel title={t("Alternative predictions")} n={alts.length}>
           {e.winner && e.winner.name !== e.primary?.selection && <p lang={lang}><span className="strong">{t("Most probable winner")}:</span> {e.winner.name}{e.winner.probability !== undefined ? ` · ${pct(e.winner.probability, 1)}` : ""}</p>}
           {e.winner?.text && <p className="fine" lang={lang}>{e.winner.text}</p>}
-          <ul className="alts">{alts.slice(0, 12).map((p, i) => <li key={i}><span><span className="strong">{p.outcome}</span> <span className="muted">· {marketText(t, p.market)}</span></span><span className="num">{pct(p.probability, 1)}</span><Bar p={p.probability} range={p.range} color={color} label={`${p.market} ${p.outcome}`} /></li>)}</ul>
+          <ul className="alts">{alts.slice(0, 12).map((p, i) => <li key={i}><span><span className="strong">{p.outcome}</span> <span className="muted">· {marketLabel(p, (m) => marketText(t, m))}</span><span className="block fine">{specRest(t, p)}{p.book ? ` · ${p.book}${p.at ? ` ${p.at}` : ""}` : ""}</span></span><span className="num">{pct(p.probability, 1)}</span><Bar p={p.probability} range={p.range} color={color} label={`${p.market} ${p.outcome}`} /></li>)}</ul>
           {alts.length > 12 && <p className="fine">{t("{n} more outcomes are in the bookmaker comparison.", { n: alts.length - 12 })}</p>}
         </Panel>}
         {e.prices.length > 0 && <Panel title={t("Bookmaker comparison")} n={e.prices.length}>

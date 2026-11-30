@@ -30,6 +30,10 @@ export type OrderDoc = {
   reportComplete?: boolean; missing?: string[]; files?: { name: string; hash?: string | null; hashOk: boolean | null; size: number }[];
   /** ESPN ids of the purchased events, read from the Intake request body whose keccak256 equals the order's bodyHash. */
   purchased?: string[];
+  /** V16.1.2: feed path of each purchased event ("tennis/wta"), aligned with `purchased`; the report's sport prefix must fit it. */
+  purchasedPaths?: string[];
+  /** V16.1.2: the verified file whose bundle passed, and every candidate that failed with its reasons. */
+  reportUsed?: string; rejectedCandidates?: { name: string; errors: string[] }[];
   verification?: "pending" | "verified" | "invalid"; schemaErrors?: string[]; artifactsHash?: string;
   fetchAttempts?: number; lastError?: string;
   verifiedTx?: string; rejectedTx?: string; settledTx?: string; refundedTx?: string; topUp?: string; toppedUpTx?: string;

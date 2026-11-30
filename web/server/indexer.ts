@@ -51,7 +51,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { mainnet } from "viem/chains";
 import { reserveStatus, topUp, verifyReserve } from "../src/engine/reserve.ts";
 import { EXPECTED, accounting, escrowEvents, getOrder, isBytes32, parseEscrow, phaseOf, refund, rejectDelivery, requestBody, settle, swarmProgress, verifyDelivery, verifyEscrow, type EscrowOrder } from "../src/engine/sdk.ts";
-import { bundleFromText, isReportCandidate, purchasedEventIds, validateBundle, type Report } from "../src/engine/report.ts";
+import { bundlesFromText, firstValid, isReportCandidate, purchasedEventIds, purchasedEventPaths, validateBundle, type Report } from "../src/engine/report.ts";
 import { hexToString, stringToHex } from "viem";
 import type { Db } from "./knowledge/store.ts";
 import { registerReport } from "./knowledge/track.ts";
@@ -88,7 +88,7 @@ export type Rec = {
    * bytes are stored but fail the schema (the keeper then rejects the delivery, which refunds the payer).
    */
   /** V9.1: ESPN ids of the purchased events, read from the Intake request body matching the order's bodyHash. */
-  purchased?: string[];
+  purchased?: string[]; purchasedPaths?: string[];
   verification?: "pending" | "verified" | "invalid"; schemaErrors?: string[]; artifactsHash?: Hash; verifiedTx?: Hash; rejectedTx?: Hash;
   /** Predictions registered in the knowledge DB from this verified, on-time report (KNOWLEDGE_DB). */
   registered?: number;
@@ -241,17 +241,14 @@ export const artifactsHashOf = (r: StoredReport, resultHash: string) =>
  * The schema half of the gate: finds report.json (the on-chain file itself, or the manifest's report.json) in the
  * verified archive and validates it as imd-picks.report/3 against the chain's delivery time and the order's deadline.
  */
-export function verifyArchived(dataDir: string, r: StoredReport, o: { reportedAt: number; deliverBy: number; events: number }, purchased?: string[]): { ok: boolean; errors: string[]; reports: Report[] } {
-  const read = (p: string) => { try { return bundleFromText(fs.readFileSync(path.join(dataDir, p), "utf8")); } catch { return null; } };
-  const cands = [r.path, ...r.files.filter((f) => isReportCandidate(f.name) && f.hashOk !== false).map((f) => f.path)];
-  for (const p of cands) {
-    const b = read(p);
-    if (!b) continue;
-    // V9.1: exactly one report per purchased event (from the committed Intake request), never a partial bundle.
-    const v = validateBundle(b, o.reportedAt * 1000, { deliverByMs: o.deliverBy * 1000, maxEvents: o.events, purchased, requireComplete: true });
-    return { ok: v.errors.length === 0, errors: v.errors, reports: v.reports };
-  }
-  return { ok: false, errors: ["no imd-picks.report/3 bundle (report.json, or the fenced json block of report.md) among the verified artifacts"], reports: [] };
+export function verifyArchived(dataDir: string, r: StoredReport, o: { reportedAt: number; deliverBy: number; events: number }, purchased?: string[], purchasedPaths?: string[]): { ok: boolean; errors: string[]; reports: Report[]; used?: string; rejected?: { name: string; errors: string[] }[] } {
+  const read = (p: string) => { try { return bundlesFromText(fs.readFileSync(path.join(dataDir, p), "utf8")); } catch { return []; } };
+  // V16.1.2: same order and rule as the Worker keeper: JSON first, and an invalid candidate does not veto a valid fallback.
+  const cands = [{ name: "result", path: r.path }, ...r.files.filter((f) => isReportCandidate(f.name) && f.hashOk !== false).map((f) => ({ name: f.name, path: f.path }))];
+  // V9.1: exactly one report per purchased event (from the committed Intake request), never a partial bundle.
+  const v = firstValid(cands.map((c) => ({ name: c.name, bundles: read(c.path) })), (b) => validateBundle(b, o.reportedAt * 1000, { deliverByMs: o.deliverBy * 1000, maxEvents: o.events, purchased, purchasedPaths, requireComplete: true }));
+  if (!v.ok && !v.rejected.length) return { ok: false, errors: ["no imd-picks.report bundle (report.json, or the fenced json block of report.md) among the verified artifacts"], reports: [] };
+  return { ok: v.ok, errors: v.errors, reports: v.result?.reports ?? [], used: v.used, rejected: v.rejected };
 }
 
 const fresh = (requestId: Hash, block?: string): Attempt => ({ requestId, block, fetchAttempts: 0, nextFetchAt: 0 });
@@ -336,11 +333,11 @@ export async function pass(ctx: Ctx, s: State): Promise<State> {
         const body = await requestBody(ctx.pc, reqId, BigInt(at.block ?? r.paidBlock ?? "0"));
         if (!body) at.lastError = "purchased events: the Intake request body is not readable yet; will retry";
         else if (keccak256(body).toLowerCase() !== String(o.bodyHash).toLowerCase()) at.lastError = "purchased events: the Intake request body does not match the order's committed bodyHash; will retry";
-        else r.purchased = purchasedEventIds(hexToString(body));
+        else { r.purchased = purchasedEventIds(hexToString(body)); r.purchasedPaths = purchasedEventPaths(hexToString(body)); }
       } catch (e) { at.lastError = `purchased events: ${String((e as Error).message).slice(0, 200)}`; }
     }
     if ((o.status === "Delivered" || o.status === "Settled") && at.report?.complete && at.resultHash && r.verification !== "verified" && r.purchased) {
-      const v = verifyArchived(ctx.dataDir, at.report, o, r.purchased);
+      const v = verifyArchived(ctx.dataDir, at.report, o, r.purchased, r.purchasedPaths);
       r.verification = v.ok ? "verified" : "invalid"; r.schemaErrors = v.ok ? undefined : v.errors.slice(0, 20);
       r.artifactsHash = artifactsHashOf(at.report, at.resultHash);
       if (v.ok && ctx.db) {

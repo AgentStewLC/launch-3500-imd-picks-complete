@@ -6,9 +6,9 @@
  */
 import { tr } from "./i18n";
 import { pct, timeFmt } from "./games";
-import { alternatives, american, decText, primaryPrice, type DocEvent, type Link, type Price, type ReportDoc } from "./reportdoc";
+import { alternatives, american, decText, marketLabel, primaryPrice, type DocEvent, type Link, type Price, type ReportDoc } from "./reportdoc";
 import { combine, condText, jointBounds, winningCondition } from "./conditions";
-import { VERDICT, colorOf, evText, marketText } from "./reportdash";
+import { VERDICT, colorOf, evText, lineCell, marketText, specRest } from "./reportdash";
 
 const W = 1190, H = 1684, M = 64, PW = 595.28, PH = 841.89, FOOT = 70;
 const INK = "#0B1220", MUTED = "#4A5970", LINE = "#D5DEEA", NAVY = "#080E19", MINT = "#40E5AC";
@@ -81,7 +81,8 @@ function wrap(x: CanvasRenderingContext2D, s: string, w: number) {
   }
   return out;
 }
-const priceRows = (list: Price[]) => list.map((p) => [marketText(tr, p.market) ?? "", p.outcome, p.probability !== undefined ? pct(p.probability, 1) : "–", p.book ? `${p.book}${p.at && !Number.isNaN(Date.parse(p.at)) ? `\n${new Date(p.at).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}` : "–", decText(p.decimal) ?? "–", american(p.decimal) ?? "–", p.implied !== undefined ? pct(p.implied, 1) : "–", evText(p.ev)]);
+const mlab = (p: Parameters<typeof marketLabel>[0]) => marketLabel(p, (m) => marketText(tr, m));
+const priceRows = (list: Price[]) => list.map((p) => [`${mlab(p)}\n${specRest(tr, p)}`, p.outcome, p.probability !== undefined ? pct(p.probability, 1) : "–", p.book ? `${p.book}${p.at && !Number.isNaN(Date.parse(p.at)) ? `\n${new Date(p.at).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}` : "–", decText(p.decimal) ?? "–", american(p.decimal) ?? "–", p.implied !== undefined ? pct(p.implied, 1) : "–", evText(p.ev)]);
 const PRICE_HEAD = () => [tr("Market"), tr("Outcome"), tr("Swarm"), tr("Bookmaker"), tr("Decimal"), tr("American"), tr("Implied"), tr("Value")];
 
 function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, unc?: boolean, gaps?: string[], wide: Link[] = []) {
@@ -98,14 +99,14 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
     const pTxt = e.primary.probability !== undefined ? pct(e.primary.probability, 1) : tr("Probability not stated");
     x.font = font(700, 44); const pw = x.measureText(pTxt).width;
     pg.need(60); x.fillStyle = INK; x.fillText(pTxt, W - M - pw, pg.y + 42);
-    pg.text(`${e.primary.selection}${e.primary.market ? ` · ${marketText(tr, e.primary.market)}` : ""}`, { size: 28, weight: 700, w: W - 2 * M - pw - 30, gap: 8 });
+    pg.text(`${e.primary.selection}${e.primary.market ? ` · ${mlab(e.primary)}` : ""}`, { size: 28, weight: 700, w: W - 2 * M - pw - 30, gap: 8 });
     if (e.primary.probability !== undefined) {
       pg.need(40); const bw = W - 2 * M, by = pg.y; x.fillStyle = "#E6ECF3"; x.fillRect(M, by, bw, 18);
       if (e.primary.range) { x.fillStyle = color + "55"; x.fillRect(M + bw * e.primary.range[0], by, bw * (e.primary.range[1] - e.primary.range[0]), 18); }
       x.fillStyle = color; x.fillRect(M, by + 4, bw * e.primary.probability, 10); pg.y += 30;
     }
     pg.text([e.primary.range ? tr("Range {a}–{b}", { a: pct(e.primary.range[0], 1), b: pct(e.primary.range[1], 1) }) : "", tr("Confidence: {c}", { c: e.primary.confidence ? tr(e.primary.confidence) : tr("not stated") }), e.primary.evidence ? tr("Evidence: {e}", { e: tr(e.primary.evidence) }) : "", unc ? tr("Uncalibrated estimate") : ""].filter(Boolean).join(" · "), { size: 18, color: MUTED });
-    pg.text(`${tr("Market")}: ${marketText(tr, e.primary.market) ?? tr("not stated")} · ${tr("Selection")}: ${e.primary.selection} · ${tr("Line")}: ${e.primary.lineText ?? (e.primary.line !== undefined ? String(e.primary.line) : tr("No line"))} · ${tr("Period")}: ${e.primary.period ?? tr("not stated")}`, { size: 18, color: INK });
+    pg.text(`${tr("Market")}: ${marketText(tr, e.primary.market) ?? tr("not stated")} · ${tr("Selection")}: ${e.primary.selection} · ${tr("Line")}: ${lineCell(tr, e.primary)} · ${tr("Period")}: ${e.primary.period ?? tr("not stated")} · ${tr("Rule")}: ${e.primary.settlement ?? tr("not stated")}`, { size: 18, color: INK });
     // V16: the winning condition, in the same words as the web card.
     if (e.primary.settlement) pg.text(`${tr("How it wins")}: ${e.primary.settlement}`, { size: 18, color: INK }); else pg.text(`${tr("How it wins")}: ${condText(winningCondition(e.primary.market, e.primary.selection, { line: e.primary.line, sport: league, kind: e.primary.kind, settlement: e.primary.settlement }), tr)}`, { size: 18, color: INK });
   } else pg.text(tr("No primary prediction is stated for this event."), { color: MUTED });
@@ -115,7 +116,7 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
   x.fillStyle = VC[v.cls] + "33"; x.fillRect(M, pg.y, lw, 40); x.fillStyle = VC[v.cls]; x.fillRect(M, pg.y, 6, 40); x.fillStyle = INK; x.fillText(clip(x, lab, lw - 28), M + 18, pg.y + 27); pg.y += 52;
   if (e.explanation) pg.text(e.explanation, { size: 20 }); else if (e.topics.support[0]) pg.text(e.topics.support[0], { size: 20 });
   const alts = alternatives(e).slice(0, 8);
-  if (alts.length) { pg.heading(tr("Alternative predictions")); pg.table([tr("Outcome"), tr("Market"), tr("Swarm")], alts.map((p) => [p.outcome, marketText(tr, p.market) ?? "", pct(p.probability, 1)]), [3, 3, 1], color); }
+  if (alts.length) { pg.heading(tr("Alternative predictions")); pg.table([tr("Outcome"), tr("Market"), tr("Swarm")], alts.map((p) => [p.outcome, `${mlab(p)}\n${specRest(tr, p)}${p.book ? `\n${p.book}${p.at ? ` ${p.at}` : ""}` : ""}`, pct(p.probability, 1)]), [3, 3, 1], color); }
   const games = e.prices.filter((p) => !p.prop), props = e.prices.filter((p) => p.prop);
   if (games.length) { pg.heading(tr("Game markets")); pg.table(PRICE_HEAD(), priceRows(games), [2.2, 2.6, 1.1, 1.4, 1, 1, 1, 1], color); }
   if (props.length) { pg.heading(tr("Player markets ({n})", { n: props.length })); pg.table(PRICE_HEAD(), priceRows(props), [2.6, 1.6, 1.1, 1.3, 1, 1, 1, 1], color); }
@@ -167,8 +168,22 @@ export function pdfFrom(jpegs: Uint8Array[], links: LinkBox[], title: string, w 
 }
 
 /** Builds the branded PDF of a verified report and saves it as a file. */
-export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; requestId: string; title: string; verify: string; leagues: (string | undefined)[]; starts: (string | undefined)[] }) {
-  await document.fonts?.ready;
+/**
+ * V16.1.2: the canvas only draws with faces that are already loaded, and a glyph drawn as a box is permanent in the
+ * page image. Every face whose unicode-range covers the text about to be drawn (interface labels in the reader's
+ * language, dates and the delivered report text) is loaded first, at each weight the pages use.
+ */
+export async function loadPdfFonts(text: string) {
+  const fs = typeof document !== "undefined" ? document.fonts : undefined;
+  if (!fs?.load) return;
+  const sample = [...new Set([...text])].join("");
+  await Promise.all([400, 600, 700].map((w) => fs.load(font(w, 20), sample).catch(() => [])));
+  await fs.ready;
+}
+
+export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; requestId: string; title: string; verify: string; leagues: (string | undefined)[]; starts: (string | undefined)[]; langNote?: string }) {
+  await loadPdfFonts([JSON.stringify(doc), o.title, o.verify, o.langNote ?? "", ...o.starts.map((s) => (s && !Number.isNaN(Date.parse(s)) ? timeFmt(s) : "")),
+    ...["Research, not advice. No result is guaranteed. 18+ only.", "Wager supported", "Lean only", "No wager", "Primary Swarm prediction", "Market", "Selection", "Line", "Period", "Rule", "How it wins", "Alternative predictions", "Game markets", "Sources", "Page {n} of {m}", "not stated", "No line", "Outcome", "Swarm", "Verdict", "Event", "Bookmaker", "Implied", "Value", "Confidence", "Why the Swarm chose this", "Risks and uncertainty", "Bookmaker odds unavailable", "Uncalibrated estimate", "Download PDF"].map((k) => tr(k, { n: 1, m: 2 }))].join(" "));
   const title = doc.title ?? o.title;
   const pg = new Pager(title, `${tr("Research, not advice. No result is guaranteed. 18+ only.")} · ${o.requestId.slice(0, 14)}…`);
   const x = pg.x;
@@ -187,8 +202,10 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   }
   pg.y += 62;
   pg.text(o.verify, { size: 17, color: MUTED, gap: 18 });
+  // V16.1.2: the page's source-language notice travels with the export.
+  if (o.langNote) pg.text(o.langNote, { size: 17, weight: 600, color: INK, gap: 18 });
   // Overview of every match on the cover.
-  pg.table(["#", tr("Event"), tr("Primary Swarm prediction"), tr("Swarm"), tr("Verdict")], doc.events.map((e) => [String(e.n), e.label, e.primary ? `${e.primary.selection}${e.primary.market ? ` · ${marketText(tr, e.primary.market)}` : ""}` : "–", e.primary?.probability !== undefined ? pct(e.primary.probability, 1) : "–", tr(VERDICT[e.verdict].label)]), [0.4, 3, 3.2, 1, 1.6], MINT);
+  pg.table(["#", tr("Event"), tr("Primary Swarm prediction"), tr("Swarm"), tr("Verdict")], doc.events.map((e) => [String(e.n), e.label, e.primary ? `${e.primary.selection}${e.primary.market ? ` · ${mlab(e.primary)}` : ""}` : "–", e.primary?.probability !== undefined ? pct(e.primary.probability, 1) : "–", tr(VERDICT[e.verdict].label)]), [0.4, 3, 3.2, 1, 1.6], MINT);
   // V16: combined odds and supported bounds, same rules as the web overview.
   if (doc.events.length > 1) {
     const legs = doc.events.map((e) => { const p = primaryPrice(e); return { decimal: p?.decimal ?? null, book: p?.book ?? null, probability: e.primary?.probability ?? null }; });

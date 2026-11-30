@@ -53,11 +53,12 @@ function JobProgress({ requestId, block, onOpen }: { requestId: Hash; block: big
  * admission limits measured against that API (8,000-character objective and rendered stage, 3,000 per stage, 16,384
  * bytes), labelled as a local check. Any refusal blocks payment with its reason.
  */
-export async function admit(job: { body: string; fits: boolean }) {
+export async function admit(job: { body: string; fits: boolean }, base: string | null = ARCHIVE_URL ?? null, fetcher?: typeof fetch): Promise<{ ok: boolean; live: boolean; unavailable?: boolean; reason?: string }> {
   if (!job.fits) return { ok: false, live: false, reason: "This selection is too long for one Swarm job. Remove an event and try again." };
-  if (!ARCHIVE_URL) return { ok: true, live: false };
-  const r = await admissionCheck(job.body, ARCHIVE_URL);
-  return { ...r, live: true };
+  // V16.1.2: only an affirmative live answer for this exact payload admits a charge. The local length check never does.
+  if (!base) return { ok: false, live: false, unavailable: true, reason: "Live admission check unavailable. Nothing was charged." };
+  const r = await admissionCheck(job.body, base, fetcher);
+  return r.ok ? { ok: true, live: true } : { ok: false, live: !r.unavailable, unavailable: r.unavailable, reason: r.reason };
 }
 
 export function AtomicCheckout({ onClose }: { onClose: () => void }) {
@@ -75,7 +76,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [revised, setRevised] = useState(false);
   const [adult, setAdult] = useState(false);
-  const [adm, setAdm] = useState<{ ok: boolean; live: boolean; reason?: string } | null>(null);
+  const [adm, setAdm] = useState<{ ok: boolean; live: boolean; unavailable?: boolean; reason?: string } | null>(null);
   // Delivery-risk acknowledgement in the shared sheet, keyed by the current risky set: every entry (dock, home, panel)
   // reaches it, and deselecting or changing a risky event clears it.
   const risky = riskyOf(slip);
@@ -107,7 +108,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
     try { await fn(); } catch (e) { setMsg(errText(e)); } finally { setBusy(null); refresh(); await load().catch(() => {}); }
   };
   const s = co.shares(Math.min(Math.max(n, 1), 14));
-  const canPay = job.fits && !!adm?.ok && acked && (open && !!q && q.intakeOk && q.enough && !q.existing && adult && n > 0 && n <= co.MAX_EVENTS && !paid);
+  const canPay = job.fits && !!adm?.ok && adm.live && acked && (open && !!q && q.intakeOk && q.enough && !q.existing && adult && n > 0 && n <= co.MAX_EVENTS && !paid);
   const due = deliverByFor(slip);
 
   const pay = () => client && act("pay", async () => {
@@ -122,7 +123,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
     const body = jobBody(chk.eligible, question, getFeedback(), getLang());
     const a = await admit(body);
     setAdm(a);
-    if (!a.ok) throw new Error(t("The Swarm's admission check refused this job, so nothing was charged: {x}", { x: a.reason ?? "" }));
+    if (!a.ok || !a.live) throw new Error(a.unavailable ? t("Live admission check unavailable. Nothing was charged.") : t("The Swarm's admission check refused this job, so nothing was charged: {x}", { x: a.reason ?? "" }));
     const b = await co.buy(publicClient as never, client, { selectionId: body.slipId, events: chk.eligible.length, body: body.body });
     setPaid({ requestId: b.requestId, block: b.block });
   });
@@ -142,8 +143,9 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
           <div><dt>{t(n === 1 ? "Complete analysis of 1 event" : "Complete analysis of {n} events", { n })}</dt><dd className="num">{priceText(n)} IMD</dd></div>
           {address && <div><dt>{t("Your IMD balance")}</dt><dd className="num">{fmt(q?.balance ?? balance, 18, 3)} IMD</dd></div>}
         </dl>
-        {adm && !adm.ok && <p className="note err" role="alert">{t("The Swarm's admission check refused this job, so nothing was charged: {x}", { x: adm.reason ?? "" })}</p>}
-        {adm?.ok && <p className="fine">{t(adm.live ? "Admission check passed for this exact job." : "Admission limits checked in this browser; the live admission check runs through the settlement service when it is configured.")}</p>}
+        {adm && !adm.ok && (adm.unavailable ? <p className="note warn" role="status">{t("Live admission check unavailable. Nothing was charged.")} <span className="fine">{t("You can still preview this checkout; payment opens when the live check answers for this exact job.")}</span></p>
+          : <p className="note err" role="alert">{t("The Swarm's admission check refused this job, so nothing was charged: {x}", { x: adm.reason ?? "" })}</p>)}
+        {adm?.ok && adm.live && <p className="fine">{t("Admission check passed for this exact job.")}</p>}
         <p className="fine">{t("Payment is final. There is no refund if the Swarm refuses the job or does not deliver. The same selection cannot be charged twice from this wallet.")}</p>
         <p className="fine">{n > 0 && due && t("Estimated delivery about {m} min after payment", { m: leadFor(n, getLatency()).estimatedDeliveryMin })}</p>
         {risky.length > 0 && !paid && <div className="note warn" role="status"><p>{t("Delivery risk: the report may arrive close to the start of {x}.", { x: risky.map((g) => g.label).join(", ") })}</p>

@@ -162,15 +162,15 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
  * through the settlement Worker (VITE_IMD_ARCHIVE_URL /admission/check), which forwards the body unchanged. Payment
  * stays blocked unless the answer is HTTP 200 with no blockers; the reason is shown otherwise.
  */
-export async function admissionCheck(body: string, base: string | null, fetcher: typeof fetch = fetch): Promise<{ ok: boolean; reason?: string; plan?: number }> {
-  if (!base) return { ok: false, reason: "The admission check service is not configured for this build." };
+export async function admissionCheck(body: string, base: string | null, fetcher: typeof fetch = fetch): Promise<{ ok: boolean; reason?: string; plan?: number; unavailable?: boolean }> {
+  if (!base) return { ok: false, unavailable: true, reason: "The admission check service is not configured for this build." };
   try {
     const r = await fetcher(`${base}/admission/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "job.open", input: JSON.parse(body) }), signal: AbortSignal.timeout(15_000) });
     const j = (await r.json().catch(() => ({}))) as { error?: string; detail?: string; blockers?: { detail?: string }[]; plan?: unknown[] };
-    if (!r.ok) return { ok: false, reason: j.detail ?? j.error ?? `HTTP ${r.status}` };
+    if (!r.ok) return { ok: false, unavailable: r.status === 404 || r.status >= 500, reason: j.detail ?? j.error ?? `HTTP ${r.status}` };
     if (j.blockers?.length) return { ok: false, reason: j.blockers.map((b) => b.detail).join("; ") };
     return { ok: true, plan: Array.isArray(j.plan) ? j.plan.length : undefined };
-  } catch (e) { return { ok: false, reason: `The admission check could not be reached (${String((e as Error)?.message ?? e).slice(0, 80)}).` }; }
+  } catch (e) { return { ok: false, unavailable: true, reason: `The admission check could not be reached (${String((e as Error)?.message ?? e).slice(0, 80)}).` }; }
 }
 
 /** Exact IMD moved from `from` to `to` in this receipt, read from the token's own Transfer logs. */

@@ -484,7 +484,7 @@ contract ImdPicksCheckoutTest {
         // V16.1.1: on a fork at or after the deployment block the address is occupied, so a redeploy cannot succeed.
         // There the deployed runtime is checked by hash; the CREATE2 redeploy runs only on a pre-deployment fork.
         if (predicted.code.length > 0) {
-            assertEq(keccak256(predicted.code), keccak256(address(new ImdPicksCheckout()).code), "deployed runtime matches the source");
+            assertTrue(keccak256(predicted.code) == keccak256(address(new ImdPicksCheckout()).code), "deployed runtime matches the source");
             return;
         }
         (bool ok, bytes memory ret) = CREATE2_PROXY.call(abi.encodePacked(SALT, init));

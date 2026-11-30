@@ -1,0 +1,93 @@
+/**
+ * V16.1.2: the ESPN scoreboard adapter, kept free of React so Node tests can run it.
+ * - Odds are grouped per bookmaker and per snapshot (close / open / current). A no-vig split and margin are only
+ *   derived from one snapshot of one bookmaker that prices every outcome; mixed sides are shown raw and unsplit.
+ * - Field events (golf, racing) without a published field are kept with `unconfirmed` and cannot be purchased.
+ * - A day-by-day league keeps the status of every day it read: failed days are coverage gaps, never empty days.
+ */
+import { cleanLabel } from "./engine/labels";
+
+export type League = { id: number; sport: string; name: string; path: string; teams: boolean; field?: boolean; optional?: boolean };
+export type Competitor = { name: string; logo?: string; record?: string; side?: "home" | "away" };
+/** One bookmaker snapshot as the feed published it. American prices; absent sides stay absent. */
+export type Quote = { provider: string; snapshot: "close" | "open" | "current"; home?: number; away?: number; draw?: number; complete: boolean };
+/** `home`/`away`/`draw` are copied from `basis` only: one coherent, complete snapshot (or none). */
+export type Odds = { provider: string; details?: string; overUnder?: number; home?: number; away?: number; draw?: number;
+  quotes?: Quote[]; basis?: { provider: string; snapshot: Quote["snapshot"] }; readAt?: string; draws?: boolean };
+export type Game = { key: string; league: League; label: string; title: string; start: string; competitors: Competitor[]; venue?: string; odds?: Odds; espnId: string;
+  /** Field event whose entrants or tee times ESPN has not published yet: listed, never purchasable. */
+  unconfirmed?: boolean };
+export type DayGap = { league: string; day: string; status: number | string };
+
+const num = (v: unknown) => { const n = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(/^EVEN$/i, "100")); return Number.isFinite(n) && n !== 0 ? n : undefined; };
+type Side = { close?: { odds?: string | number }; open?: { odds?: string | number }; current?: { odds?: string | number } };
+type RawOdds = { provider?: { displayName?: string; name?: string }; details?: string; overUnder?: number; drawOdds?: { moneyLine?: number };
+  homeTeamOdds?: { moneyLine?: number }; awayTeamOdds?: { moneyLine?: number };
+  moneyline?: { home?: Side; away?: Side; draw?: Side } };
+type RawComp = { type?: { abbreviation?: string; text?: string }; id?: string; date?: string; startDate?: string; venue?: { fullName?: string }; odds?: RawOdds[]; status?: { type?: { state?: string } };
+  competitors?: { homeAway?: string; records?: { summary?: string }[]; team?: { displayName?: string; logo?: string }; athlete?: { displayName?: string; fullName?: string; flag?: { href?: string } } }[] };
+type Raw = { id?: string; name?: string; date?: string; competitions?: RawComp[]; groupings?: { competitions?: RawComp[] }[]; status?: { type?: { state?: string } } };
+
+/** Every snapshot of one provider. "current" is the flat homeTeamOdds/awayTeamOdds pair ESPN prints beside the line. */
+export function quotesOf(r: RawOdds, draws: boolean): Quote[] {
+  const provider = r.provider?.displayName ?? r.provider?.name ?? "Bookmaker";
+  const out: Quote[] = [];
+  const mk = (snapshot: Quote["snapshot"], home?: number, away?: number, draw?: number) => {
+    if (home === undefined && away === undefined && draw === undefined) return;
+    out.push({ provider, snapshot, home, away, draw, complete: home !== undefined && away !== undefined && (!draws || draw !== undefined) });
+  };
+  const m = r.moneyline;
+  mk("close", num(m?.home?.close?.odds), num(m?.away?.close?.odds), num(m?.draw?.close?.odds));
+  mk("open", num(m?.home?.open?.odds), num(m?.away?.open?.odds), num(m?.draw?.open?.odds));
+  mk("current", num(r.homeTeamOdds?.moneyLine), num(r.awayTeamOdds?.moneyLine), num(r.drawOdds?.moneyLine));
+  return out;
+}
+
+export function parseOdds(list: RawOdds[] | undefined, draws: boolean, readAt?: string): Odds | undefined {
+  if (!list?.length) return undefined;
+  const quotes = list.flatMap((r) => quotesOf(r, draws));
+  const first = list[0];
+  const basis = quotes.find((q) => q.complete);
+  const o: Odds = { provider: basis?.provider ?? first.provider?.displayName ?? first.provider?.name ?? "Bookmaker", details: first.details, overUnder: first.overUnder,
+    home: basis?.home, away: basis?.away, draw: basis?.draw, quotes, basis: basis ? { provider: basis.provider, snapshot: basis.snapshot } : undefined, readAt, draws };
+  return o.details || quotes.length ? o : undefined;
+}
+
+export function parse(json: { events?: Raw[] }, lg: League, readAt?: string): Game[] {
+  const out: Game[] = [];
+  for (const ev of json.events ?? []) {
+    const listed = [...(ev.competitions ?? []), ...(ev.groupings ?? []).flatMap((g) => g.competitions ?? [])];
+    // A field event announced before ESPN attaches a competition still has its own id and date.
+    const comps0: RawComp[] = listed.length ? listed : lg.field && ev.id && ev.date ? [{ id: ev.id, date: ev.date }] : [];
+    for (const c of comps0) {
+      const state = c.status?.type?.state ?? ev.status?.type?.state ?? "pre";
+      if (state !== "pre") continue;
+      let comps = (c.competitors ?? []).map((x) => ({
+        name: x.team?.displayName ?? x.athlete?.displayName ?? x.athlete?.fullName ?? "TBD", logo: x.team?.logo ?? x.athlete?.flag?.href,
+        record: x.records?.[0]?.summary, side: x.homeAway === "home" ? "home" as const : x.homeAway === "away" ? "away" as const : undefined,
+      }));
+      let unconfirmed = false;
+      if (lg.field) {
+        comps = comps.filter((x) => x.name !== "TBD").slice(0, 12);
+        if (comps.length < 2) { comps = []; unconfirmed = true; }
+      } else if (comps.length < 2 || comps.some((x) => x.name === "TBD")) continue;
+      const start = c.date ?? c.startDate ?? ev.date;
+      if (!start || !ev.id) continue;
+      if (lg.teams) comps = [...comps].sort((a) => (a.side === "away" ? -1 : 1));
+      out.push({
+        key: `${lg.id}:${ev.id}:${c.id ?? ev.id}`, espnId: String(c.id ?? ev.id), league: lg, title: lg.teams ? lg.name : String(ev.name ?? lg.name),
+        label: lg.field ? cleanLabel(`${ev.name ?? lg.name}${c.type?.text ? ` · ${c.type.text}` : ""}`) : cleanLabel(lg.teams ? `${comps[0].name} at ${comps[1].name}` : `${comps[0].name} vs ${comps[1].name}`),
+        start: String(start), competitors: comps, venue: c.venue?.fullName, odds: parseOdds(c.odds, lg.path.startsWith("soccer/"), readAt),
+        ...(unconfirmed ? { unconfirmed: true } : {}),
+      });
+    }
+  }
+  return out;
+}
+
+/** UTC day key, as ESPN's `dates=` parameter reads it. */
+export const ymd = (d: Date) => d.toISOString().slice(0, 10).replaceAll("-", "");
+/** Selected events whose league could not be read for the event's own UTC day (or at all). */
+export function feedGapsFor<T extends { start: string; league: { name: string } }>(sel: T[], gaps: DayGap[], down: string[]) {
+  return [...new Set(sel.filter((g) => down.includes(g.league.name) || gaps.some((x) => x.league === g.league.name && x.day === ymd(new Date(g.start)))).map((g) => g.league.name))];
+}
