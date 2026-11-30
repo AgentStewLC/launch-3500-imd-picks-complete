@@ -64,9 +64,8 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
       <section className="hero" aria-labelledby="hero-h">
         <img className="hero-img" src="./img/hero.webp" alt="" width={1600} height={900} fetchPriority="high" />
         <div className="hero-copy">
-          <h1 id="hero-h">{t("Beyond the Odds.")}</h1>
-          <p className="hero-line">{t("You select the games. The Swarm does the thinking.")}</p>
-          <p className="lede">{t("Pick 1 to 14 events. From 1 IMD, AI agents form their own probabilities and test them against the bookmaker's.")}</p>
+          <h1 id="hero-h">{t("Get Swarm sports forecasts")}</h1>
+          <p className="lede">{t("Choose 1–14 events for an IMD Swarm report, starting at 1 IMD plus gas.")}</p>
           <div className="cta"><a className="btn primary" href="#/sports">{t("Select events")}</a>{slip.length > 0 && <button className="btn ghost" onClick={onCheckout}>{paidOpen() ? t("Research {n} for {p} IMD", { n: liveSlip(slip).length, p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>}</div>
           {!paidOpen() && <p className="fine pause-note" role="status">{t("Paid research is paused. You can browse events and save selections.")}</p>}
         </div>
@@ -93,7 +92,7 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
         {next.length > 0 && <p className="fine">{t("Percentages beside each name are the bookmaker's no-vig probabilities from the ESPN line, not the Swarm's.")}</p>}
       </section>
       <section className="stack" aria-labelledby="sp-h">
-        <h2 id="sp-h">{t("Twenty sports, one analysis")}</h2>
+        <h2 id="sp-h">{t("Browse available sports")}</h2>
         <ul className="sport-tiles">{SPORTS.map((s) => (
           <li key={s}><a className="tile" href="#/sports">{PHOTOS[s] ? <img src={`./img/${PHOTOS[s]}.webp`} alt="" loading="lazy" width={640} height={400} /> : <span className="tile-art" style={{ "--c": sportFor(s)?.color ?? "#40E5AC" } as CSSProperties} aria-hidden="true" />}<span>{t(s)}</span></a></li>
         ))}</ul>
@@ -200,7 +199,7 @@ function App() {
         </div>
       )}
       <footer className="foot wrap">
-        <div className="foot-brand"><Brand /><p className="fine">{t("Research, not betting advice. No profit is guaranteed. 18+ or the legal age where you live. Help: 1-800-GAMBLER.")}</p></div>
+        <div className="foot-brand"><Brand /><p className="strong">{t("Beyond the Odds.")}</p><p className="fine">{t("Research, not betting advice. No profit is guaranteed. 18+ or the legal age where you live. Help: 1-800-GAMBLER.")}</p></div>
         <p className="fine">{t("1 IMD for 1–4 events, 1.5 IMD for 5–9, 2 IMD for 10–14, plus gas.")} {t("Paid in the IMD token {token} on Ethereum Mainnet. Every payment is public on Etherscan.", { token: short(IMD) })} <a href={etherscan("token", IMD)} target="_blank" rel="noreferrer">Etherscan</a> · <a href="#/how">{t("Payment terms and disclosures")}</a></p>
       </footer>
       {/* V14: every new order goes through the atomic checkout contract (one transaction: Swarm job, burn, rewards). */}

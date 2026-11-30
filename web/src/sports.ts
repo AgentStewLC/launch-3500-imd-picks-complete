@@ -202,7 +202,7 @@ export const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g
  * The research-protocol lines for the brief: only the sports in this selection, so the Intake body stays compact.
  * Each line names the factors, markets, settlement rules and permitted sources for that sport.
  */
-export function protocolLines(sportLabels: string[]): string[] {
+export function protocolLines(sportLabels: string[], level: 0 | 1 | 2 | 3 = 0): string[] {
   const seen = new Set<SportId>();
   const out: string[] = [];
   for (const lbl of sportLabels) {
@@ -210,7 +210,12 @@ export function protocolLines(sportLabels: string[]): string[] {
     if (!s || seen.has(s.id)) continue;
     seen.add(s.id);
     const src = s.sources.filter((x) => x.kind !== "odds").map((x) => x.name).join(", ");
-    out.push(`${s.name} protocol: check ${s.factors.join("; ")}. Explore markets: ${s.markets.join(", ")}. Settlement: ${s.settlement.join("; ")}; winner markets settle on ${s.period}. Permitted free sources include ${src}.`);
+    // Levels trade detail for bytes so a 14-event mixed selection fits the Intake's 16,384-byte body (orders.ts picks
+    // the most detailed level that fits): 0 full, 1 no source list, 2 fewer factors and one settlement rule, 3 markets + rule.
+    if (level === 0) out.push(`${s.name} protocol: check ${s.factors.join("; ")}. Explore markets: ${s.markets.join(", ")}. Settlement: ${s.settlement.join("; ")}; winner markets settle on ${s.period}. Permitted free sources include ${src}.`);
+    else if (level === 1) out.push(`${s.name}: check ${s.factors.join("; ")}. Markets: ${s.markets.join(", ")}. Settlement: ${s.settlement.join("; ")}; winners on ${s.period}.`);
+    else if (level === 2) out.push(`${s.name}: check ${s.factors.slice(0, 5).join("; ")}. Markets: ${s.markets.join(", ")}. Settle: ${s.settlement[0]}; winners on ${s.period}.`);
+    else out.push(`${s.name}: markets ${s.markets.slice(0, 6).join(", ")}; winners settle on ${s.period}.`);
   }
   return out;
 }

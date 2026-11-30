@@ -12,7 +12,7 @@ import type { Bundle } from "./engine/report";
 export type Price = { market: string; line?: number; outcome: string; key?: string; probability?: number; range?: [number, number]; book?: string; decimal?: number; at?: string; implied?: number; ev?: number; prop: boolean };
 export type Link = { label: string; url: string; at?: string };
 export type Verdict = "pick" | "lean" | "no-pick" | "insufficient" | "unknown";
-export type Primary = { selection: string; market?: string; line?: number; key?: string; probability?: number; range?: [number, number]; confidence?: string };
+export type Primary = { selection: string; market?: string; line?: number; key?: string; probability?: number; range?: [number, number]; confidence?: string; kind?: string; settlement?: string };
 export type DocEvent = {
   n: number; label: string; sides: string[]; league?: string; start?: string; espnId?: string;
   primary?: Primary;
@@ -258,10 +258,14 @@ function fromV3(b: Bundle, mdDoc: ReportDoc): DocEvent[] {
     const designated = r.markets.find((m) => m.verdict === "pick") ?? r.markets.find((m) => m.verdict === "lean") ?? r.markets.find((m) => ["moneyline", "1x2", "winner"].includes(m.kind)) ?? r.markets[0];
     const oid = designated && (designated.verdict === "pick" || designated.verdict === "lean") ? designated.bestValue ?? designated.mostLikely : designated?.mostLikely;
     const o = designated?.outcomes.find((x) => x.id === oid);
-    const prices: Price[] = r.markets.flatMap((m) => m.outcomes.map((x) => ({
-      market: m.label, line: lineOf(m.line), outcome: x.label, key: `${m.id}/${x.id}`, probability: x.p, range: x.interval, book: x.price?.book, decimal: x.price?.decimal, at: x.price?.observedAt,
-      implied: x.price ? x.breakEven ?? 1 / x.price.decimal : undefined, ev: x.price ? x.ev ?? x.p * x.price.decimal - 1 : undefined, prop: /player|prop/i.test(m.kind),
-    })));
+    // One row per verified observation: the outcome's price plus any further comparable observations (prices[]).
+    // A price is attached only when it is usable (finite decimal above 1, named book, parseable observation time).
+    const prices: Price[] = r.markets.flatMap((m) => m.outcomes.flatMap((x) => {
+      const obs = [x.price, ...(((x as { prices?: unknown }).prices as typeof x.price[] | undefined) ?? [])].filter((q, k, a) => q && usablePrice(q) && a.findIndex((y) => y && y.book === q.book && y.decimal === q.decimal && y.observedAt === q.observedAt) === k);
+      const row = (pr?: typeof x.price): Price => ({ market: m.label, line: lineOf(m.line), outcome: x.label, key: `${m.id}/${x.id}`, probability: x.p, range: x.interval, book: pr?.book, decimal: pr?.decimal, at: pr?.observedAt,
+        implied: pr ? 1 / pr.decimal : undefined, ev: pr ? x.p * pr.decimal - 1 : undefined, prop: /player|prop/i.test(m.kind) });
+      return obs.length ? obs.map(row) : [row(undefined)];
+    }));
     const winM = r.markets.find((m) => ["moneyline", "1x2", "winner"].includes(m.kind));
     const winO = winM?.outcomes.find((x) => x.id === winM.mostLikely);
     const verdict: Verdict = !designated ? "unknown" : designated.verdict === "probability-only" ? "no-pick" : designated.verdict;
@@ -269,7 +273,7 @@ function fromV3(b: Bundle, mdDoc: ReportDoc): DocEvent[] {
     return {
       ...base, n: i + 1, label: base.label || label, sides: r.event.participants?.length === 2 ? r.event.participants.map((p) => p.name) : base.sides.length ? base.sides : splitSides(label),
       league: base.league ?? r.event.sport, start: base.start ?? r.event.start, espnId: base.espnId ?? r.event.id.split(":").pop(),
-      primary: designated && o ? { selection: o.label, market: designated.label, line: lineOf(designated.line), key: `${designated.id}/${o.id}`, probability: o.p, range: o.interval, confidence: designated.confidence } : base.primary,
+      primary: designated && o ? { selection: o.label, market: designated.label, line: lineOf(designated.line), key: `${designated.id}/${o.id}`, probability: o.p, range: o.interval, confidence: designated.confidence, kind: designated.kind, settlement: designated.settlement || undefined } : base.primary,
       verdict, verdictText: designated?.verdict === "probability-only" ? "Probability only" : base.verdictText,
       winner: winO ? { name: winO.label, probability: winO.p, text: base.winner?.text ?? "" } : base.winner,
       prices,
@@ -312,7 +316,11 @@ export const american = (d?: number) => (d === undefined || d <= 1 ? undefined :
 export const decText = (d?: number) => (d === undefined ? undefined : (String(d).split(".")[1] ?? "").length >= 2 ? String(d) : d.toFixed(2));
 /** Market and selection compared as written: case, accents, spacing and punctuation aside ("Puck line" = "puck-line"). */
 const mkey = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}.+-]+/gu, "");
-const sameLine = (a?: number, b?: number) => a === undefined || b === undefined || a === b;
+/** Lines match only when both are stated and equal, or both absent; a missing line never matches a stated one. */
+const sameLine = (a?: number, b?: number) => a === b;
+/** A usable verified quote: finite decimal above 1, a named book and a parseable observation time. */
+export const usablePrice = (q: { decimal?: number; book?: string; observedAt?: string }) =>
+  typeof q.decimal === "number" && Number.isFinite(q.decimal) && q.decimal > 1 && !!q.book?.trim() && !!q.observedAt && !Number.isNaN(Date.parse(q.observedAt));
 /**
  * The stated game-line price for the primary selection: the same market (with its line) and the same selection, or
  * the same structured market and outcome ids. A price from another market (regulation time, another total) never counts.
@@ -320,11 +328,12 @@ const sameLine = (a?: number, b?: number) => a === undefined || b === undefined 
 export function primaryPrice(e: DocEvent): Price | undefined {
   const P = e.primary;
   if (!P) return undefined;
-  const cands = e.prices.filter((p) => !p.prop && p.decimal);
+  // Props count when they are the exact same market and outcome (structured ids, or market + selection + line).
+  const cands = e.prices.filter((p) => typeof p.decimal === "number" && p.decimal > 1);
   if (P.key) return cands.find((p) => p.key === P.key);
   if (!P.market) return undefined;
   return cands.find((p) => mkey(p.outcome) === mkey(P.selection) && mkey(p.market) === mkey(P.market!) && sameLine(p.line, P.line));
 }
-const isPrimaryRow = (e: DocEvent, p: Price) => !!e.primary && !p.prop && (p.key && e.primary.key ? p.key === e.primary.key : mkey(p.outcome) === mkey(e.primary.selection) && (!e.primary.market || mkey(p.market) === mkey(e.primary.market)));
+const isPrimaryRow = (e: DocEvent, p: Price) => !!e.primary && (p.key && e.primary.key ? p.key === e.primary.key : mkey(p.outcome) === mkey(e.primary.selection) && (!e.primary.market || mkey(p.market) === mkey(e.primary.market)));
 /** Other outcomes the Swarm priced, most probable first, excluding the primary one. */
 export const alternatives = (e: DocEvent) => e.prices.filter((p) => p.probability !== undefined && !isPrimaryRow(e, p)).sort((a, b) => (b.probability ?? 0) - (a.probability ?? 0));

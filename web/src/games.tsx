@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ARCHIVE_URL, MAX_GAMES } from "./config";
 import { paidOpen } from "./live";
-import { TIERS, countdownParts, leadFor, recheck, recheckAgainstFeed, type LatencyStats } from "./engine/deadline";
+import { TIERS, countdownParts, deadlineState, leadFor, recheck, recheckAgainstFeed, type LatencyStats } from "./engine/deadline";
 import { LOCALES, getLang, useT } from "./i18n";
 import { formScore, lineLabels, summaryOf, type Summary } from "./insight";
 import { QUESTION_MAX, setQuestion, toggleFavorite, useFavorites, useQuestion } from "./prefs";
@@ -202,7 +202,9 @@ export const clearSlip = () => setSlip([]);
 export const liveSlip = (s: Game[]) => recheck(s, latency).eligible;
 export const excludedOf = (s: Game[]) => recheck(s, latency).excluded.map((x) => x.event);
 /** Too late to add: the event's research deadline for a selection one larger than the current one has passed. */
-export const tooSoon = (g: Game, n = slip.some((x) => x.key === g.key) ? slip.length : slip.length + 1) => new Date(g.start).getTime() - Date.now() < leadMs(n);
+export const tooSoon = (g: Game, n = slip.some((x) => x.key === g.key) ? slip.length : slip.length + 1) => deadlineState(g.start, n, latency).locked;
+/** Selected events whose remaining slack is within one estimated delivery: they need the customer's acknowledgement. */
+export const riskyOf = (s: Game[]) => s.filter((g) => deadlineState(g.start, s.length, latency).deliveryRisk);
 export function toggle(g: Game): "added" | "removed" | "full" | "too-soon" {
   if (slip.some((x) => x.key === g.key)) { setSlip(slip.filter((x) => x.key !== g.key)); return "removed"; }
   if (slip.length >= MAX_GAMES) return "full";
@@ -253,7 +255,7 @@ const inDay = (g: Game, f: string) => {
 /** When research closes for an event in the current selection size (dynamic deadline, not a fixed cutoff). */
 export const closesAt = (g: { start: string }, n = Math.max(1, slip.length)) => new Date(new Date(g.start).getTime() - leadMs(n)).toISOString();
 /** A live countdown to a deadline, re-rendered every 15 seconds. */
-export function Countdown({ to }: { to: string }) {
+export function Countdown({ to, risk = false }: { to: string; risk?: boolean }) {
   const t = useT();
   const [, tick] = useState(0);
   useEffect(() => { const i = setInterval(() => tick((x) => x + 1), 15_000); return () => clearInterval(i); }, []);
@@ -263,8 +265,9 @@ export function Countdown({ to }: { to: string }) {
   // Units localized with Intl (e.g. "1 h 05 min", "1 Std., 5 Min.", "1時間5分"); numbers stay numbers.
   const u = (v: number, unit: "day" | "hour" | "minute") => new Intl.NumberFormat(locale(), { style: "unit", unit, unitDisplay: "short" }).format(v);
   const txt = p.d > 0 ? `${u(p.d, "day")} ${u(p.h, "hour")}` : p.h > 0 ? `${u(p.h, "hour")} ${u(p.m, "minute")}` : u(Math.max(1, p.m), "minute");
-  const band = countdownBand(ms / 60_000);
-  return <span className={`countdown num cd-${band.band}`} title={band.locked ? t("Locked: research closes in 30 minutes or less.") : undefined}>{t("Closes in {x}", { x: txt })}{band.locked && <span className="sr"> · {t("Locked: research closes in 30 minutes or less.")}</span>}</span>;
+  const band = countdownBand(ms / 60_000, risk);
+  if (band.locked) return <span className="countdown num cd-red" title={t("Locked: research closes in 30 minutes or less.")}>{t("Research locked")}<span className="sr"> · {t("Locked: research closes in 30 minutes or less.")}</span></span>;
+  return <span className={`countdown num cd-${band.band}`}>{t("Closes in {x}", { x: txt })}{risk && <span className="sr"> · {t("Delivery risk")}</span>}</span>;
 }
 /** One line saying how the deadlines are set: measured, or conservative defaults until measured. */
 export function DeadlineBasis() {
@@ -472,6 +475,11 @@ export function Slip({ onCheckout }: { onCheckout: () => void }) {
   const question = useQuestion();
   const [name, setName] = useState("");
   const [savedMsg, setSavedMsg] = useState("");
+  // Delivery-risk acknowledgement: shown only while a risky event is selected; it resets when the risky set changes.
+  const risky = riskyOf(ok);
+  const riskKey = risky.map((g) => g.key).join("|");
+  const [ack, setAck] = useState("");
+  const acked = !risky.length || ack === riskKey;
   return (
     <div className="slip">
       <div className="slip-head"><h2>{t("Your selection")}</h2><span className="slip-count num">{t("{n} of {m}", { n: s.length, m: MAX_GAMES })}</span></div>
@@ -480,7 +488,7 @@ export function Slip({ onCheckout }: { onCheckout: () => void }) {
         <>
           <ul className="slip-list">{s.map((g) => (
             <li key={g.key} className={`slip-game${ok.includes(g) ? "" : " stale"}`}>
-              <span><span className="league">{g.league.name}</span><span className="block">{g.label}</span><span className="fine">{ok.includes(g) ? <>{timeFmt(g.start)} · <Countdown to={closesAt(g, ok.length)} /></> : t("Starts too soon, will be left out")}</span></span>
+              <span><span className="league">{g.league.name}</span><span className="block">{g.label}</span><span className="fine">{ok.includes(g) ? <>{timeFmt(g.start)} · <Countdown to={closesAt(g, ok.length)} risk={risky.includes(g)} /></> : t("Starts too soon, will be left out")}</span></span>
               <button className="x" aria-label={t("Remove {x}", { x: g.label })} onClick={() => removeKey(g.key)}>×</button>
             </li>))}
           </ul>
@@ -495,7 +503,9 @@ export function Slip({ onCheckout }: { onCheckout: () => void }) {
       <p className="fine">{t("plus Ethereum gas")}</p>
       {gone.length > 0 && <p className="note err" role="status">{t("{n} events passed their research deadline and will be left out: {x}", { n: gone.length, x: gone.map((g) => g.label).join(", ") })}</p>}
       {ok.length > 0 && <p className="fine">{t("Estimated delivery about {m} min after payment", { m: leadFor(ok.length, getLatency()).estimatedDeliveryMin })}</p>}
-      <button className="btn primary block" disabled={ok.length === 0} onClick={onCheckout}>{ok.length ? (!paidOpen() ? t("Preview checkout") : ok.length === 1 ? t("Research 1 event for {p} IMD", { p: priceText(1) }) : t("Research {n} events for {p} IMD", { n: ok.length, p: priceText(ok.length) })) : t("Add an event to continue")}</button>
+      {risky.length > 0 && <div className="note warn" role="status"><p>{t("Delivery risk: the report may arrive close to the start of {x}.", { x: risky.map((g) => g.label).join(", ") })}</p>
+        <label className="check"><input type="checkbox" checked={ack === riskKey} onChange={(e) => setAck(e.target.checked ? riskKey : "")} /> {t("I understand the report could arrive late for these events.")}</label></div>}
+      <button className="btn primary block" disabled={ok.length === 0 || !acked} onClick={onCheckout}>{ok.length ? (!paidOpen() ? t("Preview checkout") : ok.length === 1 ? t("Research 1 event for {p} IMD", { p: priceText(1) }) : t("Research {n} events for {p} IMD", { n: ok.length, p: priceText(ok.length) })) : t("Add an event to continue")}</button>
       {s.length > 0 && (
         <form className="save-row" onSubmit={(e) => { e.preventDefault(); saveSelection(name.trim()); setName(""); setSavedMsg(t("Saved to My Research.")); }}>
           <label className="sr" htmlFor="save-name">{t("Name this selection")}</label>

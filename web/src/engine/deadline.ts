@@ -93,12 +93,26 @@ export type Eligibility<T> = { eligible: T[]; excluded: { event: T; reason: "dea
  * Recheck immediately before charging: drops every event whose research window has closed for the order's size.
  * Removing events can only shorten the lead, so the loop converges; a dropped event never comes back in the same pass.
  */
+/** V16: the countdown turns red and LOCKS when 30 minutes or less remain before an event's research deadline. A locked
+ * event can no longer be added or paid for; the card, the selection list and the pre-payment recheck all use this. */
+export const LOCK_MIN = 30;
+export type DeadlineState = { msToClose: number; band: "green" | "yellow" | "red"; locked: boolean; deliveryRisk: boolean };
+/** One shared deadline state per event and selection size (card, selected list and recheck agree). Delivery risk: less
+ * slack before the research deadline than one more estimated delivery, so a slow run could land late. */
+export function deadlineState(startIso: string, n: number, stats?: LatencyStats | null, now = Date.now()): DeadlineState {
+  const lead = leadFor(Math.max(1, n), stats, now);
+  const msToClose = new Date(startIso).getTime() - lead.leadMin * 60_000 - now;
+  const min = msToClose / 60_000;
+  const deliveryRisk = min > LOCK_MIN && min <= LOCK_MIN + Math.max(lead.estimatedDeliveryMin ?? 0, 30);
+  const band = min <= LOCK_MIN ? "red" : min <= 60 || deliveryRisk ? "yellow" : "green";
+  return { msToClose, band, locked: min <= LOCK_MIN, deliveryRisk };
+}
 export function recheck<T extends { start: string }>(events: T[], stats?: LatencyStats | null, now = Date.now()): Eligibility<T> {
   let keep = events.slice(0, 14);
   const excluded: Eligibility<T>["excluded"] = events.slice(14).map((event) => ({ event, reason: "deadline-passed" as const }));
   for (;;) {
     const lead = leadFor(Math.max(1, keep.length), stats, now);
-    const out = keep.filter((e) => new Date(e.start).getTime() - now < lead.leadMin * 60_000);
+    const out = keep.filter((e) => new Date(e.start).getTime() - now <= (lead.leadMin + LOCK_MIN) * 60_000);
     if (!out.length) return { eligible: keep, excluded, lead };
     for (const e of out) excluded.push({ event: e, reason: new Date(e.start).getTime() <= now ? "started" : "deadline-passed" });
     keep = keep.filter((e) => !out.includes(e));

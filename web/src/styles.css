@@ -186,6 +186,7 @@ select:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-o
 .note{padding:var(--s3) var(--s4);border-radius:var(--r-s);background:var(--card-2);color:var(--muted);font-size:var(--t-xs)}
 .note.err{color:var(--bad)}
 .note.ok{color:var(--mint)}
+.note.warn{color:var(--ink,#fff);border-left:3px solid #FACC15}.note.warn p{margin:0 0 var(--s2)}
 dl.facts{margin:0;display:grid;gap:var(--s2)}
 dl.facts>div{display:flex;justify-content:space-between;gap:var(--s3);align-items:baseline;padding-bottom:var(--s2);border-bottom:1px solid var(--line)}
 dl.facts>div:last-child{border-bottom:0;padding-bottom:0}
@@ -543,3 +544,15 @@ details.terms[open]>p{margin-top:var(--s2)}
 .tile-art{display:block;aspect-ratio:16/10;width:100%;background:radial-gradient(120% 90% at 20% 10%,color-mix(in srgb,var(--c) 70%,transparent),transparent 60%),linear-gradient(135deg,#052e22,#0b1512 70%);transition:transform .4s ease}
 .tile:hover .tile-art{transform:scale(1.03)}
 @media (prefers-reduced-motion:reduce){.tile-art{transition:none}}
+
+/* V16.1 compact combined-odds row (report) */
+.rcombo-row{border:1px solid var(--line,rgba(255,255,255,.12));border-radius:var(--r-s);background:var(--card-2);margin:var(--s2) 0}
+.rcombo-row>summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s2) var(--s3);padding:var(--s2) var(--s3);cursor:pointer;min-height:44px;list-style-position:inside}
+.rcombo-body{padding:0 var(--s3) var(--s3)}
+/* V16.1 Live Swarm (decorative network; static under reduced motion) */
+.live-swarm .swarm-net{display:block;max-width:100%;height:auto;margin:var(--s2) 0}
+.swarm-net line{stroke:rgba(64,229,172,.35);stroke-width:1}
+.swarm-net circle{fill:#40E5AC;opacity:.5;animation:swarm-pulse 2.4s ease-in-out infinite}
+.swarm-net .hub{fill:#40E5AC;opacity:1;animation:none}
+@keyframes swarm-pulse{0%,100%{opacity:.35}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.swarm-net circle{animation:none;opacity:.8}}

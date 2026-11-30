@@ -44,7 +44,7 @@ test("brief: protocol lines only for selected sports, deduplicated; master rules
   assert.ok(MASTER_RULES.join(" ").includes("never bypass"));
   assert.ok(MASTER_RULES.join(" ").includes("proposals, not proven requirements"));
   const orders = src("orders.ts");
-  assert.ok(orders.includes("...protocolLines(sorted.map((g) => g.league.sport))") && orders.includes("...MASTER_RULES"));
+  assert.ok(orders.includes("protocolLines(sorted.map((g) => g.league.sport), level") && orders.includes("...MASTER_RULES"));
   assert.ok(orders.includes('hi: "Hindi"'), "language passed to the Swarm includes Hindi");
 });
 
@@ -94,7 +94,7 @@ test("deduplication and autocomplete", () => {
 });
 
 test("winning conditions: the brief's NHL example and every market family", () => {
-  assert.equal(w("Puck line", "Nashville Predators +1.5", { sport: "NHL" }), "Nashville Predators +1.5 goals: Nashville Predators must win, or lose by no more than 1 goal (full game including overtime and shootout, unless the market says regulation).");
+  assert.equal(w("Puck line", "Nashville Predators +1.5", { sport: "NHL" }), "Nashville Predators +1.5 goals: Nashville Predators must win, or lose by no more than 1 goal (full game including overtime and shootout, unless the market says regulation). Settlement rule not verified.");
   assert.match(w("Puck line", "Boston Bruins -1.5", { sport: "NHL" }), /must win by at least 2 goals/);
   assert.match(w("Total", "Over 6.5", { sport: "NHL" }), /must be 7 or more/);
   assert.match(w("Total", "Under 220", { sport: "NBA" }), /219 or fewer .*Exactly 220 is a push/);
@@ -103,13 +103,13 @@ test("winning conditions: the brief's NHL example and every market family", () =
   assert.match(w("1X2", "Draw", { sport: "Football" }), /^Draw: the score must be level/);
   assert.match(w("Run line", "Yankees +1.5", { sport: "MLB" }), /lose by no more than 1 run /);
   assert.match(w("Point spread", "Chiefs -3", { sport: "NFL" }), /win by at least 4 points.*Winning by exactly 3 is a push/);
-  assert.match(w("Set handicap", "Sinner -1.5", { sport: "Tennis" }), /win by at least 2 games/);
+  assert.match(w("Set handicap", "Sinner -1.5", { sport: "Tennis" }), /win by at least 2 sets/);
   assert.match(w("Both teams to score", "Yes", { sport: "Football" }), /each team must score/);
   assert.match(w("Both teams to score", "No", { sport: "Football" }), /at least one team must fail/);
   assert.match(w("Draw no bet", "Arsenal", { sport: "Football" }), /a draw returns the stake/);
   assert.match(w("Method of victory", "Jones by KO/TKO", { sport: "UFC" }), /end exactly this way/);
   assert.match(w("Round betting", "Round 2", { sport: "UFC" }), /round outcome/);
-  assert.match(w("Player points", "LeBron James Over 25.5", { sport: "NBA" }), /26 or more/);
+  assert.match(w("Player points", "LeBron James Over 25.5", { sport: "NBA" }), /LeBron James must record at least 26 points/);
   assert.match(w("Anytime goalscorer", "Haaland", { sport: "Football" }), /official statistic/);
   assert.match(w("Match winner", "Mumbai Indians", { sport: "Cricket" }), /Check the book's rule for a draw/);
   assert.match(w("Exotic", "Something", { sport: "Darts" }), /bookmaker's stated rule/);

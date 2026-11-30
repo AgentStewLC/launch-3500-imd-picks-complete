@@ -57,7 +57,7 @@ test("schema 3 is projected directly: designated outcome, interval, confidence, 
         { id: "van", label: "Vancouver Canucks", p: 0.37, interval: [0.27, 0.47] }] }],
     sources: [{ url: "https://example.org/nhl", fetchedAt: "2026-11-29T09:01:00Z", kind: "odds" }], agents: [], timing: "pre-event", disclaimer: "x" }] };
   const e = buildDoc(undefined, [], { v3 }).events[0];
-  assert.deepEqual(e.primary, { selection: "Boston Bruins", market: "Moneyline", line: undefined, key: "ml/bos", probability: 0.63, range: [0.53, 0.73], confidence: "medium" });
+  assert.deepEqual(e.primary, { selection: "Boston Bruins", market: "Moneyline", line: undefined, key: "ml/bos", probability: 0.63, range: [0.53, 0.73], confidence: "medium", kind: "moneyline", settlement: "incl. OT" });
   assert.equal(e.verdict, "lean");
   const p = primaryPrice(e); assert.equal(p.decimal, 1.8); assert.equal(p.book, "DraftKings"); assert.equal(p.at, "2026-11-29T09:00:00Z");
   assert.equal(e.sources[0].url, "https://example.org/nhl"); assert.equal(e.sources[0].at, "2026-11-29T09:01:00Z");

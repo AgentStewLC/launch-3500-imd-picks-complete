@@ -205,6 +205,7 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
         {shareBtn}</div>}
       {!visual && stepsEl}
       {!x.outcome && <Waiting paidAt={paidAt.data} />}
+      {!x.outcome && <LiveSwarm events={events} />}
       {x.outcome && x.outcome.status !== 0 && (ESCROW && x.payer.toLowerCase() === ESCROW.toLowerCase() ? (
         <div className="card callout"><h2>{t("The Swarm did not deliver")}</h2>
           <p>{t(STATUS[x.outcome.status])}. <EscrowAttemptStatus requestId={requestId} /> <a href="#/mine">{t("My Research")}</a></p></div>
@@ -226,6 +227,33 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
         <ul className="slip-list">{events.map((e) => <li key={e.label + e.start} className="slip-game"><span><span className="league">{e.league}</span><span className="block">{e.label}</span><span className="fine">{timeFmt(e.start)}</span></span></li>)}</ul>
       </details>
       <p className="fine">{t("Research, not advice. No result is guaranteed. 18+ only.")}</p>
+    </section>
+  );
+}
+
+/**
+ * V16.1 Live Swarm panel while a job is open: the selected events directly, a decorative research network (static under
+ * reduced motion) and the agent-activity state. No progress is invented: the Explorer job id is not exposed for an
+ * Intake request id, so no Explorer job link or agent activity is shown until a service exposes them.
+ */
+function LiveSwarm({ events }: { events: ReturnType<typeof eventsOf> }) {
+  const t = useT();
+  const nodes = Array.from({ length: 9 }, (_, i) => { const a = (i / 9) * Math.PI * 2; return { x: 100 + Math.cos(a) * 70, y: 60 + Math.sin(a) * 42 }; });
+  return (
+    <section className="card live-swarm" aria-labelledby="ls-h">
+      <h2 id="ls-h">{t("Live Swarm")}</h2>
+      <svg className="swarm-net" viewBox="0 0 200 120" width="200" height="120" aria-hidden="true" focusable="false">
+        {nodes.map((n, i) => <line key={`l${i}`} x1={100} y1={60} x2={n.x} y2={n.y} />)}
+        {nodes.map((n, i) => <circle key={`c${i}`} cx={n.x} cy={n.y} r={5} style={{ animationDelay: `${i * 0.25}s` }} />)}
+        <circle className="hub" cx={100} cy={60} r={9} />
+      </svg>
+      <p className="fine">{t("Decorative: the network does not show real progress.")}</p>
+      <dl className="facts">
+        <div><dt>{t("Agent activity")}</dt><dd>{t("Agent activity unavailable")}</dd></div>
+        <div><dt>{t("Explorer")}</dt><dd>{t("Explorer does not yet resolve this Ethereum request to a job, so no link is shown.")}</dd></div>
+      </dl>
+      <h3>{t("Events being researched")}</h3>
+      <ul className="slip-list">{events.map((e) => <li key={e.label + e.start} className="slip-game"><span><span className="league">{e.league}</span><span className="block">{e.label}</span><span className="fine">{timeFmt(e.start)}</span></span></li>)}</ul>
     </section>
   );
 }
@@ -556,7 +584,12 @@ function MarketTable({ e }: { e: EventV2 }) {
 const RESULT: Record<Settlement, string> = { won: "Won", lost: "Lost", void: "Void", pending: "Not settled yet", manual: "Needs manual settlement" };
 
 /* ================= Track Record ================= */
-type Settled = { g: ReportGame & { probability?: number; bookmakerProbability?: number; winnerProbability?: number; markets?: NormMarket[] }; result: Settlement; winner: Settlement | null; market: string; sport: string; before: boolean | null; requestId: Hash; block: bigint; at: number; start?: number; odds?: number };
+/** `primary`: the event's primary forecast, scored apart from the wagering verdict (a no-pick verdict is an abstention, not a void).
+ * `legacy`: read from a verified (hash-matched) Markdown report that has no structured JSON. */
+type Settled = { g: ReportGame & { probability?: number; bookmakerProbability?: number; winnerProbability?: number; markets?: NormMarket[] }; result: Settlement; winner: Settlement | null; market: string; sport: string; before: boolean | null; requestId: Hash; block: bigint; at: number; start?: number; odds?: number;
+  primary?: { selection: string; market: string; probability?: number; confidence?: string; result: Settlement }; legacy?: boolean };
+/** A wagering verdict of no-pick (or no pick at all) is an abstention. */
+export const abstained = (p: { g: { pick?: unknown; verdict?: unknown } }) => !p.g.pick || p.g.verdict === "no-pick" || p.g.verdict === "insufficient-evidence";
 type Unverified = { a: Analysis; why: string };
 /**
  * Delivered reports, settled against ESPN. Only predictions whose structured bytes match the on-chain hash enter
@@ -570,11 +603,21 @@ async function loadRecord() {
   const parlays: { requestId: Hash; legs: Settlement[]; eligible: boolean }[] = [];
   for (const a of rows) {
     const f = await fetchReport(a.outcome!.uri, a.outcome!.resultHash, a.requestId).catch((e) => ({ err: String((e as Error)?.message ?? e) }));
-    if ("err" in f || !f.jsonOk) {
+    // V16: a verified legacy Markdown report (hash-matched, no structured JSON) enters the record through the same
+    // reader the report page uses; its primary forecasts are listed and scored, its verdicts kept apart.
+    const legacyDoc = !("err" in f) && !f.jsonOk && f.jsonSource !== "sibling" ? reportDocOf(f, eventsOf(a.body), "en", reportLangOf(a.body)).doc : null;
+    const legacyGames: ReportGame[] = legacyDoc?.events.filter((e) => e.primary).map((e) => ({
+      label: e.label, espnId: e.espnId, league: e.league, start: e.start, confidence: e.primary!.confidence, probability: e.primary!.probability,
+      verdict: e.verdict === "pick" ? "pick" : e.verdict === "lean" ? "lean" : "no-pick",
+      pick: e.verdict === "pick" || e.verdict === "lean" ? { market: e.primary!.market ?? "", selection: e.primary!.selection, side: null } : undefined,
+      likelyWinner: e.winner?.name, winnerProbability: e.winner?.probability,
+      _primary: { selection: e.primary!.selection, market: e.primary!.market ?? "", probability: e.primary!.probability, confidence: e.primary!.confidence },
+    }) as unknown as ReportGame) ?? [];
+    if ("err" in f || (!f.jsonOk && !legacyGames.length)) {
       unverified.push({ a, why: "err" in f ? `report could not be downloaded (${f.err})` : f.hashOk === false ? "report does not match its on-chain hash" : f.hashOk === null ? "no hash was written on-chain" : f.jsonSource === "sibling" ? "predictions are in a report.json the hash does not cover" : "no structured predictions in the hashed report" });
       continue;
     }
-    const games = attachEvents((f.json?.games ?? []).map(normGame), eventsOf(a.body));
+    const games = f.jsonOk ? attachEvents((f.json?.games ?? []).map(normGame), eventsOf(a.body)) : attachEvents(legacyGames.map(normGame).map((g, k) => ({ ...g, _primary: (legacyGames[k] as unknown as { _primary: unknown })._primary })) as ReturnType<typeof normGame>[], eventsOf(a.body));
     const recordedAt = await blockTime(a.outcome!.block).catch(() => 0);
     const ev = eventsOf(a.body);
     const sent = (g: ReportGame) => ev.find((e) => (g.espnId && e.espnId === g.espnId) || (!e.espnId && e.label === g.label));
@@ -585,9 +628,12 @@ async function loadRecord() {
     // on-chain deadline AND before the start; earlier orders (no escrow deadline) keep the start-time rule.
     const eo = ESCROW ? await sdk.orderOfRequest(publicClient, ESCROW, a.requestId).catch(() => null) : null;
     const escrowLate = !!eo && (eo.status === "Late" || !/^0x0{64}$/.test(eo.lateResultHash) || (eo.reportedAt > 0 && eo.reportedAt > eo.deliverBy));
+    // The primary forecast: the stated primary (legacy Markdown), else the value pick, else the most probable winner.
+    const prim = games.map((g) => { const x = (g as unknown as { _primary?: { selection: string; market: string; probability?: number; confidence?: string } })._primary; return x ?? (g.pick?.selection ? { selection: g.pick.selection, market: g.pick.market ?? "", probability: (g as { probability?: number }).probability, confidence: g.confidence as string | undefined } : g.likelyWinner ? { selection: g.likelyWinner, market: "moneyline", probability: (g as { winnerProbability?: number }).winnerProbability, confidence: g.confidence as string | undefined } : undefined); });
+    const primRes = await Promise.all(games.map((g, i) => prim[i] ? settle({ ...g, verdict: "pick", pick: { market: prim[i]!.market, selection: prim[i]!.selection, side: null } }, sent(g)?.path, sent(g)?.start).then((x) => x.result, () => "pending" as Settlement) : Promise.resolve("pending" as Settlement)));
     games.forEach((g, i) => {
       const start = Date.parse(sent(g)?.start ?? "");
-      out.push({ g, result: res[i].result, winner: win[i], market: marketName(g.pick?.market), sport: g.league ?? "Other", before: escrowLate ? false : Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt, start: Number.isFinite(start) ? start : undefined, odds: priceOf(g) });
+      out.push({ g, legacy: !f.jsonOk, primary: prim[i] ? { ...prim[i]!, confidence: prim[i]!.confidence, result: primRes[i] } : undefined, result: res[i].result, winner: win[i], market: marketName(g.pick?.market), sport: g.league ?? "Other", before: escrowLate ? false : Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt, start: Number.isFinite(start) ? start : undefined, odds: priceOf(g) });
     });
     const idx = games.map((g, i) => i).filter((i) => games[i].pick && games[i].verdict !== "no-pick");
     if (idx.length > 1) parlays.push({ requestId: a.requestId, legs: idx.map((i) => res[i].result), eligible: idx.every((i) => out[out.length - games.length + i].before === true) });
@@ -690,8 +736,10 @@ export function summarize(preds: Settled[]) {
   const late = picks.filter((p) => p.before !== true).length;
   const settled = eligible.filter((p) => p.result === "won" || p.result === "lost");
   const won = settled.filter((p) => p.result === "won").length;
-  const voids = eligible.filter((p) => p.result === "void").length + preds.filter((p) => !p.g.pick || p.g.verdict === "no-pick").length;
-  return { picks, eligible, late, settled, won, lost: settled.length - won, voids, accuracy: settled.length ? won / settled.length : null };
+  const voidOnly = eligible.filter((p) => p.result === "void").length;
+  const abstentions = preds.filter(abstained).length;
+  const voids = voidOnly + abstentions;
+  return { picks, eligible, late, settled, won, lost: settled.length - won, voids, voidOnly, abstentions, accuracy: settled.length ? won / settled.length : null };
 }
 
 /** Home's Verified performance: the same eligible wins, losses and accuracy as the Track Record. */
@@ -720,7 +768,10 @@ export function Record() {
   const t = useT();
   const r = useRecord();
   const preds = r.data?.preds ?? [];
-  const { late, settled, won, voids } = summarize(preds);
+  const { late, settled, won, voidOnly, abstentions } = summarize(preds);
+  const primRows = preds.filter((p) => p.primary && p.before === true);
+  const primSettled = primRows.filter((p) => p.primary!.result === "won" || p.primary!.result === "lost");
+  const primWon = primSettled.filter((p) => p.primary!.result === "won").length;
   const bySport = useMemo(() => {
     const m = new Map<string, { w: number; n: number }>();
     settled.forEach((p) => { const v = m.get(p.sport) ?? { w: 0, n: 0 }; v.n++; if (p.result === "won") v.w++; m.set(p.sport, v); });
@@ -754,7 +805,9 @@ export function Record() {
         <Stat k={t("Analyses delivered")} v={v(String(r.data?.analyses))} />
         <Stat k={t("Wins")} v={v(String(won))} />
         <Stat k={t("Losses")} v={v(String(settled.length - won))} />
-        <Stat k={t("Voids and no-picks")} v={v(String(voids))} />
+        <Stat k={t("Voids")} v={v(String(voidOnly))} />
+        <Stat k={t("Abstentions (no-pick verdicts)")} v={v(String(abstentions))} />
+        <Stat k={t("Primary forecasts won, pre-event")} v={r.data ? (primSettled.length ? `${primWon}/${primSettled.length} · ${pct(primWon / primSettled.length, 1)}` : t("n/a")) : v("")} />
         <Stat k={t("Single-pick accuracy")} v={r.data ? (settled.length ? pct(won / settled.length, 1) : t("n/a")) : v("")} />
         <Stat k={t("Parlays won")} v={r.data ? (parSettled.length ? `${parWon}/${parSettled.length}` : t("n/a")) : v("")} />
         <Stat k={t("Hypothetical ROI, 1 unit per price-verified pick ({n} of {m} settled have a recorded price)", { n: roi.priced, m: roi.settled })} v={r.data ? (roi.roi !== null ? `${roi.roi >= 0 ? "+" : ""}${(roi.roi * 100).toFixed(1)}%` : t("n/a")) : v("")} />
@@ -777,8 +830,11 @@ export function Record() {
         {r.data && preds.length === 0 && <p className="muted">{t("No verified reports delivered yet. Nothing is shown until the Swarm has actually delivered.")}</p>}
         <ul className="history">{preds.map((p, i) => (
           <li key={i} className="hist-row card">
-            <a className="hist-main" href={shareHash(p)}><span>{p.g.label} · {p.g.pick?.selection ?? t("No pick")}</span><span className="fine">{p.sport} · {t(p.market)} · Swarm {pct(p.g.probability)} · {t("book")} {pct(p.g.bookmakerProbability)} · {t(p.before === null ? "timing unknown, not counted" : p.before ? "recorded before start" : "recorded after start, not counted")}</span></a>
-            <span className={`badge ${p.result === "won" ? "s1" : p.result === "lost" ? "s3" : "s4"}`}>{t(RESULT[p.result])}</span>
+            <a className="hist-main" href={shareHash(p)}><span>{p.g.label}</span>
+              {p.primary && <span className="fine block">{t("Primary forecast")}: {p.primary.selection}{p.primary.market ? ` · ${p.primary.market}` : ""} · {pct(p.primary.probability)}{p.primary.confidence ? ` · ${t("Confidence")} ${t(p.primary.confidence)}` : ""} · <span className="strong">{t(RESULT[p.primary.result])}</span></span>}
+              <span className="fine block">{t("Wagering verdict")}: {abstained(p) ? t("Abstained") : `${p.g.pick?.selection} · ${t(p.market)} · ${t(RESULT[p.result])}`}</span>
+              <span className="fine">{p.at ? dateFmt(p.at * 1000) : ""} · {p.sport} · Swarm {pct(p.g.probability)} · {t("book")} {pct(p.g.bookmakerProbability)} · {t(p.before === null ? "timing unknown, not counted" : p.before ? "recorded before start" : "recorded after start, not counted")}{p.legacy ? ` · ${t("from the verified Markdown report")}` : ""}</span></a>
+            <span className={`badge ${abstained(p) ? "s4" : p.result === "won" ? "s1" : p.result === "lost" ? "s3" : "s4"}`}>{abstained(p) ? t("Abstained") : t(RESULT[p.result])}</span>
           </li>))}
         </ul>
       </section>

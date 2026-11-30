@@ -6,6 +6,7 @@ import { cleanQuestion } from "./prefs";
 import { BRIEF_VERSION } from "./predict";
 import { MASTER_RULES, protocolLines } from "./sports";
 import { REPORT_SCHEMA } from "./engine/report";
+import { MAX_BODY_BYTES } from "./engine/checkout";
 import { imd, splitOf, tierFor } from "./engine/pricing";
 
 /** English names of the report languages, for the brief. Nigerian English is written as English with Nigerian conventions. */
@@ -78,7 +79,22 @@ function fundingLine(n: number) {
   return `Funding: tier ${t.tier} (${t.min}-${t.max} events), customer paid ${imd(t.price)} IMD; this job is funded with ${imd(splitOf(t.price).swarm)} IMD, the full Intake price for one complete job. Research depth ${depth}. Never pad a report to look deeper than the evidence allows.`;
 }
 
+/** UTF-8 size of a job body: what the Intake and the checkout SDK measure against MAX_BODY_BYTES. */
+export const bodyBytes = (body: string) => new TextEncoder().encode(body).length;
+export { MAX_BODY_BYTES };
+
+/**
+ * The job body, at the most detailed protocol level that fits the unchanged 16,384-byte Intake limit. Shared research
+ * instructions appear once; sport protocols shrink (full, then without sources, then compact, then markets only) only
+ * as far as the byte budget requires. `fits` is false only when even the compact form is too long (the UI blocks it).
+ */
 export function jobBody(games: Game[], question = "", feedback = "", lang = "en") {
+  let out = jobBodyAt(games, question, feedback, lang, 0);
+  for (const level of [1, 2, 3, 4] as const) { if (out.bytes <= MAX_BODY_BYTES) break; out = jobBodyAt(games, question, feedback, lang, level); }
+  return { ...out, fits: out.bytes <= MAX_BODY_BYTES };
+}
+
+function jobBodyAt(games: Game[], question: string, feedback: string, lang: string, level: 0 | 1 | 2 | 3 | 4) {
   const q = cleanQuestion(question);
   const sorted = [...games].sort((a, b) => (a.key < b.key ? -1 : 1));
   const lines = sorted.map((g, i) => {
@@ -93,10 +109,10 @@ export function jobBody(games: Game[], question = "", feedback = "", lang = "en"
     "Use independent specialist agents per sport, a statistical model, an advocate for each side, a critical reviewer who attacks the leading view, and a mandatory final consensus that states where the agents disagreed. Scale the depth of research to the budget of this job and say what was not checked.",
     "Investigate playing styles, momentum, recent performances, injuries and health, opponent quality, competition level, experience, tactics, fatigue, recovery and schedule density, coaching, motivation, travel, weather, news and overlooked contextual factors.",
     "UFC: evaluate striking, wrestling, grappling, cardio, durability, fight IQ, defensive weaknesses, stylistic compatibility and each fighter's paths to victory. Veterans sometimes beat undefeated prospects and exceptional newcomers can dominate veterans; never favour either automatically. Apply equally careful contextual reasoning to every sport.",
-    "Sport-specific: NHL starting goalies, special teams, back-to-backs and travel; NFL quarterback health, offensive and defensive line matchups, weather and rest; NBA rest, back-to-backs, rotation minutes and pace; MLB starting pitchers, bullpen usage, park and weather; tennis surface, serve and return, fatigue from earlier rounds and retirements; football (soccer) expected lineups, rotation, xG trends, home advantage and fixture congestion.",
-    "Markets: do not stop at the winner. Research every market with a reliable price: UFC winner, rounds, totals, KO/TKO, submission, decision, goes the distance; NHL winner, puck line, goals, scorers, assists, shots, saves; NBA winner, spread, totals, points, rebounds, assists, three-pointers; NFL winner, spread, totals, touchdowns, passing/rushing/receiving yards; MLB winner, run line, totals, hits, strikeouts, home runs; football winner, draw, goals, BTTS, scorers, assists, corners; tennis winner, sets, games, handicaps, aces, double faults. Skip a market rather than invent a price or statistic. For each, give your probability, the bookmaker's implied probability at the price you observed and the expected value. Name separately the selection with the highest probability and the one with the best value; they are often different. Compare risk, uncertainty and data quality, and flag correlated selections.",
+    ...(level >= 2 ? [] : ["Sport-specific: NHL starting goalies, special teams, back-to-backs and travel; NFL quarterback health, offensive and defensive line matchups, weather and rest; NBA rest, back-to-backs, rotation minutes and pace; MLB starting pitchers, bullpen usage, park and weather; tennis surface, serve and return, fatigue from earlier rounds and retirements; football (soccer) expected lineups, rotation, xG trends, home advantage and fixture congestion."]),
+    `Markets: do not stop at the winner. Research every market with a reliable price${level >= 2 ? " (per-sport markets below)" : ": UFC winner, rounds, totals, KO/TKO, submission, decision, goes the distance; NHL winner, puck line, goals, scorers, assists, shots, saves; NBA winner, spread, totals, points, rebounds, assists, three-pointers; NFL winner, spread, totals, touchdowns, passing/rushing/receiving yards; MLB winner, run line, totals, hits, strikeouts, home runs; football winner, draw, goals, BTTS, scorers, assists, corners; tennis winner, sets, games, handicaps, aces, double faults"}. Skip a market rather than invent a price or statistic. For each, give your probability, the bookmaker's implied probability at the price you observed and the expected value. Name separately the selection with the highest probability and the one with the best value; they are often different. Compare risk, uncertainty and data quality, and flag correlated selections.`,
     "Calibrate: compare your probabilities with how similar past calls resolved, without hindsight or information published after this request. For each event name the most probable winner when the evidence permits, separately from statistical value against the bookmaker. Say \"insufficient evidence\" instead of inventing certainty. For every event, always state one primary evidence-supported prediction in report.md, even if the wagering verdict is no-pick. Identify its market, selection, estimated probability, confidence and reasoning, and distinguish highest probability from best estimated value. In report.json identify the corresponding outcome using the existing mostLikely and bestValue fields where supported; keep the wagering verdict separate and never mark an unsupported wager as pick. If evidence is genuinely insufficient, explain why rather than inventing a prediction. For multiple events, summarize one primary prediction per event and give a combined success probability only when supported by a defensible joint model. Never guarantee a result. Cite every source with URL and access time.",
-    ...protocolLines(sorted.map((g) => g.league.sport)),
+    ...(level === 4 ? ["Apply each sport's own protocol: form, opponent strength, lineups and missing players, fatigue, travel, motivation, tactics and weather; settle each market under the cited book rule."] : protocolLines(sorted.map((g) => g.league.sport), level as 0 | 1 | 2 | 3)),
     ...MASTER_RULES,
     fundingLine(sorted.length),
     ...(feedback ? [`IMD PICKS verified record so far, settled before this request (use it to correct systematic bias, never to copy): ${feedback}`] : []),
@@ -107,7 +123,7 @@ export function jobBody(games: Game[], question = "", feedback = "", lang = "en"
     "Events:", ...lines,
   ].join("\n");
   const body = JSON.stringify({ skill: "research-report", objective });
-  return { body, slipId: selectionId([...sorted.map((g) => eventKey(g.league.path, g.espnId, g.start)), ...questionKey(q)]), question: q, legacyId: keccak256(toHex(body)), games: sorted.map((g) => ({ key: g.key, label: g.label, league: g.league.name, start: g.start })) };
+  return { body, bytes: bodyBytes(body), level, slipId: selectionId([...sorted.map((g) => eventKey(g.league.path, g.espnId, g.start)), ...questionKey(q)]), question: q, legacyId: keccak256(toHex(body)), games: sorted.map((g) => ({ key: g.key, label: g.label, league: g.league.name, start: g.start })) };
 }
 
 /** Exact IMD moved from `from` to `to` in this receipt, read from the token's own Transfer logs. */

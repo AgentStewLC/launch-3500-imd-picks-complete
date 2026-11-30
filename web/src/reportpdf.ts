@@ -44,15 +44,20 @@ class Pager {
   }
   heading(s: string, color = INK) { this.need(60); this.y += 10; this.text(s, { size: 23, weight: 700, color, gap: 4 }); }
   bullets(list: string[], color: string) { for (const s of [...new Set(list)]) { this.need(30); this.x.fillStyle = color; this.x.beginPath(); this.x.arc(M + 6, this.y + 14, 4, 0, 7); this.x.fill(); this.text(s, { x: M + 22, size: 19, color: INK, gap: 4 }); } }
+  /** Table with wrapped cells: each row is as tall as its tallest wrapped cell; the header repeats after a page break. */
   table(head: string[], rows: string[][], widths: number[], color: string) {
-    const x = this.x, rh = 30, tw = W - 2 * M, sum = widths.reduce((a, b) => a + b, 0), cw = widths.map((v) => (v / sum) * tw);
-    const drawHead = () => { x.fillStyle = color + "26"; x.fillRect(M, this.y, tw, rh); x.fillStyle = INK; x.font = font(600, 16); let cx = M + 8; head.forEach((h, i) => { x.fillText(clip(x, h, cw[i] - 12), cx, this.y + 21); cx += cw[i]; }); this.y += rh; };
-    this.need(rh * 2); drawHead();
+    const x = this.x, lh = 21, pad = 9, tw = W - 2 * M, sum = widths.reduce((a, b) => a + b, 0), cw = widths.map((v) => (v / sum) * tw);
+    const cells = (r: string[], weight: number) => { x.font = font(weight, 16); return r.map((v, i) => wrap(x, v, cw[i] - 12)); };
+    const hc = cells(head, 600), hh = Math.max(...hc.map((c) => c.length || 1)) * lh + pad;
+    const drawHead = () => { x.fillStyle = color + "26"; x.fillRect(M, this.y, tw, hh); x.fillStyle = INK; x.font = font(600, 16); let cx = M + 8; hc.forEach((c, i) => { c.forEach((l, k) => x.fillText(l, cx, this.y + 17 + k * lh)); cx += cw[i]; }); this.y += hh; };
+    const first = rows[0] ? Math.max(...cells(rows[0], 400).map((c) => c.length || 1)) * lh + pad : 0;
+    this.need(hh + first); drawHead();
     rows.forEach((r, k) => {
+      const rc = cells(r, 400), rh = Math.max(...rc.map((c) => c.length || 1)) * lh + pad;
       if (this.y + rh > H - FOOT - 10) { this.next(); drawHead(); }
       if (k % 2) { x.fillStyle = "#F3F6FA"; x.fillRect(M, this.y, tw, rh); }
       x.font = font(400, 16); let cx = M + 8;
-      r.forEach((v, i) => { x.fillStyle = /^\+/.test(v) && i === r.length - 1 ? "#0B8A5E" : /^[-−]/.test(v) && i === r.length - 1 ? "#C92A2A" : INK; x.fillText(clip(x, v, cw[i] - 12), cx, this.y + 21); cx += cw[i]; });
+      rc.forEach((c, i) => { const v = r[i]; x.fillStyle = /^\+/.test(v) && i === r.length - 1 ? "#0B8A5E" : /^[-−]/.test(v) && i === r.length - 1 ? "#C92A2A" : INK; c.forEach((l, q) => x.fillText(l, cx, this.y + 17 + q * lh)); cx += cw[i]; });
       this.y += rh;
     });
     this.y += 10;
@@ -76,7 +81,7 @@ function wrap(x: CanvasRenderingContext2D, s: string, w: number) {
   }
   return out;
 }
-const priceRows = (list: Price[]) => list.map((p) => [marketText(tr, p.market) ?? "", p.outcome, p.probability !== undefined ? pct(p.probability, 1) : "–", p.book ?? "–", decText(p.decimal) ?? "–", american(p.decimal) ?? "–", p.implied !== undefined ? pct(p.implied, 1) : "–", evText(p.ev)]);
+const priceRows = (list: Price[]) => list.map((p) => [marketText(tr, p.market) ?? "", p.outcome, p.probability !== undefined ? pct(p.probability, 1) : "–", p.book ? `${p.book}${p.at && !Number.isNaN(Date.parse(p.at)) ? `\n${new Date(p.at).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}` : "–", decText(p.decimal) ?? "–", american(p.decimal) ?? "–", p.implied !== undefined ? pct(p.implied, 1) : "–", evText(p.ev)]);
 const PRICE_HEAD = () => [tr("Market"), tr("Outcome"), tr("Swarm"), tr("Bookmaker"), tr("Decimal"), tr("American"), tr("Implied"), tr("Value")];
 
 function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string) {
@@ -101,7 +106,7 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string) 
     }
     pg.text([e.primary.range ? tr("Range {a}–{b}", { a: pct(e.primary.range[0], 1), b: pct(e.primary.range[1], 1) }) : "", tr("Confidence: {c}", { c: e.primary.confidence ? tr(e.primary.confidence) : tr("not stated") })].filter(Boolean).join(" · "), { size: 18, color: MUTED });
     // V16: the winning condition, in the same words as the web card.
-    pg.text(`${tr("How it wins")}: ${condText(winningCondition(e.primary.market, e.primary.selection, { line: e.primary.line, sport: league }), tr)}`, { size: 18, color: INK });
+    pg.text(`${tr("How it wins")}: ${condText(winningCondition(e.primary.market, e.primary.selection, { line: e.primary.line, sport: league, kind: e.primary.kind, settlement: e.primary.settlement }), tr)}`, { size: 18, color: INK });
   } else pg.text(tr("No primary prediction is stated for this event."), { color: MUTED });
   pg.text(price ? `${price.book ?? tr("Bookmaker")} ${decText(price.decimal)} (${american(price.decimal)}) · ${tr("Implied")} ${price.implied !== undefined ? pct(price.implied, 1) : "–"} · ${tr("Value")} ${evText(price.ev)}` : tr("No verified price for this selection in the report."), { size: 20, weight: price ? 600 : 400, color: price ? INK : MUTED });
   // Verdict pill.

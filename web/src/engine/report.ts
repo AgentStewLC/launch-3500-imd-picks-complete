@@ -7,7 +7,8 @@
  */
 export const REPORT_SCHEMA = "imd-picks.report/3";
 export type Price = { decimal: number; book: string; observedAt: string };
-export type Outcome = { id: string; label: string; p: number; interval: [number, number]; price?: Price; noVig?: number; breakEven?: number; ev?: number; edge?: number };
+/** `prices`: further comparable observations of the identical market, line, period and settlement (optional). */
+export type Outcome = { id: string; label: string; p: number; interval: [number, number]; price?: Price; prices?: Price[]; noVig?: number; breakEven?: number; ev?: number; edge?: number };
 export type Market = {
   id: string; kind: string; label: string; line?: number; settlement: string; outcomes: Outcome[];
   mostLikely: string; bestValue: string | null; confidence: "low" | "medium" | "high"; evidenceQuality: "weak" | "moderate" | "strong";
@@ -53,6 +54,10 @@ export function validate(r: Report): string[] {
   if (r.timing === "pre-event" && !r.deliveredAt) e.push("pre-event timing needs deliveredAt");
   if (!r.agents?.length || !r.agents.some((a) => a.participated)) e.push("agent participation must be recorded");
   if (!r.sources?.length) e.push("sources are required");
+  for (const s of r.sources ?? []) {
+    if (!/^https?:\/\/\S+$/.test(s?.url ?? "")) e.push("every source needs an http(s) URL");
+    if (Number.isNaN(Date.parse(s?.fetchedAt ?? ""))) e.push(`source ${s?.url || "(blank)"}: fetchedAt must be a valid time`);
+  }
   // Completeness: an event report is research only with at least one analysed market (a "no-pick" verdict counts; it
   // still carries probabilities, confidence and arguments). Metadata, sources and agent labels alone are incomplete.
   if (!Array.isArray(r.markets) || r.markets.length === 0) e.push("no market analysis: at least one market with probabilities, confidence, arguments and a verdict (no-pick included) is required");
@@ -69,6 +74,11 @@ export function validate(r: Report): string[] {
     m.outcomes.forEach((o, i) => {
       if (!(o.p >= 0 && o.p <= 1)) e.push(`${m.id}/${o.id}: p out of range`);
       if (!(o.interval[0] <= o.p && o.p <= o.interval[1] && o.interval[0] >= 0 && o.interval[1] <= 1)) e.push(`${m.id}/${o.id}: interval must contain p`);
+      for (const q of [o.price, ...(o.prices ?? [])].filter(Boolean) as Price[]) {
+        if (!(typeof q.decimal === "number" && Number.isFinite(q.decimal) && q.decimal > 1)) e.push(`${m.id}/${o.id}: price must be a finite decimal above 1`);
+        if (!q.book?.trim()) e.push(`${m.id}/${o.id}: price needs a named bookmaker`);
+        if (Number.isNaN(Date.parse(q.observedAt ?? ""))) e.push(`${m.id}/${o.id}: price needs a valid observation time`);
+      }
       if (o.price) {
         if (o.breakEven === undefined || !near(o.breakEven, 1 / o.price.decimal)) e.push(`${m.id}/${o.id}: break-even wrong`);
         if (o.ev === undefined || !near(o.ev, o.p * o.price.decimal - 1)) e.push(`${m.id}/${o.id}: EV wrong`);

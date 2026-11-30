@@ -118,7 +118,7 @@ function MatchCard({ e, sent, lang, foreign, active }: { e: DocEvent; sent?: Sen
   const why = e.explanation ?? e.topics.support[0];
   // V16: the "why" paragraph is the Swarm's own words, cut to at most three sentences; never written by the site.
   const short = why ? why.split(/(?<=[.!?。।])\s+/).slice(0, 3).join(" ") : undefined;
-  const cond = e.primary ? winningCondition(e.primary.market, e.primary.selection, { line: e.primary.line, sport: sport ?? league }) : undefined;
+  const cond = e.primary ? winningCondition(e.primary.market, e.primary.selection, { line: e.primary.line, sport: sport ?? league, kind: e.primary.kind, settlement: e.primary.settlement }) : undefined;
   const fresh = freshness(price?.at);
   const extra = [...e.notes.filter((x) => x.label && !/^probability and price$/i.test(x.label))];
   return (
@@ -249,17 +249,23 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
           <span className="mchip-n num">{e.n}</span><span className="mchip-l">{e.sides.length === 2 ? `${e.sides[0].split(" ").slice(-1)[0]} · ${e.sides[1].split(" ").slice(-1)[0]}` : e.label}</span>{e.primary?.probability !== undefined && <span className="num fine">{pct(e.primary.probability)}</span>}<span className={`vdot ${VERDICT[e.verdict].cls}`} aria-label={t(VERDICT[e.verdict].label)} />
         </button></li>;
       })}</ol></nav>}
-      {ev.length > 1 && <section className="card rcombo" aria-labelledby="combo-h">
-        <h2 id="combo-h">{t("Combined selection")}</h2>
-        <dl className="odds">
-          <div><dt>{t("Approximate combined odds")}</dt><dd className="num strong">{combo.c.decimal !== null ? <>{combo.c.decimal.toFixed(2)} <span className="muted">({combo.c.american})</span></> : "–"}</dd></div>
-          <div><dt>{t("Chance all forecasts win")}</dt><dd className="num">{combo.j ? `${pct(combo.j.lower, 1)}–${pct(combo.j.upper, 1)}` : "–"}</dd></div>
-        </dl>
-        {combo.c.missing > 0 && <p className="fine">{t("{n} of {m} selections have no verified price, so the combined total is incomplete.", { n: combo.c.missing, m: ev.length })}</p>}
-        {combo.c.crossBook && <p className="fine">{t("Cross-book product: theoretical, not an executable offer.")}</p>}
-        {combo.j && <p className="fine">{t("Supported bounds without a joint model: {a}–{b}.", { a: pct(combo.j.lower, 1), b: pct(combo.j.upper, 1) })} {combo.j.independent !== null && t("If the events were independent (an assumption, not a forecast): {p}.", { p: pct(combo.j.independent, 1) })}</p>}
-        <p className="fine">{t("Probabilities are uncalibrated estimates unless the report cites a settled track record.")}</p>
-      </section>}
+      {/* V16.1: one compact summary row so the first match's primary forecast stays on the first phone screen; the
+          calculation, the cross-book and independence notes sit in a collapsed details control. */}
+      {ev.length > 1 && <details className="rcombo-row">
+        <summary aria-label={t("Combined selection")}><span className="fine">{t("Combined")}</span>
+          <span className="num strong">{combo.c.decimal !== null ? `${combo.c.decimal.toFixed(2)} (${combo.c.american})` : t("Incomplete")}</span>
+          <span className="num fine">{combo.j ? `${t("All win")} ${pct(combo.j.lower, 1)}–${pct(combo.j.upper, 1)}` : ""}</span></summary>
+        <div className="rcombo-body">
+          <dl className="odds">
+            <div><dt>{t("Approximate combined odds")}</dt><dd className="num strong">{combo.c.decimal !== null ? <>{combo.c.decimal.toFixed(2)} <span className="muted">({combo.c.american})</span></> : "–"}</dd></div>
+            <div><dt>{t("Chance all forecasts win")}</dt><dd className="num">{combo.j ? `${pct(combo.j.lower, 1)}–${pct(combo.j.upper, 1)}` : "–"}</dd></div>
+          </dl>
+          {combo.c.missing > 0 && <p className="fine">{t("{n} of {m} selections have no verified price, so the combined total is incomplete.", { n: combo.c.missing, m: ev.length })}</p>}
+          {combo.c.crossBook && <p className="fine">{t("Cross-book product: theoretical, not an executable offer.")}</p>}
+          {combo.j && <p className="fine">{t("Supported bounds without a joint model: {a}–{b}.", { a: pct(combo.j.lower, 1), b: pct(combo.j.upper, 1) })} {combo.j.independent !== null && t("If the events were independent (an assumption, not a forecast): {p}.", { p: pct(combo.j.independent, 1) })}</p>}
+          <p className="fine">{t("Probabilities are uncalibrated estimates unless the report cites a settled track record.")}</p>
+        </div>
+      </details>}
       <ol className="mcards">{ev.map((e, i) => <MatchCard key={e.n} e={e} sent={sentOf(e, i)} lang={reportLang} foreign={foreign} active={active === e.n} />)}</ol>
       {(stats.strongest || foreign) && <section className="rhigh" aria-label={t("Highlights")}>
         {stats.strongest && <dl className="rstats">

@@ -44,8 +44,10 @@ export function haystack(g: Searchable): string {
 export function expand(q: string): string[][] {
   const f = fold(q);
   if (!f) return [];
+  // Localized relative-date phrases are joined before tokenizing ("aujourd'hui" folds to "aujourd hui"), so they reach
+  // dateToken() as one token and select the same local day as "today".
+  let rest = f.replace(/(^| )aujourd ?hui( |$)/g, "$1aujourdhui$2").replace(/(^| )pasado manana( |$)/g, "$1pasadomanana$2");
   // Multi-word aliases first ("man utd"), then single tokens.
-  let rest = f;
   const groups: string[][] = [];
   for (const k of Object.keys(ALIASES).sort((a, b) => b.length - a.length)) {
     if (!k.includes(" ")) continue;
@@ -60,7 +62,7 @@ const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSt
 /** "today", "tomorrow", "aujourd'hui", a yyyy-mm-dd date: matched against the event's local start day. */
 function dateToken(tok: string, now: Date): string | null {
   if (/^\d{4}-\d{2}-\d{2}$/.test(tok)) return tok;
-  if (["today", "hoy", "hoje", "oggi", "aujourd hui", "сегодня", "今日", "今天", "आज"].includes(tok)) return dayKey(now);
+  if (["today", "hoy", "hoje", "oggi", "aujourdhui", "aujourd hui", "сегодня", "oggi", "วันนี้", "今日", "今天", "आज"].includes(tok)) return dayKey(now);
   if (["tomorrow", "manana", "amanha", "domani", "demain", "завтра", "明日", "明天", "कल"].includes(tok)) return dayKey(new Date(now.getTime() + 864e5));
   return null;
 }

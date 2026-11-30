@@ -33,10 +33,11 @@ test("deadline: slow measured Swarm or a long queue lengthens the lead instead o
   assert.equal(leadFor(2, old, NOW).basis, "unvalidated-fallback", "measurements older than 30 days do not validate");
 });
 test("deadline recheck before charging: 1, 5 and 14 events, exclusions converge", () => {
-  const one = recheck([{ start: at(61) }], null, NOW); assert.equal(one.eligible.length, 1);
-  const five = recheck([at(70), at(200), at(300), at(400), at(500)].map((start) => ({ start })), null, NOW);
-  assert.equal(five.eligible.length, 4, "the 70-minute event misses the 4-7 event 75 min deadline"); assert.equal(five.lead.events, 4);
-  const fourteen = recheck(Array.from({ length: 14 }, (_, i) => ({ start: at(85 + i * 30) })), null, NOW);
+  const one = recheck([{ start: at(91) }], null, NOW); assert.equal(one.eligible.length, 1);
+  assert.equal(recheck([{ start: at(85) }], null, NOW).eligible.length, 0, "25 min before the 60-min deadline is red and locked");
+  const five = recheck([at(100), at(230), at(330), at(430), at(530)].map((start) => ({ start })), null, NOW);
+  assert.equal(five.eligible.length, 4, "the 100-minute event misses the 4-7 event 75 min deadline plus the 30 min lock"); assert.equal(five.lead.events, 4);
+  const fourteen = recheck(Array.from({ length: 14 }, (_, i) => ({ start: at(115 + i * 30) })), null, NOW);
   assert.equal(fourteen.eligible.length, 13); assert.equal(fourteen.excluded[0].reason, "deadline-passed");
   const started = recheck([{ start: at(-5) }], null, NOW); assert.equal(started.excluded[0].reason, "started");
   assert.equal(recheck(Array.from({ length: 16 }, () => ({ start: at(1000) })), null, NOW).eligible.length, 14);
