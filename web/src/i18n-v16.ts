@@ -5,6 +5,7 @@
  */
 import { HI_ALL } from "./i18n-hi";
 import { V161_DICTS } from "./i18n-v161";
+import { V1611_DICTS } from "./i18n-v1611";
 
 export const V16_KEYS = [
   "How it wins", "Why the Swarm chose this", "Wagering verdict", "Observed {d}", "{n} min old",
@@ -104,5 +105,5 @@ const HI_CORE: Record<string, string> = {
 
 /** V16.1: Hindi now covers every interface string (HI_ALL), and every language gains the V16.1 rows (V161_DICTS). */
 export const V16_DICTS: Record<string, Record<string, string>> = Object.fromEntries(
-  Object.entries(ROWS).map(([l, row]) => [l, { ...(l === "hi" ? { ...HI_ALL, ...HI_CORE } : {}), ...V161_DICTS[l], ...Object.fromEntries(V16_KEYS.map((k, i) => [k, row[i]])) }]),
+  Object.entries(ROWS).map(([l, row]) => [l, { ...(l === "hi" ? { ...HI_ALL, ...HI_CORE } : {}), ...V161_DICTS[l], ...Object.fromEntries(V16_KEYS.map((k, i) => [k, row[i]])), ...V1611_DICTS[l] }]),
 );

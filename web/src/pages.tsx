@@ -416,8 +416,10 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
         {f.json?.agents?.count !== undefined && <p>{t("The Swarm reports {n} agents took part", { n: f.json.agents.count })}{f.json.agents.roles?.length ? `: ${f.json.agents.roles.join(", ")}` : ""}.</p>}
         {f.json?.generatedAt && <p className="fine">{t("Generated {d}", { d: stampFmt(f.json.generatedAt) })}</p>}
         <div className="row-actions wrap-row">
+          {visual && <button className="btn primary small" onClick={() => void onPdf()}>{t("Download PDF")}</button>}
           {visual && <button className="btn ghost small" onClick={() => printReport(pdfName)}>{t("Print report")}</button>}
-          {f.text && (f.hashOk === true || f.textOk) && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.md`, f.text!, "text/markdown")}>{t("Download report")}</button>}
+          {/* V16.1: the original research, byte for byte as delivered (its SHA-256 matched), separate from the PDF. */}
+          {f.text && (f.hashOk === true || f.textOk) && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}-original.md`, f.text!, "text/markdown")}>{t("Download original research (Markdown)")}</button>}
           {f.json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.json`, JSON.stringify(f.json, null, 2), "application/json")}>{t("Download predictions (JSON)")}</button>}
           {f.json?.v3 ? <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.v3.json`, JSON.stringify({ ...f.json!.v3, reports: v3.reports, validation: v3.pending ? "pending: delivery time on Ethereum not read yet" : v3.errors }, null, 2), "application/json")}>{t("Download structured report (schema 3)")}</button>
             : f.json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.v2.json`, JSON.stringify(v2, null, 2), "application/json")}>{t("Download structured report (schema 2)")}</button>}
@@ -743,6 +745,17 @@ export function summarize(preds: Settled[]) {
   return { picks, eligible, late, settled, won, lost: settled.length - won, voids, voidOnly, abstentions, accuracy: settled.length ? won / settled.length : null };
 }
 
+/** V16.1: block times are milliseconds (swarm.ts blockTime); an older seconds value is converted, never multiplied twice. */
+export const msOf = (t: number) => (t > 0 && t < 1e11 ? t * 1000 : t);
+/** V16.1: accuracy percentages stay in the expandable details until this many primary forecasts have settled. */
+export const LAUNCH_MIN_SETTLED = 100;
+/** Primary-forecast counts (pre-event only), kept apart from the wagering results. */
+export function primaryCounts(preds: { primary?: { result: string }; before: boolean | null }[]) {
+  const rows = preds.filter((p) => p.primary && p.before === true);
+  const n = (r: string) => rows.filter((p) => p.primary!.result === r).length;
+  const won = n("won"), lost = n("lost");
+  return { total: rows.length, won, lost, voids: n("void"), pending: rows.length - won - lost - n("void"), settled: won + lost, launch: won + lost < LAUNCH_MIN_SETTLED };
+}
 /** Home's Verified performance: the same eligible wins, losses and accuracy as the Track Record. */
 export function HomePerformance() {
   const t = useT();
@@ -753,13 +766,17 @@ export function HomePerformance() {
       <div className="sec-head"><h2>{t("Verified performance")}</h2><a href="#/record">{t("Track Record")}</a></div>
       {r.loading && !r.data && <p className="muted" role="status">{t("Settling delivered reports against ESPN…")}</p>}
       {r.err && <ReadFailed inline what={t("Verified performance")} err={r.err} retry={r.retry} />}
-      {r.data && (s.settled.length === 0 ? <p className="muted">{t("No verified results yet. A pick counts once its report is verified on Ethereum before the event starts and ESPN posts the final.")}</p> : (
+      {r.data && (() => { const pc = primaryCounts(r.data.preds); return <>
+        <p className="strong">{t("Building our performance history")}</p>
         <dl className="facts">
-          <div><dt>{t("Wins")}</dt><dd className="num">{s.won}</dd></div>
-          <div><dt>{t("Losses")}</dt><dd className="num">{s.lost}</dd></div>
-          <div><dt>{t("Single-pick accuracy")}</dt><dd className="num">{pct(s.accuracy!, 1)}</dd></div>
+          <div><dt>{t("Primary forecasts settled")}</dt><dd className="num">{pc.settled}</dd></div>
+          <div><dt>{t("Wins")}</dt><dd className="num">{pc.won}</dd></div>
+          <div><dt>{t("Losses")}</dt><dd className="num">{pc.lost}</dd></div>
+          <div><dt>{t("Pending")}</dt><dd className="num">{pc.pending}</dd></div>
+          {!pc.launch && <div><dt>{t("Single-pick accuracy")}</dt><dd className="num">{s.accuracy !== null ? pct(s.accuracy, 1) : t("n/a")}</dd></div>}
         </dl>
-      ))}
+        {pc.launch && <p className="fine">{t("Accuracy percentages are shown after {n} settled primary forecasts; until then the counts are the record.", { n: LAUNCH_MIN_SETTLED })}</p>}
+      </>; })()}
       <p className="fine">{t("Losses are never hidden. Picks recorded after the start, or with unknown timing, are listed on the Track Record and left out.")}</p>
     </div>
   );
@@ -802,21 +819,40 @@ export function Record() {
       <p className="muted lede-s">{t("Every verified prediction the Swarm delivered for IMD PICKS since the Intake was deployed, settled automatically against ESPN final scores. Losses stay listed. Only picks recorded on Ethereum before their event started count toward performance; later ones are listed as ineligible.")}</p>
       {r.loading && !r.data && <p className="muted" role="status">{t("Reading reports from Ethereum and settling them against ESPN…")}</p>}
       {r.err && <ReadFailed what={t("The Track Record")} err={r.err} retry={r.retry} />}
+      {r.data && (() => { const pc = primaryCounts(preds); return <section className="card" aria-labelledby="launch-h">
+        <h2 id="launch-h">{t("Building our performance history")}</h2>
+        <p className="fine">{t("Verified on Ethereum and settled against ESPN finals. Every record is listed below, losses included. This is not yet evidence of proven performance.")}</p>
+        <dl className="facts">
+          <div><dt>{t("Analyses delivered")}</dt><dd className="num">{r.data.analyses}</dd></div>
+          <div><dt>{t("Primary forecasts, pre-event")}</dt><dd className="num">{pc.total}</dd></div>
+          <div><dt>{t("Wins")}</dt><dd className="num">{pc.won}</dd></div>
+          <div><dt>{t("Losses")}</dt><dd className="num">{pc.lost}</dd></div>
+          <div><dt>{t("Pending")}</dt><dd className="num">{pc.pending}</dd></div>
+          <div><dt>{t("Voids")}</dt><dd className="num">{pc.voids}</dd></div>
+          <div><dt>{t("Abstentions (no-pick verdicts)")}</dt><dd className="num">{abstentions}</dd></div>
+        </dl>
+        {pc.launch && <p className="fine">{t("Accuracy percentages are shown after {n} settled primary forecasts; until then the counts are the record.", { n: LAUNCH_MIN_SETTLED })} {t("Sample: {n} settled.", { n: pc.settled })}</p>}
+      </section>; })()}
+      <details className="card rpanel"><summary><span>{t("Advanced metrics and sample sizes")}</span></summary><div className="rpanel-body">
+      <h3>{t("Primary forecast accuracy")}</h3>
+      <div className="stats">
+        <Stat k={t("Primary forecasts won, pre-event")} v={r.data ? (primSettled.length ? `${primWon}/${primSettled.length} · ${pct(primWon / primSettled.length, 1)}` : t("n/a")) : v("")} />
+        <Stat k={t("Most-probable-winner accuracy")} v={r.data ? (wc.length ? `${wc.filter((x) => x.hit).length}/${wc.length} · ${pct(wc.filter((x) => x.hit).length / wc.length, 1)}` : t("n/a")) : v("")} />
+        <Stat k={t("Brier score, most-probable winners")} v={r.data ? (wcB !== null ? wcB.toFixed(3) : t("n/a")) : v("")} />
+      </div>
+      <h3>{t("Wagering results")}</h3>
       <div className="stats">
         <Stat k={t("Analyses delivered")} v={v(String(r.data?.analyses))} />
         <Stat k={t("Wins")} v={v(String(won))} />
         <Stat k={t("Losses")} v={v(String(settled.length - won))} />
         <Stat k={t("Voids")} v={v(String(voidOnly))} />
         <Stat k={t("Abstentions (no-pick verdicts)")} v={v(String(abstentions))} />
-        <Stat k={t("Primary forecasts won, pre-event")} v={r.data ? (primSettled.length ? `${primWon}/${primSettled.length} · ${pct(primWon / primSettled.length, 1)}` : t("n/a")) : v("")} />
         <Stat k={t("Single-pick accuracy")} v={r.data ? (settled.length ? pct(won / settled.length, 1) : t("n/a")) : v("")} />
         <Stat k={t("Parlays won")} v={r.data ? (parSettled.length ? `${parWon}/${parSettled.length}` : t("n/a")) : v("")} />
         <Stat k={t("Hypothetical ROI, 1 unit per price-verified pick ({n} of {m} settled have a recorded price)", { n: roi.priced, m: roi.settled })} v={r.data ? (roi.roi !== null ? `${roi.roi >= 0 ? "+" : ""}${(roi.roi * 100).toFixed(1)}%` : t("n/a")) : v("")} />
         <Stat k={t("Hypothetical net profit, units")} v={r.data ? (roi.priced ? `${roi.net >= 0 ? "+" : ""}${roi.net.toFixed(2)} u / ${roi.stake} u` : t("n/a")) : v("")} />
         <Stat k={t("Ineligible: recorded after start or timing unknown")} v={v(String(late))} />
-        <Stat k={t("Most-probable-winner accuracy")} v={r.data ? (wc.length ? `${wc.filter((x) => x.hit).length}/${wc.length} · ${pct(wc.filter((x) => x.hit).length / wc.length, 1)}` : t("n/a")) : v("")} />
         <Stat k={t("Brier score, value picks (lower is better)")} v={r.data ? (pickB !== null ? pickB.toFixed(3) : t("n/a")) : v("")} />
-        <Stat k={t("Brier score, most-probable winners")} v={r.data ? (wcB !== null ? wcB.toFixed(3) : t("n/a")) : v("")} />
       </div>
       <div className="chart-grid">
         <div className="card"><h2>{t("Accuracy by sport")}</h2><Bars data={bySport} max={1} empty={t("No settled picks yet.")} label={t("Accuracy by sport")} /></div>
@@ -826,6 +862,7 @@ export function Record() {
           <p className="fine">{t("{n} of {m} settled picks have a usable recorded price.", { n: roi.priced, m: roi.settled })}</p></div>
       </div>
       {r.data && <BacktestCard b={r.data.backtest} />}
+      </div></details>
       <section className="stack">
         <h2>{t("Every prediction")}</h2>
         {r.data && preds.length === 0 && <p className="muted">{t("No verified reports delivered yet. Nothing is shown until the Swarm has actually delivered.")}</p>}
@@ -834,7 +871,7 @@ export function Record() {
             <a className="hist-main" href={shareHash(p)}><span>{p.g.label}</span>
               {p.primary && <span className="fine block">{t("Primary forecast")}: {p.primary.selection}{p.primary.market ? ` · ${p.primary.market}` : ""} · {pct(p.primary.probability)}{p.primary.confidence ? ` · ${t("Confidence")} ${t(p.primary.confidence)}` : ""} · <span className="strong">{t(RESULT[p.primary.result])}</span></span>}
               <span className="fine block">{t("Wagering verdict")}: {abstained(p) ? t("Abstained") : `${p.g.pick?.selection} · ${t(p.market)} · ${t(RESULT[p.result])}`}</span>
-              <span className="fine">{p.at ? dateFmt(p.at * 1000) : ""} · {p.sport} · Swarm {pct(p.g.probability)} · {t("book")} {pct(p.g.bookmakerProbability)} · {t(p.before === null ? "timing unknown, not counted" : p.before ? "recorded before start" : "recorded after start, not counted")}{p.legacy ? ` · ${t("from the verified Markdown report")}` : ""}</span></a>
+              <span className="fine">{p.at ? dateFmt(msOf(p.at)) : ""} · {p.sport} · Swarm {pct(p.g.probability)} · {t("book")} {pct(p.g.bookmakerProbability)} · {t(p.before === null ? "timing unknown, not counted" : p.before ? "recorded before start" : "recorded after start, not counted")}{p.legacy ? ` · ${t("from the verified Markdown report")}` : ""}</span></a>
             <span className={`badge ${abstained(p) ? "s4" : p.result === "won" ? "s1" : p.result === "lost" ? "s3" : "s4"}`}>{abstained(p) ? t("Abstained") : t(RESULT[p.result])}</span>
           </li>))}
         </ul>

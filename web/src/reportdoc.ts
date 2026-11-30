@@ -9,12 +9,14 @@
 import type { ReportGame } from "./swarm";
 import type { Bundle } from "./engine/report";
 
-export type Price = { market: string; line?: number; outcome: string; key?: string; probability?: number; range?: [number, number]; book?: string; decimal?: number; at?: string; implied?: number; ev?: number; prop: boolean };
-export type Link = { label: string; url: string; at?: string };
+export type Price = { market: string; line?: number; outcome: string; key?: string; probability?: number; range?: [number, number]; book?: string; decimal?: number; at?: string; implied?: number; ev?: number; prop: boolean; /** V16.1: the report's own words when it observed no price ("not observed"). */ unavailable?: string };
+export type Link = { label: string; url: string; at?: string; /** V16.1: "report" when the report lists the source once for all events. */ scope?: "event" | "report" };
 export type Verdict = "pick" | "lean" | "no-pick" | "insufficient" | "unknown";
-export type Primary = { selection: string; market?: string; line?: number; key?: string; probability?: number; range?: [number, number]; confidence?: string; kind?: string; settlement?: string };
+export type Primary = { selection: string; market?: string; line?: number; key?: string; probability?: number; range?: [number, number]; confidence?: string; kind?: string; settlement?: string; /** V16.1 */ period?: string; lineText?: string; evidence?: string };
 export type DocEvent = {
   n: number; label: string; sides: string[]; league?: string; start?: string; espnId?: string;
+  /** V16.1: the report's stable event id ("tennis:espn:186853") and sport prefix, when stated. */
+  eventId?: string; sport?: string;
   primary?: Primary;
   verdict: Verdict; verdictText?: string; explanation?: string;
   winner?: { name: string; probability?: number; text: string };
@@ -24,7 +26,12 @@ export type DocEvent = {
   /** The event's whole section as delivered, for the "complete analysis" panel. */
   md: string;
 };
-export type ReportDoc = { title?: string; prepared?: string; intro: string; tail: string; events: DocEvent[]; disclaimer?: string; structured: boolean };
+export type ReportDoc = { title?: string; prepared?: string; intro: string; tail: string; events: DocEvent[]; disclaimer?: string; structured: boolean;
+  /** V16.1: the report says its probabilities are uncalibrated. */ uncalibrated?: boolean;
+  /** V16.1: research the report says did not run or was not checked, quoted. */ gaps?: string[];
+  /** V16.1: report-wide sources (a "## Sources" list), shown on every card as report-wide. */ sources?: Link[];
+  /** V16.1: what the report says about the combined probability, quoted. */ combined?: string;
+  /** V16.1: problems found while reading (malformed or partial report). Nothing is filled in for them. */ problems?: string[] };
 /** An event the customer sent (from the on-chain brief), used to recognise unnumbered and localized matchup headings. */
 export type Known = { label: string; espnId?: string; league?: string; start?: string };
 
@@ -149,6 +156,13 @@ export function parseMarkdown(md: string, known: Known[] = []): ReportDoc {
   };
   let starts: number[] = [];
   prose.forEach((_, i) => { if (isStart(i)) starts.push(i); });
+  // V16.1: events as numbered "### 1. A vs B: ESPN event tennis:espn:186853, start …" headings under a report-level
+  // "## Per-event analysis" heading. Used only when no "##" event heading exists; each section ends at the next "##".
+  let h3 = false;
+  if (!starts.length) {
+    const h3s = prose.map((l, i) => (/^###\s+\d+[.)]\s+\S/.test(l) && (splitSides(eventLabel(l)).length === 2 || known.some((k) => sameEvent(eventLabel(l), k.label))) ? i : -1)).filter((i) => i >= 0);
+    if (h3s.length) { starts = h3s; h3 = true; }
+  }
   let single = false;
   if (!starts.length && prose.some((l) => { const b = /^\*\*([^*]+?)\*\*/.exec(l.trim()); return !!b && PRIMARY_LABEL.test(b[1]); })) {
     // One event, no matchup heading: the whole body after the title is its section.
@@ -160,7 +174,8 @@ export function parseMarkdown(md: string, known: Known[] = []): ReportDoc {
   }
   const events: DocEvent[] = starts.map((s, k) => {
     let end = k + 1 < starts.length ? starts[k + 1] : lines.length;
-    if (k + 1 === starts.length && !single) {
+    if (h3) { for (let j = s + 1; j < end; j++) if (h2(prose[j])) { end = j; break; } }
+    else if (k + 1 === starts.length && !single) {
       // After the last event: an unnumbered non-event "##" heading, or a "###" heading after the event's source list, starts the tail.
       const src = prose.findIndex((l, j) => j > s && /^\*\*Sources?\b/i.test(l.trim()));
       for (let j = s + 1; j < end; j++) if (h2(prose[j]) || (src > 0 && j > src && /^###\s/.test(prose[j]))) { end = j; break; }
@@ -177,34 +192,159 @@ export function parseMarkdown(md: string, known: Known[] = []): ReportDoc {
   if (firstTable >= 0 && firstTable < (starts[0] ?? lines.length)) {
     const t = tableAt(prose, firstTable), c = (re: RegExp) => t.head.findIndex((x) => re.test(x));
     const ce = c(/event|match|game|bout|fixture/), cv = c(/verdict/), cf = c(/forecast|pick|selection/), cp = c(/probab|estimate/), cc = c(/confidence/);
+    const cf2 = cf >= 0 ? cf : c(/prediction|prévision|pronóstico|previsão|previsione|прогноз|予測|预测|คาดการณ์|पूर्वानुमान/), cp2 = cp >= 0 ? cp : c(/^p\b|^p\s*\[/), cev = c(/^evidence/);
     t.rows.forEach((r, i) => {
-      const e = events.find((x) => sameEvent(x.label, r[ce] ?? "")) ?? (events.length === t.rows.length ? events[i] : undefined);
+      const cell = (r[ce] ?? "").replace(/\s*\([^)]*\)\s*$/, "");
+      const e = events.find((x) => sameEvent(x.label, cell)) ?? (events.length === t.rows.length ? events[i] : undefined);
       if (!e) return;
       if (e.verdict === "unknown" && cv >= 0) { e.verdictText = r[cv]; e.verdict = verdictOf(r[cv]); }
-      if (!e.primary && cf >= 0 && r[cf] && !/^[—–-]$/.test(r[cf])) { const m = /^(.+?)\s*\(([^)]+)\)$/.exec(r[cf]); e.primary = { selection: m ? m[1] : r[cf], market: m?.[2], probability: pctOf(r[cp]), confidence: cc >= 0 ? confLevel(r[cc]) : undefined }; }
+      if (!e.primary && cf2 >= 0 && r[cf2] && !/^[—–-]$/.test(r[cf2])) { const m = /^(.+?)\s*\(([^)]+)\)$/.exec(r[cf2]); const pr = probOf(r[cp2]); e.primary = { selection: (m ? m[1] : r[cf2]).replace(/\s+to win$/i, ""), market: m?.[2], probability: pr?.p, range: pr?.range, confidence: cc >= 0 ? confLevel(r[cc]) : undefined }; }
+      if (e.primary && e.primary.probability === undefined && cp2 >= 0) { const pr = probOf(r[cp2]); if (pr) { e.primary.probability = pr.p; e.primary.range ??= pr.range; } }
+      if (e.primary && !e.primary.evidence && cev >= 0 && r[cev]) e.primary.evidence = r[cev];
     });
   }
+  // V16.1: a report-level markets table (event | market | "A 0.66 / B 0.34" | book price | implied | EV) adds every
+  // outcome the Swarm priced to its event. "not observed" prices stay unavailable, never filled in.
+  for (let i = 0; i < prose.length; i++) {
+    if (!/^\s*\|/.test(prose[i]) || !/^\|?\s*:?-{2,}/.test((prose[i + 1] ?? "").trim()) || starts.some((s, k) => i > s && i < s + events[k].md.split("\n").length)) continue;
+    const t = tableAt(prose, i); i = t.end - 1;
+    const c = (re: RegExp) => t.head.findIndex((x) => re.test(x));
+    const ce = c(/^event|^match|^game|^fixture/), cm = c(/^market/), co = c(/outcome|selection/), cb = c(/book|price|odds/), ci = c(/implied/), cx = c(/^ev\b|value/);
+    if (ce < 0 || cm < 0 || co < 0) continue;
+    for (const r of t.rows) {
+      const e = events.find((x) => sameEvent(x.label, r[ce] ?? ""));
+      if (!e) continue;
+      const lm = /^(.*?)\s+([+-]?\d+(?:\.\d+)?)$/.exec(r[cm] ?? ""), market = lm ? lm[1] : r[cm], line = lm ? Number(lm[2]) : undefined;
+      const unavailable = cb >= 0 && /not observed|n\/a|unavailable|none|^[—–-]$/i.test(r[cb] ?? "") ? r[cb] : undefined;
+      for (const part of (r[co] ?? "").split(/\s+\/\s+/)) {
+        const m = /^(.+?)\s+(\d*[.,]\d+|\d+(?:[.,]\d+)?\s?%)$/.exec(part.trim());
+        if (!m) continue;
+        if (e.prices.some((p) => mkey(p.market) === mkey(market) && mkey(p.outcome) === mkey(m[1]) && p.line === line)) continue;
+        e.prices.push({ market, line, outcome: m[1], probability: probOf(m[2])?.p, book: unavailable ? undefined : r[cb], decimal: unavailable ? undefined : numOf(r[cb]), implied: ci >= 0 ? pctOf(r[ci]) : undefined, ev: cx >= 0 ? pctOf(r[cx]) : undefined, prop: false, unavailable });
+      }
+    }
+  }
+  // V16.1: report-wide facts. Sources listed once for the whole report are matched to an event by a participant's
+  // name in the link or its description; the rest apply to every event and are labelled report-wide.
+  const docSources: Link[] = [];
+  { let inSrc = false; for (const l of prose.slice(starts.length ? starts[starts.length - 1] + events[events.length - 1].md.split("\n").length : 0)) {
+    const tl = l.trim();
+    if (/^##\s/.test(tl)) { inSrc = SOURCES_LABEL.test(tl.replace(/^#+\s*/, "")); continue; }
+    if (!inSrc || !/^[-*]\s+/.test(tl)) continue;
+    const item = tl.replace(/^[-*]\s+/, "");
+    const md = linksOf(item);
+    if (md.length) { docSources.push(...md); continue; }
+    const m = /^<?(https?:\/\/[^\s>]+)>?\s*(?:[—–-]\s*(.*?))?(?:\s*[—–-]\s*accessed\s+(\S+))?$/i.exec(item);
+    if (m) docSources.push({ url: m[1], label: m[2]?.trim() || host(m[1]), at: m[3] });
+  } }
+  const squash = (s: string) => norm(s).replace(/\s+/g, "");
+  for (const e of events) {
+    const own = docSources.filter((s) => e.sides.some((p) => { const toks = norm(p).split(" ").filter((x) => x.length > 1); return toks.length > 0 && toks.every((tk) => squash(s.url + " " + s.label).includes(tk)); }));
+    for (const s of own) if (!e.sources.some((x) => x.url === s.url)) e.sources.push({ ...s, scope: "event" });
+  }
+  const anyOwn = (s: Link) => events.some((e) => e.sources.some((x) => x.url === s.url && x.scope === "event"));
+  const reportWide = docSources.filter((s) => !anyOwn(s)).map((s) => ({ ...s, scope: "report" as const }));
+  const gaps = prose.map((l) => l.trim()).filter((l) => /^[-*]?\s*\*\*(did not run|not checked|not run|gaps?)\b[^*]*\*\*/i.test(l)).map((l) => plain(l.replace(/^[-*]\s+/, "")));
+  const combinedLine = prose.map((l) => l.trim()).find((l) => /^\*\*combined probability/i.test(l));
   // Facts the customer's own order states (ESPN id, league, start) fill what a heading leaves out.
   for (const e of events) {
     const k = known.find((x) => (e.espnId && x.espnId === e.espnId) || sameEvent(e.label, x.label));
     if (k) { e.espnId ??= k.espnId; e.league ??= k.league; e.start ??= k.start; }
+    if (!e.league && e.sport) e.league = e.sport.charAt(0).toUpperCase() + e.sport.slice(1);
   }
-  return { title, prepared, intro, tail: tailLines.join("\n").trim(), events, disclaimer: disclaimer?.trim(), structured: false };
+  const problems: string[] = [];
+  if (!events.length && text.trim()) problems.push("No event sections could be recognised in this report.");
+  for (const e of events) {
+    if (!e.primary) problems.push(`Event ${e.n} (${e.label}): no primary prediction is stated.`);
+    else if (e.primary.probability === undefined) problems.push(`Event ${e.n} (${e.label}): the primary prediction states no readable probability.`);
+  }
+  if (known.length && events.length && events.length < known.length) problems.push(`The order lists ${known.length} events; the report covers ${events.length}.`);
+  return { title, prepared: prepared ?? /Created\s+(\d{4}-\d{2}-\d{2}T[0-9:]+Z?)/.exec(text)?.[1], intro, tail: tailLines.join("\n").trim(), events, disclaimer: disclaimer?.trim(), structured: false,
+    uncalibrated: /\buncalibrated\b|non calibr|no calibrad|não calibrad|не откалибр|未校准|未較正|ไม่ได้ปรับเทียบ|अंशांकित नहीं/i.test(text) || undefined,
+    gaps: gaps.length ? gaps : undefined, sources: reportWide.length ? reportWide : undefined, combined: combinedLine ? plain(combinedLine) : undefined, problems: problems.length ? problems : undefined };
 }
+
+/** "Lisa Pigato vs Anna-Lena Friedsam: ESPN event tennis:espn:186853, start …" → "Lisa Pigato vs Anna-Lena Friedsam". */
+export function eventLabel(heading: string) {
+  return heading.replace(/^#+\s+/, "").replace(/^\d+[.)]\s+/, "").replace(/\s*[:—–]\s*(ESPN|event|start|id)\b.*$/i, "").replace(/\s*\((?:\d{1,2}:\d{2}|ESPN[^)]*)\)\s*$/i, "").trim();
+}
+/** A stated probability: "0.66", "66%", "66,0 %", optionally with "[0.56, 0.76]", "(interval 0.56 to 0.76)" or "(56%–76%)". */
+export function probOf(s?: string): { p: number; range?: [number, number] } | undefined {
+  if (!s) return undefined;
+  const one = (x: string) => { const t = x.trim().replace(",", "."); if (/%$/.test(t)) return p100(t.replace(/\s?%$/, "")); const v = Number(t); return Number.isFinite(v) && v >= 0 && v <= 1 ? v : undefined; };
+  const m = /(\d*[.,]?\d+\s?%?)(?:\s*(?:\[|\()\s*(?:interval|range)?\s*(\d*[.,]?\d+\s?%?)\s*(?:,|to|–|-|…)\s*(\d*[.,]?\d+\s?%?)\s*(?:\]|\)))?/i.exec(s);
+  if (!m) return undefined;
+  const p = one(m[1]);
+  if (p === undefined) return undefined;
+  const a = m[2] ? one(m[2]) : undefined, b = m[3] ? one(m[3]) : undefined;
+  return { p, range: a !== undefined && b !== undefined && a <= b ? [a, b] : undefined };
+}
+/** "market *Match winner*, selection **Lisa Pigato**, line none, period full match. It wins if …" */
+function primaryOfList(s: string): Primary | undefined {
+  const sel = /selection\s+\*\*([^*]+)\*\*|selection\s+([^,;]+)/i.exec(s);
+  if (!sel) return undefined;
+  const after = s.slice(sel.index);
+  const market = /market\s+\*?([^*,;]+?)\*?\s*[,;]/i.exec(s)?.[1]?.trim();
+  const lineT = /\bline\s+([^,;.]+(?:\.\d+)?)/i.exec(after)?.[1]?.trim();
+  const period = /\bperiod\s+([^,;.]+)/i.exec(after)?.[1]?.trim();
+  const settle = /((?:It|This) wins if[^]*?)(?:$)/i.exec(s)?.[1]?.trim();
+  const ln = lineT && !/^(none|n\/a|—|-)$/i.test(lineT) ? lineOf(lineT.replace(/[^\d.+-]/g, "")) : undefined;
+  return { selection: (sel[1] ?? sel[2]).trim(), market, line: ln, lineText: lineT && !/^(none|n\/a)$/i.test(lineT) ? lineT : undefined, period, settlement: settle ? plain(settle) : undefined };
+}
+const WHY_LABEL = /^(why|reason(ing)?|rationale|pourquoi|por qué|porque|perché|почему|なぜ|理由|为什么|原因|ทำไม|क्यों|कारण)\b/i;
+const GROUP = { facts: /^(facts?|key facts|evidence|faits|hechos|fatos|fatti|факты|事実|事实|ข้อเท็จจริง|तथ्य)\b/i, against: /^(counter|evidence against|advocate|contre|en contra|contra|contro|против|反対|反方|ฝ่ายค้าน|विपक्ष)/i, risks: /^(risks?|gaps?|data gaps|uncertaint|risques|riesgos|riscos|rischi|риски|リスク|风险|ความเสี่ยง|जोखिम)/i };
 
 function parseSection(sec: string[], n: number): DocEvent {
   const md = sec.join("\n");
-  const label = sec[0].replace(/^##\s+/, "").replace(/^\d+[.)]\s+/, "").trim();
+  const head = sec[0].replace(/^#+\s+/, "").replace(/^\d+[.)]\s+/, "").trim();
+  const label = eventLabel(sec[0]);
+  // V16.1: a stable id and start stated in the heading ("ESPN event tennis:espn:186853, start 2026-11-30T13:30:00.000Z").
+  const idM = /\b([a-z][a-z0-9-]*):espn:(\d+)\b/i.exec(head);
+  const headStart = /\bstart\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z)/i.exec(head)?.[1];
   const sched = sec.find((l) => SCHED.test(l.trim()));
   const espnLine = sec.slice(0, 8).find((l) => /ESPN\s+(?:id\s+)?\d{5,}/i.test(l));
-  const espnId = espnLine ? /ESPN\s+(?:id\s+)?(\d{5,})/i.exec(espnLine)?.[1] : undefined;
+  const espnId = idM?.[2] ?? (espnLine ? /ESPN\s+(?:id\s+)?(\d{5,})/i.exec(espnLine)?.[1] : undefined);
   const start = sched ? /(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?(?:\s*UTC|Z)?)/.exec(sched)?.[1] : undefined;
   const league = /^\[([^\]]+)\]/.exec(label)?.[1] ?? (sched ? /\b(NHL|NBA|NFL|MLB|UFC|ATP|WTA|MLS|EPL|IPL)\b/.exec(sched)?.[1] : undefined);
-  const e: DocEvent = { n, label: label.replace(/^\[[^\]]+\]\s*/, ""), sides: [], league, start: start?.replace(" UTC", "Z").replace(" ", "T"), espnId, verdict: "unknown", findings: [], notes: [], prices: [], sources: [], topics: { injuries: [], momentum: [], risks: [], support: [], against: [] }, md };
+  const e: DocEvent = { n, label: label.replace(/^\[[^\]]+\]\s*/, ""), sides: [], league, start: headStart ?? start?.replace(" UTC", "Z").replace(" ", "T"), espnId, eventId: idM?.[0], sport: idM?.[1].toLowerCase(), verdict: "unknown", findings: [], notes: [], prices: [], sources: [], topics: { injuries: [], momentum: [], risks: [], support: [], against: [] }, md };
   e.sides = splitSides(e.label);
-  let inDetails = false, inSources = false;
+  let inDetails = false, inSources = false, group: keyof typeof GROUP | "other" | null = null;
   for (let i = 1; i < sec.length; i++) {
     const l = sec[i], tl = l.trim();
+    if (!tl) continue;
+    // V16.1: "- **Label:** text" fields (primary prediction, probability, confidence, why, verdict, …).
+    const lb = /^[-*]\s+\*\*([^*]+?)\*\*\s*:?\s*(.*)$/.exec(tl);
+    if (lb && !group) {
+      const name = lb[1].replace(/[.:]\s*$/, "").trim(), val = lb[2].trim();
+      if (PRIMARY_LABEL.test(name)) { const p = primaryOfList(val); if (p) { e.primary = { ...e.primary, ...p, probability: e.primary?.probability ?? p.probability, range: e.primary?.range ?? p.range, confidence: e.primary?.confidence ?? p.confidence }; continue; } const pp = parsePrimary(`**${name}:** ${val}`); if (pp.primary) { e.primary = pp.primary; e.verdictText ??= pp.verdictText; if (pp.verdictText) e.verdict = verdictOf(pp.verdictText); e.explanation ??= pp.explanation; continue; } }
+      if (/^probabilit|^probabilidad|^probabilità|^вероятност|^確率|^概率|^ความน่าจะเป็น|^संभावना/i.test(name)) {
+        const m = /^(.+?)\s+(\d*[.,]\d+|\d+(?:[.,]\d+)?\s?%)/.exec(plain(val)), pr = m ? probOf(plain(val).slice(m.index + m[1].length)) : undefined;
+        // The probability is taken only for the stated primary selection; a probability for another side is never moved onto it.
+        if (m && pr && (!e.primary || sameName(m[1], e.primary.selection))) { e.primary = { selection: e.primary?.selection ?? m[1].trim(), ...e.primary, probability: pr.p, range: pr.range }; }
+        e.notes.push({ label: name, text: plain(val) }); continue;
+      }
+      if (new RegExp(`^${CONF_WORD}`, "i").test(name)) { const c = plain(val).split(/[.;]/)[0]; const ev = /evidence(?: quality)?:\s*([\w-]+)/i.exec(val)?.[1]; if (e.primary) { e.primary.confidence = confLevel(c); if (ev) e.primary.evidence = ev; } else e.notes.push({ label: name, text: plain(val) }); continue; }
+      if (WHY_LABEL.test(name)) { e.explanation = plain(val); continue; }
+      if (/^(wagering )?verdict|^verdict|^veredicto|^verdetto|^вердикт|^判定|^结论|^คำตัดสิน|^निर्णय/i.test(name)) { e.verdictText = plain(val).replace(/\.$/, ""); e.verdict = verdictOf(e.verdictText); continue; }
+      e.findings.push(plain(tl.replace(/^[-*]\s+/, ""))); continue;
+    }
+    // V16.1: "**Facts** (…):" / "**Risks and data gaps (labelled):**" followed by a list: the list belongs to that group.
+    const gh = /^\*\*([^*]+?)\*\*\s*(\([^)]*\))?\s*:?\s*$/.exec(tl);
+    if (gh && (sec[i + 1] ?? "").trim().match(/^[-*]\s+/) || (gh && !(sec[i + 1] ?? "").trim() && (sec[i + 2] ?? "").trim().match(/^[-*]\s+/))) {
+      const name = gh![1].replace(/[.:]\s*$/, "").trim();
+      group = GROUP.facts.test(name) ? "facts" : GROUP.against.test(name) ? "against" : GROUP.risks.test(name) ? "risks" : SOURCES_LABEL.test(name) ? null : "other";
+      if (group === null) inSources = true;
+      continue;
+    }
+    if (group && /^[-*]\s+/.test(tl)) {
+      const item = plain(tl.replace(/^[-*]\s+/, ""));
+      if (group === "facts") { e.findings.push(item); e.topics.support.push(item); }
+      else if (group === "against") e.topics.against.push(item);
+      else if (group === "risks") e.topics.risks.push(item.replace(/^GAP\/RISK:\s*/i, ""));
+      else e.findings.push(item);
+      continue;
+    }
+    group = null;
     if (/^<details/i.test(tl)) { inDetails = true; continue; }
     if (/^<\/details>/i.test(tl)) { inDetails = false; continue; }
     if (/^\|/.test(tl) && i + 1 < sec.length && /^\|?\s*:?-{2,}/.test(sec[i + 1].trim())) { const t = tableAt(sec, i); e.prices.push(...pricesOf(t, inDetails || t.rows.some((r) => /assists|goals|points|shots|saves|rebounds|yards|strikeouts|hits|player/i.test(r[0] ?? "")) && inDetails)); i = t.end - 1; continue; }
@@ -238,6 +378,8 @@ function parseSection(sec: string[], n: number): DocEvent {
   return e;
 }
 
+/** Two names for the same side: equal, or one contains the other's last word ("Pridankina" in "Elena Pridankina"). */
+const sameName = (a: string, b: string) => { const x = norm(a), y = norm(b); return x === y || ` ${x} `.includes(` ${y.split(" ").pop()} `) || ` ${y} `.includes(` ${x.split(" ").pop()} `); };
 const pickVerdict = (g: ReportGame): Verdict => (g.verdict === "insufficient-evidence" ? "insufficient" : g.verdict === "no-pick" || !g.pick ? "no-pick" : /lean/i.test(String(g.verdict)) ? "lean" : "pick");
 const str = (x: unknown) => (x === undefined || x === null || x === "" ? undefined : String(x));
 const asP = (v?: number) => (v === undefined || !Number.isFinite(v) ? undefined : v > 1 ? v / 100 : v);

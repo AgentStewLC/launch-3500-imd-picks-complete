@@ -6,7 +6,7 @@
  */
 import { tr } from "./i18n";
 import { pct, timeFmt } from "./games";
-import { alternatives, american, decText, primaryPrice, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
+import { alternatives, american, decText, primaryPrice, type DocEvent, type Link, type Price, type ReportDoc } from "./reportdoc";
 import { combine, condText, jointBounds, winningCondition } from "./conditions";
 import { VERDICT, colorOf, evText, marketText } from "./reportdash";
 
@@ -84,7 +84,7 @@ function wrap(x: CanvasRenderingContext2D, s: string, w: number) {
 const priceRows = (list: Price[]) => list.map((p) => [marketText(tr, p.market) ?? "", p.outcome, p.probability !== undefined ? pct(p.probability, 1) : "–", p.book ? `${p.book}${p.at && !Number.isNaN(Date.parse(p.at)) ? `\n${new Date(p.at).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}` : "–", decText(p.decimal) ?? "–", american(p.decimal) ?? "–", p.implied !== undefined ? pct(p.implied, 1) : "–", evText(p.ev)]);
 const PRICE_HEAD = () => [tr("Market"), tr("Outcome"), tr("Swarm"), tr("Bookmaker"), tr("Decimal"), tr("American"), tr("Implied"), tr("Value")];
 
-function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string) {
+function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, unc?: boolean, gaps?: string[], wide: Link[] = []) {
   const x = pg.x, color = colorOf(league), v = VERDICT[e.verdict], price = primaryPrice(e);
   pg.need(470);
   // Card header in the sport colour.
@@ -104,11 +104,12 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string) 
       if (e.primary.range) { x.fillStyle = color + "55"; x.fillRect(M + bw * e.primary.range[0], by, bw * (e.primary.range[1] - e.primary.range[0]), 18); }
       x.fillStyle = color; x.fillRect(M, by + 4, bw * e.primary.probability, 10); pg.y += 30;
     }
-    pg.text([e.primary.range ? tr("Range {a}–{b}", { a: pct(e.primary.range[0], 1), b: pct(e.primary.range[1], 1) }) : "", tr("Confidence: {c}", { c: e.primary.confidence ? tr(e.primary.confidence) : tr("not stated") })].filter(Boolean).join(" · "), { size: 18, color: MUTED });
+    pg.text([e.primary.range ? tr("Range {a}–{b}", { a: pct(e.primary.range[0], 1), b: pct(e.primary.range[1], 1) }) : "", tr("Confidence: {c}", { c: e.primary.confidence ? tr(e.primary.confidence) : tr("not stated") }), e.primary.evidence ? tr("Evidence: {e}", { e: tr(e.primary.evidence) }) : "", unc ? tr("Uncalibrated estimate") : ""].filter(Boolean).join(" · "), { size: 18, color: MUTED });
+    pg.text(`${tr("Market")}: ${marketText(tr, e.primary.market) ?? tr("not stated")} · ${tr("Selection")}: ${e.primary.selection} · ${tr("Line")}: ${e.primary.lineText ?? (e.primary.line !== undefined ? String(e.primary.line) : tr("No line"))} · ${tr("Period")}: ${e.primary.period ?? tr("not stated")}`, { size: 18, color: INK });
     // V16: the winning condition, in the same words as the web card.
-    pg.text(`${tr("How it wins")}: ${condText(winningCondition(e.primary.market, e.primary.selection, { line: e.primary.line, sport: league, kind: e.primary.kind, settlement: e.primary.settlement }), tr)}`, { size: 18, color: INK });
+    if (e.primary.settlement) pg.text(`${tr("How it wins")}: ${e.primary.settlement}`, { size: 18, color: INK }); else pg.text(`${tr("How it wins")}: ${condText(winningCondition(e.primary.market, e.primary.selection, { line: e.primary.line, sport: league, kind: e.primary.kind, settlement: e.primary.settlement }), tr)}`, { size: 18, color: INK });
   } else pg.text(tr("No primary prediction is stated for this event."), { color: MUTED });
-  pg.text(price ? `${price.book ?? tr("Bookmaker")} ${decText(price.decimal)} (${american(price.decimal)}) · ${tr("Implied")} ${price.implied !== undefined ? pct(price.implied, 1) : "–"} · ${tr("Value")} ${evText(price.ev)}` : tr("No verified price for this selection in the report."), { size: 20, weight: price ? 600 : 400, color: price ? INK : MUTED });
+  pg.text(price ? `${price.book ?? tr("Bookmaker")} ${decText(price.decimal)} (${american(price.decimal)}) · ${tr("Implied")} ${price.implied !== undefined ? pct(price.implied, 1) : "–"} · ${tr("Value")} ${evText(price.ev)}` : `${tr("Bookmaker odds unavailable")} · ${e.prices.some((p) => p.unavailable) ? tr("The report observed no price for this selection ({w}).", { w: e.prices.find((p) => p.unavailable)!.unavailable! }) : tr("No verified price for this selection in the report.")}`, { size: 20, weight: price ? 600 : 400, color: price ? INK : MUTED });
   // Verdict pill.
   pg.need(56); x.font = font(700, 20); const lab = tr(v.label) + (e.verdictText ? ` · ${e.verdictText}` : ""); const lw = Math.min(W - 2 * M, x.measureText(lab).width + 32);
   x.fillStyle = VC[v.cls] + "33"; x.fillRect(M, pg.y, lw, 40); x.fillStyle = VC[v.cls]; x.fillRect(M, pg.y, 6, 40); x.fillStyle = INK; x.fillText(clip(x, lab, lw - 28), M + 18, pg.y + 27); pg.y += 52;
@@ -126,11 +127,12 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string) 
   if (e.topics.risks.length) { pg.heading(tr("Risks and uncertainty"), "#C92A2A"); pg.bullets(e.topics.risks, "#E03131"); }
   const notes = e.notes.filter((n) => n.label);
   if (notes.length) { pg.heading(tr("Complete Swarm analysis")); for (const n of notes) { pg.text(n.label, { size: 19, weight: 700, gap: 0 }); pg.text(n.text, { size: 19 }); } }
-  if (e.sources.length) {
+  if (gaps?.length) { pg.heading(tr("Research gaps stated by the Swarm"), "#B26A00"); pg.bullets(gaps, "#F59F00"); }
+  if (e.sources.length || wide.length) {
     pg.heading(tr("Sources"));
-    for (const s of e.sources) {
+    for (const s of [...e.sources, ...wide]) {
       pg.need(52); const y0 = pg.y, p0 = pg.page;
-      pg.text(`${s.label}${s.at ? ` · ${s.at}` : ""}`, { size: 18, color: "#1C64D8", gap: 0 }); pg.text(s.url, { size: 15, color: MUTED, gap: 6 });
+      pg.text(`${s.label}${s.at ? ` · ${s.at}` : ""}${s.scope === "report" ? ` · ${tr("Report-wide source")}` : ""}`, { size: 18, color: "#1C64D8", gap: 0 }); pg.text(s.url, { size: 15, color: MUTED, gap: 6 });
       if (pg.page === p0) pg.links.push({ page: p0, x: M, y: y0, w: W - 2 * M, h: pg.y - y0, url: s.url });
     }
   }
@@ -194,7 +196,7 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
     pg.text(`${tr("Approximate combined odds")}: ${c.decimal !== null ? `${c.decimal.toFixed(2)} (${c.american})` : "–"} · ${tr("Chance all forecasts win")}: ${j ? `${pct(j.lower, 1)}–${pct(j.upper, 1)}` : "–"}`, { size: 18, weight: 600, color: INK });
     pg.text([c.missing > 0 ? tr("{n} of {m} selections have no verified price, so the combined total is incomplete.", { n: c.missing, m: legs.length }) : "", c.crossBook ? tr("Cross-book product: theoretical, not an executable offer.") : "", j && j.independent !== null ? tr("If the events were independent (an assumption, not a forecast): {p}.", { p: pct(j.independent, 1) }) : "", tr("Probabilities are uncalibrated estimates unless the report cites a settled track record.")].filter(Boolean).join(" "), { size: 16, color: MUTED });
   }
-  doc.events.forEach((e, i) => { if (i === 0) pg.y += 10; eventBlock(pg, e, e.league ?? o.leagues[i], e.start ?? o.starts[i]); });
+  doc.events.forEach((e, i) => { if (i === 0) pg.y += 10; eventBlock(pg, e, e.league ?? o.leagues[i], e.start ?? o.starts[i], doc.uncalibrated, doc.gaps, doc.sources); });
   if (doc.disclaimer) pg.text(doc.disclaimer, { size: 16, color: MUTED });
   const bytes = pdfFrom(pg.done(), pg.links, title);
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));

@@ -22,13 +22,18 @@ export type LatencySample = { events: number; seconds: number; at: number /* uni
  * without a timestamp, is treated as no measurement at all.
  */
 export type LatencyStats = { samples: LatencySample[]; failures?: { events: number; at: number; kind: string }[]; queue?: number; measuredAt?: number; source?: string };
-export type Tier = { maxEvents: number; targetMin: number; fallbackMin: number };
+/** V16.1: `targetMin` is the current delivery estimate per size tier. The old 60/75/90-minute fallback cutoffs are gone:
+ * research locks at LOCK_MIN (30) minutes before the start, or earlier when the estimated delivery would finish after it. */
+export type Tier = { maxEvents: number; targetMin: number };
 
 export const TIERS: readonly Tier[] = [
-  { maxEvents: 3, targetMin: 20, fallbackMin: 60 },
-  { maxEvents: 7, targetMin: 30, fallbackMin: 75 },
-  { maxEvents: 14, targetMin: 45, fallbackMin: 90 },
+  { maxEvents: 3, targetMin: 20 },
+  { maxEvents: 7, targetMin: 30 },
+  { maxEvents: 14, targetMin: 45 },
 ];
+/** Red and locked at 30 minutes or less before the start. */
+export const LOCK_MIN = 30;
+const MARGIN_MIN = 2; // DELIVERY_MARGIN_MS in minutes: the report must land this long before the start
 export const MIN_SAMPLES = 20; // deliveries per tier before a target can be validated
 export const WINDOW_MS = 30 * 864e5; // only the last 30 days of measurements count
 export const REFRESH_MIN = 5; // final refresh of lineups, injuries, goalies and odds before the Swarm finalizes
@@ -76,11 +81,12 @@ export function leadFor(n: number, feed: LatencyStats | null | undefined, now = 
   const failed = (stats?.failures ?? []).filter((f) => now - f.at <= WINDOW_MS && f.events >= lo && f.events <= tier.maxEvents).length;
   const reliable = failed / Math.max(1, failed + recent.length) <= MAX_FAILURE_SHARE;
   if (estimate !== null && recent.length >= MIN_SAMPLES && reliable) {
-    if (estimate <= tier.targetMin) return { ...base, leadMin: tier.targetMin, validated: true, basis: "validated-target", estimatedDeliveryMin: Math.ceil(estimate - SAFETY_MIN) };
-    return { ...base, leadMin: Math.ceil(estimate), validated: false, basis: "measured-estimate", estimatedDeliveryMin: Math.ceil(estimate - SAFETY_MIN) };
+    if (estimate <= tier.targetMin) return { ...base, leadMin: Math.max(LOCK_MIN, tier.targetMin + MARGIN_MIN), validated: true, basis: "validated-target", estimatedDeliveryMin: tier.targetMin };
+    return { ...base, leadMin: Math.max(LOCK_MIN, Math.ceil(estimate) + MARGIN_MIN), validated: false, basis: "measured-estimate", estimatedDeliveryMin: Math.ceil(estimate) };
   }
-  const lead = Math.max(tier.fallbackMin, estimate === null ? 0 : Math.ceil(estimate));
-  return { ...base, leadMin: lead, validated: false, basis: "unvalidated-fallback", estimatedDeliveryMin: Math.ceil(estimate === null ? lead - SAFETY_MIN - DELIVERY_MARGIN_MS / 60_000 : estimate - SAFETY_MIN) };
+  // Not yet validated: the current delivery estimate (the tier target), or a longer measured estimate when there is one.
+  const delivery = Math.max(tier.targetMin, estimate === null ? 0 : Math.ceil(estimate));
+  return { ...base, leadMin: Math.max(LOCK_MIN, delivery + MARGIN_MIN), validated: false, basis: "unvalidated-fallback", estimatedDeliveryMin: delivery };
 }
 const round1 = (x: number) => Math.round(x * 10) / 10;
 
@@ -93,26 +99,28 @@ export type Eligibility<T> = { eligible: T[]; excluded: { event: T; reason: "dea
  * Recheck immediately before charging: drops every event whose research window has closed for the order's size.
  * Removing events can only shorten the lead, so the loop converges; a dropped event never comes back in the same pass.
  */
-/** V16: the countdown turns red and LOCKS when 30 minutes or less remain before an event's research deadline. A locked
- * event can no longer be added or paid for; the card, the selection list and the pre-payment recheck all use this. */
-export const LOCK_MIN = 30;
+/** V16.1: the countdown turns red and LOCKS at 30 minutes or less before the event's START (not before an earlier
+ * cutoff). A locked event can no longer be added or paid for; the card, the selection list and the recheck agree. */
 export type DeadlineState = { msToClose: number; band: "green" | "yellow" | "red"; locked: boolean; deliveryRisk: boolean };
 /** One shared deadline state per event and selection size (card, selected list and recheck agree). Delivery risk: less
  * slack before the research deadline than one more estimated delivery, so a slow run could land late. */
 export function deadlineState(startIso: string, n: number, stats?: LatencyStats | null, now = Date.now()): DeadlineState {
   const lead = leadFor(Math.max(1, n), stats, now);
+  const toStart = (new Date(startIso).getTime() - now) / 60_000;
   const msToClose = new Date(startIso).getTime() - lead.leadMin * 60_000 - now;
-  const min = msToClose / 60_000;
-  const deliveryRisk = min > LOCK_MIN && min <= LOCK_MIN + Math.max(lead.estimatedDeliveryMin ?? 0, 30);
-  const band = min <= LOCK_MIN ? "red" : min <= 60 || deliveryRisk ? "yellow" : "green";
-  return { msToClose, band, locked: min <= LOCK_MIN, deliveryRisk };
+  // V16.1: locked at 30 minutes or less before the start, or when the estimated delivery would finish after it.
+  const locked = toStart <= LOCK_MIN || toStart <= lead.leadMin;
+  // Delivery risk: less than 30 minutes of slack between the estimated delivery and the start.
+  const deliveryRisk = !locked && toStart - lead.estimatedDeliveryMin - MARGIN_MIN < 30;
+  const band = locked ? "red" : toStart <= 60 || deliveryRisk ? "yellow" : "green";
+  return { msToClose, band, locked, deliveryRisk };
 }
 export function recheck<T extends { start: string }>(events: T[], stats?: LatencyStats | null, now = Date.now()): Eligibility<T> {
   let keep = events.slice(0, 14);
   const excluded: Eligibility<T>["excluded"] = events.slice(14).map((event) => ({ event, reason: "deadline-passed" as const }));
   for (;;) {
     const lead = leadFor(Math.max(1, keep.length), stats, now);
-    const out = keep.filter((e) => new Date(e.start).getTime() - now <= (lead.leadMin + LOCK_MIN) * 60_000);
+    const out = keep.filter((e) => new Date(e.start).getTime() - now <= Math.max(lead.leadMin, LOCK_MIN) * 60_000);
     if (!out.length) return { eligible: keep, excluded, lead };
     for (const e of out) excluded.push({ event: e, reason: new Date(e.start).getTime() <= now ? "started" : "deadline-passed" });
     keep = keep.filter((e) => !out.includes(e));

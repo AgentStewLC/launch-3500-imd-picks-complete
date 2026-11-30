@@ -258,7 +258,7 @@ const inDay = (g: Game, f: string) => {
 /** When research closes for an event in the current selection size (dynamic deadline, not a fixed cutoff). */
 export const closesAt = (g: { start: string }, n = Math.max(1, slip.length)) => new Date(new Date(g.start).getTime() - leadMs(n)).toISOString();
 /** A live countdown to a deadline, re-rendered every 15 seconds. */
-export function Countdown({ to, risk = false }: { to: string; risk?: boolean }) {
+export function Countdown({ to, start, risk = false }: { to: string; start?: string; risk?: boolean }) {
   const t = useT();
   const [, tick] = useState(0);
   useEffect(() => { const i = setInterval(() => tick((x) => x + 1), 15_000); return () => clearInterval(i); }, []);
@@ -268,8 +268,10 @@ export function Countdown({ to, risk = false }: { to: string; risk?: boolean }) 
   // Units localized with Intl (e.g. "1 h 05 min", "1 Std., 5 Min.", "1時間5分"); numbers stay numbers.
   const u = (v: number, unit: "day" | "hour" | "minute") => new Intl.NumberFormat(locale(), { style: "unit", unit, unitDisplay: "short" }).format(v);
   const txt = p.d > 0 ? `${u(p.d, "day")} ${u(p.h, "hour")}` : p.h > 0 ? `${u(p.h, "hour")} ${u(p.m, "minute")}` : u(Math.max(1, p.m), "minute");
-  const band = countdownBand(ms / 60_000, risk);
-  if (band.locked) return <span className="countdown num cd-red" title={t("Locked: research closes in 30 minutes or less.")}>{t("Research locked")}<span className="sr"> · {t("Locked: research closes in 30 minutes or less.")}</span></span>;
+  // V16.1: the colour follows the minutes left before the START; the text counts down to the research lock.
+  const band = countdownBand(start ? (new Date(start).getTime() - Date.now()) / 60_000 : ms / 60_000, risk);
+  const LOCKED = "Locked: the event starts in 30 minutes or less, or the estimated delivery would finish after the start.";
+  if (band.locked) return <span className="countdown num cd-red" title={t(LOCKED)}>{t("Research locked")}<span className="sr"> · {t(LOCKED)}</span></span>;
   return <span className={`countdown num cd-${band.band}`}>{t("Closes in {x}", { x: txt })}{risk && <span className="sr"> · {t("Delivery risk")}</span>}</span>;
 }
 /** One line saying how the deadlines are set: measured, or conservative defaults until measured. */
@@ -278,7 +280,7 @@ export function DeadlineBasis() {
   const lat = useLatency();
   const l = leadFor(1, lat);
   const n = lat?.samples.length ?? 0;
-  return <p className="fine">{t("Research closes before each start: 1–3 events {a} min, 4–7 events {b} min, 8–14 events {c} min. Rechecked before you pay; events past it are greyed out.", { a: leadFor(1, lat).leadMin, b: leadFor(TIERS[1].maxEvents, lat).leadMin, c: leadFor(14, lat).leadMin })} {l.basis === "unvalidated-fallback" && n < 20 ? t("Deadlines use conservative defaults until enough Swarm deliveries are measured.") : t("Deadlines are set from {n} measured Swarm deliveries.", { n })}</p>;
+  return <p className="fine">{t("Research locks 30 minutes before the start, or earlier when the estimated delivery would finish after it: 1–3 events {a} min, 4–7 events {b} min, 8–14 events {c} min before the start. Rechecked before you pay.", { a: leadFor(1, lat).leadMin, b: leadFor(TIERS[1].maxEvents, lat).leadMin, c: leadFor(14, lat).leadMin })} {l.basis === "unvalidated-fallback" && n < 20 ? t("Delivery estimates use the current targets until enough Swarm deliveries are measured.") : t("Deadlines are set from {n} measured Swarm deliveries.", { n })}</p>;
 }
 const sideProb = (g: Game, c: Competitor) => { const nv = noVig(g.odds); return nv && c.side ? (c.side === "home" ? nv.home : nv.away) : undefined; };
 
@@ -319,7 +321,7 @@ export function Matchup({ g }: { g: Game }) {
         {nv && <div><dt>{t("Bookmaker margin")}</dt><dd className="num">{pct(nv.margin, 1)}</dd></div>}
         {g.venue && <div><dt>{t("Venue")}</dt><dd>{g.venue}</dd></div>}
         <div><dt>{t("Local time")}</dt><dd><time dateTime={g.start}>{timeFmt(g.start)}</time></dd></div>
-        <div><dt>{t("Research closes")}</dt><dd><time dateTime={closesAt(g)}>{timeFmt(closesAt(g))}</time> <Countdown to={closesAt(g)} /></dd></div>
+        <div><dt>{t("Research closes")}</dt><dd><time dateTime={closesAt(g)}>{timeFmt(closesAt(g))}</time> <Countdown to={closesAt(g)} start={g.start} /></dd></div>
       </dl>
       <Center g={g} />
     </div>
@@ -491,7 +493,7 @@ export function Slip({ onCheckout }: { onCheckout: () => void }) {
         <>
           <ul className="slip-list">{s.map((g) => (
             <li key={g.key} className={`slip-game${ok.includes(g) ? "" : " stale"}`}>
-              <span><span className="league">{g.league.name}</span><span className="block">{g.label}</span><span className="fine">{ok.includes(g) ? <>{timeFmt(g.start)} · <Countdown to={closesAt(g, ok.length)} risk={risky.includes(g)} /></> : t("Starts too soon, will be left out")}</span></span>
+              <span><span className="league">{g.league.name}</span><span className="block">{g.label}</span><span className="fine">{ok.includes(g) ? <>{timeFmt(g.start)} · <Countdown to={closesAt(g, ok.length)} start={g.start} risk={risky.includes(g)} /></> : t("Starts too soon, will be left out")}</span></span>
               <button className="x" aria-label={t("Remove {x}", { x: g.label })} onClick={() => removeKey(g.key)}>×</button>
             </li>))}
           </ul>

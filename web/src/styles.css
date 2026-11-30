@@ -558,3 +558,10 @@ details.terms[open]>p{margin-top:var(--s2)}
 @media (prefers-reduced-motion:reduce){.swarm-net circle{animation:none;opacity:.8}}
 /* V16.1: research-only sport tiles (no free schedule feed, so not selectable yet) */
 .tile span .tile-tag{display:block;font-family:var(--font-body,inherit);font-weight:500;font-size:var(--t-xs,.75rem);color:var(--muted,#A7B5C9)}
+
+/* V16.1 universal report cards: explicit market spec, uncalibrated chip, visible fact/uncertainty lines, odds gap. */
+.mkt-spec{display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5rem,1fr));gap:var(--s2);margin:.5rem 0}
+.mkt-spec div{min-width:0}.mkt-spec dt{font-size:.875rem;color:var(--muted)}.mkt-spec dd{margin:0;font-size:.9375rem;overflow-wrap:anywhere}
+.chip-unc{padding:.125rem .5rem;border:1px solid var(--line-2);border-radius:999px}
+.why-line{margin:.375rem 0 0;font-size:.9375rem;line-height:1.5}
+.odds-none{margin:0}

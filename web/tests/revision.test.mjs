@@ -28,7 +28,7 @@ test("pre-payment recheck: a failed league or failed load is 'unavailable', neve
   assert.equal(other.status, "ok"); assert.deepEqual(other.eligible.map((g) => g.key), [saved.key]); assert.equal(other.changed, false);
 });
 test("pre-payment recheck: start times come from the fresh feed; a moved start past the deadline is excluded", () => {
-  const moved = recheckAgainstFeed([saved], { events: [ev(7, "2026-12-01T12:40:00Z")], failed: [] }, null, NOW);
+  const moved = recheckAgainstFeed([saved], { events: [ev(7, new Date(NOW + 25 * 60_000).toISOString())], failed: [] }, null, NOW);
   assert.deepEqual(moved.eligible, []); assert.equal(moved.changed, true); assert.equal(moved.excluded.length, 1);
   const later = recheckAgainstFeed([saved], { events: [ev(7, "2026-12-01T15:00:00Z")], failed: [] }, null, NOW);
   assert.equal(later.changed, true, "a moved start is a change the customer confirms");
