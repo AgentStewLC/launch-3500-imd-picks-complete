@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { COVERAGE, PROVIDERS, feedState } from "../src/coverage.ts";
 import { SPORTS20 } from "../src/sports.ts";
 import { V21, V21_KEYS } from "../src/i18n-ui/v21.ts";
+import { d1 } from "../worker/test/d1-shim.mjs";
 import { dedup, norm, parseTsdb, parsePanda, plan, stableId, syncSchedules, readSchedule, TSDB_SPORTS } from "../worker/src/schedule.ts";
 
 test("coverage lists all 20 sports exactly once, with a provider or an honest 'none'", () => {
@@ -81,7 +82,8 @@ function memDb() {
 }
 
 test("syncSchedules stores, reports failures per sport and never invents events", async () => {
-  const { api, st } = memDb();
+  // V16.2.1: a real in-memory SQLite D1 (worker/test/d1-shim.mjs) instead of a hand-written mock.
+  const api = d1();
   const now = new Date("2026-11-30T22:00:00Z");
   const fetcher = async (url) => {
     if (url.includes("s=Snooker")) return new Response(JSON.stringify({ events: [{ idEvent: "77", strEvent: "UK Championship R1", strLeague: "World Snooker", strTimestamp: "2026-12-01T13:00:00" }] }));
@@ -90,6 +92,7 @@ test("syncSchedules stores, reports failures per sport and never invents events"
   };
   const r = await syncSchedules(api, { SCHEDULE_SLICE: "6" }, fetcher, now, 8);
   assert.equal(r.used, 6);
+  const st = new Map((await api.prepare("SELECT * FROM sched_status").bind().all()).results.map((x) => [x.sport, x]));
   assert.equal(st.get("darts").state, "failed");
   assert.match(st.get("darts").detail, /429/);
   assert.equal(st.get("snooker").state, "ok");

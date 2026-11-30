@@ -7,7 +7,8 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { formatEther, type Address, type Hash } from "viem";
-import { ARCHIVE_URL, CHAIN_ID, errText, etherscan, publicClient, short } from "./config";
+import { ARCHIVE_URL, CHAIN_ID, PAID_RESEARCH_OPEN, errText, etherscan, publicClient, short } from "./config";
+import { capacityOpen, refreshCapacity, useCapacity } from "./capacity";
 import * as co from "./engine/checkout";
 import { getLatency, liveSlip, recheckForPayment, riskyOf, useSlip } from "./games";
 import { deliverByFor, leadFor } from "./engine/deadline";
@@ -90,6 +91,12 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   useDialog(box);
   const open = live === "verified";
+  // V16.2.1: the operator's switches. The build flag (VITE_PAID_RESEARCH_OPEN) and a fresh `accepting: true` from the
+  // Worker's /capacity must both say yes before approval or payment is offered; the Worker's reasons are shown otherwise.
+  const cap = useCapacity();
+  useEffect(() => { void refreshCapacity(); }, []);
+  const operatorOpen = PAID_RESEARCH_OPEN && capacityOpen(cap);
+  const readAt = slip.map((g) => g.odds?.readAt).filter((x): x is string => !!x).sort().pop();
 
   const load = async () => {
     if (!address || !open || n === 0) return;
@@ -111,11 +118,14 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
     try { await fn(); } catch (e) { setMsg(errText(e)); } finally { setBusy(null); refresh(); await load().catch(() => {}); }
   };
   const s = co.shares(Math.min(Math.max(n, 1), 14));
-  const canPay = job.fits && !!adm?.ok && adm.live && acked && (open && !!q && q.intakeOk && q.enough && !q.existing && adult && n > 0 && n <= co.MAX_EVENTS && !paid);
+  const canPay = operatorOpen && job.fits && !!adm?.ok && adm.live && acked && (open && !!q && q.intakeOk && q.enough && !q.existing && adult && n > 0 && n <= co.MAX_EVENTS && !paid);
   const due = deliverByFor(slip);
 
   const pay = () => client && act("pay", async () => {
     // Rechecked at the charge boundary: the contract still verifies, the schedule still holds, the tier is unchanged.
+    if (!PAID_RESEARCH_OPEN) throw new Error(t("Paid research is paused while we verify report delivery and recovery."));
+    const c = await refreshCapacity();
+    if (!capacityOpen(c)) throw new Error(t("New paid orders are paused by the operator right now. Nothing was charged. Your selection stays saved in this browser.") + (c?.reasons.length ? ` (${c.reasons.join(", ")})` : ""));
     if ((await refreshLive(true)) !== "verified") throw new Error(t("The checkout contract is not on Ethereum yet, so nothing can be charged. Your selection stays saved in this browser."));
     const chk = await recheckForPayment(rawSlip);
     if (chk.status === "unavailable") throw new Error(t("Could not confirm the schedule for {x}. Nothing was charged. Review your selection and try again.", { x: chk.unavailable.join(", ") || "ESPN" }));
@@ -142,6 +152,8 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
         {live === "checking" && <p className="note" role="status">{t("Checking the checkout contract…")}</p>}
         {(live === "absent" || live === "error") && <p className="note err" role="alert">{t("The checkout contract is not on Ethereum yet, so nothing can be charged. Your selection stays saved in this browser.")}</p>}
         {live === "mismatch" && <p className="note err" role="alert">{t("The contract at the checkout address is not the published IMD PICKS checkout, so payment is closed.")}</p>}
+        {!PAID_RESEARCH_OPEN ? <p className="note err" role="alert">{t("Paid research is paused while we verify report delivery and recovery.")} {t("Nothing can be charged. Your selection stays saved in this browser.")}</p>
+          : !capacityOpen(cap) && <p className="note err" role="alert">{cap ? <>{t("New paid orders are paused by the operator right now. Nothing was charged. Your selection stays saved in this browser.")}{cap.reasons.length ? <span className="fine block">{t("Reason from the delivery service: {x}", { x: cap.reasons.join(", ") })}</span> : null}</> : t("Checking Swarm capacity…")}</p>}
         {q && !q.intakeOk && <p className="note err" role="alert">{t("The Intake no longer sells this job for 0.5 IMD, so payment is closed. Nothing was charged.")}</p>}
         <section aria-labelledby="ac-sel"><h3 id="ac-sel">{t("Selected events")}</h3>
           <ul className="sel-list">{slip.map((g) => <li key={g.key}>{g.label}</li>)}</ul></section>
@@ -154,6 +166,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
           : <p className="note err" role="alert">{t("The Swarm's admission check refused this job, so nothing was charged: {x}", { x: adm.reason ?? "" })}</p>)}
         {adm?.ok && adm.live && <p className="fine">{t("Admission check passed for this exact job.")}</p>}
         <p className="fine">{t("Payment is final. There is no refund if the Swarm refuses the job or does not deliver. The same selection cannot be charged twice from this wallet.")}</p>
+        {readAt && <p className="fine">{t("Odds last checked {d}. They are rechecked when you pay; only a changed start, line or price asks you to confirm again.", { d: new Date(readAt).toLocaleString() })}</p>}
         <p className="fine">{n > 0 && due && t("Estimated delivery about {m} min after payment", { m: leadFor(n, getLatency()).estimatedDeliveryMin })}</p>
         {risky.length > 0 && !paid && <div className="note warn" role="status"><p>{t("Delivery risk: the report may arrive close to the start of {x}.", { x: risky.map((g) => g.label).join(", ") })}</p>
           <label className="check"><input type="checkbox" checked={ack === riskKey} onChange={(e) => setAck(e.target.checked ? riskKey : "")} /> {t("I understand the report could arrive late for these events.")}</label></div>}

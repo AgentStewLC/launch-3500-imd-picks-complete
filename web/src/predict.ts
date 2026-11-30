@@ -349,7 +349,7 @@ export function legacyFromV2(v: ReportV2): Report {
         espnId: e.espnId ?? undefined, league: e.league ?? undefined, label: e.label, start: e.start ?? undefined, verdict: e.verdict,
         likelyWinner: e.likelyWinner?.name, winnerProbability: e.likelyWinner?.probability ?? undefined,
         // The structured market type, participant and line travel with the pick, so settlement uses the market's own rule.
-        pick: rec ? { market: rec.m.label, selection: rec.o.label, side: e.participants?.find((p) => p.id === rec.o.participantId)?.role.replace(/^side-.*/, "") || null, type: rec.m.type ?? marketType(rec.m.label), line: rec.o.line ?? rec.m.line ?? undefined, participantId: rec.o.participantId ?? undefined } : null,
+        pick: rec ? { market: rec.m.label, selection: rec.o.label, side: e.participants?.find((p) => p.id === rec.o.participantId)?.role.replace(/^side-.*/, "") || null, type: rec.m.type ?? marketType(rec.m.label), line: rec.o.line ?? rec.m.line ?? undefined, participantId: rec.o.participantId ?? undefined, unit: (rec.m as { unit?: string }).unit ?? undefined, period: (rec.m as { period?: string }).period ?? undefined, rule: rec.m.settlement?.rule ?? undefined } : null,
         probability: rec?.o.probability ?? undefined, bookmakerProbability: rec?.o.breakEven ?? (rec?.o.odds?.decimal ? 1 / rec.o.odds.decimal : undefined), edge: rec?.o.edge ?? undefined,
         confidence: e.confidence ?? undefined, uncertainty: e.uncertainty ?? undefined, dataQuality: e.evidenceQuality ?? undefined,
         supporting: e.supporting, opposing: e.opposing, upsetRisk: e.risks?.join("; ") || undefined, sources: e.sources,

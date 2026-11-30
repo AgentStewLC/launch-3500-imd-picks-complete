@@ -12,10 +12,10 @@ import type { Hash } from "viem";
 import { outcomeOf } from "./orders";
 import { useT } from "./i18n";
 import { useWallet } from "./wallet";
+import { notifyOnce, optedIn as optedInPref, setOptIn as setOptInPref, useOptIn } from "./prefs";
 
 type Item = { requestId: Hash; block?: string; status?: number; at?: number; read?: boolean };
 const KEY = (addr: string) => `imd.notify.v1.${addr.toLowerCase()}`;
-const OPT = "imd.notify.optin";
 const subs = new Set<() => void>();
 let version = 0;
 const bump = () => { version++; subs.forEach((f) => f()); };
@@ -29,8 +29,9 @@ export function watchRequest(addr: string, requestId: Hash, block?: bigint | nul
   if (items.some((i) => i.requestId === requestId)) return;
   save(addr, [...items, { requestId, block: block ? block.toString() : undefined }]);
 }
-export const optedIn = () => { try { return localStorage.getItem(OPT) === "1"; } catch { return false; } };
-export function setOptIn(on: boolean) { try { localStorage.setItem(OPT, on ? "1" : "0"); } catch { /* ignore */ } bump(); }
+/** The shared opt-in (prefs.ts): the bell, the report page and the dashboard all read the same switch. */
+export const optedIn = optedInPref;
+export function setOptIn(on: boolean) { setOptInPref(on); bump(); }
 
 /** Pure: applies a polled outcome; returns the new list and whether a new notice was created. Exported for tests. */
 export function applyOutcome(items: Item[], requestId: Hash, status: number | undefined, now: number): { items: Item[]; fresh: boolean } {
@@ -48,6 +49,7 @@ export function NotifyBell({ address }: { address: string | null }) {
   const t = useT();
   useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => version);
   const [open, setOpen] = useState(false);
+  const on = useOptIn();
   const items = address ? load(address) : [];
   const unread = items.filter((i) => i.status !== undefined && !i.read).length;
   useEffect(() => {
@@ -60,9 +62,7 @@ export function NotifyBell({ address }: { address: string | null }) {
         const r = applyOutcome(load(address), i.requestId, o.status, Date.now());
         if (!r.fresh) continue;
         save(address, r.items);
-        if (optedIn() && document.hidden && "Notification" in window && Notification.permission === "granted") {
-          try { new Notification("IMD PICKS", { body: t(STATUS[o.status] ?? "Ended without a result"), tag: i.requestId, icon: "./favicon.svg" }); } catch { /* unsupported */ }
-        }
+        if (document.hidden) notifyOnce(address, i.requestId, "IMD PICKS", t(STATUS[o.status] ?? "Ended without a result"));
       }
     };
     void tick();
@@ -91,7 +91,7 @@ export function NotifyBell({ address }: { address: string | null }) {
               <li key={i.requestId}>{i.status === 0 && i.block ? <a href={`#/r/${i.requestId}/${i.block}`}>{i.requestId.slice(0, 10)}…</a> : <span>{i.requestId.slice(0, 10)}…</span>}
                 <span className="fine">{i.status === undefined ? t("The Swarm is researching…") : t(STATUS[i.status] ?? "Ended without a result")}</span></li>))}</ul>
           )}
-          <label className="check"><input type="checkbox" checked={optedIn()} onChange={() => void enable()} /> {t("Browser notification when a report is ready")}</label>
+          <label className="check"><input type="checkbox" checked={on} onChange={() => void enable()} /> {t("Browser notification when a report is ready")}</label>
           <p className="fine">{perm === "denied" ? t("Your browser blocks notifications for this site.") : perm === "unsupported" ? t("This browser does not support notifications; the bell still updates.") : t("Works while a tab of this site is open. Push after closing the site is not activated.")}</p>
         </div>
       )}

@@ -2,7 +2,7 @@
 import { explorerJobUrl, jobInfo, resolveJobId, terminal, type JobInfo } from "./explorer";
 import { PHOTO_NOTE } from "./i18n-v161";
 import { backtestLine, runBacktest, type Backtest, type Snapshot } from "./backtest";
-import { formatUnits, verifyMessage, type Address, type Hash, type Hex } from "viem";
+import { formatUnits, parseEventLogs, verifyMessage, type Address, type Hash, type Hex } from "viem";
 import { BURN, DEVELOPER, ESCROW, ESCROW_FROM_BLOCK, IMD, INTAKE, OPERATORS, TOKENS, WALLET_2, confirmedWei, legsFor, erc20Abi, errText, etherscan, publicClient, short } from "./config";
 import { dateFmt, deleteSaved, loadSaved, pct, stampFmt, useSaved, useSlip, timeFmt } from "./games";
 import { anySent, fullyPaid, hasOpenHash, okField, ordersOf, reconcileOrder, saveOrder, txField, type Order } from "./orders";
@@ -12,10 +12,11 @@ import { buildDoc, type ReportDoc } from "./reportdoc";
 import { downloadReportPdf } from "./reportpdf";
 import { ReportDashboard, langName, printReport } from "./reportdash";
 import { toV2, type Event as EventV2, type Market as MarketV2 } from "./predict";
-import { STATUS, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, eventsOf, fetchReport, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
+import { refusalOf } from "./refusal";
+import { STATUS, download as fetchBytes, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, eventsOf, fetchReport, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
 import { fmt, useAnnounced, useWallet } from "./wallet";
 import { tr, useLang, useT } from "./i18n";
-import { enableNotifications, markSeen, notifyOnce, notifyState } from "./prefs";
+import { enableNotifications, markSeen, notifyOnce, notifyState, optedIn, setOptIn, useOptIn } from "./prefs";
 import { useSchedule, tooSoon } from "./games";
 import { useRef, type ReactNode } from "react";
 import { setQuestion } from "./prefs";
@@ -139,8 +140,75 @@ function Receipt({ o }: { o: Order }) {
   );
 }
 
-/** The public research page for one analysis, shareable by link. */
-export function ResearchView({ requestId, block, order }: { requestId: Hash; block: bigint; order?: Order }) {
+/**
+ * V16.2.1: whether `addr` paid for this request: the Intake payer itself (direct orders), the checkout contract's order
+ * list for this wallet (V14), or the escrow order's payer (V8). The developer/operator wallets may open any report.
+ */
+export async function ownsRequest(addr: Address, requestId: Hash, block: bigint): Promise<boolean> {
+  const me = addr.toLowerCase();
+  if (OPERATORS.some((o) => o.toLowerCase() === me)) return true;
+  const a = await analysisById(requestId, block);
+  if (!a) return false;
+  const payer = a.payer.toLowerCase();
+  if (payer === me) return true;
+  if (payer === co.CHECKOUT.toLowerCase()) return (await co.ordersOf(publicClient as never, addr)).some((o) => o.requestId.toLowerCase() === requestId.toLowerCase());
+  if (ESCROW && payer === ESCROW.toLowerCase()) { const o = await sdk.orderOfRequest(publicClient, ESCROW, requestId); return !!o && o.payer.toLowerCase() === me; }
+  return false;
+}
+/** What this site cannot keep private, shown wherever a report is opened or would be shared. */
+export function PrivacyLimits() {
+  const t = useT();
+  return <p className="fine">{t("Sharing is off. This site opens a report only for the wallet that paid for it. Ethereum, IPFS and the IMD Explorer are public systems outside this site: the payment, the request text and the delivered report's IPFS address are recorded there, and anyone who looks them up can read them independently of IMD PICKS.")}</p>;
+}
+/** #/r/<request>/<block>: the report page, only for the paying wallet (checked on Ethereum for the connected wallet). */
+export function PrivateResearch({ requestId, block }: { requestId: Hash; block: bigint }) {
+  const t = useT();
+  const { address, openSheet } = useWallet();
+  const own = useAsync(async () => (address ? ownsRequest(address as Address, requestId, block) : false), [address, requestId, block]);
+  if (!address) return (
+    <section className="card stack gate" aria-labelledby="pg-h"><h1 id="pg-h" className="page-h">{t("Private research")}</h1>
+      <p>{t("This report is private to the wallet that paid for it. Connect that wallet to open it.")}</p>
+      <button className="btn primary" onClick={() => openSheet(true)}>{t("Connect wallet")}</button>
+      <PrivacyLimits /></section>);
+  if (own.loading && own.data === undefined) return <p className="muted pad" role="status">{t("Checking that this wallet paid for this research…")}</p>;
+  if (own.err) return <ReadFailed what={t("Request {x}", { x: short(requestId) })} err={own.err} retry={own.retry} />;
+  if (!own.data) return (
+    <section className="card stack gate" aria-labelledby="pg-h"><h1 id="pg-h" className="page-h">{t("Private research")}</h1>
+      <p>{t("The connected wallet {a} did not pay for this research, so it is not shown. Switch to the wallet that paid.", { a: short(address) })}</p>
+      <a className="btn ghost" href="#/mine">{t("My Research")}</a><PrivacyLimits /></section>);
+  return <ResearchView requestId={requestId} block={block} owner={address} />;
+}
+
+/** IMD that left the paying wallet in the payment transaction (the token's own Transfer logs). */
+async function paidFromWallet(tx: Hash): Promise<{ from: Address; wei: bigint } | null> {
+  const [r, x] = await Promise.all([publicClient.getTransactionReceipt({ hash: tx }), publicClient.getTransaction({ hash: tx })]);
+  const wei = parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs: r.logs }).filter((l) => l.address.toLowerCase() === IMD.toLowerCase() && l.args.from.toLowerCase() === x.from.toLowerCase()).reduce((a, l) => a + l.args.value, 0n);
+  return { from: x.from, wei };
+}
+function RefusalCard({ uri, requestId, tx, status }: { uri?: string; requestId: Hash; tx: Hash; status: number }) {
+  const t = useT();
+  const doc = useAsync(async () => { if (!uri) return null; const d = await fetchBytes(uri); return refusalOf(JSON.parse(new TextDecoder().decode(d.bytes)), uri); }, [uri]);
+  const paid = useAsync(() => paidFromWallet(tx), [tx]);
+  const r = doc.data;
+  return (
+    <div className="card callout stack" role="alert"><h2>{t(status === 1 ? "The Swarm refused this request" : "The Swarm did not deliver")}</h2>
+      {doc.loading && <p className="muted" role="status">{t("Reading the Swarm's outcome record…")}</p>}
+      {r?.limit ? <p className="strong">{t("The Swarm refused this request because it exceeded the {n}-character limit.", { n: r.limit.toLocaleString("en-US") })}</p>
+        : r?.detail || r?.reason ? <p className="strong">{t("The Swarm refused this request: {x}", { x: r.detail ?? r.reason ?? "" })}</p>
+        : !doc.loading && <p>{t(STATUS[status] ?? "Ended without a result")}. {doc.err || !uri ? t("The outcome record could not be read, so its exact reason is not shown.") : ""}</p>}
+      {r && (r.reason || r.detail) && <p className="fine">{t("Outcome record")}: {[r.reason, r.detail].filter(Boolean).join(" · ")} · <a href={uri!.startsWith("ipfs://") ? `https://ipfs.filebase.io/ipfs/${uri!.slice(7)}` : uri} target="_blank" rel="noreferrer">{t("source")}</a></p>}
+      <dl className="facts">
+        <div><dt>{t("Request")}</dt><dd className="num">{short(requestId)}</dd></div>
+        <div><dt>{t("Payment receipt")}</dt><dd><Tx h={tx} />{paid.data ? ` · ${t("{x} IMD left the paying wallet {a}", { x: imd(paid.data.wei), a: short(paid.data.from) })}` : ""}</dd></div>
+      </dl>
+      <p>{t("Support: contact IdentityMD with the request id and payment transaction above. Compensation is not automatic: the Swarm share and burned IMD were distributed when the job opened, so any compensation needs a manual review and cannot be guaranteed.")}</p>
+      <p className="fine">{t("No paid follow-up or automatic retry is offered for this order. A corrected selection is a new order, checked by the admission preflight before any payment.")}</p>
+    </div>
+  );
+}
+
+/** The research page for one analysis (opened through PrivateResearch for its paying wallet). */
+export function ResearchView({ requestId, block, order, owner }: { requestId: Hash; block: bigint; order?: Order; owner?: string | null }) {
   const t = useT();
   const lang = useLang();
   const [tick, setTick] = useState(0);
@@ -169,9 +237,9 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
   useEffect(() => {
     if (!a.data) return;
     if (!a.data.outcome) sawPending.current = true;
-    else if (sawPending.current) notifyOnce(requestId, tr("IMD PICKS report ready"), tr(a.data.outcome.status === 0 ? "Your Swarm report was delivered." : STATUS[a.data.outcome.status]));
-    else markSeen(requestId);
-  }, [a.data, requestId]);
+    else if (sawPending.current) notifyOnce(owner, requestId, tr("IMD PICKS report ready"), tr(a.data.outcome.status === 0 ? "Your Swarm report was delivered." : STATUS[a.data.outcome.status]));
+    else markSeen(owner, requestId);
+  }, [a.data, requestId, owner]);
   if (a.loading && !a.data) return <p className="muted pad" role="status">{t("Reading this analysis from Ethereum…")}</p>;
   if (a.err) return <ReadFailed what={t("Request {x}", { x: short(requestId) })} err={a.err} retry={a.retry} />;
   if (!a.data) return <p className="note err">{t("Request {x} is not in block {b}.", { x: short(requestId), b: block.toString() })}</p>;
@@ -187,17 +255,19 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
     { label: "Paid on Ethereum", done: true, at: paidAt.data, tx: x.tx },
     { label: "Swarm researching", done: !!x.outcome, at: undefined, tx: undefined },
     { label: x.outcome && x.outcome.status !== 0 ? STATUS[x.outcome.status] : late ? lateLabel : "Report delivered", vars: late && !(x.outcome && x.outcome.status !== 0) ? { r: lateRefund } : undefined, done: !!x.outcome, at: doneAt.data ?? undefined, tx: x.outcome?.tx },
-    ...(rep.data?.manifest ? [
+    // A refused or failed order has no report to verify: no pending hash step is shown for it.
+    ...(x.outcome && x.outcome.status !== 0 ? [] : rep.data?.manifest ? [
       { label: "Delivery manifest verified", done: rep.data.hashOk === true, at: undefined, tx: undefined },
       { label: "Report files verified", done: !rep.data.missing?.length, at: undefined, tx: undefined },
     ] : [{ label: "Report matches its on-chain hash", done: rep.data?.jsonOk === true || (rep.data?.hashOk === true && !rep.data.json), at: undefined, tx: undefined }]),
   ];
-  const share = () => { navigator.clipboard?.writeText(location.href.replace(/#.*$/, "") + shareHash(x)).then(() => setCopied(true)).catch(() => setCopied(false)); };
+  void copied; void setCopied;
   // V15.1: once a verified report reads as match cards, its title leads the page and the delivery steps and receipt
   // move into "Verification and downloads", so the first match card is on the first screen.
   const prep = rep.data ? reportDocOf(rep.data, events, lang, reportLangOf(x.body)) : undefined;
   const visual = !!prep?.doc.events.length;
-  const shareBtn = <button className="btn ghost small" onClick={share}>{t(copied ? "Link copied" : "Copy share link")}</button>;
+  // V16.2.1: sharing is off by default; the page states what public systems expose instead of offering a share link.
+  const shareBtn = <span className="fine">{t("Private to your wallet")}</span>;
   const stepsEl = <ol className="stages progress">{steps.map((s) => (
     <li key={s.label} className={`stage${s.done ? " done" : ""}`}><span className="pip" aria-hidden="true" /><span>{t(s.label, s.vars)}{s.done ? "" : ` (${t("waiting")})`}{s.at ? ` · ${stampFmt(s.at)}` : ""}{s.tx && <> · <Tx h={s.tx} label="tx" /></>}</span></li>
   ))}</ol>;
@@ -213,10 +283,7 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
       {x.outcome && x.outcome.status !== 0 && (ESCROW && x.payer.toLowerCase() === ESCROW.toLowerCase() ? (
         <div className="card callout"><h2>{t("The Swarm did not deliver")}</h2>
           <p>{t(STATUS[x.outcome.status])}. <EscrowAttemptStatus requestId={requestId} /> <a href="#/mine">{t("My Research")}</a></p></div>
-      ) : (
-        <div className="card callout"><h2>{t("The Swarm did not deliver")}</h2>
-          <p>{t(STATUS[x.outcome.status])}. {t("The rest of the payment is only sent after the Swarm request succeeds, so a request that reverts costs nothing more. Once a job is open, its share has already gone to the Swarm and burned IMD cannot return, so this site cannot refund automatically. The receipts on this page prove what was paid; keep the link and see Payment terms under How It Works.")}</p></div>
-      ))}
+      ) : <RefusalCard uri={x.outcome.uri} requestId={requestId} tx={x.tx} status={x.outcome.status} />)}
       {order && !visual && <Receipt o={order} />}
       {rep.loading && x.outcome?.status === 0 && <p className="muted" role="status">{t("Downloading the Swarm report…")}</p>}
       {rep.err && <p className="note err">{t("The report at {u} could not be downloaded: {e}", { u: x.outcome?.uri ?? "", e: rep.err })}</p>}
@@ -226,7 +293,8 @@ export function ResearchView({ requestId, block, order }: { requestId: Hash; blo
         <button className="btn ghost small" onClick={retryFiles} disabled={retrying}>{t(retrying ? "Downloading the Swarm report…" : "Retry the download (no new payment)")}</button></div>}
       {rep.data && <ReportView f={rep.data} events={events} title={t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })} requestId={requestId} onchain={x.outcome} reportLang={reportLangOf(x.body)} deliveredAtMs={typeof doneAt.data === "number" ? doneAt.data : undefined} timeErr={!!doneAt.err} retryTime={doneAt.retry}
         prep={prep} share={shareBtn} status={visual ? <>{stepsEl}{jobEl}</> : undefined} receipt={visual && order ? <Receipt o={order} /> : undefined} />}
-      <FollowUp events={events} />
+      {!(x.outcome && x.outcome.status !== 0) && <FollowUp events={events} />}
+      <PrivacyLimits />
       <details className="card"><summary>{t("Events sent to the Swarm")}</summary>
         <ul className="slip-list">{events.map((e) => <li key={e.label + e.start} className="slip-game"><span><span className="league">{e.league}</span><span className="block">{e.label}</span><span className="fine">{timeFmt(e.start)}</span></span></li>)}</ul>
       </details>
@@ -1127,7 +1195,7 @@ export function Dashboard() {
   // Each read continues from the last block read, so a job completed since then appears without rereading the archive.
   useEffect(() => { const i = setInterval(() => setTick((x) => x + 1), 120_000); return () => clearInterval(i); }, []);
   useEffect(() => { if (tick) { chain.retry(); esc.reload(); atomic.retry(); } }, [tick]); // eslint-disable-line
-  useEffect(() => { chain.data?.forEach((a) => a.outcome && notifyOnce(a.requestId, tr("IMD PICKS report ready"), `${tr(a.games === 1 ? "1 event" : "{n} events", { n: a.games })}: ${tr(a.outcome.status === 0 ? "Report delivered" : STATUS[a.outcome.status])}`)); }, [all.data, esc.data, atomic.data]); // eslint-disable-line
+  useEffect(() => { chain.data?.forEach((a) => a.outcome && notifyOnce(address, a.requestId, tr("IMD PICKS report ready"), `${tr(a.games === 1 ? "1 event" : "{n} events", { n: a.games })}: ${tr(a.outcome.status === 0 ? "Report delivered" : STATUS[a.outcome.status])}`)); }, [all.data, esc.data, atomic.data]); // eslint-disable-line
   const saved = useSaved();
   const slip = useSlip();
   const bals = useAsync(async () => (address ? Promise.all(TOKENS.filter((t) => t.symbol === "USDC" || t.symbol === "USDT").map(async (t) => ({ t, v: await publicClient.readContract({ address: t.address, abi: erc20Abi, functionName: "balanceOf", args: [address as Address] }) }))) : []), [address]);
@@ -1200,18 +1268,21 @@ export function Dashboard() {
         </>
       )}
       <Notify />
-      <p><a href="#/research">{t("All public analyses")}</a></p>
+      <PrivacyLimits />
     </>
   );
 }
 
 function Notify() {
   const t = useT();
+  const on = useOptIn();
   const [st, setSt] = useState(notifyState());
+  // V16.2.1: the same owner-scoped opt-in as the header bell; turning it off stops every sender.
+  const toggle = async () => { if (optedIn()) { setOptIn(false); return; } setOptIn(true); if (st === "default") setSt(await enableNotifications()); };
   return (
     <section className="card stack" aria-labelledby="nt-h"><h2 id="nt-h">{t("Notifications")}</h2>
-      {st === "granted" ? <p>{t("Notifications are on for this browser.")}</p> : st === "denied" ? <p className="muted">{t("Notifications are blocked in this browser's settings.")}</p> : st === "unsupported" ? <p className="muted">{t("This browser does not support notifications.")}</p>
-        : <button className="btn ghost" onClick={() => enableNotifications().then(setSt)}>{t("Notify me when a report is ready")}</button>}
+      {st === "denied" ? <p className="muted">{t("Notifications are blocked in this browser's settings.")}</p> : st === "unsupported" ? <p className="muted">{t("This browser does not support notifications.")}</p>
+        : <label className="check"><input type="checkbox" checked={on} onChange={() => void toggle()} /> {t("Browser notification when a report is ready")}</label>}
       <p className="fine">{t("A notification appears while IMD PICKS is open in a tab and a report you paid for, or one you are watching, is delivered or ends. Injury and lineup alerts are not offered: no licensed injury feed is connected, and ESPN's public schedule does not carry them reliably.")}</p>
     </section>
   );

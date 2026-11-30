@@ -137,6 +137,13 @@ export function recheck<T extends { start: string }>(events: T[], stats?: Latenc
  * Start times and odds come from the fresh feed only, never from the browser's saved copy, and the deadline and tier
  * are recomputed from what is left.
  */
+/** V16.2.1: the quote fields that matter for a purchase (book, lines, prices, snapshot), without observation times
+ * such as ESPN's per-read `readAt`. A fresh read of identical prices is not a change; a changed line or price is. */
+const STAMP = /^(readAt|fetchedAt|observedAt|checkedAt|updatedAt|lastUpdated)$/;
+export function materialOdds(o: unknown): string {
+  const strip = (v: unknown): unknown => Array.isArray(v) ? v.map(strip) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([k]) => !STAMP.test(k)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, strip(x)])) : v;
+  return JSON.stringify(strip(o ?? null));
+}
 export type PayFeed<T> = { events: T[]; failed: string[] };
 export type PayCheck<T> = Eligibility<T> & { status: "ok" | "unavailable"; unavailable: string[]; removed: T[]; moved: T[]; changed: boolean };
 export function recheckAgainstFeed<T extends { key: string; start: string; league: { name: string }; odds?: unknown }>(sel: T[], feed: PayFeed<T> | null, stats?: LatencyStats | null, now = Date.now()): PayCheck<T> {
@@ -148,7 +155,7 @@ export function recheckAgainstFeed<T extends { key: string; start: string; leagu
     const cur = feed.events.find((x) => x.key === g.key);
     if (!cur) { removed.push(g); continue; }
     fresh.push(cur);
-    if (cur.start !== g.start || JSON.stringify(cur.odds ?? null) !== JSON.stringify(g.odds ?? null)) moved.push(cur);
+    if (cur.start !== g.start || materialOdds(cur.odds) !== materialOdds(g.odds)) moved.push(cur);
   }
   const r = recheck(fresh, stats, now);
   const excluded = [...removed.map((event) => ({ event, reason: "removed" as const })), ...r.excluded];

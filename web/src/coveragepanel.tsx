@@ -41,7 +41,7 @@ export function CoveragePanel({ focus }: { focus: string | null }) {
     const st = w?.data?.status.find((s) => s.sport === c.sport);
     const evs = (w?.data?.events ?? []).filter((e) => e.sport === c.sport);
     const state: FeedState | "browser" = c.feed === "espn" ? "browser"
-      : feedState(c, { configured: c.feed === "worker" && !!ARCHIVE_URL && !!st && st.state !== "not-configured", ok: st ? st.state !== "failed" && !w?.failed : undefined, count: evs.length });
+      : feedState(c, { configured: c.feed === "worker" && !!ARCHIVE_URL && !!st && st.state !== "not-configured", ok: st ? st.state !== "failed" && !w?.failed : undefined, partial: st?.state === "partial", count: evs.length });
     return { c, sp, st, evs, state };
   });
   return (
@@ -53,7 +53,7 @@ export function CoveragePanel({ focus }: { focus: string | null }) {
           <li key={c.sport} id={`cov-${c.sport}`} className={`cov-row${focusId === c.sport ? " on" : ""}`} style={{ "--c": sp.color } as CSSProperties}>
             <div className="cov-head"><strong>{t(sp.name)}</strong>
               <span className={`cov-state s-${state}`}>{state === "browser" ? t("Live from ESPN in your browser") : t(FEED_STATE_TEXT[state])}</span></div>
-            <p className="fine">{c.provider ? PROVIDERS[c.provider].name : t("No permitted free feed")} · {c.note}{c.observed ? ` · ${t("Measured")}: ${c.observed}` : ""}{st?.checked_at ? ` · ${t("Checked")} ${new Date(st.checked_at).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}</p>
+            <p className="fine">{c.provider ? PROVIDERS[c.provider].name : t("No permitted free feed")} · {c.note}{c.observed ? ` · ${t("Measured")}: ${c.observed}` : ""}{st?.state === "partial" || st?.state === "failed" ? ` · ${st.detail}` : ""}{st?.checked_at ? ` · ${t("Checked")} ${new Date(st.checked_at).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}</p>
             {evs.length > 0 && (
               <ul className="cov-events">{evs.slice(0, focusId === c.sport ? 30 : 3).map((e) => (
                 <li key={e.id}><span className="num">{e.startUtc.slice(0, 16).replace("T", " ")} UTC · {t("starts in {x}", { x: left(e.startUtc) })}</span>

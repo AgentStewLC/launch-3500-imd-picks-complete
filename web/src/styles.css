@@ -600,7 +600,7 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 .cov-state { font-size: 13px; padding: 1px 8px; border-radius: 999px; background: rgba(255,255,255,.08); }
 .cov-state.s-events, .cov-state.s-browser { color: #6EE7B7; }
 .cov-state.s-failed { color: #FCA5A5; }
-.cov-state.s-not-activated, .cov-state.s-empty { color: #FDE68A; }
+.cov-state.s-not-activated, .cov-state.s-empty, .cov-state.s-partial { color: #FDE68A; }
 .cov-state.s-unsupported { color: #CBD5E1; }
 .cov-events { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 4px; }
 .cov-events li { display: grid; gap: 2px; }

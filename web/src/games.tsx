@@ -193,7 +193,8 @@ export async function recheckForPayment(s: Game[], now = () => Date.now()) {
   // V16.1.2: a selected fixture whose league (or whose own UTC day) could not be read is unverifiable, not removed.
   const feed = fresh ? { ...fresh, failed: [...new Set([...fresh.failed, ...feedGapsFor(s, fresh.gaps ?? [], fresh.unavailable)])] } : null;
   const r = recheckAgainstFeed(s, feed, latency, now());
-  if (r.status === "ok" && r.changed) setSlip(r.eligible);
+  // The fresh read (with its observation time) replaces the saved copy; only a material change asks to confirm again.
+  if (r.status === "ok" && (r.changed || r.eligible.length)) setSlip(r.eligible);
   return r;
 }
 export const removeKey = (k: string) => setSlip(slip.filter((x) => x.key !== k));

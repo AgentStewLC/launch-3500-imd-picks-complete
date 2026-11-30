@@ -132,7 +132,12 @@ export async function admissionProxy(text: string, fetcher: typeof fetch = (i, i
   if (!v || v.action !== "job.open" || !v.input || typeof v.input !== "object") return [{ error: "invalid_request", detail: "only {action:\"job.open\", input} is checked" }, 400];
   try {
     const r = await fetcher(ADMISSION_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "job.open", input: v.input }), signal: AbortSignal.timeout(15_000) });
-    return [await r.json().catch(() => ({ error: "bad_gateway", detail: `admission answered HTTP ${r.status} without JSON` })), r.ok ? 200 : r.status];
+    // V16.2.1: only a JSON object is relayed. HTML or other non-JSON, and a 2xx answer without the job.open decision
+    // shape (blockers array), become 502 so no caller can mistake a transport success for an admission decision.
+    const j = await r.json().catch(() => undefined) as Record<string, unknown> | undefined;
+    if (!j || typeof j !== "object" || Array.isArray(j)) return [{ error: "bad_gateway", detail: `admission answered HTTP ${r.status} without JSON` }, 502];
+    if (r.ok && !Array.isArray(j.blockers)) return [{ error: "bad_gateway", detail: `admission answered HTTP ${r.status} without a job.open decision` }, 502];
+    return [j, r.ok ? 200 : r.status];
   } catch (e) { return [{ error: "unreachable", detail: safeError(e).slice(0, 120) }, 502]; }
 }
 

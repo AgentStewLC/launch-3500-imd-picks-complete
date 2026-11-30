@@ -8,7 +8,7 @@ import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
 import { GameCard, GamesList, Matchup, Slip, SPORTS, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
 import { priceText } from "./tiers";
 import { Swap } from "./swap";
-import { Admin, Dashboard, HomePerformance, How, MyResearch, ReadFailed, Record, ResearchIndex, ResearchView } from "./pages";
+import { Admin, Dashboard, HomePerformance, How, MyResearch, ReadFailed, Record, PrivateResearch } from "./pages";
 import { scanAnalyses, type Analysis } from "./swarm";
 import { researchOnly, sportFor } from "./sports";
 import { HeaderBell } from "./notify";
@@ -189,7 +189,7 @@ function App() {
         {page === "#/" && <Home onCheckout={checkout} />}
         {page === "#/sports" && (<><h1 className="page-h">{t("Sports")}</h1><div className="layout"><GamesList /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={checkout} /></aside></div></>)}
         {page === "#/picks" && <Picks onCheckout={checkout} />}
-        {page === "#/research" && (mine ? <MyResearch slipId={mine} /> : pub ? <ResearchView requestId={pub[1] as `0x${string}`} block={BigInt(pub[2])} /> : <ResearchIndex />)}
+        {page === "#/research" && (mine ? <MyResearch slipId={mine} /> : pub ? <PrivateResearch requestId={pub[1] as `0x${string}`} block={BigInt(pub[2])} /> : <Dashboard />)}
         {page === "#/mine" && <Dashboard />}
         {page === "#/record" && <Record />}
         {page === "#/swap" && (<><h1 className="page-h">{t("Swap")}</h1><p className="muted lede-s">{t("Swap between ETH, IMD, USDC and USDT from your own wallet. Quotes from the KyberSwap aggregator, with no platform fee.")}</p><div className="swap-wrap"><Swap /></div></>)}

@@ -11,7 +11,7 @@ export type Source = { url?: string; title?: string; accessedAt?: string };
 export type ReportGame = {
   espnId?: string; league?: string; label?: string; start?: string; verdict?: string;
   /** `type`, `line` and `participantId` are set when the pick comes from a schema-2 market; settlement then dispatches on `type`. */
-  pick?: { market?: string; selection?: string; side?: string | null; type?: MarketType; line?: number | string; participantId?: string } | null;
+  pick?: { market?: string; selection?: string; side?: string | null; type?: MarketType; line?: number | string; participantId?: string; unit?: string; period?: string; rule?: string } | null;
   /** Risks the report names for this event (main risk, fight-week status), besides upsetRisk. */
   risks?: string[];
   probability?: number; bookmakerProbability?: number; edge?: number; confidence?: number | string; uncertainty?: number | string;
@@ -596,6 +596,14 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
     : c.competitors.map((x) => `${nameOf(x) || "?"} ${scoreOf(x)}`.trim()).join(" · ");
   // A schema-2 pick carries its market type: dispatch on the structured rule, not on the market's wording.
   const type = g.pick.type;
+  // V16.2.1: a period market (first period, first half, a quarter, an inning) is graded only from that period's verified
+  // score; when ESPN does not expose it, the pick is unverifiable (manual), never graded from the full-game score.
+  const per = periodOf(`${g.pick.market ?? ""} ${g.pick.period ?? ""} ${g.pick.selection}`);
+  if (per !== null) {
+    const lineType = type === "spread" || type === "total" || type === "team-total" ? (type === "team-total" ? "team total" : type) : !type ? (g.pick.market ?? "").replace(PERIOD_WORDS, " ") : null;
+    const cs = per === "other" || !lineType ? null : periodCompetitors(c.competitors, per);
+    return { result: cs ? lineSettle(lineType!, g.pick.selection.replace(PERIOD_WORDS, " "), g.pick.line, cs, lg.teams, g.pick.side) ?? "manual" : "manual", final };
+  }
   if (type && type !== "moneyline" && type !== "1x2") {
     if (type === "spread" || type === "total" || type === "team-total") return { result: lineSettle(type === "team-total" ? "team total" : type, g.pick.selection, g.pick.line, c.competitors, lg.teams, g.pick.side) ?? "manual", final };
     if (type === "btts") return { result: bttsSettle(g.pick.selection, c, lg.path) ?? "manual", final };
@@ -612,6 +620,34 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   // A finished fight or match with no winner (draw, no contest) settles a winner pick as void; in team sports a draw loses a side pick.
   if (!lg.teams && !c.competitors.some((x) => x.winner)) return { result: "void", final };
   return { result: mine.winner ? "won" : "lost", final };
+}
+
+/** Wording that scopes a market to part of the game. */
+const PERIOD_WORDS = /\b(1st|2nd|3rd|4th|first|second|third|fourth|half|halves|1h|2h|quarter|q[1-4]|period|p[1-3]|inning|innings|f5|first five|set|round|map|frame|regulation)\b/gi;
+/**
+ * The period a market is scoped to: { n, kind } for "1st period", "second half", "3rd quarter", "first inning"; "other"
+ * for any partial-game scope it cannot map to one ESPN line score (sets, rounds, maps, regulation, first five innings);
+ * null for a full-game market.
+ */
+export function periodOf(text: string): { n: number; kind: string } | "other" | null {
+  const t = text.toLowerCase();
+  if (/\b(full[ -]?(game|match|time)|whole game|match total)\b/.test(t) && !/\b(1st|2nd|3rd|4th|first|second|third|fourth)\s+(period|half|quarter|inning)\b/.test(t)) return null;
+  const m = /\b(1st|2nd|3rd|4th|first|second|third|fourth)\s+(period|half|quarter|inning)\b/.exec(t) ?? /\b(period|quarter|inning)\s+([1-4])\b/.exec(t);
+  if (m) {
+    const ord: Record<string, number> = { "1st": 1, first: 1, "2nd": 2, second: 2, "3rd": 3, third: 3, "4th": 4, fourth: 4, "1": 1, "2": 2, "3": 3, "4": 4 };
+    return /^\d$/.test(m[2]) ? { n: ord[m[2]], kind: m[1] } : { n: ord[m[1]], kind: m[2] };
+  }
+  PERIOD_WORDS.lastIndex = 0;
+  const hit = PERIOD_WORDS.test(t); PERIOD_WORDS.lastIndex = 0;
+  return hit ? "other" : null;
+}
+/** Both competitors scored for one period from ESPN's line scores, or null when that period's score is not exposed. */
+function periodCompetitors(cs: EspnCompetitor[] | undefined, p: { n: number; kind: string }): EspnCompetitor[] | null {
+  if (!cs || cs.length !== 2) return null;
+  // A half maps to one line score only where the sport records halves (two regulation line scores).
+  if (p.kind === "half" && cs.some((x) => (x.linescores?.length ?? 0) < 2 || (x.linescores?.length ?? 0) > 3)) return null;
+  const out = cs.map((x) => { const v = Number(x.linescores?.[p.n - 1]?.value); return Number.isFinite(v) && v >= 0 ? { ...x, score: String(v), linescores: undefined } : null; });
+  return out.every(Boolean) ? (out as EspnCompetitor[]) : null;
 }
 
 /**

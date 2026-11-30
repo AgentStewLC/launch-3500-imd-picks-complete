@@ -164,13 +164,26 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
  */
 export async function admissionCheck(body: string, base: string | null, fetcher: typeof fetch = fetch): Promise<{ ok: boolean; reason?: string; plan?: number; unavailable?: boolean }> {
   if (!base) return { ok: false, unavailable: true, reason: "The admission check service is not configured for this build." };
+  const unverified = "The admission check could not verify this selection. Nothing was charged.";
   try {
     const r = await fetcher(`${base}/admission/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "job.open", input: JSON.parse(body) }), signal: AbortSignal.timeout(15_000) });
-    const j = (await r.json().catch(() => ({}))) as { error?: string; detail?: string; blockers?: { detail?: string }[]; plan?: unknown[] };
-    if (!r.ok) return { ok: false, unavailable: r.status === 404 || r.status >= 500, reason: j.detail ?? j.error ?? `HTTP ${r.status}` };
-    if (j.blockers?.length) return { ok: false, reason: j.blockers.map((b) => b.detail).join("; ") };
-    return { ok: true, plan: Array.isArray(j.plan) ? j.plan.length : undefined };
+    const j = (await r.json().catch(() => null)) as { error?: string; detail?: string; ok?: unknown; action?: unknown; blockers?: unknown; plan?: unknown } | null;
+    if (!r.ok) return { ok: false, unavailable: r.status === 404 || r.status >= 500, reason: (j && (j.detail ?? j.error)) ?? `HTTP ${r.status}` };
+    return admissionDecision(j) ?? { ok: false, unavailable: true, reason: unverified };
   } catch (e) { return { ok: false, unavailable: true, reason: `The admission check could not be reached (${String((e as Error)?.message ?? e).slice(0, 80)}).` }; }
+}
+/**
+ * V16.2.1: the affirmative job.open answer, nothing less. Approval needs a JSON object without an error, an `action` of
+ * job.open when stated, a non-empty `plan` array and an explicit empty `blockers` array. Blockers refuse with their
+ * reasons; any other shape (HTML relayed as an error, {ok:false}, a missing plan) is null = unverified, payment stays closed.
+ */
+export function admissionDecision(j: unknown): { ok: boolean; reason?: string; plan?: number } | null {
+  if (!j || typeof j !== "object" || Array.isArray(j)) return null;
+  const v = j as { error?: unknown; ok?: unknown; action?: unknown; blockers?: unknown; plan?: unknown };
+  if (v.error !== undefined || v.ok === false || (v.action !== undefined && v.action !== "job.open") || !Array.isArray(v.blockers)) return null;
+  if (v.blockers.length) return { ok: false, reason: (v.blockers as { detail?: unknown; code?: unknown }[]).map((b) => String(b?.detail ?? b?.code ?? "blocked")).join("; ") };
+  if (!Array.isArray(v.plan) || !v.plan.length) return null;
+  return { ok: true, plan: v.plan.length };
 }
 
 /** Exact IMD moved from `from` to `to` in this receipt, read from the token's own Transfer logs. */

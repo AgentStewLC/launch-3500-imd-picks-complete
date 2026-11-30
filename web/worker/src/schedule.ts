@@ -6,8 +6,9 @@
  * - TheSportsDB (THESPORTSDB_KEY, default free test key "123", 30 requests/minute): boxing, darts, snooker, handball,
  *   badminton, table tennis; one (sport, day) pair per request, 7–14 days ahead, at most SLICE requests per pass.
  * - PandaScore (PANDASCORE_TOKEN, free fixtures plan): esports, only when the token is set.
- * Every sport keeps its own status row: "ok" (count may be 0 = empty schedule), "failed" (with the HTTP status), or
- * "not-configured". Nothing is ever invented: a failed day keeps the last good rows and says it failed.
+ * Every sport keeps its own status row: "ok" (count may be 0 = empty schedule), "partial" (some UTC days failing),
+ * "failed" (with the HTTP status), or "not-configured". Nothing is ever invented: a successful day replaces that day's
+ * rows (removed fixtures disappear); a failed day keeps the last good rows and the sport says partial/failed.
  */
 export type SchedEnv = { THESPORTSDB_KEY?: string; PANDASCORE_TOKEN?: string; SCHEDULE_DAYS?: string; SCHEDULE_SLICE?: string };
 export type D1Like = { prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown>; all<T = unknown>(): Promise<{ results: T[] }>; first<T = unknown>(): Promise<T | null> }; run?(): Promise<unknown> }; exec?(sql: string): Promise<unknown> };
@@ -20,6 +21,8 @@ export const SCHEMA = [
   "CREATE INDEX IF NOT EXISTS sched_events_sport ON sched_events (sport, start_utc)",
   "CREATE TABLE IF NOT EXISTS sched_status (sport TEXT PRIMARY KEY, state TEXT NOT NULL, detail TEXT, count INTEGER, checked_at INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS sched_cursor (k TEXT PRIMARY KEY, v INTEGER NOT NULL)",
+  // V16.2.1: one row per provider/sport/UTC-day slice: its last answer and the ids that answer listed.
+  "CREATE TABLE IF NOT EXISTS sched_slices (sport TEXT NOT NULL, day TEXT NOT NULL, state TEXT NOT NULL, detail TEXT, ids TEXT NOT NULL DEFAULT '[]', checked_at INTEGER NOT NULL, PRIMARY KEY (sport, day))",
 ];
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
@@ -43,8 +46,14 @@ export function dedup(evs: Ev[]): Ev[] {
 
 type TsdbEvent = { idEvent?: string; strEvent?: string; strLeague?: string; strHomeTeam?: string | null; strAwayTeam?: string | null; strTimestamp?: string | null; dateEvent?: string; strTime?: string | null; strVenue?: string | null; strThumb?: string | null; strSport?: string };
 /** Parses one TheSportsDB eventsday answer. Events without a parseable UTC time are skipped, never guessed. */
+/**
+ * V16.2.1: TheSportsDB has no boxing-only day feed; its "Fighting" sport mixes boxing with wrestling (WWE, NJPW), MMA
+ * and kickboxing. A Fighting event counts as boxing only when its league names boxing; everything else is dropped.
+ */
+export const BOXING_LEAGUE = /\bboxing\b/i;
+export const accepts = (sport: string, e: { strLeague?: string; strSport?: string }) => sport !== "boxing" || BOXING_LEAGUE.test(e.strLeague ?? "");
 export function parseTsdb(sport: string, j: { events?: TsdbEvent[] | null }, fetchedAt: string): Ev[] {
-  return (j.events ?? []).flatMap((e) => {
+  return (j.events ?? []).filter((e) => accepts(sport, e)).flatMap((e) => {
     const iso = e.strTimestamp ? `${e.strTimestamp.replace(" ", "T").replace(/(\+00:00|Z)?$/, "")}Z` : e.dateEvent && e.strTime ? `${e.dateEvent}T${e.strTime.slice(0, 8)}Z` : null;
     if (!iso || Number.isNaN(Date.parse(iso)) || !e.strEvent) return [];
     const startUtc = new Date(iso).toISOString();
@@ -81,6 +90,18 @@ async function status(db: D1Like, sport: string, state: string, detail: string, 
   await db.prepare("INSERT INTO sched_status (sport, state, detail, count, checked_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(sport) DO UPDATE SET state = ?2, detail = ?3, count = ?4, checked_at = ?5").bind(sport, state, detail, count, now).run();
 }
 
+/** Records one slice's answer. On success the ids it no longer lists are deleted; on failure its last good ids stay. */
+async function slice(db: D1Like, sport: string, d: string, state: "ok" | "failed", detail: string, ids: string[] | null, now: number) {
+  const prev = await db.prepare("SELECT ids FROM sched_slices WHERE sport = ?1 AND day = ?2").bind(sport, d).first<{ ids: string }>();
+  const before: string[] = prev ? (JSON.parse(prev.ids || "[]") as string[]) : [];
+  if (ids) {
+    const others = new Set(((await db.prepare("SELECT ids FROM sched_slices WHERE sport = ?1 AND day <> ?2").bind(sport, d).all<{ ids: string }>()).results).flatMap((x) => JSON.parse(x.ids || "[]") as string[]));
+    for (const id of before) if (!ids.includes(id) && !others.has(id)) await db.prepare("DELETE FROM sched_events WHERE id = ?1").bind(id).run();
+  }
+  await db.prepare("INSERT INTO sched_slices (sport, day, state, detail, ids, checked_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(sport, day) DO UPDATE SET state = ?3, detail = ?4, ids = ?5, checked_at = ?6")
+    .bind(sport, d, state, detail, JSON.stringify(ids ?? before), now).run();
+}
+
 /** One bounded sync pass. Returns the number of subrequests used. */
 export async function syncSchedules(db: D1Like, env: SchedEnv, fetcher: typeof fetch = fetch, now = new Date(), budget = 8): Promise<{ used: number; stored: number; errors: string[] }> {
   await ensure(db);
@@ -89,20 +110,28 @@ export async function syncSchedules(db: D1Like, env: SchedEnv, fetcher: typeof f
   const { pairs, next } = plan(now, days, cur, Math.min(budget, Number(env.SCHEDULE_SLICE) || 6));
   const key = env.THESPORTSDB_KEY || "123";
   let used = 0, stored = 0; const errors: string[] = []; const at = now.toISOString(); const ms = now.getTime();
-  const counts = new Map<string, number>();
+  const touched = new Set<string>();
   for (const [sport, d] of pairs) {
-    used++;
+    used++; touched.add(sport);
     try {
       const r = await fetcher(`https://www.thesportsdb.com/api/v1/json/${encodeURIComponent(key)}/eventsday.php?d=${d}&s=${encodeURIComponent(TSDB_SPORTS[sport])}`, { signal: AbortSignal.timeout(8000) });
-      if (!r.ok) { errors.push(`${sport} ${d} HTTP ${r.status}`); await status(db, sport, "failed", `HTTP ${r.status} on ${d}`, null, ms); continue; }
+      if (!r.ok) { errors.push(`${sport} ${d} HTTP ${r.status}`); await slice(db, sport, d, "failed", `HTTP ${r.status}`, null, ms); continue; }
       const evs = dedup(parseTsdb(sport, await r.json(), at).filter((e) => Date.parse(e.startUtc) > ms));
       await put(db, evs, ms); stored += evs.length;
-      counts.set(sport, (counts.get(sport) ?? 0) + evs.length);
-    } catch (e) { errors.push(`${sport} ${d} ${(e as Error).name}`); await status(db, sport, "failed", `${(e as Error).name} on ${d}`, null, ms); }
+      // Reconcile: ids this slice listed before and no longer lists are removed (withdrawn, cancelled, moved away),
+      // unless another slice still lists them.
+      await slice(db, sport, d, "ok", "TheSportsDB", evs.map((e) => e.id), ms);
+    } catch (e) { errors.push(`${sport} ${d} ${(e as Error).name}`); await slice(db, sport, d, "failed", (e as Error).name, null, ms); }
   }
-  for (const [sport] of counts) {
+  // Each touched sport's status from all its slices in the window: ok, partial (some slices failing) or failed.
+  const from = day(now), to = day(new Date(ms + (days - 1) * 864e5));
+  for (const sport of touched) {
+    const sl = (await db.prepare("SELECT day, state, detail FROM sched_slices WHERE sport = ?1 AND day >= ?2 AND day <= ?3").bind(sport, from, to).all<{ day: string; state: string; detail: string }>()).results;
+    const bad = sl.filter((x) => x.state !== "ok"), good = sl.filter((x) => x.state === "ok");
     const c = await db.prepare("SELECT COUNT(*) AS n FROM sched_events WHERE sport = ?1 AND start_utc > ?2").bind(sport, at).first<{ n: number }>();
-    await status(db, sport, "ok", "TheSportsDB", c?.n ?? 0, ms);
+    const state = !bad.length ? "ok" : good.length ? "partial" : "failed";
+    const detail = !bad.length ? "TheSportsDB" : `TheSportsDB: ${bad.map((x) => `${x.day} ${x.detail}`).slice(0, 4).join("; ")}${bad.length > 4 ? ` (+${bad.length - 4})` : ""}`;
+    await status(db, sport, state, detail, state === "failed" && !(c?.n) ? null : c?.n ?? 0, ms);
   }
   await db.prepare("INSERT INTO sched_cursor (k, v) VALUES ('tsdb', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(next).run();
   if (!env.PANDASCORE_TOKEN) await status(db, "esports", "not-configured", "PANDASCORE_TOKEN not set", null, ms);
@@ -115,6 +144,7 @@ export async function syncSchedules(db: D1Like, env: SchedEnv, fetcher: typeof f
     } catch (e) { await status(db, "esports", "failed", (e as Error).name, null, ms); }
   }
   await db.prepare("DELETE FROM sched_events WHERE start_utc < ?1").bind(new Date(ms - 864e5).toISOString()).run();
+  await db.prepare("DELETE FROM sched_slices WHERE day < ?1").bind(day(new Date(ms - 864e5))).run();
   return { used, stored, errors };
 }
 

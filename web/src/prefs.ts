@@ -31,13 +31,30 @@ export async function enableNotifications() {
   if (!notifySupported()) return "unsupported" as const;
   return Notification.requestPermission();
 }
-/** Remembers which requests were already announced, so a reload never notifies twice. */
-const told = store<string[]>("imd-picks:notified", []);
-export function notifyOnce(id: string, title: string, body: string) {
-  if (told.get().includes(id)) return false;
-  told.set([...told.get(), id].slice(-200));
+/**
+ * V16.2.1: one opt-in for every report-ready sender (header bell, report page, dashboard), off by default. Turning it
+ * off also unsubscribes this browser's push subscription when one exists.
+ */
+const opt = store<boolean | number | string>("imd.notify.optin", false);
+export const optedIn = () => { const v = opt.get(); return v === true || v === 1 || v === "1"; };
+export const useOptIn = () => { const v = opt.use(); return v === true || v === 1 || v === "1"; };
+export function setOptIn(on: boolean) {
+  opt.set(on);
+  if (!on && typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+    void navigator.serviceWorker.getRegistration().then((r) => r?.pushManager?.getSubscription()).then((s) => s?.unsubscribe()).catch(() => {});
+  }
+}
+/** Remembers which (wallet, request) pairs were already announced, so a reload or a second sender never notifies twice. */
+const told = store<string[]>("imd-picks:notified.v2", []);
+const tkey = (owner: string, id: string) => `${owner.toLowerCase()}:${id.toLowerCase()}`;
+/** Sends one report-ready notice to the paying wallet's browser: requires an owner, the opt-in and permission. */
+export function notifyOnce(owner: string | null | undefined, id: string, title: string, body: string) {
+  if (!owner || !optedIn()) return false;
+  const k = tkey(owner, id);
+  if (told.get().includes(k)) return false;
   if (notifyState() !== "granted") return false;
-  try { new Notification(title, { body, icon: "./favicon.svg", tag: id }); return true; } catch { return false; }
+  told.set([...told.get(), k].slice(-400));
+  try { new Notification(title, { body, icon: "./favicon.svg", tag: k }); return true; } catch { return false; }
 }
 /** Marks an analysis as already finished when it is first seen finished, so only real transitions notify. */
-export const markSeen = (id: string) => { if (!told.get().includes(id)) told.set([...told.get(), id].slice(-200)); };
+export const markSeen = (owner: string | null | undefined, id: string) => { if (owner && !told.get().includes(tkey(owner, id))) told.set([...told.get(), tkey(owner, id)].slice(-400)); };

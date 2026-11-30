@@ -68,16 +68,19 @@ export const COVERAGE: readonly SportCoverage[] = Object.freeze([
 export const coverageOf = (id: SportId) => COVERAGE.find((c) => c.sport === id);
 
 /** The state one sport's schedule is in, as the Sports page and the Worker report it. Never conflated. */
-export type FeedState = "events" | "empty" | "failed" | "not-activated" | "unsupported";
-export function feedState(c: SportCoverage, r: { configured: boolean; ok?: boolean; count?: number }): FeedState {
+export type FeedState = "events" | "empty" | "partial" | "failed" | "not-activated" | "unsupported";
+export function feedState(c: SportCoverage, r: { configured: boolean; ok?: boolean; partial?: boolean; count?: number }): FeedState {
   if (c.feed === "none") return "unsupported";
   if (c.feed === "worker" && !r.configured) return "not-activated";
   if (r.ok === false) return "failed";
+  // V16.2.1: some UTC days answered and others failed: the listed events are real, the coverage is incomplete.
+  if (r.partial) return "partial";
   return (r.count ?? 0) > 0 ? "events" : "empty";
 }
 export const FEED_STATE_TEXT: Record<FeedState, string> = {
   events: "Events available",
   empty: "Feed answered: no events in the next 14 days",
+  partial: "Partial: some days failed to load, retrying automatically",
   failed: "Feed failed: retrying automatically",
   "not-activated": "Free feed not activated yet",
   unsupported: "No permitted free feed: research only",

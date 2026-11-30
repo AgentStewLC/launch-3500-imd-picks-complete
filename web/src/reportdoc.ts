@@ -390,7 +390,8 @@ function parseSection(sec: string[], n: number): DocEvent {
 
 /** Two names for the same side: equal, or one contains the other's last word ("Pridankina" in "Elena Pridankina"). */
 const sameOpt = (a: string | undefined, b: string | undefined, k: (s: string) => string) => a === undefined || b === undefined || k(a) === k(b);
-const WIN = /^(moneyline|money line|match winner|winner|1x2|to win)$/i;
+/** Winner-market names, with the localized labels the Swarm writes in reports (Vainqueur, Ganador, Vencedor, ...). */
+const WIN = /^(moneyline|money line|match winner|winner|1x2|to win|vainqueur|vainqueur du match|ganador|ganador del partido|vencedor|vencedor da partida|vincitore|vincente|победитель|победитель матча|勝者|勝敗|获胜者|胜者|ผู้ชนะ|विजेता|मैच विजेता|winner \(moneyline\))$/i;
 function samePick(a: Primary, b: Primary) {
   if (!sameName(a.selection, b.selection)) return false;
   const mk = (s: string) => (WIN.test(s.trim()) ? "winner" : s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}.+-]+/gu, ""));
@@ -573,14 +574,29 @@ export const usablePrice = (q: { decimal?: number; book?: string; observedAt?: s
 export function primaryPrice(e: DocEvent): Price | undefined {
   const P = e.primary;
   if (!P) return undefined;
-  // Props count when they are the exact same market and outcome (structured ids, or market + selection + line).
+  // Props count when they are the exact same market and outcome (structured ids, or the complete identity).
   const cands = e.prices.filter((p) => typeof p.decimal === "number" && p.decimal > 1);
   if (P.key) return cands.find((p) => p.key === P.key);
   if (!P.market) return undefined;
-  return cands.find((p) => mkey(p.outcome) === mkey(P.selection) && mkey(p.market) === mkey(P.market!) && sameLine(p.line, P.line));
+  return cands.find((p) => sameIdentity(p, P));
 }
-const isPrimaryRow = (e: DocEvent, p: Price) => !!e.primary && (p.key && e.primary.key ? p.key === e.primary.key : mkey(p.outcome) === mkey(e.primary.selection) && (!e.primary.market || mkey(p.market) === mkey(e.primary.market)));
-/** Other outcomes the Swarm priced, most probable first, excluding the primary one. */
+/** "full" for an unstated or full-game period; otherwise the normalised period ("first period" = "1st period"). */
+const periodKey = (s?: string) => {
+  const x = (s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\bfirst\b/g, "1st").replace(/\bsecond\b/g, "2nd").replace(/\bthird\b/g, "3rd").replace(/\bfourth\b/g, "4th").replace(/[^a-z0-9]+/g, "");
+  return !x || /^(full|fullgame|fullmatch|fulltime|game|match|wholegame|ft)$/.test(x) ? "full" : x;
+};
+const optSame = (a?: string, b?: string) => !a || !b || a.toLowerCase().trim() === b.toLowerCase().trim();
+/**
+ * V16.2.1: one complete market identity for matching and filtering: market, outcome, line and period always; unit and
+ * settlement rule wherever both state them. A full-game row never stands in for a first-period primary.
+ */
+function sameIdentity(p: Price, P: Primary) {
+  const pp = p as Price & { unit?: string; period?: string; rule?: string };
+  return mkey(p.outcome) === mkey(P.selection) && mkey(p.market) === mkey(P.market ?? "") && sameLine(p.line, P.line)
+    && periodKey(pp.period) === periodKey(P.period) && optSame(pp.unit, P.unit) && optSame(pp.rule, P.settlement);
+}
+const isPrimaryRow = (e: DocEvent, p: Price) => !!e.primary && (p.key && e.primary.key ? p.key === e.primary.key : !!e.primary.market && sameIdentity(p, e.primary));
+/** Other outcomes the Swarm priced, most probable first, excluding only the primary's exact identity. */
 export const alternatives = (e: DocEvent) => e.prices.filter((p) => p.probability !== undefined && !isPrimaryRow(e, p)).sort((a, b) => (b.probability ?? 0) - (a.probability ?? 0));
 
 /**
