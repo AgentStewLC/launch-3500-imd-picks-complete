@@ -249,3 +249,18 @@ link areas for sources. The foreign-language note names the report language in t
 Print report (`printReport`): every panel opens, `body.printing` hides everything that is not the report or one of its
 ancestors (`:has`), light paper theme, branded header `.print-head` (IMD PICKS, report id, prepared time), cards
 `break-inside: avoid-page`, colours kept with `print-color-adjust: exact`.
+
+
+## V16.2 additions (taken from web/src/styles.css, wizard.tsx, notify.tsx, coveragepanel.tsx)
+
+- **Frog wizard** (`.wizard`, `wizard.tsx`): inline SVG 240×200 viewBox rendered at 168 px wide; skin gradient #6FCF5A→#3E9A3A,
+  robe #1E3A8A with #FACC15 trim, beard #F4F4F0, screens #0B3B2E→#052018 with #40E5AC strokes. States `waiting`,
+  `researching` (head bob 2.4 s, typing hands 0.5 s, chart draw 3 s, spark glow 1.6 s), `delivered` (gold sparks),
+  `refused` (#F87171 screen borders). `prefers-reduced-motion: reduce` sets every animation to none. Caption uses `.fine`.
+- **Bell** (`.bell`, `.bell-n`, `.bell-pop`): 44×44 px target, focus ring 2 px accent; unread badge 18 px #F87171 on #111
+  text, 12 px bold; popover `card`, width min(320 px, 92vw), right-aligned under the header control.
+- **Coverage panel** (`details.coverage`, `.cov-list`, `.cov-row`, `.cov-state`): closed by default, open when a sport is
+  deep-linked; grid `repeat(auto-fill, minmax(min(100%, 280px), 1fr))` so one column at 320–390 and three or four at 1440;
+  each row has a 4 px left border in the sport colour from `sports.ts`; state pills 13 px: events/ESPN #6EE7B7,
+  failed #FCA5A5, empty/not activated #FDE68A, unsupported #CBD5E1. Summary row is 44 px tall.
+- Type scale unchanged (probe: 13, 15, 17, 22 px plus the 40/56 px display size); fonts unchanged (Space Grotesk, Inter).

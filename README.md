@@ -1,5 +1,52 @@
 # IMD PICKS
 
+## V16.2 (2026-11-30, this round): delivery fix, 20-sport coverage, Live Swarm wizard, notifications
+
+**Critical delivery fix.** The refused 14-event request 0x2e341e…0c77 (block 26530964) was refused by Swarm admission:
+`body_invalid`, "objective: Too big: expected string to have <=8000 characters" (10,969 characters). Root cause: the V16.1
+size-limited two-stage job builder existed in source, but the committed `dist/` was last built at commit 9454ed1 and still
+shipped the old builder. `dist/` is rebuilt; a regression test fails on a stale export; a stale-tab guard blocks payment
+when a newer release is served. Full evidence: `docs/V16_2_DELIVERY_FIX.md`.
+
+What changed:
+- `web/src/coverage.ts`, `web/src/coveragepanel.tsx`: all 20 sports with their feed, measured counts and a state that
+  separates events / empty / failed / not activated / unsupported. Home sport images open their exact category
+  (`#/sports/<Sport>`); research-only sports open their coverage card.
+- `web/worker/src/schedule.ts` + `GET /schedule` (Worker, Cloudflare free tier): bounded cron sync of TheSportsDB and
+  PandaScore into D1 with stable ids, UTC, league, participants, dedup and per-sport status. Setup: `docs/FREE_API_SETUP.md`.
+- `web/src/wizard.tsx`: original frog wizard with a long white beard at emerald sports computers on the paid-job progress
+  view; its state follows the verified Intake outcome only; stops under reduced motion.
+- `web/src/notify.tsx`: opt-in bell with unread count per wallet (wallet switch shows that wallet's list), triggered only by
+  the Intake `Completed` event, dedup per request; browser notification only while a tab is open (Web Push not activated).
+- Home: obsolete seven-sport text replaced; the public list of individual recent research removed (anonymous totals only).
+- `web/src/i18n-ui/v21.ts`: the 29 new strings in all 10 non-English languages including Hindi.
+
+Not done this round (stated, not hidden): The Odds API client and bookmaker expansion in the UI; automatic result grading
+colours on reports/PDFs; server-side signature-gated dashboards and admin-only analytics; Explorer job resolution and
+agent activity; post-report change warnings; error-analysis feedback loop changes; Web Push after leaving; purchasable
+Worker-listed events (the payment-time recheck verifies against ESPN only). The existing V16.1 behaviour for these stays.
+
+Install, preview, rebuild (Node 20+):
+
+```
+cd web
+npm ci
+npm run build                     # tsc --noEmit + vite build -> ../dist (relative ./ asset URLs)
+npm run preview                   # or serve ../dist with any static server
+node --test --experimental-strip-types --import ./tests/ts-resolve.mjs tests/v162.test.mjs
+node --test --experimental-strip-types worker/test/*.test.mjs
+node worker/build.mjs             # Worker bundle for the Cloudflare dashboard (worker/dist/worker.js)
+```
+
+Results this round (`artifacts/v16.2/test-results.txt`): build exit 0; typecheck clean; unit tests 54 (53 pass, 1 skipped,
+0 fail); Worker tests 32/32; design probe 17/17 checks pass (`artifacts/v16.2/taste-results.json`); browser check of the
+export (`artifacts/v16.2/browser-log.json`, screenshots in `artifacts/v16.2/`): 0 px overflow at 390 and 1440, no page
+errors, tiles link to `#/sports/UFC` etc., `#/sports/Snooker` opens the coverage card focused on Snooker,
+`#/sports/Tennis` presses the Tennis chip. ESPN was not reachable from the local capture server, so the schedule shows
+"Schedule unavailable" in those captures. i18n check: 38 strings per language still missing; they predate this round
+(53 before), and the new strings are complete. Do not deploy imdpicks.com; the preview is published from `dist/`.
+
+
 ## V15.1 premium report design fix (2026-11-29, this round)
 
 Source note: the hosted V15 preview (imdpicks-v15-preview.imd.site) serves the same bundle as the `dist/` handed

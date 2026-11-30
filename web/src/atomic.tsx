@@ -19,6 +19,8 @@ import { getLang, useT } from "./i18n";
 import { imd, priceFor } from "./engine/pricing";
 import { TierTable, priceText } from "./tiers";
 import { refreshLive, useCheckoutLive } from "./live";
+import { bundleIsCurrent, watchRequest } from "./notify";
+import { FrogWizard } from "./wizard";
 
 const reportHref = (requestId: Hash, block: bigint) => `#/r/${requestId}/${block}`;
 const STATUS_TEXT = ["Report delivered", "Refused by the Swarm", "Ended without a result"];
@@ -37,6 +39,7 @@ function JobProgress({ requestId, block, onOpen }: { requestId: Hash; block: big
   const done = out && out.status === 0;
   return (
     <div className="stack" role="status">
+      <FrogWizard state={out === undefined || out === null ? "researching" : out.status === 0 ? "delivered" : "refused"} />
       <p className="note">{t("Swarm job {id} submitted. The report appears here and under My Research when the Swarm delivers it.", { id: short(requestId) })}</p>
       <p className={out && out.status !== 0 ? "note err" : "fine"}>{out === undefined || out === null ? t("The Swarm is researching…") : t(STATUS_TEXT[out.status] ?? "Ended without a result")}</p>
       <p className="wrap-row">
@@ -120,12 +123,16 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
     if (!deliverByFor(chk.eligible)) throw new Error(t("This event is past its research deadline for a selection of this size."));
     const after = riskyOf(chk.eligible).map((g) => g.key).join("|");
     if (after && after !== ack) { setAck(""); throw new Error(t("Delivery risk changed for your selection. Read the warning and confirm it again.")); }
+    // V16.2: a tab opened on an older release must reload first (the 0x2e341e…0c77 refusal came from an outdated bundle).
+    const fresh = await bundleIsCurrent();
+    if (!fresh.current) throw new Error(t("A newer version of IMD PICKS is available. Reload the page before paying. Nothing was charged."));
     const body = jobBody(chk.eligible, question, getFeedback(), getLang());
     const a = await admit(body);
     setAdm(a);
     if (!a.ok || !a.live) throw new Error(a.unavailable ? t("Live admission check unavailable. Nothing was charged.") : t("The Swarm's admission check refused this job, so nothing was charged: {x}", { x: a.reason ?? "" }));
     const b = await co.buy(publicClient as never, client, { selectionId: body.slipId, events: chk.eligible.length, body: body.body });
     setPaid({ requestId: b.requestId, block: b.block });
+    if (address) watchRequest(address, b.requestId, b.block);
   });
 
   return (

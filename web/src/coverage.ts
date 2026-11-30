@@ -1,0 +1,84 @@
+/**
+ * V16.2: per-sport schedule and odds coverage, stated honestly. Pure data (no network) so Node tests it directly and
+ * docs/FREE_API_SETUP.md is written from the same facts.
+ *
+ * Three kinds of feed:
+ *   - "espn":   ESPN's public scoreboard JSON, read by the browser without a key (unofficial, undocumented; ESPN's
+ *               terms grant no commercial licence, so the site links ESPN as the source and stores nothing of it).
+ *   - "worker": a free keyed or rate-limited API the settlement Worker syncs on its cron into the shared D1 cache
+ *               (GET /schedule). The key lives only in a Cloudflare secret; the browser never sees it.
+ *   - "none":   no permitted free feed was found; the sport stays research-only (the Swarm can still research a
+ *               named event, but the site never invents a fixture to select).
+ *
+ * `observed` is what this round actually measured from this machine (date, count), never an estimate.
+ */
+import type { SportId } from "./sports";
+
+export type FeedKind = "espn" | "worker" | "none";
+export type Provider = {
+  id: "espn" | "thesportsdb" | "pandascore" | "openf1" | "theoddsapi";
+  name: string;
+  signup: string | null;
+  /** Free quota as published by the provider when this was written (re-check at signup). */
+  quota: string;
+  /** Cloudflare Worker secret that activates it; null when no key is needed. */
+  secret: string | null;
+  /** Commercial-use position, as far as the provider's public terms say. */
+  rights: string;
+};
+
+export const PROVIDERS: Record<Provider["id"], Provider> = {
+  espn: { id: "espn", name: "ESPN public scoreboard", signup: null, quota: "no published quota; unofficial endpoint", secret: null,
+    rights: "Unofficial and undocumented. ESPN's terms grant no commercial data licence: the site reads it live in the visitor's browser, credits ESPN and stores nothing. Replace before relying on it commercially." },
+  thesportsdb: { id: "thesportsdb", name: "TheSportsDB", signup: "https://www.thesportsdb.com/pricing", quota: "free test key \"123\": 30 requests per minute and short result lists (about 3 events per sport per day were returned)", secret: "THESPORTSDB_KEY",
+    rights: "Free key is for testing and small projects; TheSportsDB asks commercial sites to use a supporter key. Confirm before launch on imdpicks.com." },
+  pandascore: { id: "pandascore", name: "PandaScore (fixtures plan)", signup: "https://app.pandascore.co/signup", quota: "free fixtures plan: 1,000 requests per hour", secret: "PANDASCORE_TOKEN",
+    rights: "Free plan covers fixtures and results for CS2, LoL, Dota 2, Valorant; read PandaScore's terms for commercial display." },
+  openf1: { id: "openf1", name: "OpenF1", signup: null, quota: "free, no key; historical and session data", secret: null,
+    rights: "Open data, non-commercial community project; not affiliated with Formula 1. Used only as a fallback list of sessions." },
+  theoddsapi: { id: "theoddsapi", name: "The Odds API", signup: "https://the-odds-api.com/#get-access", quota: "free plan: 500 credits per month (one region × one market = 1 credit per sport request)", secret: "ODDS_API_KEY",
+    rights: "Free plan allowed for personal and commercial projects per its pricing page. Covers Pinnacle, DraftKings, FanDuel, BetMGM, Betway and others by region; bet365, Stake and BET99 are not offered by this API." },
+};
+
+export type SportCoverage = { sport: SportId; feed: FeedKind; provider: Provider["id"] | null; note: string; observed?: string };
+
+export const COVERAGE: readonly SportCoverage[] = Object.freeze([
+  { sport: "football", feed: "espn", provider: "espn", note: "Premier League, LaLiga, Champions League, MLS (+ Bundesliga, Serie A, Ligue 1, Europa League, World Cup when ESPN answers)" },
+  { sport: "basketball", feed: "espn", provider: "espn", note: "NBA" },
+  { sport: "tennis", feed: "espn", provider: "espn", note: "ATP and WTA tournaments (matches appear when draws are published)" },
+  { sport: "cricket", feed: "espn", provider: "espn", note: "Big Bash League and IPL by day (ESPN cricket refuses date ranges)" },
+  { sport: "american-football", feed: "espn", provider: "espn", note: "NFL" },
+  { sport: "baseball", feed: "espn", provider: "espn", note: "MLB (off-season: an empty schedule is shown as empty, not as a failure)" },
+  { sport: "hockey", feed: "espn", provider: "espn", note: "NHL" },
+  { sport: "mma", feed: "espn", provider: "espn", note: "UFC cards, bout by bout" },
+  { sport: "boxing", feed: "worker", provider: "thesportsdb", note: "TheSportsDB 'Fighting' events through the Worker", observed: "0 boxing events returned for 1, 3 and 6 Dec 2026 on the free key" },
+  { sport: "motorsports", feed: "espn", provider: "espn", note: "Formula 1 race weekends (multi-participant field events)" },
+  { sport: "esports", feed: "worker", provider: "pandascore", note: "CS2, LoL, Dota 2, Valorant matches once PANDASCORE_TOKEN is set", observed: "not measured: needs the free token" },
+  { sport: "rugby", feed: "espn", provider: "espn", note: "Six Nations (seasonal; empty outside the tournament window)" },
+  { sport: "volleyball", feed: "espn", provider: "espn", note: "NCAA women's volleyball" },
+  { sport: "golf", feed: "espn", provider: "espn", note: "PGA Tour and LPGA (field events, selectable once the field is published)" },
+  { sport: "handball", feed: "worker", provider: "thesportsdb", note: "EHF European League, Handball-Bundesliga and others", observed: "3 events per queried day on 1, 3 and 6 Dec 2026 (free key caps the list)" },
+  { sport: "horse-racing", feed: "none", provider: null, note: "No permitted free racecard feed found; research only" },
+  { sport: "table-tennis", feed: "worker", provider: "thesportsdb", note: "TheSportsDB table tennis events through the Worker", observed: "0 events returned for 1, 3 and 6 Dec 2026" },
+  { sport: "badminton", feed: "worker", provider: "thesportsdb", note: "BWF World Tour events", observed: "1 event (BWF Guwahati Masters) on 1 Dec 2026; 0 on 3 and 6 Dec" },
+  { sport: "darts", feed: "worker", provider: "thesportsdb", note: "PDC and WDF events", observed: "0 events returned for 1, 3 and 6 Dec 2026 (the PDC World Championship starts mid-December)" },
+  { sport: "snooker", feed: "worker", provider: "thesportsdb", note: "World Snooker Tour and Q Tour", observed: "1–3 events per queried day on 1, 3 and 6 Dec 2026 (UK Championship, Q Tour)" },
+]);
+
+export const coverageOf = (id: SportId) => COVERAGE.find((c) => c.sport === id);
+
+/** The state one sport's schedule is in, as the Sports page and the Worker report it. Never conflated. */
+export type FeedState = "events" | "empty" | "failed" | "not-activated" | "unsupported";
+export function feedState(c: SportCoverage, r: { configured: boolean; ok?: boolean; count?: number }): FeedState {
+  if (c.feed === "none") return "unsupported";
+  if (c.feed === "worker" && !r.configured) return "not-activated";
+  if (r.ok === false) return "failed";
+  return (r.count ?? 0) > 0 ? "events" : "empty";
+}
+export const FEED_STATE_TEXT: Record<FeedState, string> = {
+  events: "Events available",
+  empty: "Feed answered: no events in the next 14 days",
+  failed: "Feed failed: retrying automatically",
+  "not-activated": "Free feed not activated yet",
+  unsupported: "No permitted free feed: research only",
+};

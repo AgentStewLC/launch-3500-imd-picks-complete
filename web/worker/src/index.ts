@@ -18,12 +18,13 @@ import { formatEther, type Hash } from "viem";
 import { pass, latencyOf, safeError, type Budget } from "./keeper.ts";
 import { Store, type D1, type OrderDoc } from "./store.ts";
 import { DEPLOYED, keeperAccount, viemChain } from "./chain.ts";
+import { readSchedule, syncSchedules } from "./schedule.ts";
 
 export interface Env {
   DB: D1;
   RPC_URL?: string; VERIFIER_PRIVATE_KEY?: string; ADMIN_TOKEN?: string;
   ALLOWED_ORIGINS?: string; PAYMENTS_OPEN?: string; MAX_OPEN_ORDERS?: string; MIN_VERIFIER_WEI?: string;
-  SUBREQUEST_BUDGET?: string; RATE_LIMIT_PER_MIN?: string; STALE_MS?: string; ARCHIVE_MAX_BYTES?: string;
+  SUBREQUEST_BUDGET?: string; RATE_LIMIT_PER_MIN?: string; THESPORTSDB_KEY?: string; PANDASCORE_TOKEN?: string; SCHEDULE_DAYS?: string; SCHEDULE_SLICE?: string; STALE_MS?: string; ARCHIVE_MAX_BYTES?: string;
 }
 const secretsOf = (env: Env) => [env.RPC_URL, env.VERIFIER_PRIVATE_KEY, env.ADMIN_TOKEN];
 
@@ -136,7 +137,11 @@ export async function admissionProxy(text: string, fetcher: typeof fetch = (i, i
 }
 
 export default {
-  async scheduled(_e: unknown, env: Env, ctx: Ctx) { ctx.waitUntil(runPass(env).then((r) => console.log(JSON.stringify(r)))); },
+  async scheduled(_e: unknown, env: Env, ctx: Ctx) {
+    ctx.waitUntil(runPass(env).then((r) => console.log(JSON.stringify(r))));
+    // V16.2: a separate, bounded schedule slice (own subrequests; a feed failure never touches settlement).
+    ctx.waitUntil(syncSchedules(env.DB as never, env).then((r) => console.log(JSON.stringify({ schedule: r })), (e) => console.log(JSON.stringify({ scheduleError: String((e as Error)?.message ?? e).slice(0, 200) }))));
+  },
 
   async fetch(req: Request, env: Env, ctx: Ctx): Promise<Response> {
     const url = new URL(req.url);
@@ -165,6 +170,7 @@ export default {
       const healthy = !c.reasons.includes("keeper-not-running");
       return json(env, req, { ok: healthy, keeperProblem: problem, head: await store.meta("head"), cursor: await store.meta("cursor"), lastPassAt: c.lastPassAt, queue: c.queue, lastErrors: (JSON.parse((await store.meta("lastErrors")) ?? "[]") as string[]).map((x) => safeError(String(x), secretsOf(env))) }, healthy ? 200 : 503);
     }
+    if (p === "/schedule") return json(env, req, await readSchedule(env.DB as never, url.searchParams.get("sport")), 200, { "cache-control": "public, max-age=60" });
     if (p === "/capacity") return json(env, req, await capacity(env, store), 200, { "cache-control": "public, max-age=20" });
     if (p === "/latency") return json(env, req, latencyOf(await store.all(), Number((await store.meta("lastPassAt")) ?? 0) || null), 200, { "cache-control": "public, max-age=30" });
     if (p === "/orders") {

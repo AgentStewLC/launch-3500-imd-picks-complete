@@ -8,9 +8,10 @@ import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
 import { GameCard, GamesList, Matchup, Slip, SPORTS, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
 import { priceText } from "./tiers";
 import { Swap } from "./swap";
-import { Admin, Dashboard, HomePerformance, How, MyResearch, ReadFailed, Record, ResearchIndex, ResearchView, shareHash } from "./pages";
+import { Admin, Dashboard, HomePerformance, How, MyResearch, ReadFailed, Record, ResearchIndex, ResearchView } from "./pages";
 import { scanAnalyses, type Analysis } from "./swarm";
 import { researchOnly, sportFor } from "./sports";
+import { HeaderBell } from "./notify";
 import { AccountControl, WalletProvider } from "./wallet";
 
 const NAV = [
@@ -97,21 +98,21 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
       <section className="stack" aria-labelledby="sp-h">
         <h2 id="sp-h">{t("Browse available sports")}</h2>
         <ul className="sport-tiles">{[...SPORTS, ...researchOnly().map((x) => x.name)].map((s) => (
-          <li key={s}><a className="tile" href="#/sports">{PHOTOS[s] ? <img src={`./img/${PHOTOS[s]}.webp`} alt="" loading="lazy" width={640} height={400} /> : <span className="tile-art" style={{ "--c": sportFor(s)?.color ?? "#40E5AC" } as CSSProperties} aria-hidden="true" />}<span>{t(s)}{!SPORTS.includes(s) && <small className="tile-tag">{t("Research only")}</small>}</span></a></li>
+          <li key={s}><a className="tile" href={`#/sports/${encodeURIComponent(s)}`}>{PHOTOS[s] ? <img src={`./img/${PHOTOS[s]}.webp`} alt="" loading="lazy" width={640} height={400} /> : <span className="tile-art" style={{ "--c": sportFor(s)?.color ?? "#40E5AC" } as CSSProperties} aria-hidden="true" />}<span>{t(s)}{!SPORTS.includes(s) && <small className="tile-tag">{t("Research only")}</small>}</span></a></li>
         ))}</ul>
       </section>
       <section className="steps three" aria-label={t("How it works")}>
-        <div className="card step"><span className="step-n num">1</span><h3>{t("You select")}</h3><p>{t("Up to 14 events across UFC, NHL, NFL, NBA, MLB, tennis and football.")}</p></div>
+        <div className="card step"><span className="step-n num">1</span><h3>{t("You select")}</h3><p>{t("Up to 14 events across 20 sports, from football and tennis to darts and snooker.")}</p></div>
         <div className="card step"><span className="step-n num">2</span><h3>{t("The Swarm researches")}</h3><p>{t("Specialists, a model, both sides argued and a critic. No pick when there is no edge.")}</p></div>
         <div className="card step"><span className="step-n num">3</span><h3>{t("Results stay public")}</h3><p>{t("Timestamped on Ethereum before kick-off and settled from ESPN finals, wins and losses alike.")}</p></div>
       </section>
       <section className="chart-grid two-col">
         <div className="card">
-          <div className="sec-head"><h2>{t("Recent research")}</h2><a href="#/research">{t("Open")}</a></div>
+          <div className="sec-head"><h2>{t("Research activity")}</h2></div>
+          <p className="fine">{t("Anonymous totals only. Individual research is private to the wallet that paid for it.")}</p>
           {!recent && !err && <p className="muted" role="status">{t("Reading Ethereum…")}</p>}
           {err && <ReadFailed inline what={t("Recent research")} err={err} retry={() => setN((x) => x + 1)} />}
           {recent && recent.length === 0 && <p className="muted">{t("No paid analyses yet. Yours could be the first.")}</p>}
-          <ul className="ledger">{recent?.slice(0, 4).map((r) => <li key={r.requestId}><a href={shareHash(r)}>{t(r.games === 1 ? "1 event · block {b}" : "{n} events · block {b}", { n: r.games, b: r.block.toString() })}</a><span className="fine">{t(r.outcome ? (r.outcome.status === 0 ? "Delivered" : "Ended") : "Researching")}</span></li>)}</ul>
           <dl className="facts">
             <div><dt>{t("Analyses paid on Ethereum")}</dt><dd className="num">{unknown(String(recent?.length))}</dd></div>
             <div><dt>{t("Reports delivered")}</dt><dd className="num">{unknown(String(delivered))}</dd></div>
@@ -163,7 +164,7 @@ function App() {
   const [pay, setPay] = useState(false);
   const mine = /^#\/research\/(0x[0-9a-fA-F]{64})$/.exec(hash)?.[1];
   const pub = /^#\/r\/(0x[0-9a-fA-F]{64})\/(\d+)$/.exec(hash);
-  const page = mine || pub ? "#/research" : HIDDEN.includes(hash) ? hash : NAV.find((n) => n.hash === hash)?.hash ?? "#/";
+  const page = mine || pub ? "#/research" : /^#\/sports\/[^/]+$/.test(hash) ? "#/sports" : HIDDEN.includes(hash) ? hash : NAV.find((n) => n.hash === hash)?.hash ?? "#/";
   const checkout = () => setPay(true);
   useEffect(() => { document.title = page === "#/" ? `IMD PICKS · ${t("Beyond the Odds.").replace(/\.$/, "")}` : `${t(NAV.find((n) => n.hash === page)?.label ?? (page === "#/admin" ? "Admin" : "Research"))} · IMD PICKS`; }, [page, lang]); // eslint-disable-line
   return (
@@ -172,6 +173,7 @@ function App() {
       <header className="top">
         <a className="brand" href="#/" aria-label={t("IMD PICKS home")}><Brand /></a>
         <nav aria-label={t("Main")} className="nav">{NAV.slice(1).map((n) => <a key={n.hash} href={n.hash} aria-current={page === n.hash || (n.hash === "#/mine" && page === "#/research") ? "page" : undefined}>{t(n.label)}</a>)}</nav>
+        <HeaderBell />
         <label className="lang-wrap">
           {/* Phones show only the active code; the select itself (full native names) sits on top and opens the picker. */}
           <span className="lang-code" aria-hidden="true">{LANGS.find((l) => l.id === lang)?.short}</span>

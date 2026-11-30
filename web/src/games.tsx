@@ -7,7 +7,7 @@ import { formScore, lineLabels, summaryOf, type Summary } from "./insight";
 import { QUESTION_MAX, setQuestion, toggleFavorite, useFavorites, useQuestion } from "./prefs";
 import { TierTable, priceText } from "./tiers";
 import { dedupe, search, suggest } from "./search";
-import { researchOnly } from "./sports";
+import { CoveragePanel } from "./coveragepanel";
 import { countdownBand } from "./conditions";
 
 /** `field`: many entrants (golf, racing), labelled by the event name. `optional`: added in V16 and not verified this round; a failed feed is listed as unavailable coverage, not as an error. */
@@ -391,7 +391,11 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
   const { data, err, retry } = useSchedule();
   const all = data?.events ?? null;
   const favs = useFavorites();
-  const [sport, setSport] = useState("All");
+  // V16.2: a home tile opens its exact category (#/sports/<Sport>); research-only sports open their coverage card.
+  const fromHash = () => { const m = /^#\/sports\/([^/]+)$/.exec(typeof location !== "undefined" ? location.hash : ""); return m ? decodeURIComponent(m[1]) : null; };
+  const [sport, setSport] = useState(() => { const h = fromHash(); return h && SPORTS.includes(h) ? h : "All"; });
+  const [focusSport, setFocusSport] = useState<string | null>(() => { const h = fromHash(); return h && !SPORTS.includes(h) ? h : null; });
+  useEffect(() => { const f = () => { const h = fromHash(); if (h && SPORTS.includes(h)) { setSport(h); setFocusSport(null); } else if (h) setFocusSport(h); }; addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   const [league, setLeague] = useState("all");
   const [day, setDay] = useState("any");
   const [q, setQ] = useState("");
@@ -445,7 +449,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
         </div>
       )}
       <p className="hint" role="status">{hint ?? t("Tap an event to add it. Select 1 to {n} events from any sports.", { n: MAX_GAMES })}</p>
-      {!compact && <p className="fine">{t("Also researched by the Swarm, no free schedule feed yet: {x}.", { x: researchOnly().map((x) => t(x.name)).join(", ") })}</p>}
+      {!compact && <CoveragePanel focus={focusSport ?? (sport !== "All" && sport !== "Favorites" ? sport : null)} />}
       {!compact && <DeadlineBasis />}
       {(err || (data && viewDown)) && (
         <div className="load-fail" role="alert"><p className="err-text">{err || data!.failed.length === LEAGUES.filter((l) => !l.optional).length ? t("ESPN schedules could not be loaded.") : <>{t("Schedule unavailable")}: {viewDownNames.join(", ")}</>}</p>

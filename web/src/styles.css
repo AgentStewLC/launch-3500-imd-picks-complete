@@ -569,3 +569,38 @@ details.terms[open]>p{margin-top:var(--s2)}
 
 /* V16.1.2: Chinese uses the Simplified Chinese face first (shared CJK code points). */
 html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans-serif;--font-display:"Space Grotesk","Inter","Noto Sans SC","Noto Sans JP",system-ui,sans-serif}
+
+/* V16.2: frog wizard (decorative; follows verified status), notification bell, coverage panel */
+.wizard { margin: 0 auto; display: grid; justify-items: center; gap: 4px; }
+.wizard svg { max-width: 100%; height: auto; }
+.wz-researching .wz-head { animation: wz-bob 2.4s ease-in-out infinite; transform-origin: 120px 100px; }
+.wz-researching .wz-hand.l { animation: wz-type .5s ease-in-out infinite alternate; }
+.wz-researching .wz-hand.r { animation: wz-type .5s ease-in-out .25s infinite alternate; }
+.wz-researching .wz-chart { stroke-dasharray: 90; animation: wz-draw 3s linear infinite; }
+.wz-researching .wz-sparks { animation: wz-glow 1.6s ease-in-out infinite alternate; }
+.wz-waiting .wz-sparks, .wz-refused .wz-sparks { opacity: .25; }
+.wz-refused .wz-screens rect { stroke: #F87171; }
+.wz-delivered .wz-sparks { fill: #FACC15; }
+@keyframes wz-bob { 50% { transform: translateY(-3px) rotate(-1.5deg); } }
+@keyframes wz-type { to { transform: translateY(-3px); } }
+@keyframes wz-draw { from { stroke-dashoffset: 90; } to { stroke-dashoffset: 0; } }
+@keyframes wz-glow { from { opacity: .3; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .wizard * { animation: none !important; } }
+.bell-wrap { position: relative; }
+.bell { position: relative; display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; background: none; border: 1px solid transparent; border-radius: 10px; color: inherit; cursor: pointer; }
+.bell:focus-visible { outline: 2px solid var(--accent, #40E5AC); outline-offset: 2px; }
+.bell-n { position: absolute; top: 4px; right: 4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #F87171; color: #111; font-size: 12px; line-height: 18px; font-weight: 700; }
+.bell-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: min(320px, 92vw); display: grid; gap: 8px; }
+.coverage summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+.cov-title { font-weight: 600; }
+.cov-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+.cov-row { border-left: 4px solid var(--c); padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,.03); min-width: 0; overflow-wrap: anywhere; }
+.cov-row.on { background: rgba(64,229,172,.10); }
+.cov-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.cov-state { font-size: 13px; padding: 1px 8px; border-radius: 999px; background: rgba(255,255,255,.08); }
+.cov-state.s-events, .cov-state.s-browser { color: #6EE7B7; }
+.cov-state.s-failed { color: #FCA5A5; }
+.cov-state.s-not-activated, .cov-state.s-empty { color: #FDE68A; }
+.cov-state.s-unsupported { color: #CBD5E1; }
+.cov-events { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 4px; }
+.cov-events li { display: grid; gap: 2px; }

@@ -1,3 +1,30 @@
+# Validation record: V16.2 (2026-11-30, this round)
+
+Commands and results: `artifacts/v16.2/test-results.txt`. Build exit 0, typecheck clean, unit 53/54 pass (1 skipped),
+Worker 32/32, design probe (`node .imd/reads/skills/design-critic/scripts/taste.mjs`, Playwright with a temporary
+headless Chromium outside the repository) 17/17 checks pass at 320/390/1440: render, layout (no horizontal scroll),
+targets (3 under 44 px), contrast (66 boxes over images not measured), casing, tracking, eyebrows, type sizes (4 in use),
+faces, glyphs, slogans, repetition, copy budget (21 prose words on the 390 first screen), chrome, motion (reduced motion
+stops all), share metadata. The 390 screenshot shows the brand, Connect, navigation, the hero line and "Select events".
+
+Browser interaction (`artifacts/v16.2/browser-log.json`, real headless Chromium against the built `dist/`): home tiles link
+to exact categories; `#/sports/Snooker` opens the 20-row coverage panel focused on Snooker; `#/sports/Tennis` selects the
+Tennis filter; 0 px overflow; no page errors; the obsolete seven-sport sentence and the public "Recent research" list are
+gone. The bell renders only with a connected wallet, which the capture did not have (not observed rendered).
+
+Better Interface review of the changed parts (six domains):
+- Accessibility: bell has an accessible name with the unread count and `aria-expanded`; the wizard is a labelled figure
+  with the SVG `aria-hidden`; coverage states are text, not colour only; reduced motion honoured (`styles.css` V16.2 block).
+- Layout: coverage grid collapses to one column at 320–390 (screenshot `sports-snooker-390.png`); long notes wrap
+  (`overflow-wrap: anywhere`, fix applied after review of `coveragepanel.tsx`).
+- Writing: states say what happened ("Feed answered: no events in the next 14 days" vs "Feed failed"); payment guard says
+  nothing was charged.
+- Typography: no new sizes beyond the existing scale; 13 px pills reuse the `.fine` size.
+- Colours: state pill colours are light tints on the dark card; not measured by the probe (inside `details` closed on Home).
+- UI: one disclosure for 20 rows keeps the event list first on Sports.
+Not performed: screen-reader run, Lighthouse, real wallet connection, notification permission prompt, any payment.
+Limitations: listed in README V16.2 "Not done this round".
+
 # Validation record: V15.1 revision — report screenshots and PDF evidence (2026-11-29, this round)
 
 Reviewer finding 9c321b14 reproduced: `artifacts/v15.1/` was not in the tree, so the screenshots the previous answer
