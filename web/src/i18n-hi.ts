@@ -7,7 +7,9 @@ import { V21 } from "./i18n-ui/v21";
 import { V22 } from "./i18n-ui/v22";
 import { V23 } from "./i18n-ui/v23";
 import { V24 } from "./i18n-ui/v24";
+import { V25 } from "./i18n-ui/v25";
 export const HI_ALL: Record<string, string> = {
+  ...V25.hi,
   ...V24.hi,
   ...V23.hi,
   ...V22.hi,

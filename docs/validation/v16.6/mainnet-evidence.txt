@@ -1,0 +1,45 @@
+# tokens and contracts (Ethereum Mainnet, chain 1)
+PASS  IMD token  —  0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7 = Identity.md (IMD), 18 decimals
+INFO  Fren Pet address on Ethereum Mainnet  —  0xFF0C532FDB8Cd566Ae169C1CB157ff2Bdc83E105 has no contract code on chain 1, so no Mainnet transaction can move it
+PASS  ImdPicksCheckout runtime = committed build  —  0x7Ab255626b971f65CFFa1778400653B48140AeF1, 5939 bytes, 0xd2ff462141f842ca…
+PASS  Checkout bytecode embeds the IMD address and not the Fren Pet address  —  token is a compile-time constant: no setter, owner or upgrade path
+PASS  Intake payTo = IMD Swarm treasury  —  0x4e0fA57Bde726079356537E2F34d671E9F41ADbc
+PASS  Intake job.open price in IMD  —  0.5 IMD
+INFO  Treasury account type  —  externally owned account (no code)
+
+# customer purchases through the Checkout
+INFO  Purchased events  —  8 between block 26517914 and 26536253
+PASS  purchase 0xc5a43a0dc99abebeccebf8b24d5a944d662cd000f647f3ef1fcfc3c7c2969ddc  —  block 26521568, 1 events, customer 0x83027AD9d0D5374335086c539dADD1db983441B0, paid 1 IMD (tier 1 IMD), treasury 0.5 IMD, tokens moved: 0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7
+PASS  purchase 0xbe207b4868dd059d949dc1ee4cd44ed61521e318c88bb769dcec130f9895d4c9  —  block 26522786, 4 events, customer 0x83027AD9d0D5374335086c539dADD1db983441B0, paid 1 IMD (tier 1 IMD), treasury 0.5 IMD, tokens moved: 0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7
+PASS  purchase 0x88259264a15dca1a3eee1171377c9bfc22e324bf7aa8ef6267bd676f2c1aeb45  —  block 26522791, 14 events, customer 0x83027AD9d0D5374335086c539dADD1db983441B0, paid 2 IMD (tier 2 IMD), treasury 0.5 IMD, tokens moved: 0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7
+PASS  purchase 0x53ea4d2f34571c7ad05bdf886958c25daa15a3e729889128d60e3d50630afe4f  —  block 26522806, 4 events, customer 0x83027AD9d0D5374335086c539dADD1db983441B0, paid 1 IMD (tier 1 IMD), treasury 0.5 IMD, tokens moved: 0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7
+PASS  purchase 0x760bc7e324f0f379838f9e3e088725bfad7a83589fca343560e46c67bb86e03d  —  block 26523078, 7 events, customer 0x7da76f78a0e8345faa5BB08f5eB82Bc74E6580AF, paid 1.5 IMD (tier 1.5 IMD), treasury 0.5 IMD, tokens moved: 0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7
+PASS  purchase 0x7e596baf240b1648452665ac0ab70551302836a6a491546bee29db12763ee406  —  block 26523980, 4 events, customer 0x83027AD9d0D5374335086c539dADD1db983441B0, paid 1 IMD (tier 1 IMD), treasury 0.5 IMD, tokens moved: 0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7
+PASS  purchase 0x20a4ca4ad41bdcafcae7a740d75d7d298c215459bf85213ef400bb695d26501c  —  block 26524735, 4 events, customer 0x83027AD9d0D5374335086c539dADD1db983441B0, paid 1 IMD (tier 1 IMD), treasury 0.5 IMD, tokens moved: 0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7
+PASS  purchase 0x55a96dd163b79a04918db9ee7165623c3a965bd1d3b116b9210cac7b37bd8152  —  block 26530964, 14 events, customer 0x83027AD9d0D5374335086c539dADD1db983441B0, paid 2 IMD (tier 2 IMD), treasury 0.5 IMD, tokens moved: 0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7
+PASS  no duplicate charge for one (customer, clientOrderId)  —  8 distinct orders / 8 purchases
+
+# Swarm admission and delivery for each purchase
+PASS  request 0xed8d71dcf00c1284…  —  Completed status 0 (delivered) at block 26521644, ipfs://bafybeibmdva4ky6kamestx7jarvjxjfinstzx7ypp6d2fr5xa7y5wep4oe/result.json; admitted as Swarm job 21599c1c-2999-4b7d-a347-ec6a83d8464e (state completed) https://explorer.imd.fun/jobs/21599c1c-2999-4b7d-a347-ec6a83d8464e
+PASS  request 0x1faf66052f55ca05…  —  Completed status 0 (delivered) at block 26522824, ipfs://bafybeiffugqq5zwpkmhzhyujr4azomjrlosna2j6o3pe7kbmpuuo7j4tfa/result.json; admitted as Swarm job 973fa0ea-7c9d-4f7f-b064-e8c373ad628c (state completed) https://explorer.imd.fun/jobs/973fa0ea-7c9d-4f7f-b064-e8c373ad628c
+PASS  request 0x128bdeb904a61d1f…  —  Completed status 0 (delivered) at block 26522854, ipfs://bafybeicqq2u7wbi4sw2ruevqq2qsgvk42o4psaapdx3nyacyt7c4tlkqne/result.json; admitted as Swarm job 7fab8157-70a8-4db5-9cc2-c4729e7cd500 (state completed) https://explorer.imd.fun/jobs/7fab8157-70a8-4db5-9cc2-c4729e7cd500
+PASS  request 0x6e8a732a747f7d75…  —  Completed status 0 (delivered) at block 26522856, ipfs://bafybeidt3e6gu7nftgtw6uqyrp2rfkhfid5jcpql7k76rqkdrmqvin3qkq/result.json; admitted as Swarm job 77093dab-c004-4ba0-a5c2-57f7f5589aae (state completed) https://explorer.imd.fun/jobs/77093dab-c004-4ba0-a5c2-57f7f5589aae
+PASS  request 0x27caa7ad46c22a54…  —  Completed status 0 (delivered) at block 26523122, ipfs://bafybeihmx66awpj6mdogbhe5ezovtkwhuecv57rrt2t4vdby2q7gptzpyu/result.json; admitted as Swarm job 6a651b92-0deb-4a36-9096-b8d368081a08 (state completed) https://explorer.imd.fun/jobs/6a651b92-0deb-4a36-9096-b8d368081a08
+PASS  request 0xc2f1dc5a545184c0…  —  Completed status 0 (delivered) at block 26524063, ipfs://bafybeiapg6exqywhvht64zzdgjjmyiz4lgq7j7f77k4bq7o6ett2yr6iyu/result.json; admitted as Swarm job c84528fc-1288-45de-a3be-5b110e7b1edb (state completed) https://explorer.imd.fun/jobs/c84528fc-1288-45de-a3be-5b110e7b1edb
+PASS  request 0x412c084e518b06c6…  —  Completed status 0 (delivered) at block 26524762, ipfs://bafybeifd3swnf2bm6t3vijnqfy2dyt5okntaad5kltehfxxwf56mvp7s24/result.json; admitted as Swarm job c1696dd8-32fb-4ed8-8153-3234d190c61c (state completed) https://explorer.imd.fun/jobs/c1696dd8-32fb-4ed8-8153-3234d190c61c
+INFO  request 0x2e341e897474621e…  —  Completed status 1 (ended without a result) at block 26530972, ipfs://bafybeibhwgiwtogm36fyg5e4boxzxmeyujj3z3ijylqdiws4x4b7555soa/result.json; Intake API state refused, no job id
+
+# settlement Worker https://imd-picks-settlement.shytoshisotama.workers.dev
+PASS  GET /capacity answers  —  HTTP 200
+FAIL  Worker is the current (atomic Checkout) build  —  no `mode`: a pre-V16.4 escrow build is deployed
+FAIL  Worker accepting new paid orders  —  ["payments-switched-off","verifier-key-not-configured","keeper-not-running"]
+FAIL  CORS for https://imdpicks-v15-preview.imd.site  —  GET allow-origin=(none: the browser blocks it and the site said 'unreachable'); preflight methods=(none)
+FAIL  CORS for https://imdpicks.com  —  GET allow-origin=https://imdpicks.com; preflight methods=GET, OPTIONS
+FAIL  CORS for https://www.imdpicks.com  —  GET allow-origin=https://www.imdpicks.com; preflight methods=GET, OPTIONS
+FAIL  POST /admission/check route  —  HTTP 405 to a malformed probe (400 = current route; 405/404 = outdated build)
+
+# live admission check of the exact job body (exact job body: 1 event, NBA 401910076 Memphis Grizzlies at Detroit Pistons, 2026-12-03T00:00Z, 6,332 chars, built by the site's own jobBody())
+PASS  api.imd.fun/requests/check (server side)  —  HTTP 200, admissible: kind report, 2 stages
+FAIL  Worker /admission/check from the preview origin (the browser's route)  —  HTTP 405, allow-origin (none), no decision: {"error":"method not allowed"}
+
+7 FAIL line(s): paid checkout must stay closed until they pass.

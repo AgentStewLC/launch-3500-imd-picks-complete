@@ -84,6 +84,7 @@ const LABEL: Record<string, string> = {
   "worker-outdated": "The settlement Worker runs an outdated build and must be redeployed",
   "malformed-capacity": "The settlement Worker's status answer could not be read",
   unreachable: "The settlement Worker could not be reached",
+  "worker-origin-blocked": "The settlement Worker is online but does not allow this site's address (CORS); the operator must redeploy it",
 };
 export const reasonText = (t: (k: string) => string, c: string) => (LABEL[c] ? `${t(LABEL[c])} (${c})` : c);
 

@@ -1,5 +1,60 @@
 # IMD PICKS
 
+## V16.6 (2026-12-01, this round): IMD payments and IMD Swarm integration
+
+Full report: `docs/V16_6_SWARM_INTEGRATION.md` (copy: `artifacts/v16.6/FINAL_REPORT.md`). Raw outputs are in
+`docs/validation/v16.6/` (identical copies in `artifacts/v16.6/`). Nothing was deployed, signed or charged.
+
+- **Payment token, verified on Mainnet.** All 8 Checkout purchases moved IMD `0xD34a…63B7` only, and 0.5 IMD of each
+  reached the Swarm treasury `0x4e0f…ADbc` (= Intake `payTo`). The Fren Pet address `0xFF0C…E105` has no contract code
+  on Ethereum Mainnet. The Checkout's token is a compile-time constant, so no replacement contract or migration is needed.
+- **Swarm, verified.** 7 of the 8 jobs were admitted and delivered (Intake `Completed` status 0). One 14-event job was
+  refused by the Swarm. The site's exact job body for a real NBA game passes `api.imd.fun/requests/check` (HTTP 200, no
+  blockers, 2 stages).
+- **"Settlement Worker could not be reached": root cause.**
+  - The deployed Worker is a pre-V16.4 build. It sends no CORS header for the preview origin, allows only GET elsewhere,
+    has no `/admission/check` (405) and has `PAYMENTS_OPEN` off.
+  - The committed Worker source passes the same exact-body check from both site origins.
+  - **Owner action:** redeploy `web/worker/dist/worker.js` with `PAYMENTS_OPEN=true` (steps in the report).
+- **Code changes:**
+  - The site now names a CORS refusal (`worker-origin-blocked`) instead of "unreachable", still fail-closed.
+  - New `web/scripts/mainnet-evidence.mjs` verifies the whole chain read-only.
+  - New tests: `web/tests/v166.test.mjs`.
+- **Design:** unchanged.
+
+### Install, preview, rebuild (V16.6)
+
+```bash
+cd web
+npm ci                       # Node 20+; installs from package-lock.json
+npm run dev                  # local dev server
+npm run build                # tsc --noEmit + vite build -> ../dist (relative ./ asset URLs)
+npm run preview              # serve the built ../dist
+node worker/build.mjs        # Worker bundle -> web/worker/dist/worker.js (paste into Cloudflare)
+node scripts/payment-readiness.mjs                 # chain + runtime + Worker readiness (exit 0 = ready)
+node scripts/mainnet-evidence.mjs --body ../docs/validation/v16.6/exact-job-body.nba-401910076.json
+                             # every purchase's tokens, treasury share, duplicates, Swarm delivery, Worker CORS, exact admission
+```
+
+### Commands run in this round (after the last source change), and results
+
+| Command (from `web/`) | Result |
+|---|---|
+| `npx tsc --noEmit` | exit 0 (`artifacts/v16.6/typecheck.txt`) |
+| `node scripts/i18n-check.mjs` | PASS: 877 strings × 10 languages |
+| `node --import ./tests/ts-resolve.mjs --test tests/*.test.mjs` | 156 tests: 154 pass, 0 fail, 2 skipped (`unit-tests.txt`) |
+| `node --import ./tests/ts-resolve.mjs --test worker/test/*.test.mjs` | 35 pass, 0 fail (`worker-tests.txt`) |
+| `npm run build`, `node worker/build.mjs` | built; `dist/index.html` uses `./assets/…`; worker.js 441,972 bytes, identical to the committed bundle |
+| `node scripts/mainnet-evidence.mjs --body …` | chain, payment and delivery checks PASS. 7 FAIL lines, all the deployed Worker (outdated build, CORS, 405, not accepting, admission via Worker). See `mainnet-evidence.txt`. |
+| current Worker source on the exact body (`worker-source-exact-admission.txt`) | preflight allows POST; `/admission/check` 200 with `allow-origin` for both site origins, no blockers |
+| design probe `taste.mjs` | **not run**: Chromium could not be installed (the machine's disk was full, ENOSPC). No screenshots or rendered checks were made in this round. |
+
+Interaction checks were made with unit tests, not a browser:
+- the capacity gate stays closed for the deployed Worker's answer;
+- the CORS refusal and the unreachable case are told apart;
+- an outdated Worker's admission 405 is reported as unavailable, never as a refusal of the selection;
+- the payment path contains only the IMD token.
+
 ## V16.5 (2026-12-01, this round): final fix: payments, API audit, rebuild
 
 Full report: `docs/validation/FINAL_REPORT.md`, with raw outputs in `docs/validation/v16.5/`. Identical copies are in

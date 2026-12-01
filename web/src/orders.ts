@@ -8,6 +8,7 @@ import { MASTER_RULES, protocolLines } from "./sports";
 import { REPORT_SCHEMA } from "./engine/report";
 import { MAX_BODY_BYTES } from "./engine/checkout";
 import { imd, splitOf, tierFor } from "./engine/pricing";
+import { unreachableReason } from "./capacity";
 
 /** English names of the report languages, for the brief. Nigerian English is written as English with Nigerian conventions. */
 export const REPORT_LANGS: Record<string, string> = { en: "English", fr: "French", es: "Spanish", ru: "Russian", ja: "Japanese", zh: "Simplified Chinese", pt: "Portuguese", it: "Italian", th: "Thai", "en-NG": "Nigerian English", pcm: "Nigerian Pidgin", hi: "Hindi" };
@@ -296,7 +297,11 @@ export async function admissionCheck(body: string, base: string | null, fetcher:
     if (r.status === 404 || r.status === 405) return { ok: false, unavailable: true, reason: "The settlement Worker has no admission check (outdated Worker build). Nothing was charged." };
     if (!r.ok) return { ok: false, unavailable: r.status >= 500, reason: (j && (j.detail ?? j.error)) ?? `HTTP ${r.status}` };
     return admissionDecision(j) ?? { ok: false, unavailable: true, reason: unverified };
-  } catch (e) { return { ok: false, unavailable: true, reason: `The admission check could not be reached (${String((e as Error)?.message ?? e).slice(0, 80)}).` }; }
+  } catch (e) {
+    // V16.6: a Worker that is online but omits this origin (or POST) from its CORS answer looks like a network error.
+    if ((await unreachableReason(`${base}/capacity`, fetcher)) === "worker-origin-blocked") return { ok: false, unavailable: true, reason: "The settlement Worker is online but refused this site's admission check (CORS). Nothing was charged." };
+    return { ok: false, unavailable: true, reason: `The admission check could not be reached (${String((e as Error)?.message ?? e).slice(0, 80)}).` };
+  }
 }
 /**
  * V16.2.1: the affirmative job.open answer, nothing less. Approval needs a JSON object without an error, an `action` of

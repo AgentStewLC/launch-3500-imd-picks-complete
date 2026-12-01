@@ -1,0 +1,4 @@
+https://imdpicks-v15-preview.imd.site preflight 204 GET, POST, OPTIONS | POST 200 allow-origin https://imdpicks-v15-preview.imd.site | blockers [] kind report stages 2
+  capacity 200 allow-origin https://imdpicks-v15-preview.imd.site mode atomic accepting false ["checkout-scanner-not-running","checkout-scanner-behind"]
+https://imdpicks.com preflight 204 GET, POST, OPTIONS | POST 200 allow-origin https://imdpicks.com | blockers [] kind report stages 2
+  capacity 200 allow-origin https://imdpicks.com mode atomic accepting false ["checkout-scanner-not-running","checkout-scanner-behind"]

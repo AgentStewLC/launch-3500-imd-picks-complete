@@ -44,9 +44,19 @@ export async function refreshCapacity(fetcher: typeof fetch = (i, init) => fetch
   try {
     const r = await fetcher(`${ARCHIVE_URL}/capacity`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
     cap = r.ok ? parseCapacity(await r.json().catch(() => null)) : closed(`http-${r.status}`);
-  } catch { cap = closed("unreachable"); }
+  } catch { cap = closed(await unreachableReason(`${ARCHIVE_URL}/capacity`)); }
   subs.forEach((f) => f());
   return cap;
+}
+/**
+ * V16.6: why a Worker request threw. A browser cannot tell a CORS refusal from a network failure, so a second, opaque
+ * (no-cors) GET is made: if it resolves, the Worker is online and only this site's origin is refused (a Worker build
+ * whose ALLOWED_ORIGINS or allowed methods omit this site); if it throws too, the Worker is unreachable. Either way the
+ * gate stays closed; this only names the cause for the customer and the operator.
+ */
+export async function unreachableReason(url: string, fetcher: typeof fetch = (i, init) => fetch(i, init)): Promise<"worker-origin-blocked" | "unreachable"> {
+  try { await fetcher(url, { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(8000) }); return "worker-origin-blocked"; }
+  catch { return "unreachable"; }
 }
 /** Open only on a fully valid accepting answer whose Worker timestamp is fresh (not older than 2 min, not in the future). */
 export const capacityOpen = (c: Capacity | null, now = Date.now()) =>

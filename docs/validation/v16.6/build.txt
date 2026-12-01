@@ -1,0 +1,27 @@
+
+> imd-picks@2.0.0 build
+> tsc --noEmit && vite build
+
+vite v5.4.21 building for production...
+transforming...
+✓ 1390 modules transformed.
+rendering chunks...
+computing gzip size...
+../dist/index.html                                                             2.03 kB │ gzip:   0.66 kB
+../dist/assets/inter-cyrillic-wght-normal-DqGufNeO.woff2                      18.75 kB
+../dist/assets/space-grotesk-latin-wght-normal-BhU9QXUp.woff2                 22.29 kB
+../dist/assets/noto-sans-thai-thai-wght-normal-CtQSZ1tK.woff2                 26.92 kB
+../dist/assets/inter-latin-wght-normal-Dx4kXJAl.woff2                         48.26 kB
+../dist/assets/noto-sans-devanagari-devanagari-wght-normal-DWI_L5Cu.woff2    121.19 kB
+../dist/assets/noto-sans-jp-site-subset-UXJ4P3LO.woff2                       326.02 kB
+../dist/assets/noto-sans-sc-site-subset-BMNk1Y_V.woff2                       384.92 kB
+../dist/assets/index-C-__z2sW.css                                             47.94 kB │ gzip:  10.49 kB
+../dist/assets/ccip-CfpP4Dv1.js                                                4.70 kB │ gzip:   2.08 kB
+../dist/assets/index-Co_1DakQ.js                                           1,580.32 kB │ gzip: 580.05 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 8.29s
+dist/worker.js 441972 bytes

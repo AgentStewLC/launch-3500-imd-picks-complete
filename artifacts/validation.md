@@ -1,3 +1,40 @@
+# Validation record: V16.6 (2026-12-01, this round)
+
+Commands, outputs and evidence: README "V16.6" and `docs/validation/v16.6/` (copies in `artifacts/v16.6/`). Report: `docs/V16_6_SWARM_INTEGRATION.md`.
+
+- Mainnet (read-only):
+  - IMD token, Checkout runtime hash, Intake price and `payTo`: PASS.
+  - 8 of 8 purchases: IMD only, exact tier, 0.5 IMD to the treasury, no duplicate.
+  - 7 jobs delivered and 1 refused by the Swarm.
+  - Fren Pet address: no code on chain 1.
+- Exact job admission: `api.imd.fun/requests/check` HTTP 200, no blockers. Through the deployed Worker: 405 plus no CORS
+  for the preview, which is the root cause. The current Worker source answers 200 with CORS for both origins.
+- Typecheck exit 0; i18n PASS; unit 154/154 (2 skipped); Worker 35/35; build OK.
+- Not performed:
+  - browser rendering and the design probe (no Chromium: disk full);
+  - a new paid Mainnet transaction (forbidden during testing, and the Worker is not yet redeployed);
+  - the Worker redeploy itself (requester's Cloudflare account).
+
+## Better Interface review (six domains) of this round's changes, without a browser
+
+Coverage: the only interface change is the text of two new fail-closed states. The rest of the interface is unchanged
+from V16.5.
+- **Accessibility:** both states render inside existing `role="alert"` notes, so screen readers announce them
+  (`web/src/atomic.tsx:199` for capacity, `web/src/atomic.tsx:211` for admission). No new controls, focus order or motion.
+- **Writing:** each message says what happened, who must act and that nothing was charged. The reason code stays in
+  brackets for support (`web/src/atomic.tsx:87`, `web/src/orders.ts:302`).
+  - Finding: the first draft said only "unreachable", which was untrue (the Worker is online). Fixed by the opaque probe
+    (`web/src/capacity.ts:57`).
+  - Remaining limitation: "(CORS)" is technical. It is kept because the operator needs it, and the customer sentence
+    around it is plain.
+- **Layout, typography, colours:** unchanged. The states reuse `.note.err` and `.fine`, with no new tokens, sizes or
+  colours.
+- **UI states:** the gate stays fail-closed in all cases (unit tests in `web/tests/v166.test.mjs`).
+- Translations: present in all 10 non-English languages (i18n check PASS). They were written by the worker and have not
+  been reviewed by native speakers.
+- Rendered checks (contrast measurement, screenshots, overflow at 320/390/1440): **not performed this round**. The V16.5
+  probe passed 16/16 on the same layout.
+
 # Validation record: V16.5 (2026-12-01, this round)
 
 Commands and results: README "V16.5" and `docs/validation/FINAL_REPORT.md`, with raw files in `docs/validation/v16.5/`.

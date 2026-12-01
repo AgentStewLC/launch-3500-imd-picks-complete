@@ -277,3 +277,14 @@ still match `web/src/styles.css`; the design probe passes 16/16 at 320/390/1440.
   (`web/src/games.tsx:135`): same card, colour `#FDE047` and photo `img/volleyball.webp`.
 - **Responsive behaviour:** unchanged. One column at 320–390, multi-column from the existing breakpoints, 0 px horizontal
   overflow measured at 390 and 1440 on all seven routes.
+
+
+## V16.6 (2026-12-01): no visual change
+
+This round changed integration behaviour and copy only. Tokens, type scale (Space Grotesk and Inter; 13, 15, 17 and 22 px
+plus the 40/56 px display), spacing, components and breakpoints above are unchanged and still match `web/src/styles.css`.
+- **One new text-only state in the checkout sheet's existing reason list** (`web/src/atomic.tsx:87`):
+  - `worker-origin-blocked`, "The settlement Worker is online but does not allow this site's address (CORS)…";
+  - the matching admission message (`web/src/orders.ts:302`).
+  Both reuse the `.note.err` alert and the `.fine` reason line.
+- **Responsive behaviour:** unchanged. One column at 320–390, multi-column from the existing breakpoints.
