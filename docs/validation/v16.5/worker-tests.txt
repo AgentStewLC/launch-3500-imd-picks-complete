@@ -1,0 +1,52 @@
+# 2026-12-01T04:28:03Z from web/
+$ node --test --experimental-strip-types worker/test/*.test.mjs
+verifyDelivery 0xc80ff285343e76b392de26fd9e41aa4ef9d1fbf73d72a34a726843f926500dc0 0x0000000000000000000000000000000000000000000000000000000000000004
+settle 0xc80ff285343e76b392de26fd9e41aa4ef9d1fbf73d72a34a726843f926500dc0 0x0000000000000000000000000000000000000000000000000000000000000006
+verifyDelivery 0xc80ff285343e76b392de26fd9e41aa4ef9d1fbf73d72a34a726843f926500dc0 0x0000000000000000000000000000000000000000000000000000000000000004
+settle 0xc80ff285343e76b392de26fd9e41aa4ef9d1fbf73d72a34a726843f926500dc0 0x0000000000000000000000000000000000000000000000000000000000000006
+✔ finding 23871db8: an RPC failure never puts the RPC URL or its token into public order, recovery or health JSON (34.1503ms)
+✔ finding 66f32188: a metadata-only report (markets: []) is rejected as incomplete and refunded, never settled (11.287325ms)
+✔ finding 04d44236: an interrupted ingestion write is replayed; the paid order is rebuilt and refunded at its deadline (2.149885ms)
+✔ finding 28204521: a 1.5 MB+ report is archived completely (D1 chunks) before settling and is downloadable (385.793705ms)
+✔ finding 28204521: above the supported archive size nothing is settled; the order is refunded when the window closes (74.157349ms)
+✔ finding 69e1c1de (Worker side): report.json after eight attachments is found and verified (5.623637ms)
+✔ finding 69e1c1de (Worker side): hashed files past the 32-file bound stay missing; nothing settles as complete (7.597045ms)
+✔ finding 493ad6d5: cancelled / postponed TheSportsDB fixtures never enter the schedule (2.10754ms)
+✔ finding 6a450330: the atomic archive stores every verified manifest file under its manifest name (24.405463ms)
+✔ finding 6a450330: an unavailable report file keeps the delivery in the retry set until it verifies (4.202593ms)
+verifyDelivery 0xc80ff285343e76b392de26fd9e41aa4ef9d1fbf73d72a34a726843f926500dc0 0x0000000000000000000000000000000000000000000000000000000000000004
+settle 0xc80ff285343e76b392de26fd9e41aa4ef9d1fbf73d72a34a726843f926500dc0 0x0000000000000000000000000000000000000000000000000000000000000006
+✔ tier for 1 events: verified complete report is attested and settled with the exact split (16.327672ms)
+✔ tier for 4 events: verified complete report is attested and settled with the exact split (4.359119ms)
+✔ tier for 5 events: verified complete report is attested and settled with the exact split (7.660611ms)
+✔ tier for 9 events: verified complete report is attested and settled with the exact split (3.533512ms)
+✔ tier for 10 events: verified complete report is attested and settled with the exact split (5.55238ms)
+✔ tier for 14 events: verified complete report is attested and settled with the exact split (3.911233ms)
+✔ prices: 1-4 = 1 IMD, 5-9 = 1.5 IMD, 10-14 = 2 IMD; 0 and 15 events are refused (0.358972ms)
+✔ incomplete coverage: a report missing one purchased event is rejected and refunded, never settled (2.891995ms)
+✔ a report for an event that was not purchased is rejected (5.410456ms)
+✔ schema-invalid report (fabricated certainty: probabilities not summing to 1) is rejected (2.284578ms)
+✔ manifest delivery: every hashed file must be retrieved; a wrong-bytes file blocks attestation and is retried (8.155548ms)
+✔ gateway serving the wrong bytes for the on-chain hash: nothing attested; refunded after VERIFY_WINDOW (2.496758ms)
+✔ no delivery by deliverBy: refunded once; the reserve top-up follows only when funded (1.606544ms)
+✔ Swarm failure and late delivery are refunded and never settled (1.936213ms)
+✔ refund race: the customer refunds first; the keeper's simulation reverts and nothing is sent twice (2.847218ms)
+✔ concurrent invocations: the D1 lease lets one pass act; no duplicate transactions (2.606284ms)
+✔ many concurrent customer orders are all tracked; the per-pass bound defers the rest to the next minute (29.077635ms)
+✔ invocation ends after sending, before the receipt: the next pass resolves the pending tx and does not resend (3.08773ms)
+✔ free-tier subrequest budget: work stops early and resumes on the next pass (2.631583ms)
+✔ read-only Worker (no verifier key): the report is archived, nothing is sent (2.092728ms)
+✔ a tampered Intake request body (bodyHash mismatch) is never used to judge coverage (2.10705ms)
+✔ verifier key: malformed or foreign keys are refused; nothing is ever sent with them (39.078568ms)
+✔ HTTP: CORS only for allowed origins; recovery by wallet; archived bytes served; admin needs the token (17.080748ms)
+✔ HTTP: /capacity stays closed until the switch, a fresh tracker pass and queue room agree (V16.4: key/gas only in escrow mode) (4.282543ms)
+✔ helpers: origin wildcards, constant-time auth, rate limit (0.685195ms)
+ℹ tests 35
+ℹ suites 0
+ℹ pass 35
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1209.318561
+exit 0

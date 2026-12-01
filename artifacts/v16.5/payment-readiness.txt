@@ -1,0 +1,19 @@
+PASS  chain: checkout code = committed build  —  0x7Ab255626b971f65CFFa1778400653B48140AeF1 5939 bytes
+PASS  chain: tier price for 1 events  —  1000000000000000000 wei (swarm 500000000000000000)
+PASS  chain: tier price for 5 events  —  1500000000000000000 wei (swarm 500000000000000000)
+PASS  chain: tier price for 10 events  —  2000000000000000000 wei (swarm 500000000000000000)
+PASS  chain: tier price for 14 events  —  2000000000000000000 wei (swarm 500000000000000000)
+PASS  chain: Intake job.open price 0.5 IMD  —  500000000000000000
+PASS  chain: Intake payTo = pinned Swarm treasury  —  0x4e0fA57Bde726079356537E2F34d671E9F41ADbc
+PASS  chain: IMD token  —  IMD / 18 decimals
+PASS  runtime: imd-runtime.json Worker URL  —  https://imd-picks-settlement.shytoshisotama.workers.dev
+PASS  runtime: paidResearchOpen  —  true
+PASS  worker: /capacity reachable  —  HTTP 200
+FAIL  worker: current build (atomic mode)  —  no mode field: built before V16.4, redeploy web/worker/dist/worker.js
+FAIL  worker: capacity has a fresh timestamp  —  missing `at`
+FAIL  worker: accepting new orders  —  reasons: ["payments-switched-off","verifier-key-not-configured","keeper-not-running"]
+FAIL  worker: POST /admission/check route exists  —  HTTP 405 to a malformed probe (400 expected; 405/404 = outdated build)
+FAIL  worker: /health ok  —  HTTP 503
+
+5 check(s) failed: paid checkout stays closed (fail-closed) until they pass.
+exit 1

@@ -87,4 +87,4 @@ a timeout, malformed JSON, a non-https `workerUrl` or a non-boolean `paidResearc
 Removed from the Worker sync: **Big Balls Data** (`BBS_API_KEY`) and **SportStatsAPI** (`SPORTSTATS_KEY`,
 `SPORTSTATS_COMMERCIAL_OK`). These secrets are no longer read; delete them from the Worker if they were set. Backups are in
 `docs/api-backup/`. TheSportsDB now also syncs Volleyball. For commercial use, set a premium `THESPORTSDB_KEY`. Full
-licensing table: `artifacts/FINAL_REPORT.md`.
+licensing table: `docs/validation/FINAL_REPORT.md`.

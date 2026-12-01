@@ -1,0 +1,12 @@
+# 2026-12-01T04:28:16Z
+$ curl -sS https://imdpicks-v15-preview.imd.site/imd-runtime.json
+{
+  "workerUrl": "",
+  "paidResearchOpen": false
+}
+
+$ cat dist/imd-runtime.json (committed export)
+{
+  "workerUrl": "https://imd-picks-settlement.shytoshisotama.workers.dev",
+  "paidResearchOpen": true
+}

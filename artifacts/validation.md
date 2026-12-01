@@ -1,6 +1,7 @@
 # Validation record: V16.5 (2026-12-01, this round)
 
-Commands and results: README "V16.5", `artifacts/FINAL_REPORT.md`, raw files in `artifacts/v16.5/`.
+Commands and results: README "V16.5" and `docs/validation/FINAL_REPORT.md`, with raw files in `docs/validation/v16.5/`.
+Identical copies are in `artifacts/FINAL_REPORT.md` and `artifacts/v16.5/`.
 - **Build and checks:** build OK; site and Worker typechecks clean; i18n PASS; unit tests 173/174 (1 skipped); Worker
   35/35.
 - **Design probe** (Playwright with temporary headless Chromium outside the repo): 16/16 pass at 320/390/1440. The 390

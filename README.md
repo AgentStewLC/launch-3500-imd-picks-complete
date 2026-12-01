@@ -2,7 +2,8 @@
 
 ## V16.5 (2026-12-01, this round): final fix: payments, API audit, rebuild
 
-Full report: `artifacts/FINAL_REPORT.md`. Raw outputs: `artifacts/v16.5/`.
+Full report: `docs/validation/FINAL_REPORT.md`, with raw outputs in `docs/validation/v16.5/`. Identical copies are in
+`artifacts/FINAL_REPORT.md` and `artifacts/v16.5/`.
 
 **Payment root cause:** the contracts are correct. Checkout code hash, tier prices, Intake price and payTo, and the IMD token
 were all verified read-only today. Two things block payment. The preview's `imd-runtime.json` had no Worker URL, and the
