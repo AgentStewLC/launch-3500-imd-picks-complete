@@ -10,6 +10,8 @@ import { dedupe, search, suggest } from "./search";
 import { loadWorker, type WorkerRead } from "./coveragepanel";
 import { SPORTS20 } from "./sports";
 import { countdownBand } from "./conditions";
+import { MLB_ENABLED, loadMlb, setMlbFallback } from "./mlb";
+import { MlbBoard, MlbStats } from "./mlbpanel";
 
 /** `field`: many entrants (golf, racing), labelled by the event name. `optional`: added in V16 and not verified this round; a failed feed is listed as unavailable coverage, not as an error. */
 export type { League } from "./feed";
@@ -110,7 +112,10 @@ async function loadLeague(lg: League, signal: AbortSignal): Promise<{ games: Gam
 }
 
 export async function loadGames(signal: AbortSignal) {
-  const res = await Promise.allSettled(LEAGUES.map((l) => loadLeague(l, signal)));
+  // V16.8: MLB reads the MLB Stats API first (src/mlb.ts) and falls back to the ESPN-only read when it cannot.
+  const res = await Promise.allSettled(LEAGUES.map((l) => (l.sport === "MLB" && MLB_ENABLED
+    ? loadMlb(l, signal).catch((e) => loadLeague(l, signal).then((r) => (setMlbFallback(String((e as Error)?.message ?? e), r.games.length), r)))
+    : loadLeague(l, signal))));
   const events = res.flatMap((r) => (r.status === "fulfilled" ? r.value.games : []))
     .filter((g) => new Date(g.start).getTime() > Date.now())
     .sort((a, b) => +new Date(a.start) - +new Date(b.start));
@@ -361,7 +366,8 @@ export function Matchup({ g }: { g: Game }) {
         </>}
       </dl>
       {!!g.odds?.quotes?.length && <QuoteTable g={g} />}
-      <Center g={g} />
+      {g.mlb && <MlbStats g={g} />}
+      {!g.mlbOnly && <Center g={g} />}
     </div>
   );
 }
@@ -442,14 +448,14 @@ export function GameCard({ g, on, onPick }: { g: Game; on: boolean; onPick: (g: 
   return (
     <div className={`game${on ? " on" : ""}${soon && !on ? " off" : ""}`}>
       <button className="game-hit" aria-pressed={on} onClick={() => onPick(g)} disabled={soon && !on}>
-        <span className="game-meta"><span className="league">{g.league.name}</span><time dateTime={g.dateOnly && g.startDate ? g.startDate : g.start}>{g.dateOnly ? `${cardDay(g)} · ${t("Time to be confirmed")}` : timeFmt(g.start)}</time>{g.country ? <span className="fine"> · {g.country}</span> : null}</span>
+        <span className="game-meta"><span className="league">{g.league.name}{g.mlb?.series && g.mlb.type !== "R" ? ` · ${g.mlb.series}` : ""}</span><time dateTime={g.dateOnly && g.startDate ? g.startDate : g.start}>{g.dateOnly ? `${cardDay(g)} · ${t("Time to be confirmed")}` : timeFmt(g.start)}</time>{g.country ? <span className="fine"> · {g.country}</span> : null}</span>
         <span className="teams">{g.competitors.map((c) => (
           <span key={c.name} className="team"><Logo c={c} /><span className="tname" title={c.name}>{c.name}{favs.includes(c.name) && <span className="fav-dot"><Star on /><span className="sr">{t("Favorite team")}</span></span>}</span>
             <span className="tside num">{c.record ? c.record : ""}{nv && c.side ? <span className="prob"> {pct(c.side === "home" ? nv.home : nv.away)}</span> : null}</span></span>
         ))}</span>
         <span className="game-foot">
-          <span className="fine">{g.unconfirmed ? t(g.dateOnly ? "Start time not published yet. Selection opens when the source confirms it." : "Field and tee times not published yet. Selection opens when ESPN publishes them.") : soon ? t("Starts too soon to research") : g.odds ? `${g.odds.provider}${g.odds.details ? ` · ${t(lineLabels(g).spread ?? "")} ${g.odds.details}` : ""}${nv?.draw ? ` · ${t("Draw")} ${pct(nv.draw)}` : ""}` : t("No bookmaker line yet")}</span>
-          <span className="add">{on ? t("Added") : g.unconfirmed ? t(g.dateOnly ? "Time unconfirmed" : "Field unconfirmed") : soon ? t("Closed") : t("Add")}</span>
+          <span className="fine">{g.unconfirmed ? t(g.mlbOnly ? "Listed by the MLB Stats API. Research opens when ESPN lists this game." : g.dateOnly ? "Start time not published yet. Selection opens when the source confirms it." : "Field and tee times not published yet. Selection opens when ESPN publishes them.") : soon ? t("Starts too soon to research") : g.odds ? `${g.odds.provider}${g.odds.details ? ` · ${t(lineLabels(g).spread ?? "")} ${g.odds.details}` : ""}${nv?.draw ? ` · ${t("Draw")} ${pct(nv.draw)}` : ""}` : t("No bookmaker line yet")}</span>
+          <span className="add">{on ? t("Added") : g.unconfirmed ? t(g.mlbOnly ? "View only" : g.dateOnly ? "Time unconfirmed" : "Field unconfirmed") : soon ? t("Closed") : t("Add")}</span>
         </span>
       </button>
       <button className="game-more" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{open ? t("Hide") : t("Compare")}</button>
@@ -490,7 +496,8 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
   // it returns by itself when fixtures do. The count is the selectable events.
   const sportKeys = useMemo(() => [...new Set([...SPORTS, ...(all ?? []).map((g) => g.league.sport)])], [all]);
   const counts = useMemo(() => Object.fromEntries(sportKeys.map((x) => [x, (all ?? []).filter((g) => g.league.sport === x && !g.unconfirmed && !tooSoon(g)).length])), [all, sportKeys]);
-  const tabs = sportKeys.filter((x) => (counts[x] ?? 0) > 0 || x === sport);
+  // V16.8: the Baseball tab also shows while its listed games are view-only (MLB Stats API games ESPN does not list yet).
+  const tabs = sportKeys.filter((x) => (counts[x] ?? 0) > 0 || x === sport || (x === "MLB" && (all ?? []).some((g) => g.league.sport === "MLB")));
   const favCount = (all ?? []).filter((g) => g.competitors.some((c) => favs.includes(c.name))).length;
   // A league that did not answer is unknown, not empty: no zero count and no "no events" sentence is shown for it.
   // V16.1.2: an optional league whose every request failed is unreadable too (not "no events"); a sport or league view
@@ -505,7 +512,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
   const unavailable = <span className="count num" title={t("Schedule unavailable")}>–<span className="sr">{t("Schedule unavailable")}</span></span>;
   const onPick = (g: Game) => {
     const r = toggle(g);
-    setHint(r === "full" ? t("You can select at most {n} events. Remove one to add this.", { n: MAX_GAMES }) : r === "too-soon" ? t("This event is past its research deadline for a selection of this size.") : r === "unconfirmed" ? t(g.dateOnly ? "Start time not published yet. Selection opens when the source confirms it." : "Field and tee times not published yet. Selection opens when ESPN publishes them.") : r === "added" ? t("Added {x}.", { x: g.label }) : t("Removed {x}.", { x: g.label }));
+    setHint(r === "full" ? t("You can select at most {n} events. Remove one to add this.", { n: MAX_GAMES }) : r === "too-soon" ? t("This event is past its research deadline for a selection of this size.") : r === "unconfirmed" ? t(g.mlbOnly ? "Listed by the MLB Stats API. Research opens when ESPN lists this game." : g.dateOnly ? "Start time not published yet. Selection opens when the source confirms it." : "Field and tee times not published yet. Selection opens when ESPN publishes them.") : r === "added" ? t("Added {x}.", { x: g.label }) : t("Removed {x}.", { x: g.label }));
   };
   let dayHead = "";
   return (
@@ -534,6 +541,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
       <p className="hint" role="status">{hint ?? t("Tap an event to add it. Select 1 to {n} events from any sports.", { n: MAX_GAMES })}</p>
       {!compact && filtered && <p className="reset-row"><button className="btn small ghost" onClick={reset}>{t("Reset filters")}</button> <span className="fine">{t("{n} events shown", { n: shown.length })}</span></p>}
       {!compact && <DeadlineBasis />}
+      {!compact && sport === "MLB" && data && <MlbBoard listed={inSport.length} />}
       {(err || (data && viewDown)) && (
         <div className="load-fail" role="alert"><p className="err-text">{err || data!.failed.length === LEAGUES.filter((l) => !l.optional).length ? t("ESPN schedules could not be loaded.") : <>{t("Schedule unavailable")}: {viewDownNames.join(", ")}</>}</p>
           <button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button></div>

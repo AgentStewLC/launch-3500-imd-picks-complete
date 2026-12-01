@@ -48,7 +48,7 @@ export const COVERAGE: readonly SportCoverage[] = Object.freeze([
   { sport: "tennis", feed: "espn", provider: "espn", note: "ATP and WTA tournaments (matches appear when draws are published)" },
   { sport: "cricket", feed: "espn", provider: "espn", note: "Big Bash League and IPL by day (ESPN cricket refuses date ranges)" },
   { sport: "american-football", feed: "espn", provider: "espn", note: "NFL" },
-  { sport: "baseball", feed: "espn", provider: "espn", note: "MLB (off-season: an empty schedule is shown as empty, not as a failure)" },
+  { sport: "baseball", feed: "espn", provider: "espn", note: "MLB from the MLB Stats API (statsapi.mlb.com; in the off-season it lists the next scheduled games), joined to ESPN for research, odds and form. ESPN-only when the Stats API cannot be read" },
   { sport: "hockey", feed: "espn", provider: "espn", note: "NHL" },
   { sport: "mma", feed: "espn", provider: "espn", note: "UFC cards, bout by bout" },
   { sport: "boxing", feed: "worker", provider: "thesportsdb", note: "TheSportsDB 'Fighting' events through the Worker", observed: "0 boxing events returned for 1, 3 and 6 Dec 2026 on the free key" },

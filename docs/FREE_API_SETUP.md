@@ -5,6 +5,7 @@ is saved the next cron pass (one per minute) uses it; nothing else needs to be s
 
 | Feed | Sports | Sign up (free) | Free quota (as published, re-check) | Cloudflare secret | Commercial use |
 |---|---|---|---|---|---|
+| MLB Stats API (V16.8, primary for MLB) | MLB schedule (all game types), live and final scores, team season stats, team leaders, probable pitchers | https://statsapi.mlb.com/api/v1/ (community docs: https://github.com/pseudo-r/Public-MLB-API) | none published; responses are CDN-cached (`cache-control: max-age=120`) | none | MLBAM notice on every response (http://gdx.mlb.com/components/copyright.txt): "individual, non-commercial, non-bulk use"; any other use needs MLBAM's prior written authorization. Read live in the visitor's browser, credited, not stored. Build with `VITE_MLB_STATSAPI=off` to fall back to ESPN only |
 | ESPN public scoreboard | football, basketball, tennis, cricket, American football, baseball, hockey, MMA, motorsports (F1), golf, rugby, volleyball | none | unpublished, unofficial | none | not licensed; read live in the visitor's browser, credited, not stored |
 | TheSportsDB | boxing, darts, snooker, handball, badminton, table tennis | https://www.thesportsdb.com/pricing | test key `123`: 30 req/min, short lists (~3 events per sport/day observed) | `THESPORTSDB_KEY` (optional; default `123`) | supporter key requested for commercial sites |
 | PandaScore fixtures | esports (CS2, LoL, Dota 2, Valorant) | https://app.pandascore.co/signup | 1,000 req/hour | `PANDASCORE_TOKEN` | check terms |

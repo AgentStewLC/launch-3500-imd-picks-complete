@@ -1,3 +1,48 @@
+# V16.8 validation (2026-12-01): MLB from the MLB Stats API
+
+**Scope and assumptions.** MLB only, on the existing Sports view: the Baseball tab, MLB game cards, the MLB Compare panel and the MLB schedule loader. The other sports, navigation, predictions, reports/PDFs, checkout, contracts, treasury, the Worker and settlement are out of scope and unchanged. The export is `dist/`, built from `web/` with `base: "./"`.
+
+**Coverage (Better Interface, changed surfaces only).**
+- **Accessibility: Checked from source.**
+  - Native `<details>`/`<summary>` for scores and native buttons for Retry.
+  - Loading uses `role="status"`, failures use `role="alert"`, and the board is a named `role="region"`.
+  - View-only cards use the existing disabled button and explain why in text, not only by dimming.
+  - Unperformed: keyboard walk-through, focus visibility and screen-reader session (no working browser on this machine).
+- **Layout: Checked from source.** The board sits under the existing deadline line and only on the Baseball tab. The scores are collapsed by default so the cards stay near the top. Stats reuse the two-column `.center-grid`. Unperformed: rendered 320/390/1440 inspection.
+- **Writing: Checked.**
+  - Labels say what happens: "View only", "Research opens when ESPN lists this game", "Not announced yet".
+  - Errors offer Retry.
+  - The MLBAM credit states the usage limit plainly.
+  - 32 new strings are in all 10 languages (i18n check PASS).
+- **Typography: Checked from source.** No new sizes or weights (`.fine`, `.strong`, `.num`, `.center-h` only). The type scale stays at its existing sizes.
+- **Colors: Checked from source.** No new colours. Unperformed: rendered contrast measurement.
+- **UI: Checked from source.** No new surfaces, icons or motion. Existing component states are reused (disabled card, `.note`, `.center`).
+
+**Findings and fixes.**
+1. HIGH, `web/src/games.tsx` (`loadLeague` for MLB) and the tab rule `tabs = … counts[x] > 0`.
+   - Behaviour: off-season, the MLB read covered only the next 7 days, so the Baseball tab vanished.
+   - Fix: `loadMlb` (Stats API) lists the next scheduled MLB week, and the tab also shows when MLB lists view-only games.
+   - Recheck: live run gives 111 games; `tests/v168-mlb.test.mjs` passes.
+2. MEDIUM, `web/src/mlb.ts` `teamStats`.
+   - Behaviour: the not-yet-started 2027 season answered 404 and the stats failed (found by the live check).
+   - Fix: fall back to the previous season. Spring Training and exhibition games use the previous season directly, so no 404 is requested.
+   - Recheck: live 2026 stats load.
+3. LOW, `web/src/coverage.ts:51`. The baseball coverage note described the old empty off-season; it is updated.
+
+**Verification.** Commands and results are in README.md "V16.8" and `docs/validation/v16.8/`:
+- typecheck exit 0;
+- i18n PASS;
+- 198 web tests: 197 pass, 1 skipped;
+- 35 Worker tests pass;
+- build OK;
+- live API check.
+
+The design probe (`taste.mjs`) did **not** run: Chromium is missing system libraries such as `libglib-2.0.so.0` and `libnss3.so`, and this machine has no root access. There are no screenshots.
+
+**Completion: Incomplete for the stated scope** (browser-rendered checks unperformed). The MLB data, loader, selection safety and rendering are verified by live API calls, unit tests and server-rendered markup.
+
+---
+
 # Validation record: V16.6 (2026-12-01, this round)
 
 Commands, outputs and evidence: README "V16.6" and `docs/validation/v16.6/` (copies in `artifacts/v16.6/`). Report: `docs/V16_6_SWARM_INTEGRATION.md`.

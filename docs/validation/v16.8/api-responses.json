@@ -1,0 +1,194 @@
+{
+ "readAt": "2026-12-01T18:02:13.364994Z",
+ "note": "Trimmed real responses from the MLB Stats API (statsapi.mlb.com), read by this round's worker. Each response's copyright field is kept.",
+ "schedule": {
+  "url": "https://statsapi.mlb.com/api/v1/schedule?sportId=1&startDate=2027-02-19&endDate=2027-02-25&hydrate=team,probablePitcher,linescore",
+  "status": 200,
+  "copyright": "Copyright 2026 MLB Advanced Media, L.P.  Use of any content on this page acknowledges agreement to the terms posted here http://gdx.mlb.com/components/copyright.txt",
+  "totalGames": 111,
+  "firstGame": {
+   "gamePk": 868573,
+   "gameDate": "2027-02-19T18:05:00Z",
+   "officialDate": "2027-02-19",
+   "gameType": "S",
+   "seriesDescription": "Spring Training",
+   "status": {
+    "abstractGameState": "Preview",
+    "codedGameState": "S",
+    "detailedState": "Scheduled",
+    "statusCode": "S",
+    "startTimeTBD": false,
+    "abstractGameCode": "P"
+   },
+   "venue": {
+    "id": 2526,
+    "name": "LECOM Park",
+    "link": "/api/v1/venues/2526"
+   },
+   "teams": {
+    "away": {
+     "team": {
+      "id": 141,
+      "name": "Toronto Blue Jays",
+      "abbreviation": "TOR"
+     }
+    },
+    "home": {
+     "team": {
+      "id": 134,
+      "name": "Pittsburgh Pirates",
+      "abbreviation": "PIT"
+     }
+    }
+   }
+  }
+ },
+ "season2027Dates": {
+  "url": "https://statsapi.mlb.com/api/v1/schedule?sportId=1&startDate=2026-12-01&endDate=2027-10-31&fields=dates,date,totalGames",
+  "status": 200,
+  "totalGames": 2905,
+  "firstDates": [
+   {
+    "date": "2027-02-19",
+    "totalGames": 17
+   },
+   {
+    "date": "2027-02-20",
+    "totalGames": 16
+   },
+   {
+    "date": "2027-02-21",
+    "totalGames": 16
+   }
+  ],
+  "days": 218
+ },
+ "latestFinal": {
+  "url": "https://statsapi.mlb.com/api/v1/schedule?sportId=1&startDate=2026-10-28&endDate=2026-10-28&hydrate=team,linescore",
+  "status": 200,
+  "game": {
+   "gamePk": 849799,
+   "seriesDescription": "World Series",
+   "state": "Final",
+   "away": [
+    "Milwaukee Brewers",
+    4
+   ],
+   "home": [
+    "Tampa Bay Rays",
+    1
+   ]
+  }
+ },
+ "teamStats": {
+  "url": "https://statsapi.mlb.com/api/v1/teams/141/stats?stats=season&group=hitting,pitching&season=2026",
+  "status": 200,
+  "copyright": "Copyright 2026 MLB Advanced Media, L.P.  Use of any content on this page acknowledges agreement to the terms posted here http://gdx.mlb.com/components/copyright.txt",
+  "hitting": {
+   "avg": ".247",
+   "obp": ".310",
+   "slg": ".381",
+   "ops": ".691",
+   "homeRuns": 152,
+   "runs": 648
+  },
+  "pitching": {
+   "era": "3.90",
+   "whip": "1.29",
+   "strikeOuts": 1410,
+   "wins": 79,
+   "losses": 83,
+   "saves": 52
+  }
+ },
+ "teamLeaders": {
+  "url": "https://statsapi.mlb.com/api/v1/teams/141/leaders?leaderCategories=homeRuns,battingAverage,runsBattedIn,earnedRunAverage,strikeouts&season=2026&limit=1",
+  "status": 200,
+  "leaders": [
+   {
+    "category": "homeRuns",
+    "group": "hitting",
+    "name": "Kazuma Okamoto",
+    "value": "33"
+   },
+   {
+    "category": "homeRuns",
+    "group": "pitching",
+    "name": "Kevin Gausman",
+    "value": "15"
+   },
+   {
+    "category": "homeRuns",
+    "group": "catching",
+    "name": "Brandon Valenzuela",
+    "value": "74"
+   },
+   {
+    "category": "battingAverage",
+    "group": "hitting",
+    "name": "Vladimir Guerrero Jr.",
+    "value": ".260"
+   },
+   {
+    "category": "battingAverage",
+    "group": "pitching",
+    "name": "Dylan Cease",
+    "value": ".180"
+   },
+   {
+    "category": "battingAverage",
+    "group": "catching",
+    "name": "Brandon Valenzuela",
+    "value": ".238"
+   },
+   {
+    "category": "runsBattedIn",
+    "group": "hitting",
+    "name": "Kazuma Okamoto",
+    "value": "92"
+   },
+   {
+    "category": "earnedRunAverage",
+    "group": "pitching",
+    "name": "Dylan Cease",
+    "value": "2.40"
+   },
+   {
+    "category": "earnedRunAverage",
+    "group": "catching",
+    "name": "Brandon Valenzuela",
+    "value": "3.94"
+   },
+   {
+    "category": "strikeouts",
+    "group": "hitting",
+    "name": "Kazuma Okamoto",
+    "value": "183"
+   },
+   {
+    "category": "strikeouts",
+    "group": "pitching",
+    "name": "Dylan Cease",
+    "value": "239"
+   },
+   {
+    "category": "strikeouts",
+    "group": "catching",
+    "name": "Alejandro Kirk",
+    "value": "612"
+   }
+  ]
+ },
+ "pitcherStats": {
+  "url": "https://statsapi.mlb.com/api/v1/people/592332/stats?stats=season&group=pitching&season=2026",
+  "status": 200,
+  "stat": {
+   "wins": 9,
+   "losses": 12,
+   "era": "4.51",
+   "whip": "1.27",
+   "strikeOuts": 184,
+   "inningsPitched": "177.2"
+  }
+ }
+}

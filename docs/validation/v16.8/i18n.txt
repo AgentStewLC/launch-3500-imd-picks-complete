@@ -1,0 +1,2 @@
+924 translatable source strings checked in 10 non-English languages.
+PASS every string has an entry in every language, with its placeholders kept.

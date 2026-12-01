@@ -301,3 +301,23 @@ breakpoints are unchanged and still match `web/src/styles.css`. Text and state c
 - **Report** (`web/src/pages.tsx`): when no downloaded bytes verify, one `.note.err` alert with the existing ghost "Retry the download (no new payment)" button replaces the unverified sections.
 - **Keyboard:** Escape closes the top dialog only (wallet chooser first, then checkout); focus returns to the control that opened it.
 - **Responsive behaviour:** unchanged. The design probe passes at 320, 390 and 1440 wide with no horizontal scroll or overlap.
+
+## V16.8 (2026-12-01): MLB additions, no new tokens
+
+Tokens, colours, the type scale (Space Grotesk and Inter; 13, 15, 17 and 22 px plus the 40/56 px display), spacing, radii and breakpoints are unchanged. `web/src/styles.css` was not edited and the built CSS bundle is byte-identical. The MLB additions are built only from existing components and classes:
+
+- **Game card** (`web/src/games.tsx`, `GameCard`):
+  - The `.league` label can read "MLB · Spring Training" (or another non-regular-season series from the Stats API). It uses the same 13 px mint weight-600 style, and `.game-meta` lets the label and time wrap, not overflow.
+  - A view-only MLB card (a Stats API game ESPN does not list yet) reuses the existing disabled `.game.off` state. Its foot reads "Listed by the MLB Stats API. Research opens when ESPN lists this game." and its action reads "View only".
+- **Baseball tab source line** (`web/src/mlbpanel.tsx`, `MlbBoard`):
+  - One `.note` block (13 px, `--card-2` background, `--r-s` radius) under the deadline line, shown only on the Baseball tab.
+  - Inside it: the window sentence; a `.fine` note about view-only games; a native `<details>` with the live / latest-final scores (`.dots` list, `.num` tabular figures, `.strong` state word); and the MLBAM credit with a link to the terms.
+  - Accessibility: `role="region"` with the name "MLB schedule and scores", `role="status"` while loading, `role="alert"` with a Retry `.linkish` button on failure.
+- **MLB statistics in Compare** (`web/src/mlbpanel.tsx`, `MlbStats`):
+  - Rendered inside `.matchup` after the quote table, as a `.center` block with the existing `.center-grid` of two `.center-col` sections (one per club, `h4.center-h`).
+  - Each section shows the season line (`.fine`), a `dl.facts` with the hitting and pitching rows, a `.dots` list of team leaders, and the probable pitcher.
+  - For view-only games, ESPN's form/injury centre is omitted (there is no ESPN id).
+- **Responsive behaviour:** inherited unchanged.
+  - `.center-grid` is one column on phones and two from the existing breakpoint.
+  - `.note` and `.dots` reflow with the text.
+  - No fixed widths were added.

@@ -20,7 +20,9 @@ export type Game = { key: string; league: League; label: string; title: string; 
   /** V16.3: Worker-fed rows (TheSportsDB, OpenBoxing, Big Balls Data, The Odds API, SportStatsAPI). */
   country?: string; dateOnly?: boolean; source?: string;
   /** V16.3 revision: the source calendar date of a date-only fixture (YYYY-MM-DD), shown unchanged. */
-  startDate?: string };
+  startDate?: string;
+  /** V16.8: the MLB Stats API game behind an MLB row (statistics panel). `mlbOnly`: not on ESPN yet, listed but not selectable. */
+  mlb?: import("./mlb").MlbRef; mlbOnly?: boolean };
 export type DayGap = { league: string; day: string; status: number | string };
 
 const num = (v: unknown) => { const n = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(/^EVEN$/i, "100")); return Number.isFinite(n) && n !== 0 ? n : undefined; };

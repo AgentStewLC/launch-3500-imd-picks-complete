@@ -1,5 +1,99 @@
 # IMD PICKS
 
+## V16.8 (2026-12-01, this round): MLB games restored (MLB Stats API)
+
+**What was wrong.** Every team sport, MLB included, read ESPN's scoreboard for the next 7 days. It is the MLB off-season, so that window has no MLB games. A sport tab only appears when it has at least one selectable event, so the Baseball tab disappeared and no MLB game appeared anywhere. ESPN also refuses MLB date ranges (HTTP 400), so MLB was already being read day by day.
+
+**What changed (MLB only).**
+- `web/src/mlb.ts` (new): an adapter for the MLB Stats API, which is the primary MLB source.
+  - It reads the next 7 days. When those days hold no MLB game, it finds the next date with games and lists the 7 days from there. Today that is Spring Training, 19 to 25 Feb 2027.
+  - Each Stats API game is matched to the same game on ESPN's MLB scoreboard: same away and home club, nearest start within 18 h. A matched game keeps ESPN's key, id, start and odds. Its job line (`espn baseball/mlb <id>`), payment recheck and Swarm research are therefore exactly what they were before this round.
+  - A game ESPN does not list yet is shown as **View only**: it cannot be selected and it skips ESPN's form panel.
+  - A Stats API game whose time is "to be announced" is date-only and cannot be selected, as before.
+  - If the Stats API cannot be read, MLB falls back to the previous ESPN-only read.
+- `web/src/mlbpanel.tsx` (new), built only from existing classes:
+  - The Baseball tab gets a source line: the off-season window, the read time, and a note about view-only games.
+  - Live scores and the latest final scores, refreshed every minute.
+  - The matchup panel (Compare) for an MLB game shows season hitting and pitching for both clubs, team leaders and probable pitchers, with the MLBAM credit.
+- `web/src/games.tsx`:
+  - MLB goes through `loadMlb`.
+  - The Baseball tab is also shown while it lists only view-only games.
+  - Cards show the series ("MLB · Spring Training").
+  - The Compare panel adds `MlbStats`.
+  - The view-only copy is new.
+  - No other league's code path changed.
+- `web/src/feed.ts`: the `Game` type has two new optional fields, `mlb` and `mlbOnly`.
+- `web/src/coverage.ts`: the baseball coverage note is updated.
+- `docs/FREE_API_SETUP.md`: a new MLB Stats API row.
+- `web/src/i18n-ui/v28.ts`: 32 new strings, translated in all 10 languages.
+- **Not changed:** other sports, the ESPN and Worker feeds, navigation, predictions, reports and PDFs, IMD checkout, contracts, treasury addresses, `web/worker/` (Cloudflare Worker), Swarm settlement, `web/public/imd-runtime.json`, and `web/src/styles.css` (the CSS bundle hash is unchanged).
+
+**Endpoints used** (base `https://statsapi.mlb.com/api/v1/`, community reference https://github.com/pseudo-r/Public-MLB-API):
+
+| Purpose | Endpoint |
+|---|---|
+| Upcoming games, teams, venue, start (UTC), status, probable pitchers, line score | `schedule?sportId=1&startDate=YYYY-MM-DD&endDate=YYYY-MM-DD&hydrate=team,probablePitcher,linescore` |
+| Next date with games (off-season) and last date with finals | `schedule?sportId=1&startDate=…&endDate=…&fields=dates,date,totalGames` |
+| Live and final scores | `schedule?sportId=1&startDate=yesterday&endDate=today&hydrate=team,linescore` |
+| Team season stats | `teams/{teamId}/stats?stats=season&group=hitting,pitching&season=YYYY` |
+| Team leaders (player stats) | `teams/{teamId}/leaders?leaderCategories=homeRuns,battingAverage,runsBattedIn,earnedRunAverage,strikeouts&season=YYYY&limit=1` |
+| Probable pitcher's season line | `people/{personId}/stats?stats=season&group=pitching&season=YYYY` |
+| Join to ESPN (unchanged ESPN source) | `https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard?dates=YYYYMMDD` |
+
+The API sends `access-control-allow-origin: *`, so the static site reads it straight from the visitor's browser. No key, Worker or server is involved.
+
+**Live results (read 2026-12-01 ~17:55 UTC; full log `docs/validation/v16.8/mlb-live-check.txt`, trimmed responses `docs/validation/v16.8/api-responses.json`):**
+- **Upcoming MLB games retrieved: 111.** These are 19–25 Feb 2027 (110 Spring Training games and 1 exhibition). The next 7 days (1–8 Dec 2026) have none.
+- 110 of the 111 were matched to an ESPN game:
+  - 84 are selectable for research;
+  - 26 have a start time MLB still lists as "to be announced", so they are date-only.
+- 1 game (an exhibition against a college team) is not on ESPN and is View only.
+- The whole published schedule from now to 31 Oct 2027 has 2,905 games.
+- Examples:
+  - `868573` Toronto Blue Jays at Pittsburgh Pirates, 2027-02-19T18:05Z, LECOM Park, ESPN 401917883. That is 1:05 PM in New York and 3:05 AM on 20 Feb in Tokyo.
+  - `868345` Chicago Cubs at Athletics, 20:05Z, Hohokam Stadium.
+- Latest final: World Series, 28 Oct 2026, Milwaukee Brewers 4 at Tampa Bay Rays 1. No live games (off-season).
+- Statistics: team season stats load for 2026. Example, Blue Jays: AVG .247, OPS .691, ERA 3.90, WHIP 1.29, 79-83. Team leaders load too (Okamoto, 33 HR). The 2027 season answers 404 until it starts. The site then uses 2026, and Spring Training games always use the previous season.
+- No probable pitchers are announced yet for February; the panel says "Not announced yet". A pitcher's season line loads when one is (verified with person 592332: 2026 ERA 4.51).
+
+**Local times.** Start times are stored as the API's UTC instant and shown with the existing `timeFmt` (`toLocaleString`) in the visitor's own time zone and language. "To be announced" games show the source date unchanged, with "Time to be confirmed".
+
+**Usage permission (needs the owner's decision before production).** Every Stats API response refers to MLBAM's terms (http://gdx.mlb.com/components/copyright.txt). They say: "Only individual, non-commercial, non-bulk use of the Materials is permitted and any other use … is prohibited without prior written authorization from MLBAM."
+- IMD PICKS sells research, so these terms do **not** grant commercial use.
+- In this build, each visitor's browser reads the data directly. Nothing is stored or resold, and the MLBAM credit and a link to the terms are shown beside the data.
+- Commercial clearance still needs MLBAM's written authorization or the owner's legal review.
+- To remove the Stats API, build with `VITE_MLB_STATSAPI=off`. MLB then goes back to the ESPN-only read, which is subject to ESPN's own unlicensed status, noted in V16.2.
+
+### Install, preview, rebuild (V16.8)
+
+```
+cd web
+npm ci                 # install from web/package-lock.json
+npm run dev            # local dev server
+npm run build          # tsc --noEmit + vite build → ../dist (relative ./assets URLs)
+npm run preview        # serve the built dist/ locally
+node scripts/mlb-live-check.mjs src/mlb.ts   # live MLB Stats API + ESPN check (network)
+```
+
+### Commands run in this round (after the last source change), and results
+
+| Command | Result |
+|---|---|
+| `cd web && npx tsc --noEmit` | exit 0 |
+| `cd web && node scripts/i18n-check.mjs` | PASS: 924 strings × 10 languages (was 892) |
+| `cd web && node --test --experimental-strip-types --import ./tests/ts-resolve.mjs tests/*.test.mjs server/indexer.test.mjs` | 198 tests: 197 pass, 0 fail, 1 skipped. The baseline before this round was 190: 189 pass, 1 skipped, the same skip. |
+| `cd web && node --test tests/v168-mlb.test.mjs` (new) | 8 pass. Covers: the off-season search finds 19 Feb 2027; Red Sox and White Sox stay apart; matched games keep the ESPN key, id and job line; unmatched games are view-only; TBD games are date-only; a doubleheader matches by nearest start; `loadGames` with the Stats API up and with it down (ESPN fallback), with NHL unchanged in both; the scores fallback; the stats season fallback; server-rendered cards (a matched card is enabled, a view-only card is disabled with its reason), the matchup with MLB statistics and the Baseball tab's source line |
+| `cd web && node --test --experimental-strip-types worker/test/*.test.mjs` | 35 pass, 0 fail (Worker untouched) |
+| `cd web && npm run build` | built `../dist` (only the existing chunk-size warning); relative `./assets/…` URLs; CSS bundle unchanged |
+| `cd web && node scripts/mlb-live-check.mjs src/mlb.ts` | real APIs; results above |
+| design probe `taste.mjs --out test/scratch/taste` | **did not run.** Playwright's Chromium cannot start on this machine because of missing system libraries (`libglib-2.0.so.0`, `libnss3.so` and others). There is no root access, and `apt-get download` could not fetch them. |
+
+**Limitations of this round.**
+- No browser rendered the export this round, so there are no screenshots and no 390/1440 visual check of the new Baseball panel. The panel reuses existing classes only (`note`, `center`, `center-grid`, `facts`, `dots`, `fine`). Mobile and desktop layout follow those existing rules, but that was not observed.
+- The other sports are covered by the unit and regression suites and a source diff. They were not re-checked live in a browser.
+- The preview at https://imdpicks-v15-preview.imd.site is republished by IMD's publisher from this commit's `dist/` after the job. This round did not publish it and did not touch production (imdpicks.com).
+
+
 ## V16.7.1 revision (2026-12-01, this round): reviewer findings
 
 Two findings from another contributor's review were checked against this code before anything was changed.
