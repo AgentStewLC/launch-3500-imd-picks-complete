@@ -16,7 +16,9 @@ export type Odds = { provider: string; details?: string; overUnder?: number; hom
   quotes?: Quote[]; basis?: { provider: string; snapshot: Quote["snapshot"] }; readAt?: string; draws?: boolean };
 export type Game = { key: string; league: League; label: string; title: string; start: string; competitors: Competitor[]; venue?: string; odds?: Odds; espnId: string;
   /** Field event whose entrants or tee times ESPN has not published yet: listed, never purchasable. */
-  unconfirmed?: boolean };
+  unconfirmed?: boolean;
+  /** V16.3: Worker-fed rows (TheSportsDB, OpenBoxing, Big Balls Data, The Odds API, SportStatsAPI). */
+  country?: string; dateOnly?: boolean; source?: string };
 export type DayGap = { league: string; day: string; status: number | string };
 
 const num = (v: unknown) => { const n = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(/^EVEN$/i, "100")); return Number.isFinite(n) && n !== 0 ? n : undefined; };

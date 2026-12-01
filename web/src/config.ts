@@ -97,7 +97,7 @@ const BUILD_ENV: Record<string, string | undefined> = (import.meta as unknown as
  * from that Worker's /capacity (src/capacity.ts), which its own PAYMENTS_OPEN variable controls: the Worker is the
  * kill switch that needs no rebuild. This committed export is built without the flag, so payment is closed.
  */
-export const PAID_RESEARCH_OPEN: boolean = BUILD_ENV.VITE_PAID_RESEARCH_OPEN === "true" && /^https:\/\/[^\s]+$/.test(BUILD_ENV.VITE_IMD_ARCHIVE_URL ?? "");
+export let PAID_RESEARCH_OPEN: boolean = BUILD_ENV.VITE_PAID_RESEARCH_OPEN === "true" && /^https:\/\/[^\s]+$/.test(BUILD_ENV.VITE_IMD_ARCHIVE_URL ?? "");
 
 /**
  * The deployed IMD PICKS contracts on Ethereum Mainnet (launch job 0be50153-c313-4f1a-a2ad-ae2051dd66d9). Source:
@@ -131,7 +131,40 @@ export const RESERVE: Address = DEPLOYMENT.reserve;
  * its original gateway or artifact host is tried there next, and its bytes must still match the on-chain hash and the
  * manifest's declared hashes before anything is shown. Null in this export (no archive is operated yet).
  */
-export const ARCHIVE_URL: string | null = (() => { const v = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_IMD_ARCHIVE_URL; return v && /^https:\/\/[^\s]+$/.test(v) ? v.replace(/\/+$/, "") : null; })();
+export let ARCHIVE_URL: string | null = (() => { const v = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_IMD_ARCHIVE_URL; return v && /^https:\/\/[^\s]+$/.test(v) ? v.replace(/\/+$/, "") : null; })();
+/**
+ * V16.3 runtime switch file (no rebuild). The deployed V16.2 export had no Worker URL baked in, so every admission
+ * check answered "unavailable" (api.imd.fun refuses browser origins with 403 origin_not_allowed and has no CORS
+ * preflight, so the browser can only reach it through the settlement Worker). The owner now sets the Worker URL and the
+ * release switch in dist/imd-runtime.json and republishes; nothing is compiled. Fail closed: a missing, slow or
+ * malformed file, a non-https URL or anything but literal `true` leaves the build values (no Worker, payment closed).
+ * The Worker's own PAYMENTS_OPEN and /capacity still decide every charge; this file can only add the URL and the flag.
+ */
+export type Runtime = { workerUrl: string | null; paidResearchOpen: boolean; source: "build" | "file" | "file-invalid" | "file-missing" };
+export let RUNTIME: Runtime = { workerUrl: ARCHIVE_URL, paidResearchOpen: PAID_RESEARCH_OPEN, source: "build" };
+export function parseRuntime(j: unknown): { workerUrl: string | null; paidResearchOpen: boolean } | null {
+  if (!j || typeof j !== "object" || Array.isArray(j)) return null;
+  const v = j as { workerUrl?: unknown; paidResearchOpen?: unknown };
+  if (v.workerUrl !== undefined && v.workerUrl !== null && v.workerUrl !== "" && (typeof v.workerUrl !== "string" || !/^https:\/\/[a-z0-9.-]+(:\d+)?(\/[^\s]*)?$/i.test(v.workerUrl))) return null;
+  if (v.paidResearchOpen !== undefined && typeof v.paidResearchOpen !== "boolean") return null;
+  const url = typeof v.workerUrl === "string" && v.workerUrl ? v.workerUrl.replace(/\/+$/, "") : null;
+  return { workerUrl: url, paidResearchOpen: v.paidResearchOpen === true && !!url };
+}
+export function applyRuntime(r: { workerUrl: string | null; paidResearchOpen: boolean }, source: Runtime["source"] = "file") {
+  if (r.workerUrl) ARCHIVE_URL = r.workerUrl;
+  PAID_RESEARCH_OPEN = PAID_RESEARCH_OPEN || (r.paidResearchOpen && !!ARCHIVE_URL);
+  RUNTIME = { workerUrl: ARCHIVE_URL, paidResearchOpen: PAID_RESEARCH_OPEN, source };
+}
+export async function loadRuntime(fetcher: typeof fetch = (i, init) => fetch(i, init)): Promise<Runtime> {
+  try {
+    const r = await fetcher("./imd-runtime.json", { cache: "no-store", signal: AbortSignal.timeout(4000) });
+    if (!r.ok) { RUNTIME = { ...RUNTIME, source: "file-missing" }; return RUNTIME; }
+    const p = parseRuntime(await r.json().catch(() => null));
+    if (!p) { RUNTIME = { ...RUNTIME, source: "file-invalid" }; return RUNTIME; }
+    applyRuntime(p, "file");
+  } catch { RUNTIME = { ...RUNTIME, source: "file-missing" }; }
+  return RUNTIME;
+}
 
 /** Public, keyless, CORS-open RPCs. publicnode serves recent logs only; tenderly and mevblocker serve older ranges (checked 2026-11-28). */
 export const RPCS = ["https://ethereum-rpc.publicnode.com", "https://gateway.tenderly.co/public/mainnet", "https://rpc.mevblocker.io", "https://eth.llamarpc.com", "https://cloudflare-eth.com"];

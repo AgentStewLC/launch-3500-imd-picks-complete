@@ -91,7 +91,7 @@ test("syncSchedules stores, reports failures per sport and never invents events"
     return new Response(JSON.stringify({ events: null }));
   };
   const r = await syncSchedules(api, { SCHEDULE_SLICE: "6" }, fetcher, now, 8);
-  assert.equal(r.used, 6);
+  assert.equal(r.used, 7); // V16.3: 6 TheSportsDB day slices + the keyless OpenBoxing title-bout list (minute 0 slot)
   const st = new Map((await api.prepare("SELECT * FROM sched_status").bind().all()).results.map((x) => [x.sport, x]));
   assert.equal(st.get("darts").state, "failed");
   assert.match(st.get("darts").detail, /429/);

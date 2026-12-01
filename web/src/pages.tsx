@@ -17,6 +17,7 @@ import { STATUS, download as fetchBytes, rescan, analysisById, attachEvents, bes
 import { fmt, useAnnounced, useWallet } from "./wallet";
 import { sessionOf, signIn } from "./session";
 import { ARCHIVE_URL } from "./config";
+import { CoveragePanel } from "./coveragepanel";
 import { tr, useLang, useT } from "./i18n";
 import { enableNotifications, markSeen, notifyOnce, notifyState, optedIn, setOptIn, useOptIn } from "./prefs";
 import { useSchedule, tooSoon } from "./games";
@@ -1147,6 +1148,8 @@ function Economy() {
   const escSwarm = ESCROW ? rows.filter((r) => r.payer.toLowerCase() === ESCROW!.toLowerCase()).reduce((s, r) => s + r.amount, 0n) : 0n;
   return (
     <>
+      {/* V16.3: technical feed diagnostics are operator-only (removed from customer pages). */}
+      <details className="card"><summary>Schedule feed diagnostics (operator only)</summary><CoveragePanel focus={null} /></details>
       <h1 className="page-h">Admin · internal accounting</h1>
       <p className="muted lede-s">V14 distribution, prices unchanged: 1 IMD for 1–4 events, 1.5 IMD for 5–9, 2 IMD for 10–14. Every order sends exactly 0.5 IMD to Swarm research; the rest is split by the contract itself, with no withdrawal step, 50% burned and 25% to each developer wallet (1 IMD: 0.5 / 0.25 / 0.125 / 0.125; 1.5 IMD: 0.5 / 0.5 / 0.25 / 0.25; 2 IMD: 0.5 / 0.75 / 0.375 / 0.375). Earlier four-transfer orders kept their 1 IMD split: Analyses paid before wallet 2 was added sent 0.25 to wallet 1. These totals are read from Ethereum, for every IMD PICKS payment since the Intake was deployed.</p>
       {d.loading && <p className="muted" role="status">Reading IMD transfers on Ethereum…</p>}

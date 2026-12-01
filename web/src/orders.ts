@@ -60,7 +60,7 @@ export function selectionIdOfBody(body: string) {
   const ev = eventsOf(body);
   if (!ev.length) return null;
   const q = questionOf(body);
-  return selectionId([...ev.map((e) => (e.path && e.espnId ? eventKey(e.path, e.espnId, e.start) : `${e.league}|${e.label}@${e.start}`)), ...questionKey(q)]);
+  return selectionId([...ev.map((e) => (e.path && e.espnId ? eventKey(e.path, e.espnId, e.start) : `${e.league}|${e.label}@${e.start}`)), ...questionKey(q), ...(attemptOf(objectiveOf(body)) > 1 ? [`attempt:${attemptOf(objectiveOf(body))}`] : [])]);
 }
 const Q_PREFIX = "Follow-up question from the customer: ";
 /** The follow-up question carried by a job body, if any. */
@@ -89,6 +89,15 @@ export const STEP_OBJECTIVE_MAX = 3000;
 /** Admission renders each stage's assignment from the shared objective plus that stage's objective and refuses it above
  * 8,000 characters ("objective_too_large"). RENDER_MARGIN covers the wrapper text admission adds around them. */
 export const RENDER_MARGIN = 400;
+/**
+ * V16.3: the owner's own limit on the final submitted instructions: the shared objective plus both stage objectives,
+ * events included. Target 6,500 characters, hard cap 7,000 (stricter than admission's 8,000). The builder sheds detail
+ * level by level until the total meets the target; a body over the hard cap never reaches payment.
+ */
+export const TOTAL_TARGET = 6500;
+export const TOTAL_MAX = 7000;
+/** V16.3: the attempt line that makes an intentional repeat purchase by the same wallet a new order (new clientOrderId). */
+export const attemptOf = (objective: string) => { const m = /Fresh research request #(\d+)/.exec(objective); return m ? Math.max(1, Number(m[1])) : 1; };
 /** The 16 master factors every event report records, each checked, not applicable or not checked with a reason. */
 export const MASTER_FACTORS = ["playing-style", "momentum", "recent-form", "injuries-health", "opponent-quality", "competition-level", "experience", "tactics", "fatigue", "recovery-schedule", "coaching", "motivation", "travel", "weather", "news", "context"] as const;
 /** Named outputs the job declares, so the delivery manifest lists them as separate hashed files. */
@@ -105,14 +114,15 @@ export const JOB_OUTPUTS = [
  * shed level by level until all three hold. `fits` is false only when even the most compact form breaks one (the UI
  * blocks payment), and `limits` says which.
  */
-export function jobBody(games: Game[], question = "", feedback = "", lang = "en") {
-  let out = jobBodyAt(games, question, feedback, lang, 0);
-  for (const level of [1, 2, 3, 4, 5] as const) { if (out.ok) break; out = jobBodyAt(games, question, feedback, lang, level); }
+export function jobBody(games: Game[], question = "", feedback = "", lang = "en", attempt = 1) {
+  const levels = [0, 1, 2, 3, 4, 5, 6] as const;
+  const all = levels.map((l) => jobBodyAt(games, question, feedback, lang, l, attempt));
+  const out = all.find((x) => x.ok && x.limits.total <= TOTAL_TARGET) ?? [...all].filter((x) => x.ok).sort((a, b) => a.limits.total - b.limits.total)[0] ?? all[all.length - 1];
   const { ok, ...rest } = out;
-  return { ...rest, fits: ok };
+  return { ...rest, fits: ok, attempt };
 }
 
-function jobBodyAt(games: Game[], question: string, feedback: string, lang: string, level: 0 | 1 | 2 | 3 | 4 | 5) {
+function jobBodyAt(games: Game[], question: string, feedback: string, lang: string, level: 0 | 1 | 2 | 3 | 4 | 5 | 6, attempt = 1) {
   const q = cleanQuestion(question);
   const sorted = [...games].sort((a, b) => (a.key < b.key ? -1 : 1));
   const lines = sorted.map((g, i) => {
@@ -120,41 +130,44 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
     const book = level < 4 && o && o.home !== undefined && o.away !== undefined ? ` | book ${o.provider}: away ${o.away > 0 ? "+" : ""}${o.away} home ${o.home > 0 ? "+" : ""}${o.home}${o.draw !== undefined ? ` draw ${o.draw > 0 ? "+" : ""}${o.draw}` : ""}` : "";
     const line = level < 4 && o?.details ? ` | ${o.details}` : "";
     const total = level < 4 && o?.overUnder !== undefined ? ` | total ${o.overUnder}` : "";
-    return `${i + 1}. [${g.league.name}] ${g.label} | starts ${new Date(g.start).toISOString()} | espn ${g.league.path} ${g.espnId}${book}${line}${total}`;
+    return `${i + 1}. [${g.league.name}] ${g.label} | starts ${new Date(g.start).toISOString().replace(".000Z", "Z")} | espn ${g.league.path} ${g.espnId}${book}${line}${total}`;
   });
   const n = sorted.length;
   const objective = [
     `IMD PICKS slip of ${n} event${n > 1 ? "s" : ""}. Research each event independently before it starts and reach your own evidence-based conclusion. Estimate your own probabilities; never anchor on bookmaker odds or one statistic. Never favour favourites, underdogs, veterans or newcomers by default.`,
     `Master factors (record all 16 per event as checked, not applicable or not checked with the reason): playing style, momentum, recent form, injuries and health, opponent quality, competition level, experience, tactics, fatigue, recovery and schedule density, coaching, motivation, travel, weather, news, overlooked context.`,
     `Markets: do not stop at the winner; research every market with a reliable price (totals, spreads/handicaps, sets/rounds, method, props) and skip a market rather than invent a price or statistic. For each give your probability, the implied probability at the observed price and the EV; name the highest-probability selection and the best-value one separately; flag correlated selections.`,
+    ...(attempt > 1 ? [`Fresh research request #${attempt} for this selection by the same customer: a new, separately paid order. Research anew.`] : []),
     ...(level >= 5 ? [MASTER_RULES[0]] : level >= 3 ? [MASTER_RULES[0], MASTER_RULES[1]] : MASTER_RULES),
-    ...(level === 5 ? [] : level === 4 ? ["Apply each sport's own protocol (form, opponent strength, lineups and absences, fatigue, travel, motivation, tactics, weather) and settle each market under the cited book rule."] : protocolLines(sorted.map((g) => g.league.sport), level as 0 | 1 | 2 | 3)),
+    ...(level >= 5 ? [] : level === 4 ? ["Apply each sport's own protocol (form, opponent strength, lineups and absences, fatigue, travel, motivation, tactics, weather) and settle each market under the cited book rule."] : protocolLines(sorted.map((g) => g.league.sport), level as 0 | 1 | 2 | 3)),
     "Keep four things separate per event: probability, confidence, value against an observed price and the wagering verdict. Always state one primary evidence-supported prediction even when the verdict is no-pick; say \"insufficient evidence\" rather than invent certainty. Give a combined probability only with a defensible joint model. Never guarantee a result.",
-    fundingLine(n),
-    ...(feedback && level < 5 ? [`IMD PICKS verified record so far, settled before this request (use it to correct systematic bias, never to copy): ${feedback.slice(0, level >= 3 ? 600 : 1500)}`] : []),
+    level >= 6 ? `${fundingLine(n).split(";")[0]}; the job is funded with 0.5 IMD.` : fundingLine(n),
+    ...(feedback && level < 6 ? [`IMD PICKS verified record so far, settled before this request (use it to correct systematic bias, never to copy): ${feedback.slice(0, level >= 3 ? 600 : 1500)}`] : []),
     ...(languageLine(lang) ? [languageLine(lang)] : []),
     ...(q ? [`${Q_PREFIX}${q}`, "Answer the follow-up question in report.md and in report.json as followUp."] : []),
     "Events:", ...lines,
   ].join("\n");
+  // V16.3: compact stage briefs (same duties, fewer characters): stage 1 researches, stage 2 verifies and writes.
   const research = [
-    `Stage 1, research (its own seat). Budget: reserve about 15% for stage 2 quality control and split the rest evenly across the ${n} event${n > 1 ? "s" : ""}, so none is left unresearched.`,
-    "For EACH event attempt, before any optional detail: (1) bookmaker prices from permitted public pages (Pinnacle, bet365, Stake, BET99, FanDuel, BetMGM, Betway, DraftKings and others) for the exact market, line, unit and period; (2) current news, injuries, withdrawals and confirmed or expected lineups; (3) the sport's own statistics (tennis serve/return, hold and break %, surface; cricket pitch, toss, XI; NHL goalies and special teams; and so on). Then the remaining master factors and markets beyond the winner.",
-    "Never bypass geo, login or paywall restrictions. Never fill a gap with an assumed value: an unobserved price is \"not observed\".",
-    "Write artifacts/research.md: one '## N. <Away> vs <Home>' section per event in the listed order, each with (a) an attempts table: kind (odds|news|injuries|lineups|stats|other), source, URL, access time UTC, result (found|blocked|not found|not permitted), reason; (b) a 16-row master-factor table: factor, status (checked|not applicable|not checked), finding, reason; (c) the markets explored with observed prices (book, decimal, American, observation time, line, period, settlement rule).",
-    "End research.md with '## Participation': the role and model you actually ran as; never describe simulated roles as independent agents.",
+    `Stage 1, research (its own seat). Keep ~15% of the budget for stage 2; split the rest evenly over the ${n} event${n > 1 ? "s" : ""} so none is skipped.`,
+    "Per event first: (1) prices from permitted public books (Pinnacle, bet365, Stake, BET99, FanDuel, BetMGM, Betway, DraftKings, others) for the exact market, line, unit, period; (2) news, injuries, withdrawals, lineups; (3) the sport's own stats and form. Then the other master factors (tactics, fatigue, motivation...) and markets beyond the winner.",
+    "Never bypass geo, login or paywalls; an unobserved price is \"not observed\".",
+    "Write artifacts/research.md: '## N. <Away> vs <Home>' per event in listed order with (a) attempts table: kind (odds|news|injuries|lineups|stats|other), source, URL, UTC time, result (found|blocked|not found|not permitted), reason; (b) 16-row factor table: factor, status (checked|not applicable|not checked), finding, reason; (c) markets with observed prices (book, decimal, American, time, line, period, settlement).",
+    "End with '## Participation': the role and model you ran as; never describe simulated roles as independent agents.",
   ].join("\n");
   const verify = [
-    "Stage 2, verification and final report (a separate seat from stage 1). Read stage 1's artifacts/research.md. Re-check every price, line, period and the key facts at their URLs; mark anything you could not confirm; fill an important gap only with a cited source you checked; attack the leading view before concluding.",
-    "Write artifacts/report.md: one '## N. <Away> vs <Home>' section per event in the listed order, with bold labels Primary prediction (market, selection, line, unit, period, how it wins), Probability (decimal 0-1 with interval), Confidence, Evidence quality, Why (2-3 sentences), Facts, Counter-evidence, Risks, Alternatives, Odds (book, decimal, observation time, or not observed), Verdict; then '## Research log' (sources attempted, UTC times, results, gaps and reasons) and '## Participation' (each stage's role and model; say so if one model ran both).",
-    `Write artifacts/report.json: {schema:"${REPORT_SCHEMA}", briefVersion:"${BRIEF_VERSION}", reports:[one per event: {schema, reportId, modelVersion, createdAt, event:{id:"<sport>:espn:<espn id>", sport, name, start, participants:[{id, name}]}, markets:[{id, kind, label, line, unit, period, settlement, outcomes:[{id, label, p, interval, price:{decimal, book, observedAt}}], mostLikely, bestValue, confidence, evidenceQuality, verdict:"pick"|"lean"|"no-pick"|"probability-only", supporting[], opposing[], risks[]}], primary:{marketId, outcomeId, why}, factors:[16 x {id, status, finding, reason}], attempts:[{kind, source, url, at, result, reason}], sources:[{url, fetchedAt, kind}], agents:[{role, model, stage, participated, summary}], timing:"pre-event", disclaimer}]}. Every market lists all outcomes with p summing to 1; a price only when observed; a pick needs a priced outcome with positive EV and at least moderate evidence.`,
-    "End report.md with the same JSON as ONE fenced ```json block, so the Markdown stands alone if report.json is missing. The site recomputes break-even, no-vig, EV and edge and validates against the on-chain delivery time.",
+    "Stage 2, verification and final report (separate seat). Read artifacts/research.md; re-check prices, lines, periods and key facts at their URLs; mark what you could not confirm; attack the leading view (counter-evidence) before concluding.",
+    "Write artifacts/report.md: '## N. <Away> vs <Home>' per event in listed order with bold labels Primary prediction (market, selection, line, unit, period, how it wins), Probability (0-1 with interval), Confidence, Evidence quality, Why (2-3 sentences), Facts, Counter-evidence, Risks, Alternatives, Odds (book, decimal, time, or not observed), Verdict; then '## Research log' and '## Participation'.",
+    `Write artifacts/report.json: {schema:"${REPORT_SCHEMA}", briefVersion:"${BRIEF_VERSION}", reports:[per event {schema, reportId, modelVersion, createdAt, event:{id:"<sport>:espn:<id>", sport, name, start, participants:[{id, name}]}, markets:[{id, kind, label, line, unit, period, settlement, outcomes:[{id, label, p, interval, price:{decimal, book, observedAt}}], mostLikely, bestValue, confidence, evidenceQuality, verdict:"pick"|"lean"|"no-pick"|"probability-only", supporting[], opposing[], risks[]}], primary:{marketId, outcomeId, why}, factors:[16 x {id, status, finding, reason}], attempts:[{kind, source, url, at, result, reason}], sources:[{url, fetchedAt, kind}], agents:[{role, model, stage, participated, summary}], timing:"pre-event", disclaimer}]}. Outcomes of a market sum p to 1; a price only when observed; a pick needs a priced outcome with positive EV and moderate+ evidence.`,
+    "End report.md with the same JSON as ONE fenced ```json block.",
   ].join("\n");
   const body = JSON.stringify({ objective, shape: "chain", steps: [{ skill: "research-report", objective: research }, { skill: "research-report", objective: verify }], outputs: JOB_OUTPUTS });
   const bytes = bodyBytes(body);
   const rendered = objective.length + Math.max(research.length, verify.length) + RENDER_MARGIN;
-  const limits = { objective: objective.length, research: research.length, verify: verify.length, rendered, bytes };
-  const ok = objective.length <= OBJECTIVE_MAX && rendered <= OBJECTIVE_MAX && research.length <= STEP_OBJECTIVE_MAX && verify.length <= STEP_OBJECTIVE_MAX && bytes <= MAX_BODY_BYTES;
-  return { body, bytes, level, limits, ok, slipId: selectionId([...sorted.map((g) => eventKey(g.league.path, g.espnId, g.start)), ...questionKey(q)]), question: q, legacyId: keccak256(toHex(body)), games: sorted.map((g) => ({ key: g.key, label: g.label, league: g.league.name, start: g.start })) };
+  const total = objective.length + research.length + verify.length;
+  const limits = { objective: objective.length, research: research.length, verify: verify.length, rendered, bytes, total };
+  const ok = objective.length <= OBJECTIVE_MAX && rendered <= OBJECTIVE_MAX && research.length <= STEP_OBJECTIVE_MAX && verify.length <= STEP_OBJECTIVE_MAX && bytes <= MAX_BODY_BYTES && total <= TOTAL_MAX;
+  return { body, bytes, level, limits, ok, slipId: selectionId([...sorted.map((g) => eventKey(g.league.path, g.espnId, g.start)), ...questionKey(q), ...(attempt > 1 ? [`attempt:${attempt}`] : [])]), question: q, legacyId: keccak256(toHex(body)), games: sorted.map((g) => ({ key: g.key, label: g.label, league: g.league.name, start: g.start })) };
 }
 
 /**

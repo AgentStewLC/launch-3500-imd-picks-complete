@@ -10,11 +10,13 @@
  * "failed" (with the HTTP status), or "not-configured". Nothing is ever invented: a successful day replaces that day's
  * rows (removed fixtures disappear); a failed day keeps the last good rows and the sport says partial/failed.
  */
-export type SchedEnv = { THESPORTSDB_KEY?: string; PANDASCORE_TOKEN?: string; SCHEDULE_DAYS?: string; SCHEDULE_SLICE?: string };
+export type SchedEnv = ProvEnv & { THESPORTSDB_KEY?: string; PANDASCORE_TOKEN?: string; SCHEDULE_DAYS?: string; SCHEDULE_SLICE?: string };
 export type D1Like = { prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown>; all<T = unknown>(): Promise<{ results: T[] }>; first<T = unknown>(): Promise<T | null> }; run?(): Promise<unknown> }; exec?(sql: string): Promise<unknown> };
 
 export const TSDB_SPORTS: Record<string, string> = { boxing: "Fighting", darts: "Darts", snooker: "Snooker", handball: "Handball", badminton: "Badminton", "table-tennis": "Table Tennis" };
-export type Ev = { id: string; sport: string; league: string; name: string; startUtc: string; participants: string[]; source: string; sourceUrl: string; venue?: string; image?: string; fetchedAt: string };
+export type Ev = { id: string; sport: string; league: string; name: string; startUtc: string; participants: string[]; source: string; sourceUrl: string; venue?: string; image?: string; fetchedAt: string;
+  /** V16.3: optional provider extras. dateOnly = no published start time (shown "time TBC"). */
+  dateOnly?: boolean; country?: string; logos?: string[]; home?: string; odds?: { provider: string; home?: number; away?: number; draw?: number; observedAt: string } };
 
 export const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS sched_events (id TEXT PRIMARY KEY, sport TEXT NOT NULL, start_utc TEXT NOT NULL, doc TEXT NOT NULL, updated_at INTEGER NOT NULL)",
@@ -24,6 +26,8 @@ export const SCHEMA = [
   // V16.2.1: one row per provider/sport/UTC-day slice: its last answer and the ids that answer listed.
   "CREATE TABLE IF NOT EXISTS sched_slices (sport TEXT NOT NULL, day TEXT NOT NULL, state TEXT NOT NULL, detail TEXT, ids TEXT NOT NULL DEFAULT '[]', checked_at INTEGER NOT NULL, PRIMARY KEY (sport, day))",
 ];
+
+import { crossDedup, jobsFor, providerState, sportOfOddsKey, type ProvEnv } from "./providers.ts";
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 /** Normalises a participant name for de-duplication across feeds (accents, case, punctuation). */
@@ -164,6 +168,47 @@ export async function syncSchedules(db: D1Like, env: SchedEnv, fetcher: typeof f
       }
     } catch (e) { const n = await count2(db, at); await status(db, "esports", n ? "partial" : "failed", `PandaScore ${(e as Error).name}${n ? "; showing the last verified snapshot" : ""}`, n || null, ms); }
   }
+  // V16.3: priority feeds (baseball, cricket, boxing). Rotated by minute, bounded by the same subrequest budget.
+  const prov = providerState(env); const touched3 = new Set<string>();
+  let oddsKeys: string[] = [];
+  const slot = now.getUTCMinutes() % 10;
+  if (env.ODDS_API_KEY && (slot === 3 || slot === 8) && used < budget) {
+    used++;
+    try {
+      const r = await fetcher(`https://api.the-odds-api.com/v4/sports?apiKey=${encodeURIComponent(env.ODDS_API_KEY)}`, { signal: AbortSignal.timeout(8000) });
+      if (r.ok) oddsKeys = ((await r.json()) as { key?: string; active?: boolean }[]).filter((x) => x.active !== false && !!x.key && !!sportOfOddsKey(x.key)).map((x) => x.key!).slice(0, Math.max(0, budget - used - 1));
+      else errors.push(`oddsapi sports HTTP ${r.status}`);
+    } catch (e) { errors.push(`oddsapi sports ${(e as Error).name}`); }
+  }
+  const getN = async (k: string) => (await db.prepare("SELECT v FROM sched_cursor WHERE k = ?1").bind(k).first<{ v: number }>())?.v ?? null;
+  const setN = (k: string, v: number) => db.prepare("INSERT INTO sched_cursor (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2").bind(k, v).run();
+  const remaining = await getN("oddsapi-remaining");
+  const reserve = Number(env.ODDS_RESERVE) || 60, every = (Number(env.ODDS_REFRESH_H) || 12) * 3600e3;
+  const pricedAt: Record<string, number | null> = {};
+  for (const k of oddsKeys) pricedAt[k] = await getN(`oddsapi-priced:${k}`);
+  const wantPrices = (k: string) => (remaining === null || remaining > reserve) && (pricedAt[k] === null || ms - (pricedAt[k] as number) > every);
+  for (const job of jobsFor(env, now.getUTCMinutes(), day(now), day(new Date(ms + (days - 1) * 864e5)), oddsKeys, wantPrices)) {
+    if (used >= budget) break;
+    used++; touched3.add(job.sport);
+    try {
+      const r = await fetcher(job.url, { headers: job.headers, signal: AbortSignal.timeout(8000) });
+      const rem = r.headers?.get?.("x-requests-remaining"); if (job.provider === "oddsapi" && rem && /^\d+$/.test(rem)) await setN("oddsapi-remaining", Number(rem));
+      if (!r.ok) { errors.push(`${job.provider} ${job.sport} HTTP ${r.status}`); await slice(db, job.sport, job.slice, "failed", `${job.provider} HTTP ${r.status}`, null, ms); continue; }
+      const evs = job.parse(await r.json(), at).filter((e) => Date.parse(e.startUtc) > ms - (e.dateOnly ? 864e5 : 0) && Date.parse(e.startUtc) < ms + days * 864e5);
+      await put(db, evs, ms); stored += evs.length;
+      await slice(db, job.sport, job.slice, "ok", job.provider, evs.map((e) => e.id), ms);
+      if (job.provider === "oddsapi" && job.url.includes("/odds?")) await setN(`oddsapi-priced:${job.slice.slice(8)}`, ms);
+    } catch (e) { errors.push(`${job.provider} ${job.sport} ${(e as Error).name}`); await slice(db, job.sport, job.slice, "failed", `${job.provider} ${(e as Error).message === "unreadable" ? "unreadable answer" : (e as Error).name}`, null, ms); }
+  }
+  for (const sport of touched3) {
+    const sl = (await db.prepare("SELECT day, state, detail FROM sched_slices WHERE sport = ?1 AND (day >= ?2 OR day NOT LIKE '2%')").bind(sport, day(now)).all<{ day: string; state: string; detail: string }>()).results;
+    const bad = sl.filter((x) => x.state !== "ok"), good = sl.filter((x) => x.state === "ok");
+    const c = await db.prepare("SELECT COUNT(*) AS n FROM sched_events WHERE sport = ?1 AND start_utc > ?2").bind(sport, new Date(ms - 864e5).toISOString()).first<{ n: number }>();
+    const state = !bad.length ? "ok" : good.length ? "partial" : "failed";
+    const off = Object.entries(prov).filter(([, v]) => v !== "configured").map(([k, v]) => `${k} ${v.split(":")[0]}`).join(", ");
+    const detail = [...new Set(good.map((x) => x.detail))].join(", ") + (bad.length ? ` | failing: ${bad.map((x) => x.detail).slice(0, 3).join("; ")}` : "") + (off ? ` | ${off}` : "");
+    await status(db, sport, state, detail.slice(0, 400), state === "failed" && !(c?.n) ? null : c?.n ?? 0, ms);
+  }
   await db.prepare("DELETE FROM sched_events WHERE start_utc < ?1").bind(new Date(ms - 864e5).toISOString()).run();
   await db.prepare("DELETE FROM sched_slices WHERE day < ?1").bind(day(new Date(ms - 864e5))).run();
   return { used, stored, errors };
@@ -174,8 +219,10 @@ export async function readSchedule(db: D1Like, sport: string | null, now = new D
   await ensure(db);
   const at = now.toISOString();
   const rows = sport
-    ? await db.prepare("SELECT doc FROM sched_events WHERE sport = ?1 AND start_utc > ?2 ORDER BY start_utc LIMIT 300").bind(sport, at).all<{ doc: string }>()
-    : await db.prepare("SELECT doc FROM sched_events WHERE start_utc > ?1 ORDER BY start_utc LIMIT 600").bind(at).all<{ doc: string }>();
+    ? await db.prepare("SELECT doc FROM sched_events WHERE sport = ?1 AND start_utc > ?2 ORDER BY start_utc LIMIT 300").bind(sport, new Date(now.getTime() - 864e5).toISOString()).all<{ doc: string }>()
+    : await db.prepare("SELECT doc FROM sched_events WHERE start_utc > ?1 ORDER BY start_utc LIMIT 600").bind(new Date(now.getTime() - 864e5).toISOString()).all<{ doc: string }>();
   const st = await db.prepare("SELECT sport, state, detail, count, checked_at FROM sched_status").bind().all<{ sport: string; state: string; detail: string; count: number | null; checked_at: number }>();
-  return { events: rows.results.map((r) => JSON.parse(r.doc) as Ev), status: st.results, at };
+  // V16.3: one fixture listed by two providers is shown once (Big Balls Data > The Odds API > SportStatsAPI > TheSportsDB > OpenBoxing).
+  const evs = crossDedup(rows.results.map((r) => JSON.parse(r.doc) as Ev).filter((e) => e.dateOnly || e.startUtc > at));
+  return { events: evs, status: st.results, at };
 }

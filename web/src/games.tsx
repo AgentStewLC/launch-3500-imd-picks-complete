@@ -7,7 +7,8 @@ import { formScore, lineLabels, summaryOf, type Summary } from "./insight";
 import { QUESTION_MAX, setQuestion, toggleFavorite, useFavorites, useQuestion } from "./prefs";
 import { TierTable, priceText } from "./tiers";
 import { dedupe, search, suggest } from "./search";
-import { CoveragePanel } from "./coveragepanel";
+import { loadWorker, type WorkerRead } from "./coveragepanel";
+import { SPORTS20 } from "./sports";
 import { countdownBand } from "./conditions";
 
 /** `field`: many entrants (golf, racing), labelled by the event name. `optional`: added in V16 and not verified this round; a failed feed is listed as unavailable coverage, not as an error. */
@@ -64,7 +65,7 @@ export async function refreshLatency(): Promise<LatencyStats | null> {
   } catch { /* keep the last feed; leadFor treats it as stale once it is old */ }
   return latency;
 }
-if (ARCHIVE_URL && typeof window !== "undefined") { void refreshLatency(); setInterval(() => void refreshLatency(), 60_000); }
+export function startLatency() { if (ARCHIVE_URL && typeof window !== "undefined") { void refreshLatency(); setInterval(() => void refreshLatency(), 60_000); } }
 export const getLatency = () => latency;
 export const useLatency = () => useSyncExternalStore((f) => (latSubs.add(f), () => latSubs.delete(f)), () => latency);
 /** Minutes before start that research closes for an order of n events (dynamic, see engine/deadline.ts). */
@@ -125,6 +126,36 @@ export async function loadGames(signal: AbortSignal) {
  * focus; a stale schedule is refreshed in the background while the last one stays on screen.
  */
 type Schedule = Awaited<ReturnType<typeof loadGames>>;
+/**
+ * V16.3 (Agent #969 finding): Worker-fed events were listed in a side panel without Compare/Add. They are now merged
+ * into the one schedule as ordinary Games, so cards, search, counts, the selection and the pre-payment recheck treat
+ * every valid provider alike. The job line keeps its format ("espn <provider>/<sport> <provider id>") so every parser
+ * reads it. A Worker outage marks the Worker leagues failed (selected Worker events are then unverifiable, never paid).
+ */
+const W_SPORT: Record<string, string> = { baseball: "MLB", cricket: "Cricket", boxing: "Boxing", darts: "Darts", snooker: "Snooker", handball: "Handball", badminton: "Badminton", "table-tennis": "Table tennis", esports: "Esports" };
+const PROV: Record<string, string> = { TheSportsDB: "tsdb", OpenBoxing: "openboxing", "Big Balls Data": "bbs", "The Odds API": "oddsapi", SportStatsAPI: "sportstats", PandaScore: "panda" };
+export function workerGames(w: WorkerRead | null): Game[] {
+  const evs = w?.data?.events ?? [];
+  return evs.flatMap((e, i) => {
+    const sport = W_SPORT[e.sport]; const prov = PROV[e.source];
+    if (!sport || !prov || !e.participants?.length || Number.isNaN(Date.parse(e.startUtc))) return [];
+    const pid = (e.id.split(":").slice(2).join(":") || e.id).replace(/\s+/g, "-");
+    const x = e as typeof e & { dateOnly?: boolean; country?: string; logos?: string[]; home?: string; odds?: { provider: string; home?: number; away?: number; draw?: number; observedAt: string } };
+    const two = x.participants.length === 2;
+    const competitors = x.participants.map((n, k) => ({ name: n, logo: x.logos?.[k] || undefined, side: two ? (x.home ? (n === x.home ? "home" as const : "away" as const) : k === 0 ? "away" as const : "home" as const) : undefined }));
+    const league = { id: 90_000 + (SPORTS20.findIndex((s) => s.id === e.sport) + 1) * 1000 + (i % 1000), sport, name: x.league || sport, path: `${prov}/${e.sport}`, teams: two };
+    const odds = x.odds && x.odds.home !== undefined && x.odds.away !== undefined ? { provider: x.odds.provider, home: x.odds.home, away: x.odds.away, draw: x.odds.draw, readAt: x.odds.observedAt } : undefined;
+    return [{ key: `${league.path}:${pid}`, league, label: two ? `${x.participants[0]} vs ${x.participants[1]}` : x.name, title: x.name, start: new Date(x.startUtc).toISOString(), competitors, venue: x.venue, odds, espnId: pid, country: x.country, dateOnly: x.dateOnly, source: x.source } as Game];
+  });
+}
+async function loadAll(sig: AbortSignal) {
+  const [d, w] = await Promise.all([loadGames(sig), loadWorker(true).catch(() => null)]);
+  const extra = workerGames(w);
+  const seen = new Set(d.events.map((g) => `${g.league.sport}|${g.competitors.map((c) => c.name.toLowerCase()).sort().join("|")}|${g.start.slice(0, 10)}`));
+  const add = extra.filter((g) => !seen.has(`${g.league.sport}|${g.competitors.map((c) => c.name.toLowerCase()).sort().join("|")}|${g.start.slice(0, 10)}`));
+  const wFailed = w?.failed ? [...new Set(slip.filter((g) => /^(tsdb|openboxing|bbs|oddsapi|sportstats|panda)\//.test(g.league.path)).map((g) => g.league.name))] : [];
+  return { ...d, events: [...d.events, ...add].sort((a, b) => (a.start < b.start ? -1 : 1)), failed: [...d.failed, ...wFailed] };
+}
 export const SCHEDULE_TTL = 120_000;
 const RELOAD_AFTER_FAILURE = 60_000;
 let state: { data: Schedule | null; err: string | null } = { data: null, err: null };
@@ -136,7 +167,7 @@ const stale = (d: Schedule | null) => !d || Date.now() - d.at >= (d.failed.lengt
 export function refreshSchedule(force = false) {
   if (inflight || (!force && !stale(state.data))) return inflight ?? Promise.resolve();
   if (!state.data && state.err) emit({ data: null, err: null });
-  inflight = loadGames(new AbortController().signal)
+  inflight = loadAll(new AbortController().signal)
     .then((x) => emit({ data: x, err: null }), (e) => emit({ data: state.data, err: state.data ? null : String(e?.message ?? e) }))
     .finally(() => { inflight = null; });
   return inflight;
@@ -215,11 +246,11 @@ export const timeFmt = (s: string) => new Date(s).toLocaleString(locale(), { wee
 export const stampFmt = (v: string | number) => new Date(v).toLocaleString(locale());
 export const dateFmt = (v: string | number) => new Date(v).toLocaleDateString(locale());
 
-const DAYS = [{ id: "any", label: "Any day" }, { id: "today", label: "Today" }, { id: "tomorrow", label: "Tomorrow" }, { id: "week", label: "Next 7 days" }, { id: "later", label: "Later" }];
+const DAYS = [{ id: "any", label: "Any day" }, { id: "today", label: "Today" }, { id: "tomorrow", label: "Tomorrow" }, { id: "week", label: "Next 7 days" }, { id: "fortnight", label: "Next 14 days" }];
 const dayStart = (offset: number) => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() + offset * 864e5; };
 const inDay = (g: Game, f: string) => {
   const t = new Date(g.start).getTime();
-  return f === "any" || (f === "today" && t < dayStart(1)) || (f === "tomorrow" && t >= dayStart(1) && t < dayStart(2)) || (f === "week" && t < dayStart(7)) || (f === "later" && t >= dayStart(7));
+  return f === "any" || (f === "today" && t < dayStart(1)) || (f === "tomorrow" && t >= dayStart(1) && t < dayStart(2)) || (f === "week" && t < dayStart(7)) || (f === "fortnight" && t < dayStart(14));
 };
 /** When research closes for an event in the current selection size (dynamic deadline, not a fixed cutoff). */
 export const closesAt = (g: { start: string }, n = Math.max(1, slip.length)) => new Date(new Date(g.start).getTime() - leadMs(n)).toISOString();
@@ -371,7 +402,7 @@ export function GameCard({ g, on, onPick }: { g: Game; on: boolean; onPick: (g: 
   return (
     <div className={`game${on ? " on" : ""}${soon && !on ? " off" : ""}`}>
       <button className="game-hit" aria-pressed={on} onClick={() => onPick(g)} disabled={soon && !on}>
-        <span className="game-meta"><span className="league">{g.league.name}</span><time dateTime={g.start}>{timeFmt(g.start)}</time></span>
+        <span className="game-meta"><span className="league">{g.league.name}</span><time dateTime={g.start}>{g.dateOnly ? `${dayFmt(g.start)} · ${t("time TBC")}` : timeFmt(g.start)}</time>{g.country ? <span className="fine"> · {g.country}</span> : null}</span>
         <span className="teams">{g.competitors.map((c) => (
           <span key={c.name} className="team"><Logo c={c} /><span className="tname" title={c.name}>{c.name}{favs.includes(c.name) && <span className="fav-dot"><Star on /><span className="sr">{t("Favorite team")}</span></span>}</span>
             <span className="tside num">{c.record ? c.record : ""}{nv && c.side ? <span className="prob"> {pct(c.side === "home" ? nv.home : nv.away)}</span> : null}</span></span>
@@ -394,23 +425,32 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
   const favs = useFavorites();
   // V16.2: a home tile opens its exact category (#/sports/<Sport>); research-only sports open their coverage card.
   const fromHash = () => { const m = /^#\/sports\/([^/]+)$/.exec(typeof location !== "undefined" ? location.hash : ""); return m ? decodeURIComponent(m[1]) : null; };
-  const [sport, setSport] = useState(() => { const h = fromHash(); return h && SPORTS.includes(h) ? h : "All"; });
-  const [focusSport, setFocusSport] = useState<string | null>(() => { const h = fromHash(); return h && !SPORTS.includes(h) ? h : null; });
-  useEffect(() => { const f = () => { const h = fromHash(); if (h && SPORTS.includes(h)) { setSport(h); setFocusSport(null); } else if (h) setFocusSport(h); }; addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
+  const [sport, setSport] = useState(() => fromHash() ?? "All");
+  useEffect(() => { const f = () => { const h = fromHash(); if (h) { setSport(h); setLeague("all"); setCountry("all"); } }; addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
+  const [country, setCountry] = useState("all");
   const [league, setLeague] = useState("all");
   const [day, setDay] = useState("any");
   const [q, setQ] = useState("");
   const [hint, setHint] = useState<string | null>(null);
   const s = useSlip();
   const picked = useMemo(() => new Set(s.map((g) => g.key)), [s]);
-  const leagues = LEAGUES.filter((l) => sport === "All" || l.sport === sport);
+  // V16.3: filters adapt to the actual inventory: leagues and countries come from the loaded events of this sport.
+  const inSport = (all ?? []).filter((g) => sport === "All" || sport === "Favorites" || g.league.sport === sport);
+  const leagues = [...new Map(inSport.map((g) => [g.league.name, g.league])).values()].sort((a, b) => a.name.localeCompare(b.name));
+  const countries = [...new Set(inSport.map((g) => g.country).filter((x): x is string => !!x))].sort();
+  const filtered = league !== "all" || country !== "all" || day !== "any" || q !== "";
+  const reset = () => { setLeague("all"); setCountry("all"); setDay("any"); setQ(""); };
   const shown = useMemo(() => {
     const base = (all ?? []).filter((g) => (sport === "All" || sport === "Favorites" || g.league.sport === sport) && (sport !== "Favorites" || g.competitors.some((c) => favs.includes(c.name)))
-      && (league === "all" || g.league.name === league) && inDay(g, day));
+      && (league === "all" || g.league.name === league) && (country === "all" || g.country === country) && inDay(g, day));
     return search(base, q).slice(0, limit ?? 160);
-  }, [all, sport, league, q, day, limit, favs]);
+  }, [all, sport, league, country, q, day, limit, favs]);
   const sugg = useMemo(() => suggest(all ?? [], q), [all, q]);
-  const counts = useMemo(() => Object.fromEntries(SPORTS.map((x) => [x, (all ?? []).filter((g) => g.league.sport === x).length])), [all]);
+  // V16.3: a sport tab shows only when it has at least one selectable upcoming event (not closed, not unconfirmed);
+  // it returns by itself when fixtures do. The count is the selectable events.
+  const sportKeys = useMemo(() => [...new Set([...SPORTS, ...(all ?? []).map((g) => g.league.sport)])], [all]);
+  const counts = useMemo(() => Object.fromEntries(sportKeys.map((x) => [x, (all ?? []).filter((g) => g.league.sport === x && !g.unconfirmed && !tooSoon(g)).length])), [all, sportKeys]);
+  const tabs = sportKeys.filter((x) => (counts[x] ?? 0) > 0 || x === sport);
   const favCount = (all ?? []).filter((g) => g.competitors.some((c) => favs.includes(c.name))).length;
   // A league that did not answer is unknown, not empty: no zero count and no "no events" sentence is shown for it.
   // V16.1.2: an optional league whose every request failed is unreadable too (not "no events"); a sport or league view
@@ -434,13 +474,15 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
       {!compact && (
         <div className="filters">
           <div className="chips" role="group" aria-label={t("Filter by sport")}>
-            {["All", ...SPORTS, "Favorites"].map((x) => (
-              <button key={x} className="chip" aria-pressed={sport === x} onClick={() => { setSport(x); setLeague("all"); }}>{t(x)}{all && x !== "All" ? ((x === "Favorites" ? favCount === 0 && failedNames.length > 0 : counts[x] === 0 && sportDown(x)) ? unavailable : <span className="count num">{x === "Favorites" ? favCount : counts[x]}</span>) : null}</button>
+            {["All", ...tabs, ...(favs.length ? ["Favorites"] : [])].map((x) => (
+              <button key={x} className="chip" aria-pressed={sport === x} onClick={() => { setSport(x); setLeague("all"); setCountry("all"); }}>{t(x === "MLB" ? "Baseball" : x)}{all && x !== "All" ? ((x === "Favorites" ? favCount === 0 && failedNames.length > 0 : counts[x] === 0 && sportDown(x)) ? unavailable : <span className="count num">{x === "Favorites" ? favCount : counts[x]}</span>) : null}</button>
             ))}
           </div>
           <div className="filter-row">
             {sport !== "Favorites" && leagues.length > 1 && <label className="field-inline"><span>{t("League")}</span>
               <select value={league} onChange={(e) => setLeague(e.target.value)}><option value="all">{t("All leagues")}</option>{leagues.map((l) => <option key={l.id} value={l.name}>{l.name}</option>)}</select></label>}
+            {countries.length > 1 && <label className="field-inline"><span>{t("Country")}</span>
+              <select value={country} onChange={(e) => setCountry(e.target.value)}><option value="all">{t("All countries")}</option>{countries.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>}
             <label className="field-inline"><span>{t("Date")}</span>
               <select value={day} onChange={(e) => setDay(e.target.value)}>{DAYS.map((d) => <option key={d.id} value={d.id}>{t(d.label)}</option>)}</select></label>
             <label className="search"><span className="sr">{t("Search teams, players, competitions, countries, dates, bookmakers")}</span>
@@ -450,7 +492,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
         </div>
       )}
       <p className="hint" role="status">{hint ?? t("Tap an event to add it. Select 1 to {n} events from any sports.", { n: MAX_GAMES })}</p>
-      {!compact && <CoveragePanel focus={focusSport ?? (sport !== "All" && sport !== "Favorites" ? sport : null)} />}
+      {!compact && filtered && <p className="reset-row"><button className="btn small ghost" onClick={reset}>{t("Reset filters")}</button> <span className="fine">{t("{n} events shown", { n: shown.length })}</span></p>}
       {!compact && <DeadlineBasis />}
       {(err || (data && viewDown)) && (
         <div className="load-fail" role="alert"><p className="err-text">{err || data!.failed.length === LEAGUES.filter((l) => !l.optional).length ? t("ESPN schedules could not be loaded.") : <>{t("Schedule unavailable")}: {viewDownNames.join(", ")}</>}</p>

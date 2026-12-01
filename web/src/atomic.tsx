@@ -72,7 +72,8 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
   const live = useCheckoutLive();
   const { address, chainId, balance, client, openSheet, switchChain, refresh } = useWallet();
   const question = useQuestion();
-  const job = jobBody(slip, question, getFeedback(), getLang());
+  const [attempt, setAttempt] = useState(1);
+  const job = jobBody(slip, question, getFeedback(), getLang(), attempt);
   const n = slip.length;
   const [q, setQ] = useState<co.Quote | null>(null);
   const [paid, setPaid] = useState<{ requestId: Hash; block: bigint | null } | null>(null);
@@ -136,7 +137,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
     // V16.2: a tab opened on an older release must reload first (the 0x2e341e…0c77 refusal came from an outdated bundle).
     const fresh = await bundleIsCurrent();
     if (!fresh.current) throw new Error(t("A newer version of IMD PICKS is available. Reload the page before paying. Nothing was charged."));
-    const body = jobBody(chk.eligible, question, getFeedback(), getLang());
+    const body = jobBody(chk.eligible, question, getFeedback(), getLang(), attempt);
     const a = await admit(body);
     setAdm(a);
     if (!a.ok || !a.live) throw new Error(a.unavailable ? t("Live admission check unavailable. Nothing was charged.") : t("The Swarm's admission check refused this job, so nothing was charged: {x}", { x: a.reason ?? "" }));
@@ -157,6 +158,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
         {q && !q.intakeOk && <p className="note err" role="alert">{t("The Intake no longer sells this job for 0.5 IMD, so payment is closed. Nothing was charged.")}</p>}
         <section aria-labelledby="ac-sel"><h3 id="ac-sel">{t("Selected events")}</h3>
           <ul className="sel-list">{slip.map((g) => <li key={g.key}>{g.label}</li>)}</ul></section>
+        {q?.existing && <p className="note" role="status">{t("You already ordered research for this exact selection. That order and its report are unchanged.")} <button className="btn small ghost" onClick={() => { setPaid(null); setAttempt(attempt + 1); }}>{t("Request fresh research as a new order")}</button> <span className="fine block">{t("A fresh request is a new paid order with its own request id. It is never sent automatically.")}</span></p>}
         {!job.fits && <p className="note err" role="alert">{t("This selection is too long for one Swarm job. Remove an event and try again.")}</p>}
         <dl className="facts">
           <div><dt>{t(n === 1 ? "Complete analysis of 1 event" : "Complete analysis of {n} events", { n })}</dt><dd className="num">{priceText(n)} IMD</dd></div>

@@ -10,7 +10,7 @@ import { COVERAGE, FEED_STATE_TEXT, PROVIDERS, feedState, type FeedState } from 
 import { SPORTS20, sportFor } from "./sports";
 import { useT } from "./i18n";
 
-type WEv = { id: string; sport: string; league: string; name: string; startUtc: string; participants: string[]; source: string; sourceUrl: string };
+type WEv = { id: string; sport: string; league: string; name: string; startUtc: string; participants: string[]; source: string; sourceUrl: string; venue?: string };
 type WStatus = { sport: string; state: string; detail?: string; count: number | null; checked_at: number };
 type Feed = { events: WEv[]; status: WStatus[] } | null;
 

@@ -26,5 +26,6 @@ export async function refreshCapacity(): Promise<Capacity | null> {
 }
 /** Open only on an `accepting` answer younger than two minutes. */
 export const capacityOpen = (c: Capacity | null, now = Date.now()) => !!c && c.accepting && now - c.at < 120_000;
-if (ARCHIVE_URL && typeof window !== "undefined") { void refreshCapacity(); setInterval(() => void refreshCapacity(), 60_000); }
+/** Started by main.tsx after the runtime file is read, so a Worker URL set there is polled too. */
+export function startCapacity() { if (ARCHIVE_URL && typeof window !== "undefined") { void refreshCapacity(); setInterval(() => void refreshCapacity(), 60_000); } }
 export const useCapacity = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => cap);

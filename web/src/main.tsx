@@ -1,7 +1,9 @@
 import { StrictMode, useEffect, useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
-import { IMD, etherscan, short } from "./config";
+import { IMD, etherscan, loadRuntime, short } from "./config";
+import { startCapacity } from "./capacity";
+import { startLatency } from "./games";
 import { useCheckoutLive } from "./live";
 import { usePaidGate } from "./gate";
 import { AtomicCheckout } from "./atomic";
@@ -216,4 +218,5 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<StrictMode><WalletProvider><App /></WalletProvider></StrictMode>);
+// V16.3: read the owner's runtime switch file first (fail closed, 4 s cap), then start Worker polling and render.
+void loadRuntime().finally(() => { startCapacity(); startLatency(); createRoot(document.getElementById("root")!).render(<StrictMode><WalletProvider><App /></WalletProvider></StrictMode>); });

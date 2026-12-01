@@ -27,7 +27,9 @@ export interface Env {
   DB: D1;
   RPC_URL?: string; VERIFIER_PRIVATE_KEY?: string; ADMIN_TOKEN?: string;
   ALLOWED_ORIGINS?: string; ADMIN_ADDRESSES?: string; PAYMENTS_OPEN?: string; MAX_OPEN_ORDERS?: string; MIN_VERIFIER_WEI?: string;
-  SUBREQUEST_BUDGET?: string; RATE_LIMIT_PER_MIN?: string; THESPORTSDB_KEY?: string; PANDASCORE_TOKEN?: string; SCHEDULE_DAYS?: string; SCHEDULE_SLICE?: string; STALE_MS?: string; ARCHIVE_MAX_BYTES?: string;
+  SUBREQUEST_BUDGET?: string; RATE_LIMIT_PER_MIN?: string; THESPORTSDB_KEY?: string; PANDASCORE_TOKEN?: string; SCHEDULE_DAYS?: string; SCHEDULE_SLICE?: string; STALE_MS?: string;
+  /** V16.3 priority feeds (secrets): The Odds API, Big Balls Data, SportStatsAPI (+ licence switch). */
+  ODDS_API_KEY?: string; BBS_API_KEY?: string; SPORTSTATS_KEY?: string; SPORTSTATS_COMMERCIAL_OK?: string; ODDS_REFRESH_H?: string; ODDS_RESERVE?: string; ARCHIVE_MAX_BYTES?: string;
 }
 const secretsOf = (env: Env) => [env.RPC_URL, env.VERIFIER_PRIVATE_KEY, env.ADMIN_TOKEN];
 
