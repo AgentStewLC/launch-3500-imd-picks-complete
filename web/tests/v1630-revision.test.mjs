@@ -158,3 +158,26 @@ test("bea242f4: every sport keeps its protocol clause and the verified feedback 
     assert.ok(obj.includes("Over-confident on favourites"), `n=${n} keeps feedback`);
   }
 });
+
+test("6ee951cd: the 14-event mixed French repeat order with feedback fits the 6,500 target, and its compact body parses back", async () => {
+  const O = await load("../src/orders.ts"); const W = await load("../src/swarm.ts"); const R = await load("../src/engine/report.ts"); const P = await load("../src/sports.ts");
+  const lg = (sport, name, path, teams = true) => ({ id: 0, sport, name, path, teams });
+  const cyc = [lg("NBA", "NBA", "basketball/nba"), lg("Football", "Premier League", "soccer/eng.1"), lg("Tennis", "ATP", "tennis/atp", false), lg("NHL", "NHL", "hockey/nhl"), lg("Cricket", "Indian Premier League", "cricket/8048"), lg("MLB", "NPB", "oddsapi/baseball"), lg("Boxing", "WBO Heavyweight title", "openboxing/boxing", false)];
+  for (const [lang, fb, attempt] of [["fr", "Settled 12: 7 correct. Over-confident on favourites.", 2], ["en", "", 1]]) for (const n of [1, 4, 7, 10, 14]) {
+    const games = Array.from({ length: n }, (_, i) => { const L = cyc[i % 7]; return { key: `${L.path}:${i}`, league: L, label: `Team Alpha ${i} vs Team Bravo ${i}`, title: "", start: new Date(Date.parse("2026-12-05T18:00:00Z") + i * 3600e3).toISOString(), competitors: [{ name: `Team Alpha ${i}`, side: "away" }, { name: `Team Bravo ${i}`, side: "home" }], espnId: String(1000 + i), odds: { provider: "DraftKings", home: -150, away: 130, details: "X -1.5", overUnder: 5.5 } }; });
+    const j = O.jobBody(games, "", fb, lang, attempt);
+    console.log(`${lang} n=${n} level=${j.level} total=${j.limits.total} bytes=${j.bytes}`);
+    assert.ok(j.fits, `${lang} n=${n} fits`); assert.ok(j.limits.total <= 6500, `${lang} n=${n} total ${j.limits.total} <= 6500`);
+    const obj = JSON.parse(j.body).objective;
+    for (const clause of P.protocolLines(games.map((g) => g.league.sport), 5)) { const name = clause.split(":")[0]; assert.ok(obj.includes(`\n${name}:`) || obj.includes(`\n${name} protocol:`), `${lang} n=${n} keeps ${name}`); }
+    if (fb) assert.ok(obj.includes("Over-confident on favourites"));
+    if (lang === "fr") assert.match(obj, /Report language: French \(fr\)/);
+    for (const f of ["playing style", "overlooked context", "counter", "insufficient evidence", "V16 evidence rules"]) assert.ok(obj.toLowerCase().includes(f.toLowerCase()), `${lang} n=${n} keeps ${f}`);
+    const ev = W.eventsOf(j.body);
+    assert.equal(ev.length, n, "every event line parses back");
+    assert.deepEqual(R.purchasedEventIds(j.body).sort(), games.map((g) => g.espnId).sort());
+    for (const e of ev) assert.ok(games.some((g) => g.espnId === e.espnId && Date.parse(g.start) === Date.parse(e.start)), "start round-trips");
+    assert.equal(O.selectionIdOfBody(j.body), j.slipId, "the duplicate-payment key recomputed from the body matches");
+    assert.equal(O.attemptOf(obj), attempt);
+  }
+});

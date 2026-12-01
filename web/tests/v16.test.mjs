@@ -44,7 +44,7 @@ test("brief: protocol lines only for selected sports, deduplicated; master rules
   assert.ok(MASTER_RULES.join(" ").includes("never bypass"));
   assert.ok(MASTER_RULES.join(" ").includes("proposals, not proven requirements"));
   const orders = src("orders.ts");
-  assert.ok(orders.includes("protocolLines(sorted.map((g) => g.league.sport), level") && orders.includes("MASTER_RULES[0]"));
+  assert.ok(orders.includes("protocolLines(sorted.map((g) => g.league.sport), (level") && orders.includes("MASTER_RULES[0]"));
   assert.ok(orders.includes('hi: "Hindi"'), "language passed to the Swarm includes Hindi");
 });
 

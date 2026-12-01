@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { leadFor, recheck, deliverByFor, isPreEvent, TIERS } from "../src/engine/deadline.ts";
-import { REPORT_SCHEMA, breakEven, combined, decimalOf, derive, ev, leakFree, noVig, roi, scores, validate } from "../src/engine/report.ts";
+import { ATTEMPT_KINDS, FACTOR_IDS, REPORT_SCHEMA, breakEven, combined, decimalOf, derive, ev, leakFree, noVig, roi, scores, validate } from "../src/engine/report.ts";
 import { openDb, observe, upsertEvent, upsertSource } from "../server/knowledge/store.ts";
 import { pass } from "../server/knowledge/ingest.ts";
 
@@ -67,7 +67,9 @@ test("report v3: math, no-vig from the same market only, best value separate fro
   assert.equal(noVig([P(1.8), P(2.1, "Other")]), null, "mixed books are not a valid no-vig");
   const m = market({ outcomes: [{ id: "a", label: "A", p: 0.6, interval: [0.52, 0.68], price: P(1.5) }, { id: "b", label: "B", p: 0.4, interval: [0.32, 0.48], price: P(2.8) }], verdict: "pick" });
   assert.equal(m.mostLikely, "a"); assert.equal(m.bestValue, "b", "highest probability and best value differ");
-  assert.deepEqual(validate(report([{ ...m, verdict: "pick" }])), []);
+  // Schema 4 requires the research attempts and all 16 factors as delivered fields (src/engine/report.ts v4Errors).
+  const v4 = { attempts: ATTEMPT_KINDS.map((kind) => ({ kind, source: "example", url: "https://example.org", at: at(-90), result: "found" })), factors: FACTOR_IDS.map((id) => ({ id, status: "checked", finding: "ok" })), primary: { marketId: "ml", outcomeId: "a", why: "Priced edge." } };
+  assert.deepEqual(validate(report([{ ...m, verdict: "pick" }], v4)), []);
 });
 test("report v3: validator rejects bad sums, intervals, invented prices, forced picks and unlabelled late reports", () => {
   const bad = market({ outcomes: [{ id: "o", label: "Over", p: 0.7, interval: [0.75, 0.8] }, { id: "u", label: "Under", p: 0.2, interval: [0.1, 0.3] }], verdict: "lean" });

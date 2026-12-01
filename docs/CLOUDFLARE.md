@@ -120,9 +120,12 @@ redeploy Pages so the site is rebuilt.
 | CPU time | 10 ms / invocation (Paid: 30 s default) | signing and hashing a large report can exceed 10 ms |
 | D1 | 5 GB storage, 5 M rows read / 100 k rows written per day | a few rows per order; a 1 MB report chunk is one row |
 
-The Free plan works for testing and low volume. For production, use **Workers Paid (USD 5 / month)**: it removes the
-10 ms CPU ceiling (hashing a multi-megabyte report and signing transactions can exceed it) and raises the subrequest
-limit. Expected D1 use stays inside the included quota. Pages is free. Gas costs are separate: the verifier pays
+**Target: the Workers Free plan** (the brief rules out paid plans, billing and VPS). Within it: 100,000 requests/day,
+10 ms CPU and 50 subrequests per invocation, 5 cron triggers per account, D1 5 GB / 5 M rows read / 100 k rows written per
+day. The Worker stays inside these by doing a bounded slice of work per minute (`SUBREQUEST_BUDGET`, `SCHEDULE_SLICE`)
+and resuming on the next pass. Known Free-plan limitation: hashing a multi-megabyte report can exceed 10 ms CPU in one
+invocation (not measured here). The keeper retries a failed order on a later pass with back-off and the error shows
+in `/health` `lastErrors`; the site keeps showing the Explorer link and status meanwhile. No paid plan is required or recommended. Pages hosting is free. Gas costs are separate: the verifier pays
 `verifyDelivery` + `settle` (or `rejectDelivery` + `refund`) per order, in ETH, at Mainnet prices.
 
 ## 6. Activation checklist (owner, live)

@@ -13,7 +13,7 @@ const { jobBody, selectionIdOfBody, TOTAL_TARGET, TOTAL_MAX, admissionDecision }
 const { parseRuntime } = await load("../src/config.ts");
 const P = await import("../worker/src/providers.ts");
 const L = [["UFC", "mma/ufc", "MMA"], ["NBA", "basketball/nba", "NBA"], ["Premier League", "soccer/eng.1", "Football"], ["ATP", "tennis/atp", "Tennis"], ["NHL", "hockey/nhl", "NHL"], ["IPL", "bbs/cricket", "Cricket"], ["NPB", "oddsapi/baseball", "MLB"], ["WBO Heavyweight title", "openboxing/boxing", "Boxing"]];
-const mk = (i) => { const [name, path, sport] = L[i % L.length]; return { key: `${path}:${9000 + i}`, label: `Team Alpha ${i} vs Team Bravo ${i}`, league: { name, path, sport }, start: Date.parse("2026-12-05T18:00:00Z") + i * 36e5, espnId: String(9000 + i), competitors: [], odds: { provider: "DraftKings", home: -150, away: 130, details: "X -1.5", overUnder: 5.5 } }; };
+const mk = (i) => { const [name, path, sport] = L[i % L.length]; return { key: `${path}:${9000 + i}`, label: `Team Alpha ${i} vs Team Bravo ${i}`, league: { name, path, sport }, start: new Date(Date.parse("2026-12-05T18:00:00Z") + i * 36e5).toISOString(), espnId: String(9000 + i), competitors: [], odds: { provider: "DraftKings", home: -150, away: 130, details: "X -1.5", overUnder: 5.5 } }; };
 test("V16.3: 1/4/7/10/14 mixed events stay within the 6,500 target and never above 7,000 (objective + both stages)", () => {
   for (const n of [1, 4, 7, 10, 14]) {
     const j = jobBody(Array.from({ length: n }, (_, i) => mk(i)), "", "Settled 12: 7 correct. Over-confident on favourites.", "fr");

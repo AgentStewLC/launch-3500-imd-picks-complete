@@ -208,10 +208,11 @@ test("136c95c7: one gate drives the landing page, dock and checkout: closed when
 test("29da37f1: landing copy and HTML description match the available coverage", () => {
   const main = readFileSync(new URL("../src/main.tsx", import.meta.url), "utf8");
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  assert.match(main, /Browse 20 sports and add up to 14 available events\./);
+  // V16.3: the brief forbids fixed sports-count claims; the copy follows the live inventory.
+  assert.doesNotMatch(main, /Browse 20 sports/); assert.match(main, /Browse upcoming events and add up to 14/);
   assert.doesNotMatch(main, /from football and tennis to darts and snooker/);
   assert.doesNotMatch(html, /UFC, NHL, NFL, NBA, MLB, tennis and football/);
-  assert.match(html, /<meta name="description" content="Browse 20 sports/);
+  assert.match(html, /<meta name="description" content="Browse upcoming events/); assert.doesNotMatch(html, /20 sports/);
 });
 
 test("5326527e: phones anchor the notification panel to the header with 16px insets (rendered check: artifacts/v16.2)", () => {
