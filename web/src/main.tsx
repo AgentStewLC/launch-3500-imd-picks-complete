@@ -64,7 +64,9 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
   const unknown = (x: string) => (recent ? x : err ? t("Unknown") : "…");
   // Only events still open for research (before their dynamic deadline) are featured; those with a bookmaker line come first,
   // and eligible events without one fill the remaining slots.
-  const open = (data?.events ?? []).filter((g) => !tooSoon(g));
+  // V16.8 revision: an MLB fixture that is not selectable (time unconfirmed, not on ESPN yet, or the sources disagree) is
+  // not research-ready, so it is left out of Next up; it stays in the Baseball calendar with its published date.
+  const open = (data?.events ?? []).filter((g) => !tooSoon(g) && !(g.mlb && g.unconfirmed));
   // V16.3 revision: homepage tiles come from the same verified selectable inventory as the selector (not closed, not
   // unconfirmed). A sport with no selectable upcoming event has no tile; the grid is hidden when none has, and every
   // tile returns by itself on the next schedule refresh that lists a selectable event.

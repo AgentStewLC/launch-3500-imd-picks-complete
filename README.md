@@ -1,6 +1,72 @@
 # IMD PICKS
 
-## V16.8 (2026-12-01, this round): MLB games restored (MLB Stats API)
+## V16.8.1 (2026-12-01, this round): MLB review fixes
+
+This revision fixes the 10 review findings on the V16.8 MLB feed. It changes MLB only. Other sports, navigation, predictions, PDF reports, IMD Checkout, contracts, treasury addresses, the Cloudflare Worker and Swarm settlement are unchanged.
+
+**What changed**
+- **An ESPN day with bad data is a gap, not a failure** (`web/src/mlb.ts`, `espnMlbDays`).
+  - Each ESPN day is read on its own. An HTTP error, a network error, a body that is not JSON, or an unreadable payload becomes a dated coverage gap for that day.
+  - The official MLB schedule stays listed. Games on that day are View only, and the existing "Coverage gap" note with **Retry schedules** names the day.
+- **MLB's confirmed start time wins** (`toGames`).
+  - A matched game is selectable only when ESPN's own time is confirmed (`timeValid` is not false) and is within one minute of MLB's.
+  - Otherwise the card and Compare show MLB's start time. The card reads View only: "ESPN's start time does not match the MLB Stats API yet. Research opens when both sources agree." ESPN's id is kept for research.
+  - When the two times agree, ESPN's start string is kept, so the payment recheck and job line read exactly what they read before.
+- **Evening games after UTC midnight stay listed** (`upcomingMlb`). The schedule request starts on the previous official date. Confirmed games must still start in the future. Date-only (TBD) games keep their previous rule.
+- **Other sports never wait for MLB** (`web/src/games.tsx`, `loadGames`/`loadAll`/`refreshSchedule`).
+  - On the first load, the other leagues are shown as soon as their reads settle. The Baseball tab says "Loading the MLB schedule…" meanwhile.
+  - The MLB read is limited to 10 s (`MLB_TIMEOUT_MS`, `loadMlbBounded`). After that, MLB falls back to the existing ESPN-only read.
+  - A background refresh still keeps the last full schedule on screen until the new one is complete.
+- **`VITE_MLB_STATSAPI=off` turns off every Stats API read.** The Baseball board (scores and credit) and the MLB statistics panel are not rendered, so no request goes to statsapi.mlb.com.
+- **View-only MLB cards stay at full opacity.** Only the "View only" / "Time unconfirmed" label is muted (`.game.off.view`, `.game.view .add` in `web/src/styles.css`). Other sports keep the existing `.game.off` style.
+- **Empty schedule message.** When the Stats API returns no games, the board says "No upcoming MLB games have been published in the schedule window." and shows the read time.
+- **Latest final score.** The scores fallback walks back through the last 5 dates with fixtures until it finds a completed game with both scores. A postponed game no longer hides the latest final.
+- **Search by date.** A date-only MLB fixture matches a date search and the date filter by its published date, not ESPN's placeholder time (`eventDay`, `web/src/search.ts`; `inDay`, `web/src/games.tsx`). Confirmed starts still match the viewer's local day.
+- **Next up.** The Home "Next up" list and "Upcoming events" leave out MLB fixtures that cannot be selected (TBD, not on ESPN, or start times that disagree). They stay in the Baseball calendar.
+- **Translations.** 3 new strings, in all 10 languages (`web/src/i18n-ui/v28.ts`).
+
+**Live MLB Stats API read** (2026-12-01 18:38 UTC, `docs/validation/v16.8.1/mlb-live-check.txt`): **111 upcoming MLB games retrieved**, 19–25 Feb 2027:
+- 84 selectable;
+- 27 date-only (start time to be announced);
+- 1 not on ESPN;
+- 0 held by the new time-agreement rule.
+
+The endpoints and the earlier sample responses are unchanged (see the V16.8 section below and `docs/validation/v16.8/api-responses.json`).
+
+**Checks run this round**
+
+| Command | Result |
+|---|---|
+| `cd web && npm ci && npm run build` (runs `tsc --noEmit`, then `vite build` into `dist/`) | built (only the existing chunk-size warning) |
+| `cd web && npx tsc --noEmit` | exit 0 |
+| `cd web && node scripts/i18n-check.mjs` | PASS, 927 strings × 10 languages |
+| `cd web && node --test --experimental-strip-types --import ./tests/ts-resolve.mjs tests/*.test.mjs server/indexer.test.mjs` | 209 tests: 208 pass, 0 fail, 1 skipped (the same skip as before) |
+| `cd web && node --test tests/v168-mlb.test.mjs tests/v168-revision.test.mjs` | 19 pass. `v168-revision` has one test per finding. In `v168-mlb`, one assertion was updated: the first request now starts on 2026-11-30. |
+| `cd web && node --test --experimental-strip-types worker/test/*.test.mjs` | 35 pass (Worker untouched) |
+| `node web/scripts/mlb-revision-replay.mjs <dist>`: Chromium at 390×844 (1440×900 for Home) with the reviewer's responses replayed | see below |
+| `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` | 16/16 at 320, 390 and 1440 (`artifacts/taste-results.txt`) |
+
+**Browser replay** (`docs/validation/v16.8.1/replay-before.json` on the previous export, `replay-after.json` on this one):
+- **Invalid ESPN JSON for 19 Feb, 17 official fixtures:** before, 0 MLB cards and no gap note. After, 17 View-only cards, the coverage-gap note and a retry.
+- **Blue Jays at Pirates, ESPN time is a placeholder** (New York): before, 12:00 AM and selectable. After, 1:05 PM, disabled, View only.
+- **Opacity of the Northeastern at Red Sox card with Compare open:** before 0.55, after 1.
+- **Search "2027-02-19" for Guardians at Reds** (Los Angeles): before 0 matches (it matched 2027-02-18). After, 1 match, and 0 for 2027-02-18.
+- **Home "Next up" at 1440:** before, it listed three MLB fixtures that cannot be selected. After, it lists none.
+- **2027-07-01T00:15Z in Los Angeles:** before, only the 1 Jul game. After, the 30 Jun 7:10 PM game is listed too.
+- **MLB request left pending, 9 NHL + 8 NBA:** before, 4 skeletons and 0 cards at 3 s and at 12.5 s. After, 17 cards and the NHL chip at 3 s, and still 17 cards (no skeletons) after the 10 s MLB timeout.
+- **Empty schedule on 1 Dec:** before, "these are the next scheduled MLB games, Tue, Dec 1 to Tue, Dec 8". After, "No upcoming MLB games have been published in the schedule window."
+- **Build with `VITE_MLB_STATSAPI=off`, `#/sports/MLB`:** 0 Stats API requests and no board (`replay-after-statsapi-off.json`). The previous build made 4 requests.
+
+**How the browser ran.** Chromium is the Playwright headless shell, installed outside the repository. This machine lacks system libraries, so it ran with `LD_LIBRARY_PATH` and `FONTCONFIG_FILE` pointing at extracted copies in `/tmp`. The replay script imports Playwright from `$HOME/.imd-taste`. The MLB and ESPN responses are replayed; no live payment or Swarm job was part of this round.
+
+**Limitations**
+- The replayed fixtures are synthetic captures shaped like the reviewer's. They do not cover every real ESPN payload.
+- The 10 s MLB limit was checked in the browser (17 cards both while MLB was pending and after the timeout). The step from timeout to the ESPN-only read is covered by a unit test.
+- Not performed: physical devices, screen readers, WebKit and Firefox.
+
+**Preview.** Nothing was deployed or published from this machine, and production (imdpicks.com) was not touched. The committed `dist/` is the export the publisher pins for https://imdpicks-v15-preview.imd.site. Production deployment waits for the owner's approval.
+
+## V16.8 (2026-12-01): MLB games restored (MLB Stats API)
 
 **What was wrong.** Every team sport, MLB included, read ESPN's scoreboard for the next 7 days. It is the MLB off-season, so that window has no MLB games. A sport tab only appears when it has at least one selectable event, so the Baseball tab disappeared and no MLB game appeared anywhere. ESPN also refuses MLB date ranges (HTTP 400), so MLB was already being read day by day.
 

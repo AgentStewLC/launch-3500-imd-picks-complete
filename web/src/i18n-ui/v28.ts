@@ -36,6 +36,9 @@ export const V28_KEYS = [
   "MLB statistics",
   "Statistics could not be loaded from the MLB Stats API.",
   "Loading MLB statistics…",
+  "ESPN's start time does not match the MLB Stats API yet. Research opens when both sources agree.",
+  "No upcoming MLB games have been published in the schedule window.",
+  "Loading the MLB schedule…",
 ] as const;
 const FR = [
   "Listé par la MLB Stats API. L'analyse s'ouvre quand ESPN liste ce match.",
@@ -70,6 +73,9 @@ const FR = [
   "Statistiques MLB",
   "Les statistiques n'ont pas pu être chargées depuis la MLB Stats API.",
   "Chargement des statistiques MLB…",
+  "L'heure de début d'ESPN ne correspond pas encore à la MLB Stats API. L'analyse s'ouvre quand les deux sources concordent.",
+  "Aucun match MLB à venir n'a été publié dans la fenêtre du calendrier.",
+  "Chargement du calendrier MLB…",
 ];
 const ES = [
   "Publicado por la MLB Stats API. El análisis se abre cuando ESPN publique este partido.",
@@ -104,6 +110,9 @@ const ES = [
   "Estadísticas de MLB",
   "No se pudieron cargar las estadísticas desde la MLB Stats API.",
   "Cargando estadísticas de MLB…",
+  "La hora de inicio de ESPN aún no coincide con la MLB Stats API. El análisis se abre cuando ambas fuentes coinciden.",
+  "No se han publicado próximos partidos de la MLB en la ventana del calendario.",
+  "Cargando el calendario de la MLB…",
 ];
 const PT = [
   "Listado pela MLB Stats API. A análise abre quando a ESPN listar este jogo.",
@@ -138,6 +147,9 @@ const PT = [
   "Estatísticas da MLB",
   "Não foi possível carregar as estatísticas da MLB Stats API.",
   "Carregando estatísticas da MLB…",
+  "O horário de início da ESPN ainda não corresponde à MLB Stats API. A análise abre quando as duas fontes concordarem.",
+  "Nenhum jogo da MLB foi publicado na janela do calendário.",
+  "Carregando o calendário da MLB…",
 ];
 const IT = [
   "Elencata dalla MLB Stats API. L'analisi si apre quando ESPN elenca questa partita.",
@@ -172,6 +184,9 @@ const IT = [
   "Statistiche MLB",
   "Impossibile caricare le statistiche dalla MLB Stats API.",
   "Caricamento delle statistiche MLB…",
+  "L'orario d'inizio di ESPN non corrisponde ancora alla MLB Stats API. L'analisi si apre quando le due fonti concordano.",
+  "Nessuna partita MLB in programma è stata pubblicata nella finestra del calendario.",
+  "Caricamento del calendario MLB…",
 ];
 const RU = [
   "В списке MLB Stats API. Анализ откроется, когда ESPN опубликует этот матч.",
@@ -206,6 +221,9 @@ const RU = [
   "Статистика MLB",
   "Не удалось загрузить статистику из MLB Stats API.",
   "Загрузка статистики MLB…",
+  "Время начала у ESPN пока не совпадает с MLB Stats API. Анализ откроется, когда оба источника совпадут.",
+  "В окне расписания пока не опубликовано ни одного предстоящего матча MLB.",
+  "Загрузка расписания MLB…",
 ];
 const JA = [
   "MLB Stats API に掲載。ESPN がこの試合を掲載すると分析できます。",
@@ -240,6 +258,9 @@ const JA = [
   "MLB の成績",
   "MLB Stats API から成績を読み込めませんでした。",
   "MLB の成績を読み込み中…",
+  "ESPNの開始時刻がまだMLB Stats APIと一致していません。両方のソースが一致すると分析を開始できます。",
+  "スケジュール期間内に予定されたMLBの試合はまだ公開されていません。",
+  "MLBの日程を読み込み中…",
 ];
 const ZH = [
   "由 MLB Stats API 列出。ESPN 列出此比赛后即可分析。",
@@ -274,6 +295,9 @@ const ZH = [
   "MLB 数据",
   "无法从 MLB Stats API 加载数据。",
   "正在加载 MLB 数据…",
+  "ESPN 的开赛时间尚未与 MLB Stats API 一致。两个来源一致后即可开始分析。",
+  "日程窗口内尚未公布即将进行的 MLB 比赛。",
+  "正在加载 MLB 赛程…",
 ];
 const TH = [
   "อยู่ในรายการของ MLB Stats API จะวิเคราะห์ได้เมื่อ ESPN ลงรายการเกมนี้",
@@ -308,6 +332,9 @@ const TH = [
   "สถิติ MLB",
   "โหลดสถิติจาก MLB Stats API ไม่ได้",
   "กำลังโหลดสถิติ MLB…",
+  "เวลาเริ่มของ ESPN ยังไม่ตรงกับ MLB Stats API การวิเคราะห์จะเปิดเมื่อทั้งสองแหล่งตรงกัน",
+  "ยังไม่มีการเผยแพร่เกม MLB ที่จะมาถึงในช่วงตารางนี้",
+  "กำลังโหลดตารางการแข่งขัน MLB…",
 ];
 const PCM = [
   "MLB Stats API list am. Research go open when ESPN list dis game.",
@@ -342,6 +369,9 @@ const PCM = [
   "MLB statistics",
   "Statistics no load from MLB Stats API.",
   "MLB statistics dey load…",
+  "ESPN start time never match MLB Stats API yet. Research go open when the two sources agree.",
+  "No upcoming MLB game don show for the schedule window.",
+  "MLB schedule dey load…",
 ];
 const HI = [
   "MLB Stats API में सूचीबद्ध। ESPN के इस मैच को सूचीबद्ध करने पर शोध खुलेगा।",
@@ -376,6 +406,9 @@ const HI = [
   "MLB आँकड़े",
   "MLB Stats API से आँकड़े लोड नहीं हो सके।",
   "MLB आँकड़े लोड हो रहे हैं…",
+  "ESPN का शुरुआती समय अभी MLB Stats API से मेल नहीं खाता। दोनों स्रोतों के मेल खाने पर विश्लेषण खुलेगा।",
+  "शेड्यूल अवधि में कोई आगामी MLB मैच प्रकाशित नहीं हुआ है।",
+  "MLB शेड्यूल लोड हो रहा है…",
 ];
 
 const row = (r: string[]) => Object.fromEntries(V28_KEYS.map((k, i) => [k, r[i]]));

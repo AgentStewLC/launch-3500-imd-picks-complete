@@ -499,3 +499,29 @@ Finding `9ea7f753…` (Schedule unavailable label widens the Sports page at 320 
   - Layout, typography and colour: no new tokens or sizes. The only CSS change is one `[hidden]` rule.
 - **Design probe:** 16/16 at 320, 390 and 1440 (`artifacts/taste-results.txt`). The first screen at 390 was inspected and is unchanged.
 - Typecheck exit 0. i18n PASS (892 × 10). 190 tests: 189 pass, 0 fail, 1 skipped. Worker tests 35/35. Production build succeeded.
+
+
+## Revision 2026-12-01 (V16.8.1): MLB review findings
+
+The README's V16.8.1 section has every command and result, and the before/after browser replay is in `docs/validation/v16.8.1/`. All 10 findings reproduced on the previous export, in Chromium at 390×844 with the reviewer's responses replayed (`replay-before.json`), and all 10 are fixed (`replay-after.json`, `web/tests/v168-revision.test.mjs`).
+
+**Better Interface review of this round's changes.** The rendered checks used Chromium. The design probe passed 16/16 at 320, 390 and 1440.
+- **Accessibility**
+  - View-only MLB cards no longer apply opacity .55 to readable text and links (`web/src/styles.css:124`).
+  - Measured in Chromium with Compare open: card opacity 1. The credit #A9B6CA on #111C2C and the Terms link #40E5AC on #111C2C both pass 4.5:1 (computed in `web/tests/v168-revision.test.mjs`).
+  - The new loading lines use `role="status"` (`web/src/games.tsx`, `web/src/mlbpanel.tsx:29`).
+  - The disabled card keeps its reason as visible text, not colour alone.
+- **Layout**
+  - On the first load, the other sports' cards appear while MLB is pending (`web/src/games.tsx:138`), instead of a full skeleton.
+  - The probe found no horizontal scroll at 320, 390 or 1440.
+- **Writing**
+  - Every state says what the feed returned and what happens next: "No upcoming MLB games have been published in the schedule window.", "ESPN's start time does not match the MLB Stats API yet. Research opens when both sources agree.", "Loading the MLB schedule…"
+  - The board no longer promises games on an empty schedule (`web/src/mlbpanel.tsx:29`).
+- **Typography:** no new sizes or families. The probe found 4 sizes in use at 390.
+- **Colours:** only existing tokens (`--muted` for the view-only label).
+- **UI**
+  - Selection stays disabled whenever the start time is not confirmed by both sources.
+  - The Next up shortlist only offers events you can select (`web/src/main.tsx:69`).
+  - Compare, statistics and Terms stay available on view-only games.
+
+**Not performed:** physical devices, screen readers, WebKit and Firefox, and native-speaker review of the 3 new strings in 10 languages.

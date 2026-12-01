@@ -22,7 +22,9 @@ export type Game = { key: string; league: League; label: string; title: string; 
   /** V16.3 revision: the source calendar date of a date-only fixture (YYYY-MM-DD), shown unchanged. */
   startDate?: string;
   /** V16.8: the MLB Stats API game behind an MLB row (statistics panel). `mlbOnly`: not on ESPN yet, listed but not selectable. */
-  mlb?: import("./mlb").MlbRef; mlbOnly?: boolean };
+  mlb?: import("./mlb").MlbRef; mlbOnly?: boolean;
+  /** V16.8 revision: joined to ESPN, but ESPN's time is a placeholder or differs from MLB's confirmed start: View only. */
+  mlbHold?: boolean };
 export type DayGap = { league: string; day: string; status: number | string };
 
 const num = (v: unknown) => { const n = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(/^EVEN$/i, "100")); return Number.isFinite(n) && n !== 0 ? n : undefined; };

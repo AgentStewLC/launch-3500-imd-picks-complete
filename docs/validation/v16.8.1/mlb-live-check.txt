@@ -1,0 +1,49 @@
+Live check 2026-12-01T18:38:57.761Z
+meta {"source":"mlb-statsapi","from":"2027-02-19","to":"2027-02-25","offseason":true,"listed":111,"joined":110,"readAt":"2026-12-01T18:38:59.418Z"}
+window 2027-02-19..2027-02-25 offseason=true; upcoming MLB games retrieved: 111; joined to ESPN (selectable): 84; view-only: 27; ESPN gaps: 0
+by series {"Spring Training":110,"Exhibition Game":1}
+  868573 2027-02-19T18:05Z Toronto Blue Jays at Pittsburgh Pirates | LECOM Park | key 4:401917883:401917883 | NY 2/19/2027, 1:05:00 PM | Tokyo 2/20/2027, 3:05:00 AM
+  868569 2027-02-19T18:05Z Philadelphia Phillies at Detroit Tigers | Publix Field at Joker Marchant Stadium | key 4:401917885:401917885 | NY 2/19/2027, 1:05:00 PM | Tokyo 2/20/2027, 3:05:00 AM
+  868576 2027-02-19T18:05Z Atlanta Braves at Baltimore Orioles | Ed Smith Stadium | key 4:401917886:401917886 | NY 2/19/2027, 1:05:00 PM | Tokyo 2/20/2027, 3:05:00 AM
+  868572 2027-02-19T18:07Z New York Yankees at Toronto Blue Jays | TD Ballpark | key 4:401917890:401917890 | NY 2/19/2027, 1:07:00 PM | Tokyo 2/20/2027, 3:07:00 AM
+  868574 2027-02-19T18:10Z Miami Marlins at New York Mets | Clover Park | key 4:401917888:401917888 | NY 2/19/2027, 1:10:00 PM | Tokyo 2/20/2027, 3:10:00 AM
+  868566 2027-02-19T18:10Z St. Louis Cardinals at Miami Marlins | Roger Dean Chevrolet Stadium | key 4:401917889:401917889 | NY 2/19/2027, 1:10:00 PM | Tokyo 2/20/2027, 3:10:00 AM
+  868341 2027-02-19T19:35Z Texas Rangers at Kansas City Royals | Surprise Stadium | key 4:401917882:401917882 | NY 2/19/2027, 2:35:00 PM | Tokyo 2/20/2027, 4:35:00 AM
+  868345 2027-02-19T20:05Z Chicago Cubs at Athletics | Hohokam Stadium | key 4:401917879:401917879 | NY 2/19/2027, 3:05:00 PM | Tokyo 2/20/2027, 5:05:00 AM
+  868338 2027-02-19T20:05Z Arizona Diamondbacks at San Francisco Giants | Scottsdale Stadium | key 4:401917881:401917881 | NY 2/19/2027, 3:05:00 PM | Tokyo 2/20/2027, 5:05:00 AM
+  868340 2027-02-19T20:05Z Chicago White Sox at Los Angeles Dodgers | Camelback Ranch - Glendale | key 4:401917887:401917887 | NY 2/19/2027, 3:05:00 PM | Tokyo 2/20/2027, 5:05:00 AM
+  868343 2027-02-19T20:10Z Colorado Rockies at Arizona Diamondbacks | Salt River Fields at Talking Stick | key 4:401917877:401917877 | NY 2/19/2027, 3:10:00 PM | Tokyo 2/20/2027, 5:10:00 AM
+  868342 2027-02-19T20:10Z San Diego Padres at Seattle Mariners | Peoria Stadium | key 4:401917880:401917880 | NY 2/19/2027, 3:10:00 PM | Tokyo 2/20/2027, 5:10:00 AM
+whole published schedule to 2027-10-31: totalGames=2905, first date 2027-02-19
+scores: live 0; latest finals 1 on 2026-10-28
+  FINAL Milwaukee Brewers 4 at Tampa Bay Rays 1 (World Series)
+team 141 season 2026: AVG .247 OPS .691 HR 152 ERA 3.90 WHIP 1.29 W-L 79-83; leaders homeRuns Kazuma Okamoto 33; battingAverage Vladimir Guerrero Jr. .260; runsBattedIn Kazuma Okamoto 92; earnedRunAverage Dylan Cease 2.40; strikeouts Dylan Cease 239
+team 134 season 2026: AVG .253 OPS .734 HR 186 ERA 4.14 WHIP 1.30 W-L 82-80; leaders homeRuns Brandon Lowe 35; battingAverage Nick Gonzales .303; runsBattedIn Brandon Lowe 96; earnedRunAverage Braxton Ashcraft 3.65; strikeouts Paul Skenes 200
+probable pitchers announced in window: none yet (MLB announces them a few days before each game)
+pitcher 592332 (Kevin Gausman) 2026: {"era":"4.51","whip":"1.27","so":184,"ip":"177.2","w":9,"l":12}
+copyright field: Copyright 2026 MLB Advanced Media, L.P.  Use of any content on this page acknowledges agreement to the terms posted here http://gdx.mlb.com/components/copyright.txt
+
+Endpoints called (HTTP status):
+  200 https://statsapi.mlb.com/api/v1/schedule?sportId=1&startDate=2026-11-30&endDate=2026-12-08&hydrate=team,probablePitcher,linescore
+  200 https://statsapi.mlb.com/api/v1/schedule?sportId=1&startDate=2026-11-30&endDate=2027-06-18&fields=dates,date,totalGames
+  200 https://statsapi.mlb.com/api/v1/schedule?sportId=1&startDate=2027-02-19&endDate=2027-02-25&hydrate=team,probablePitcher,linescore
+  200 https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard?dates=20270226&limit=300
+  200 https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard?dates=20270223&limit=300
+  200 https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard?dates=20270219&limit=300
+  200 https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard?dates=20270221&limit=300
+  200 https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard?dates=20270222&limit=300
+  200 https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard?dates=20270220&limit=300
+  200 https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard?dates=20270224&limit=300
+  200 https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard?dates=20270225&limit=300
+  200 https://statsapi.mlb.com/api/v1/schedule?sportId=1&startDate=2026-12-01&endDate=2027-10-31&fields=dates,date,totalGames
+  200 https://statsapi.mlb.com/api/v1/schedule?sportId=1&startDate=2026-11-30&endDate=2026-12-01&hydrate=team,linescore
+  200 https://statsapi.mlb.com/api/v1/schedule?sportId=1&startDate=2026-05-15&endDate=2026-11-29&fields=dates,date,totalGames
+  200 https://statsapi.mlb.com/api/v1/schedule?sportId=1&startDate=2026-10-28&endDate=2026-10-28&hydrate=team,linescore
+  404 https://statsapi.mlb.com/api/v1/teams/141/stats?stats=season&group=hitting,pitching&season=2027
+  200 https://statsapi.mlb.com/api/v1/teams/141/stats?stats=season&group=hitting,pitching&season=2026
+  200 https://statsapi.mlb.com/api/v1/teams/141/leaders?leaderCategories=homeRuns,battingAverage,runsBattedIn,earnedRunAverage,strikeouts&season=2026&limit=1
+  404 https://statsapi.mlb.com/api/v1/teams/134/stats?stats=season&group=hitting,pitching&season=2027
+  200 https://statsapi.mlb.com/api/v1/teams/134/stats?stats=season&group=hitting,pitching&season=2026
+  200 https://statsapi.mlb.com/api/v1/teams/134/leaders?leaderCategories=homeRuns,battingAverage,runsBattedIn,earnedRunAverage,strikeouts&season=2026&limit=1
+  200 https://statsapi.mlb.com/api/v1/people/592332/stats?stats=season&group=pitching&season=2026
+held (ESPN time placeholder or disagrees): 0 date-only TBD: 27 mlbOnly: 1 selectable: 84

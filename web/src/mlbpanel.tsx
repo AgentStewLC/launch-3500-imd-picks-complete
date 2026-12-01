@@ -20,12 +20,14 @@ export function MlbCredit() {
 }
 
 /** Shown above the Baseball list: where the list came from, the window it covers, and the scores. */
-export function MlbBoard({ listed }: { listed: number }) {
+export function MlbBoard({ listed, pending = false }: { listed: number; pending?: boolean }) {
   const t = useT();
   const m = mlbMeta();
   return (
     <div className="note mlb-board" role="region" aria-label={t("MLB schedule and scores")}>
-      {m?.source === "mlb-statsapi" ? <>
+      {pending ? <p role="status">{t("Loading the MLB schedule…")}</p> : m?.source === "mlb-statsapi" && m.listed === 0 ? (
+        <p>{t("No upcoming MLB games have been published in the schedule window.")} {t("Schedule from the MLB Stats API, read {d}.", { d: stamp(m.readAt) })}</p>
+      ) : m?.source === "mlb-statsapi" ? <>
         <p>{m.offseason && m.from && m.to ? t("MLB off-season: these are the next scheduled MLB games, {a} to {b}.", { a: sourceDay(m.from), b: sourceDay(m.to) }) : t("MLB games for the next 7 days.")} {t("Schedule from the MLB Stats API, read {d}.", { d: stamp(m.readAt) })}</p>
         {listed > 0 && m.joined < m.listed && <p className="fine">{t("Games ESPN does not list yet can be viewed but not researched until ESPN lists them.")}</p>}
       </> : m?.source === "espn-fallback" ? <p>{t("MLB Stats API unavailable: showing ESPN's MLB schedule.")}</p> : null}

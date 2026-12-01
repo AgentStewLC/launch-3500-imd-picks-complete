@@ -56,7 +56,7 @@ Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the compone
   2. **Compare** (`.game-more`, `aria-expanded`): a 44px outline button.
   3. **Matchup** (`.matchup`), shown under the card when open. It has two side tiles (44px logo, name, record, favourite star), a segmented bookmaker bar (`role="img"` with a full text label), and a facts list: provider, spread, total, margin, venue, local time, research closes.
 
-  States: selected is a mint border plus mint tint (`.on`). Inside 3 hours of the start the card is `.off`: opacity .55, not selectable, reading "Closed", though Compare still works.
+  States: selected is a mint border plus mint tint (`.on`). Inside 3 hours of the start the card is `.off`: opacity .55, not selectable, reading "Closed", though Compare still works. A view-only MLB card is `.off.view`: not selectable, but at full opacity with only its label muted (see V16.8.1 below).
 - **Upcoming events on Home:** only events more than 3 hours away (still open for research). Events with a bookmaker line come first; eligible events without one fill the remaining of four slots. When none qualify it says "No events open for research right now".
 - **Load failure** (`.load-fail`, `.err-text`): plain `--bad` text with a ghost **Retry** button below it, no filled surface. Used for ESPN schedule failures on Home and Sports (**Retry schedules** starts a fresh load for every view, keeping the selection and route) and for Ethereum read failures inside Home's Recent research and Verified performance cards ("Could not load from Ethereum. Totals are unavailable."). Elsewhere a read failure is the filled `.note.err` with Retry.
 - **Dates and times:** `timeFmt`, `dayFmt`, `stampFmt` and `dateFmt` in `games.tsx` format with the selected language (`fr-FR` for FR, the browser's English locale or `en-US` for EN) in the browser's own time zone, e.g. "samedi 28 novembre" and "sam. 28 nov., 19:27".
@@ -304,15 +304,23 @@ breakpoints are unchanged and still match `web/src/styles.css`. Text and state c
 
 ## V16.8 (2026-12-01): MLB additions, no new tokens
 
-Tokens, colours, the type scale (Space Grotesk and Inter; 13, 15, 17 and 22 px plus the 40/56 px display), spacing, radii and breakpoints are unchanged. `web/src/styles.css` was not edited and the built CSS bundle is byte-identical. The MLB additions are built only from existing components and classes:
+Tokens, colours, the type scale (Space Grotesk and Inter; 13, 15, 17 and 22 px plus the 40/56 px display), spacing, radii and breakpoints are unchanged. The MLB additions are built from existing components and classes. The V16.8.1 revision adds one state rule for view-only MLB cards (below).
 
 - **Game card** (`web/src/games.tsx`, `GameCard`):
   - The `.league` label can read "MLB · Spring Training" (or another non-regular-season series from the Stats API). It uses the same 13 px mint weight-600 style, and `.game-meta` lets the label and time wrap, not overflow.
-  - A view-only MLB card (a Stats API game ESPN does not list yet) reuses the existing disabled `.game.off` state. Its foot reads "Listed by the MLB Stats API. Research opens when ESPN lists this game." and its action reads "View only".
+  - **View-only MLB card** (`.game.off.view`, `web/src/styles.css:124`, V16.8.1). An MLB card that cannot be selected takes this state: the game is not on ESPN yet, its time is to be announced, or ESPN's time disagrees with MLB's.
+    - The card button is disabled, but the card stays at full opacity (`opacity:1`), so its text, the Compare panel and the MLBAM Terms link keep their normal contrast: `--muted` #A9B6CA and `--mint` #40E5AC on `--card` #111C2C.
+    - Only the selection label (`.add`: "View only" or "Time unconfirmed") is muted: `--muted`, weight 400 instead of mint 600.
+    - The foot text gives the reason, for example "Listed by the MLB Stats API. Research opens when ESPN lists this game." or "ESPN's start time does not match the MLB Stats API yet. Research opens when both sources agree."
+    - Other sports keep the existing `.game.off` state (opacity .55).
 - **Baseball tab source line** (`web/src/mlbpanel.tsx`, `MlbBoard`):
   - One `.note` block (13 px, `--card-2` background, `--r-s` radius) under the deadline line, shown only on the Baseball tab.
   - Inside it: the window sentence; a `.fine` note about view-only games; a native `<details>` with the live / latest-final scores (`.dots` list, `.num` tabular figures, `.strong` state word); and the MLBAM credit with a link to the terms.
   - Accessibility: `role="region"` with the name "MLB schedule and scores", `role="status"` while loading, `role="alert"` with a Retry `.linkish` button on failure.
+  - V16.8.1 states:
+    - While the MLB read is pending, the board and the empty list read "Loading the MLB schedule…" (`role="status"`). The other sports are already listed.
+    - An empty Stats API window reads "No upcoming MLB games have been published in the schedule window." with the read time.
+    - The board is not rendered when the build sets `VITE_MLB_STATSAPI=off`.
 - **MLB statistics in Compare** (`web/src/mlbpanel.tsx`, `MlbStats`):
   - Rendered inside `.matchup` after the quote table, as a `.center` block with the existing `.center-grid` of two `.center-col` sections (one per club, `h4.center-h`).
   - Each section shows the season line (`.fine`), a `dl.facts` with the hitting and pitching rows, a `.dots` list of team leaders, and the probable pitcher.

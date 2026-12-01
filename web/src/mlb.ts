@@ -78,9 +78,12 @@ async function getJson(url: string, signal: AbortSignal | undefined, fx: Fetch) 
  * Stats API lists a game. Only games not yet started (abstractGameState "Preview") and starting after `now`.
  */
 export async function upcomingMlb(now: Date, signal?: AbortSignal, fx: Fetch = f0): Promise<{ games: MlbGame[]; from: string; to: string; offseason: boolean }> {
-  const from = day(now);
-  let to = addDays(from, MLB_DAYS);
-  const pre = (gs: MlbGame[]) => gs.filter((g) => g.state === "Preview" && Date.parse(g.date) > now.getTime() - (g.tbd ? 864e5 : 0));
+  // Revision: the schedule selects by official (US) calendar date, so an evening game is still on the previous
+  // official date after UTC midnight. The request starts one day earlier; the future-instant filter drops finished days.
+  const from = addDays(day(now), -1);
+  let to = addDays(day(now), MLB_DAYS);
+  // A date-only (TBD) game keeps the previous rule: listed from the current UTC date on.
+  const pre = (gs: MlbGame[]) => gs.filter((g) => g.state === "Preview" && (g.tbd ? g.officialDate >= day(now) && Date.parse(g.date) > now.getTime() - 864e5 : Date.parse(g.date) > now.getTime()));
   let games = pre(parseMlbSchedule(await getJson(scheduleUrl(from, to), signal, fx)));
   if (games.length) return { games, from, to, offseason: false };
   const dates = ((await getJson(datesUrl(from, addDays(from, MLB_LOOKAHEAD_DAYS)), signal, fx)) as RawSchedule).dates ?? [];
@@ -126,13 +129,22 @@ export function joinEspn(mlb: MlbGame[], espn: Game[]): Map<number, Game> {
 /** Extra Stats API fields carried on an MLB Game (statistics panel, series label). */
 export type MlbRef = { pk: number; season: string; type: string; series?: string; awayId: number; homeId: number; awayProbable?: MlbPerson; homeProbable?: MlbPerson; joined: boolean };
 
-/** One calendar Game per Stats API game. Joined games keep ESPN's identity; the others are listed, never selectable. */
-export function toGames(mlb: MlbGame[], joined: Map<number, Game>, lg: League): Game[] {
+/**
+ * One calendar Game per Stats API game. Joined games keep ESPN's identity; the others are listed, never selectable.
+ * Revision: the MLB Stats API is the schedule source. A confirmed MLB start is the instant shown (card, Compare, the
+ * research deadline). A joined game stays selectable only when ESPN's own time is confirmed and agrees with MLB's
+ * (within a minute; ESPN's start string is then kept so the payment recheck reads exactly what it read before).
+ * Otherwise it keeps ESPN's identity for research but is View only (`mlbHold`) until the sources agree.
+ */
+export function toGames(mlb: MlbGame[], joined: Map<number, Game>, lg: League, tentative: Set<string> = new Set()): Game[] {
   return mlb.map((m) => {
     const e = joined.get(m.pk);
     const ref: MlbRef = { pk: m.pk, season: m.season, type: m.type, series: m.series, awayId: m.away.id, homeId: m.home.id, awayProbable: m.away.probable, homeProbable: m.home.probable, joined: !!e };
     const tbd = m.tbd ? { dateOnly: true, startDate: m.officialDate, unconfirmed: true } : {};
-    if (e) return { ...e, venue: e.venue ?? m.venue, competitors: e.competitors.map((c) => ({ ...c, record: c.record ?? (c.side === "home" ? m.home.record : m.away.record) })), source: "MLB Stats API + ESPN", mlb: ref, ...tbd };
+    const mlbStart = new Date(m.date).toISOString();
+    const agree = !!e && !tentative.has(e.key) && Math.abs(Date.parse(e.start) - Date.parse(m.date)) < 60_000;
+    const hold = !!e && !m.tbd && !agree ? { start: mlbStart, unconfirmed: true, mlbHold: true } : {};
+    if (e) return { ...e, ...hold, venue: e.venue ?? m.venue, competitors: e.competitors.map((c) => ({ ...c, record: c.record ?? (c.side === "home" ? m.home.record : m.away.record) })), source: "MLB Stats API + ESPN", mlb: ref, ...tbd };
     return { key: `${lg.id}:mlb-${m.pk}`, espnId: `mlb-${m.pk}`, league: lg, title: lg.name, label: `${m.away.name} at ${m.home.name}`, start: new Date(m.date).toISOString(),
       competitors: [{ name: m.away.name, side: "away" as const, record: m.away.record }, { name: m.home.name, side: "home" as const, record: m.home.record }],
       venue: m.venue, source: "MLB Stats API", mlb: ref, unconfirmed: true, mlbOnly: true, ...tbd };
@@ -140,16 +152,34 @@ export function toGames(mlb: MlbGame[], joined: Map<number, Game>, lg: League): 
 }
 
 /** ESPN's MLB scoreboard for the given days (YYYY-MM-DD), read day by day as ESPN rejects MLB date ranges. */
-export async function espnMlbDays(days: string[], lg: League, signal?: AbortSignal, fx: Fetch = f0): Promise<{ games: Game[]; gaps: DayGap[] }> {
-  const each = await Promise.all(days.map((d) => {
+export async function espnMlbDays(days: string[], lg: League, signal?: AbortSignal, fx: Fetch = f0): Promise<{ games: Game[]; gaps: DayGap[]; tentative: Set<string> }> {
+  // Revision: each day is settled on its own. An HTTP error, a network error, a body that is not JSON or a payload the
+  // parser cannot read makes that day a dated coverage gap; it never rejects the batch (and so never drops the
+  // official MLB schedule). `tentative`: ESPN games whose own time is a placeholder (timeValid false).
+  const tentative = new Set<string>();
+  const each = await Promise.all(days.map(async (d): Promise<{ day: string; games: Game[] } | { day: string; status: number | string }> => {
     const key = d.replaceAll("-", "");
-    return fx(`${ESPN}/${lg.path}/scoreboard?dates=${key}&limit=300`, { signal })
-      .then(async (x) => (x.ok ? { day: key, json: await x.json(), at: new Date().toISOString() } : { day: key, status: x.status }), (e) => ({ day: key, status: String((e as Error)?.name ?? "network") }));
+    try {
+      const x = await fx(`${ESPN}/${lg.path}/scoreboard?dates=${key}&limit=300`, { signal });
+      if (!x.ok) return { day: key, status: x.status };
+      let json: unknown;
+      try { json = await x.json(); } catch { return { day: key, status: "invalid JSON" }; }
+      const raw = json as { events?: { id?: unknown; timeValid?: boolean; competitions?: { id?: unknown; timeValid?: boolean }[] }[] };
+      if (!raw || typeof raw !== "object" || (raw.events !== undefined && !Array.isArray(raw.events))) return { day: key, status: "unreadable" };
+      const games = parse(raw as { events?: [] }, lg, new Date().toISOString());
+      for (const ev of raw.events ?? []) for (const c of Array.isArray(ev?.competitions) ? ev.competitions : []) {
+        if (c?.timeValid === false || ev.timeValid === false) tentative.add(`${lg.id}:${ev.id}:${c.id ?? ev.id}`);
+      }
+      return { day: key, games };
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError" && signal?.aborted) throw e;
+      return { day: key, status: String((e as Error)?.name === "TypeError" ? "network" : (e as Error)?.name ?? "network") };
+    }
   }));
   const gaps: DayGap[] = each.filter((x): x is { day: string; status: number | string } => "status" in x).map((x) => ({ league: lg.name, day: x.day, status: x.status }));
   const seen = new Set<string>();
-  const games = each.flatMap((j) => ("json" in j ? parse(j.json as { events?: [] }, lg, j.at) : [])).filter((g) => !seen.has(g.key) && seen.add(g.key));
-  return { games, gaps };
+  const games = each.flatMap((j) => ("games" in j ? j.games : [])).filter((g) => !seen.has(g.key) && seen.add(g.key));
+  return { games, gaps, tentative };
 }
 
 let meta: MlbMeta | null = null;
@@ -164,13 +194,24 @@ export const MLB_ENABLED = (() => { try { return String((import.meta as { env?: 
 export async function loadMlb(lg: League, signal?: AbortSignal, fx: Fetch = f0, now = new Date()): Promise<{ games: Game[]; gaps: DayGap[] }> {
   const up = await upcomingMlb(now, signal, fx);
   const days = [...new Set(up.games.flatMap((g) => [g.officialDate, addDays(g.officialDate, 1)]))].sort();
-  const espn = up.games.length ? await espnMlbDays(days, lg, signal, fx) : { games: [], gaps: [] };
+  const espn = up.games.length ? await espnMlbDays(days, lg, signal, fx) : { games: [], gaps: [], tentative: new Set<string>() };
   const joined = joinEspn(up.games, espn.games);
-  const games = toGames(up.games, joined, lg);
-  // An ESPN day that failed only matters for games that could have been joined on it.
-  const gaps = espn.gaps.filter((x) => up.games.some((g) => g.officialDate.replaceAll("-", "") === x.day && !joined.has(g.pk)));
+  const games = toGames(up.games, joined, lg, espn.tentative);
+  // An ESPN day that failed only matters for games that could have been joined on it (their official date or the next).
+  const gaps = espn.gaps.filter((x) => up.games.some((g) => !joined.has(g.pk) && [g.officialDate, addDays(g.officialDate, 1)].some((d) => d.replaceAll("-", "") === x.day)));
   meta = { source: "mlb-statsapi", from: up.from, to: up.to, offseason: up.offseason, listed: games.length, joined: joined.size, readAt: new Date().toISOString() };
   return { games, gaps };
+}
+/** Revision: the longest the shared calendar waits for the MLB read before it uses the ESPN-only MLB read. */
+export const MLB_TIMEOUT_MS = 10_000;
+/** loadMlb bounded by MLB_TIMEOUT_MS: aborts its own requests and rejects (the caller then falls back). */
+export function loadMlbBounded(lg: League, signal?: AbortSignal, fx: Fetch = f0, now = new Date(), ms = MLB_TIMEOUT_MS): Promise<{ games: Game[]; gaps: DayGap[] }> {
+  const ac = new AbortController();
+  const stop = () => ac.abort();
+  signal?.addEventListener("abort", stop);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, rej) => { timer = setTimeout(() => { ac.abort(); rej(new Error(`MLB Stats API timed out after ${ms / 1000} s`)); }, ms); });
+  return Promise.race([loadMlb(lg, ac.signal, fx, now), timeout]).finally(() => { clearTimeout(timer); signal?.removeEventListener("abort", stop); });
 }
 export const setMlbFallback = (error: string, listed: number) => { meta = { source: "espn-fallback", offseason: false, listed, joined: listed, readAt: new Date().toISOString(), error }; };
 
@@ -184,12 +225,14 @@ export async function mlbScores(now = new Date(), fx: Fetch = f0, signal?: Abort
   let finals = games.filter((g) => g.state === "Final" && g.away.score !== undefined);
   if (finals.length || live.length) return { live, finals, finalsDate: finals.length ? finals[finals.length - 1].officialDate : undefined };
   const dates = (((await getJson(datesUrl(addDays(today, -MLB_LOOKAHEAD_DAYS), addDays(today, -2)), signal, fx)) as RawSchedule).dates ?? []).filter((d) => (d.totalGames ?? 0) > 0 && d.date);
-  const last = dates[dates.length - 1]?.date;
-  if (!last) return { live: [], finals: [] };
-  games = parseMlbSchedule(await getJson(scheduleUrl(last, last, "team,linescore"), signal, fx));
-  live = [];
-  finals = games.filter((g) => g.state === "Final" && g.away.score !== undefined);
-  return { live, finals, finalsDate: last };
+  // Revision: walk back from the latest listed date until one has a completed game with both scores (a postponed or
+  // cancelled fixture on the last date must not hide the last available final). At most 5 dates are read.
+  for (const d of dates.map((x) => x.date!).reverse().slice(0, 5)) {
+    games = parseMlbSchedule(await getJson(scheduleUrl(d, d, "team,linescore"), signal, fx));
+    finals = games.filter((g) => g.state === "Final" && g.away.score !== undefined && g.home.score !== undefined);
+    if (finals.length) return { live: [], finals, finalsDate: d };
+  }
+  return { live: [], finals: [] };
 }
 
 export type TeamStats = { season: string; hitting?: Record<string, string | number>; pitching?: Record<string, string | number>; leaders: { category: string; group: string; name: string; value: string }[] };

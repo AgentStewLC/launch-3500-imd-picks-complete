@@ -47,7 +47,8 @@ test("V16.8: off-season, the MLB list starts at the next date the Stats API list
   assert.equal(up.from, "2027-02-19");
   assert.equal(up.to, "2027-02-25");
   assert.equal(up.games.length, 4);
-  assert.ok(calls[0].startsWith("https://statsapi.mlb.com/api/v1/schedule?sportId=1&startDate=2026-12-01&endDate=2026-12-08"));
+  // Revision: the request starts on the previous official date (evening games after UTC midnight).
+  assert.ok(calls[0].startsWith("https://statsapi.mlb.com/api/v1/schedule?sportId=1&startDate=2026-11-30&endDate=2026-12-08"));
   assert.ok(calls.some((u) => u.includes("fields=dates,date,totalGames")));
 });
 

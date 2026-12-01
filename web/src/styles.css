@@ -121,6 +121,7 @@ select:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-o
 @media (hover:hover){.game:hover:not(.off){border-color:var(--line-2);transform:translateY(-2px)}}
 .game.on{border-color:var(--mint);background:linear-gradient(var(--mint-soft),var(--mint-soft)),var(--card)}
 .game.off{opacity:.55}.game.off .game-hit{cursor:not-allowed}
+.game.off.view{opacity:1}.game.view .add{color:var(--muted);font-weight:400}
 .game-more{justify-self:start;margin:0 var(--s4) var(--s3);min-height:44px;padding:0 var(--s3);border-radius:var(--r-s);border:1px solid var(--line-2);background:none;color:var(--text);font:600 var(--t-xs)/1 var(--font-body);cursor:pointer;transition:border-color .15s var(--ease),color .15s var(--ease)}
 @media (hover:hover){.game-more:hover{border-color:var(--mint);color:var(--mint)}}
 .game-more[aria-expanded=true]{border-color:var(--mint)}

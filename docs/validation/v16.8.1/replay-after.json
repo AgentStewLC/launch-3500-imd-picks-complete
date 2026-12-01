@@ -1,0 +1,45 @@
+{
+ "f1": {
+  "mlbCards": 17,
+  "viewOnly": 17,
+  "gapNote": 1,
+  "retry": 1
+ },
+ "f2": {
+  "jays": "MLB · Spring Training Fri, Feb 19, 1:05 PM T Toronto Blue Jays P Pittsburgh Pirates ESPN's start time does not match the MLB Stats API yet. ",
+  "jaysDisabled": true,
+  "northeastern": {
+   "opacity": "1",
+   "credit": "rgb(169, 182, 202)",
+   "link": "rgb(64, 229, 172)"
+  }
+ },
+ "f5": {
+  "guardiansOn19": 1,
+  "guardiansOn18": 0
+ },
+ "f10": {
+  "nextUp": [],
+  "upcomingCards": []
+ },
+ "f3": [
+  "MLB · Spring Training Wed, Jun 30, 7:10 PM L Los Angeles Dodgers S San Francisco",
+  "MLB · Spring Training Thu, Jul 1, 3:10 PM S Seattle Mariners A Athletics Listed "
+ ],
+ "f4": {
+  "at3s": {
+   "cards": 17,
+   "skeletons": 0,
+   "nhlChip": 1
+  },
+  "at12_5s": {
+   "cards": 17,
+   "skeletons": 0
+  }
+ },
+ "f8": {
+  "board": "No upcoming MLB games have been published in the schedule window. Schedule from the MLB Stats API, read 12/1/2026, 12:00:00 PM. No live MLB games right now. MLB data © MLB Advanced Media, L.P., read from the MLB Stats AP",
+  "cards": 0,
+  "errors": []
+ }
+}

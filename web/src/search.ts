@@ -10,6 +10,8 @@ export type Searchable = { country?: string;
   key: string; label: string; title: string; start: string; espnId?: string;
   league: { name: string; sport: string; path: string };
   competitors: { name: string }[]; odds?: { provider?: string }; venue?: string;
+  /** V16.8 revision: a date-only MLB fixture is dated by its published calendar date, not its placeholder instant. */
+  dateOnly?: boolean; startDate?: string; mlb?: unknown;
 };
 
 /** Common nicknames and abbreviations → the official name fragment ESPN uses (all folded). */
@@ -64,6 +66,8 @@ export function expand(q: string): string[][] {
 }
 
 const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/** The day an event is listed under: the viewer's local start day, or a date-only MLB fixture's published date. */
+export const eventDay = (g: Searchable) => (g.mlb && g.dateOnly && g.startDate && /^\d{4}-\d{2}-\d{2}$/.test(g.startDate) ? g.startDate : dayKey(new Date(g.start)));
 /** "today", "tomorrow", "aujourd'hui", a yyyy-mm-dd date: matched against the event's local start day. */
 function dateToken(tok: string, now: Date): string | null {
   if (/^\d{4}-\d{2}-\d{2}$/.test(tok)) return tok;
@@ -77,7 +81,7 @@ export function matches(g: Searchable, q: string, now = new Date()): boolean {
   const groups = expand(q);
   if (!groups.length) return true;
   const h = haystack(g);
-  const local = dayKey(new Date(g.start));
+  const local = eventDay(g);
   return groups.every((alts) => alts.some((a) => { const d = dateToken(a, now); return d ? d === local : h.includes(a); }));
 }
 
@@ -101,7 +105,7 @@ export function search<T extends Searchable>(list: T[], q: string, f: Filters = 
     && (!f.league || f.league === "all" || g.league.name === f.league)
     && (!country || countriesOfGame(g).includes(country))
     && (!book || fold(g.odds?.provider ?? "").includes(book))
-    && (!f.day || dayKey(new Date(g.start)) === f.day)
+    && (!f.day || eventDay(g) === f.day)
     && matches(g, q, now));
 }
 

@@ -1,0 +1,27 @@
+✔ V16.8: off-season, the MLB list starts at the next date the Stats API lists a game (3.182979ms)
+✔ V16.8: club matching keeps Red Sox and White Sox apart and accepts short club names (0.607945ms)
+✔ V16.8: joined games keep ESPN's identity; the others are view-only; TBD games are date-only (3.823884ms)
+✔ V16.8: a doubleheader joins each game to the ESPN game nearest its start (0.36526ms)
+✔ V16.8: loadGames reads MLB from the Stats API, falls back to ESPN when it fails, and leaves every other league alone (1709.192017ms)
+✔ V16.8: the job line of a joined MLB game is the ESPN line (0.821216ms)
+✔ V16.8: scores fall back to the last date with finals; team stats fall back to the previous season (58.579167ms)
+✔ V16.8: rendered MLB rows: joined games are selectable, MLB-only games are view-only, the Baseball tab shows its source (1438.837968ms)
+✔ 7504aa30: an ESPN day answering 200 with invalid JSON is a dated gap; the 17 official fixtures stay, View only (20.037882ms)
+✔ 4db97655: a placeholder or different ESPN time never replaces a confirmed MLB start (0.846874ms)
+✔ 4db97655: espnMlbDays reports ESPN's timeValid=false games as tentative (0.696098ms)
+✔ 61c09684: after UTC midnight the previous official date's evening game stays listed (0.477197ms)
+✔ 3e4e3469: the other leagues are published while the MLB read is pending; the MLB read is bounded (123.094214ms)
+✔ f92843af: a date-only MLB fixture matches its published date in search and the date filter (2.889497ms)
+✔ 404ac2f9: with VITE_MLB_STATSAPI=off the Baseball board and Stats API panels are not rendered (12.420519ms)
+✔ 4f1e1834: view-only MLB cards keep full opacity; only the selection label is muted (3.174807ms)
+✔ 9ab25019: an empty Stats API schedule says so on the Baseball board (3.353336ms)
+✔ 48956442: a postponed last fixture does not hide the latest final (1.598276ms)
+✔ 71e75a04: Next up leaves out MLB fixtures that are not selectable (0.652952ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5636.536556
