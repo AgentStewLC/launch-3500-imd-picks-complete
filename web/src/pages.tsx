@@ -473,7 +473,9 @@ const verifyNote = (f: Fetched) => {
 };
 
 /** The language a paid brief asked the report in ("Report language: Japanese (ja)"); English for every earlier brief. */
-export const reportLangOf = (body: string) => /Report language: [^(\n]+\(([a-zA-Z-]+)\)/.exec(body)?.[1] ?? "en";
+/** The report language a job body asked for: "Report language: French (fr)" (every level since V16.4 revision) or the
+ * level-9 marker "Language fr (French)" of orders made before it. */
+export const reportLangOf = (body: string) => /Report language: [^(\n]+\(([a-zA-Z-]+)\)/.exec(body)?.[1] ?? /(?:^|\n|\\n)Language ([a-z]{2,3}(?:-[A-Za-z]{2})?) \(/.exec(body)?.[1] ?? "en";
 /**
  * What the visual report may show: only text whose hash is confirmed and structured data whose hash is confirmed. When
  * the verified delivery has a report.<lang>.md in the reader's language, that variant is used and is not flagged.

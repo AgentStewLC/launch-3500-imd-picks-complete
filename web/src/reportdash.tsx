@@ -122,6 +122,11 @@ function MatchCard({ e, sent, lang, foreign, active, doc }: { e: DocEvent; sent?
   const why = e.explanation ?? e.topics.support[0];
   // V16: the "why" paragraph is the Swarm's own words, cut to at most three sentences; never written by the site.
   const short = why ? why.split(/(?<=[.!?。।])\s+/).slice(0, 3).join(" ") : undefined;
+  // V16.4 revision: a field the localized report lacked comes from the English report.json and is labelled as English.
+  const en = (f: NonNullable<DocEvent["enFields"]>[number]) => lang !== "en" && !!e.enFields?.includes(f);
+  const enWhy = e.explanation ? en("explanation") : en("support");
+  const enFact = e.topics.support[0] ? en("support") : false;
+  const enDoubt = e.topics.risks[0] ? en("risks") : en("against");
   const cond = e.primary ? winningCondition(e.primary.market, e.primary.selection, { line: e.primary.line, sport: sport ?? league, kind: e.primary.kind, settlement: e.primary.settlement }) : undefined;
   const fresh = freshness(price?.at);
   const extra = [...e.notes.filter((x) => x.label && !/^probability and price$/i.test(x.label))];
@@ -129,6 +134,9 @@ function MatchCard({ e, sent, lang, foreign, active, doc }: { e: DocEvent; sent?
   const fact = e.topics.support[0] ?? e.findings[0];
   const doubt = e.topics.risks[0] ?? e.topics.against[0];
   const reportSources = doc.sources ?? [];
+  // V16.4 revision: up to three sources of this event (report-wide ones when the event lists none) stay visible on the card.
+  const lead = (e.sources.length ? e.sources : reportSources).slice(0, 3);
+  const all = e.sources.length + reportSources.length;
   const unavailable = !price && e.prices.some((p) => p.unavailable && e.primary && p.outcome === e.primary.selection) ? e.prices.find((p) => p.unavailable && p.outcome === e.primary!.selection)!.unavailable : undefined;
   return (
     <li id={`ev-${e.n}`} className={`mcard${active ? " is-active" : ""}`} style={{ "--c": color } as CSSProperties} tabIndex={-1}>
@@ -182,9 +190,14 @@ function MatchCard({ e, sent, lang, foreign, active, doc }: { e: DocEvent; sent?
         <p className="strong"><span className="fine">{t("Wagering verdict")}: </span>{t(v.label)}{e.verdictText && verdictTextDiffers(e.verdictText, v.label) && norm(e.verdictText) !== norm(t(v.label)) ? <span className="muted"> · <span lang={lang}>{e.verdictText}</span></span> : null}</p>
         {!short && <p className="fine">{t(v.hint)}</p>}
       </div>
-      {short && <div className="why-box"><h4>{t("Why the Swarm chose this")}</h4><p className="why" lang={lang}>{short}{foreign && <span className="untranslated fine"> {t("Not translated")}</span>}</p>
-        {fact && fact !== short && <p className="why-line" lang={lang}><span className="strong good-t">{t("Key fact")}:</span> {fact}</p>}
-        {doubt && <p className="why-line" lang={lang}><span className="strong warn-t">{t("Main uncertainty")}:</span> {doubt}</p>}</div>}
+      {short && <div className="why-box"><h4>{t("Why the Swarm chose this")}</h4><p className="why" lang={enWhy ? "en" : lang}>{short}{enWhy ? <span className="untranslated fine"> {t("In English: the report has no translation of this text")}</span> : foreign && <span className="untranslated fine"> {t("Not translated")}</span>}</p>
+        {fact && fact !== short && <p className="why-line" lang={enFact ? "en" : lang}><span className="strong good-t">{t("Key fact")}:</span> {fact}{enFact && <span className="untranslated fine"> {t("In English")}</span>}</p>}
+        {doubt && <p className="why-line" lang={enDoubt ? "en" : lang}><span className="strong warn-t">{t("Main uncertainty")}:</span> {doubt}{enDoubt && <span className="untranslated fine"> {t("In English")}</span>}</p>}</div>}
+      {/* V16.4 revision: the forecast's own sources are always visible (name and observation time); the complete
+          bibliography stays in the Sources panel below. */}
+      {lead.length > 0 && <div className="lead-srcs"><h4>{t("Sources for this forecast")}</h4>
+        <ul className="srcs">{lead.map((s) => <li key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.label}</a>{s.at && <span className="fine num"> · {s.at}</span>}{s.scope === "report" && <span className="fine"> · {t("Report-wide source")}</span>}</li>)}</ul>
+        {all > lead.length && <p className="fine">{t("{n} more in Sources below.", { n: all - lead.length })}</p>}</div>}
 
       <div className="panels">
         {(alts.length > 0 || e.winner) && <Panel title={t("Alternative predictions")} n={alts.length}>

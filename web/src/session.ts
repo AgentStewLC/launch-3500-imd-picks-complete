@@ -27,7 +27,10 @@ export async function signIn(provider: EIP1193Provider, address: string, base: s
   const c = await fetcher(`${base}/auth/challenge?address=${address}`, { cache: "no-store" });
   if (!c.ok) throw new Error(`sign-in challenge HTTP ${c.status}`);
   const { nonce, message } = (await c.json()) as { nonce: string; message: string };
-  if (!message.includes(address.toLowerCase())) throw new Error("the challenge names another wallet");
+  // V16.4 revision: the wallet opens only for a challenge that names this wallet, this site, the nonce we will send back
+  // and an expiry that has not passed (domain-bound, single-use, expiring sign-in).
+  const bad = challengeProblem(message, nonce, address, typeof location !== "undefined" ? location.origin : "");
+  if (bad) throw new Error(bad);
   const signature = (await provider.request({ method: "personal_sign", params: [`0x${[...new TextEncoder().encode(message)].map((b) => b.toString(16).padStart(2, "0")).join("")}`, address as `0x${string}`] } as never)) as string;
   const r = await fetcher(`${base}/auth/session`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address, nonce, signature }) });
   if (!r.ok) throw new Error(`sign-in HTTP ${r.status}`);
@@ -35,5 +38,15 @@ export async function signIn(provider: EIP1193Provider, address: string, base: s
   if (s.address !== address.toLowerCase()) throw new Error("the session names another wallet");
   try { sessionStorage.setItem(KEY(address), JSON.stringify(s)); } catch { /* storage blocked: session lasts this call only */ }
   return s;
+}
+/** Why a sign-in challenge must not be signed, or null when it names this wallet, this site, its nonce and a future expiry. */
+export function challengeProblem(message: string, nonce: string, address: string, origin: string, now = Date.now()): string | null {
+  const g = (k: string) => new RegExp(`^${k}: (.+)$`, "m").exec(String(message ?? ""))?.[1]?.trim() ?? null;
+  if (!/^[0-9a-f]{32}$/.test(String(nonce ?? "")) || g("Nonce") !== nonce) return "the sign-in challenge has no matching nonce";
+  if (g("Wallet") !== address.toLowerCase()) return "the challenge names another wallet";
+  if (!origin || g("Site") !== origin) return "the challenge names another site";
+  const exp = Date.parse(g("Expires") ?? "");
+  if (!Number.isFinite(exp) || exp <= now) return "the sign-in challenge has expired";
+  return null;
 }
 export const signOut = (address: string) => { try { sessionStorage.removeItem(KEY(address)); } catch { /* blocked */ } };

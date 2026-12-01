@@ -19,6 +19,8 @@ export type DocEvent = {
   eventId?: string; sport?: string;
   primary?: Primary;
   verdict: Verdict; verdictText?: string; explanation?: string;
+  /** V16.4 revision: text fields taken from the English report.json because the (localized) Markdown had none. */
+  enFields?: ("explanation" | "support" | "against" | "risks")[];
   winner?: { name: string; probability?: number; text: string };
   findings: string[]; notes: { label: string; text: string }[];
   prices: Price[]; sources: Link[];
@@ -494,17 +496,33 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     if (md?.primary && primary && !sameName(md.primary.selection, primary.selection)) problems.push(`Event ${i + 1} (${label}): the Markdown states “${md.primary.selection}” as the primary forecast but the verified structured report states “${primary.selection}”. The structured value is shown; check the original research.`);
     if (!md && mdDoc.events.length) problems.push(`Event ${i + 1} (${label}): no Markdown section matches event ${r.event.id}, so only the structured fields are shown.`);
     const why = (declared && o) || insufficient || r.markets.length === 1 ? decl?.why : undefined;
+    // V16.4 revision: when the verified Markdown section states the same primary pick, its (localized) reasoning and
+    // risk text are used; the numbers, pick and odds stay the validated JSON's. A field that has to come from report.json
+    // (always English) is listed in enFields so the report labels it as English.
+    const localized = !!(md && primary && md.primary && samePick(md.primary, primary));
+    const mdWhy = localized ? base.explanation?.trim() : undefined;
+    const jsonWhy = typeof why === "string" && why.trim() ? why.trim() : undefined;
+    const fallbackWhy = declared ? undefined : md && primary && md.primary && samePick(md.primary, primary) ? base.explanation : md && !md.primary ? base.explanation : undefined;
+    const explanation = mdWhy || jsonWhy || fallbackWhy;
+    const pickText = (mdList: string[], jsonList: string[] | undefined) => (localized && mdList.length ? mdList : jsonList?.length ? jsonList : mdList);
+    const support = pickText(base.topics.support, designated?.supporting), against = pickText(base.topics.against, designated?.opposing);
+    const risks = localized && base.topics.risks.length ? base.topics.risks : [...new Set([...(designated?.risks ?? []), ...base.topics.risks])];
+    const enFields = ([
+      ["explanation", !!explanation && explanation === jsonWhy && explanation !== mdWhy],
+      ["support", !!designated?.supporting.length && support === designated.supporting],
+      ["against", !!designated?.opposing.length && against === designated.opposing],
+      ["risks", !!designated?.risks.length && !(localized && base.topics.risks.length)],
+    ] as const).filter(([, v]) => v).map(([k]) => k);
     return {
       ...base, n: i + 1, label: base.label || label, sides: r.event.participants?.length === 2 ? r.event.participants.map((p) => p.name) : base.sides.length ? base.sides : splitSides(label),
       league: base.league ?? r.event.sport, start: r.event.start ?? base.start, espnId: espnIdOf(r.event.id) ?? base.espnId ?? String(r.event.id).split(":").pop(), eventId: r.event.id, sport: String(r.event.id).split(":")[0] || base.sport,
-      primary: declared && !o ? undefined : primary, explanation: typeof why === "string" && why.trim() ? why.trim() : declared ? undefined : md && primary && md.primary && samePick(md.primary, primary) ? base.explanation : md && !md.primary ? base.explanation : undefined,
+      primary: declared && !o ? undefined : primary, explanation, enFields: enFields.length ? [...enFields] : undefined,
       verdict, verdictText: designated?.verdict === "probability-only" ? "Probability only" : base.verdictText,
       winner: winO ? { name: winO.label, probability: winO.p, text: base.winner?.text ?? "" } : base.winner,
       prices,
       sources: [...(r.sources ?? []).map((s) => ({ label: `${host(s.url)}${s.kind ? ` · ${s.kind}` : ""}`, url: s.url, at: s.fetchedAt })), ...base.sources].filter((s, k, a) => /^https?:/.test(s.url) && a.findIndex((x) => x.url === s.url) === k),
       notes: [...base.notes, ...others.map((m) => ({ label: m.label, text: [...m.supporting, ...m.opposing, ...m.risks].join(" ") })), ...(r.agents ?? []).filter((a) => a.participated && a.summary).map((a) => ({ label: a.role, text: a.summary! }))],
-      topics: { ...base.topics, support: designated?.supporting.length ? designated.supporting : base.topics.support, against: designated?.opposing.length ? designated.opposing : base.topics.against,
-        risks: [...new Set([...(designated?.risks ?? []), ...base.topics.risks])] },
+      topics: { ...base.topics, support, against, risks },
     };
   });
   const events = events0.filter((x): x is DocEvent => !!x).map((e, k) => ({ ...e, n: k + 1 }));

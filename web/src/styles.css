@@ -194,6 +194,8 @@ dl.facts>div:last-child{border-bottom:0;padding-bottom:0}
 dl.facts dt{color:var(--muted)}
 dl.facts dd{margin:0;text-align:end;overflow-wrap:anywhere;min-width:0}
 dl.facts dd.bad,.bad{color:var(--bad)}
+dl.approve-facts>div{flex-wrap:wrap}
+dl.approve-facts dd.addr{flex:1 1 100%;text-align:start;font-family:var(--mono,ui-monospace,monospace);font-size:inherit}
 .badge{display:inline-flex;align-items:center;min-height:28px;padding:0 var(--s3);border-radius:14px;font-size:var(--t-xs);font-weight:600;white-space:nowrap;text-decoration:none}
 .badge.s1{background:var(--mint-soft);color:var(--mint)}
 .badge.s2{background:#F2C14E1F;color:var(--warn)}
@@ -475,6 +477,8 @@ details.terms[open]>p{margin-top:var(--s2)}
 .rpanel-body h4{margin:var(--s2) 0 0;font-size:var(--t-s)}
 .said,.srcs{margin:0;padding-inline-start:var(--s4);display:grid;gap:var(--s2)}
 .srcs a{overflow-wrap:anywhere}
+.lead-srcs{margin-top:var(--s3)}
+.lead-srcs h4{margin:0 0 var(--s2)}
 .alts{list-style:none;margin:0;padding:0;display:grid;gap:var(--s3)}
 .alts li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s1) var(--s2)}
 .alts .pbar{grid-column:1/-1;height:8px}

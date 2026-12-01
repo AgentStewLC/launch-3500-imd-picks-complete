@@ -91,10 +91,13 @@ const setM = (db: D1, k: string, v: string) => db.prepare("INSERT INTO checkout_
  * Requested of the same transactions (payer = checkout; amount and asset must be exactly 0.5 IMD) and Completed for
  * every open purchase. Idempotent: rows are keyed by request id and the cursor only advances past fully read windows.
  */
-export async function checkoutPass(db: D1, r: CheckoutReader, o: { nowMs?: number; span?: bigint; windows?: number; confirmations?: bigint; startBlock?: bigint } = {}) {
+export async function checkoutPass(db: D1, r: CheckoutReader, o: { nowMs?: number; span?: bigint; windows?: number; confirmations?: bigint; startBlock?: bigint; maxLag?: bigint } = {}) {
   await ensure(db);
   const now = o.nowMs ?? Date.now(), span = o.span ?? 2_000n, conf = o.confirmations ?? 2n;
-  const head = (await r.head()) - conf;
+  await setM(db, "lastPassAt", String(now));
+  let head: bigint;
+  try { head = (await r.head()) - conf; }
+  catch (e) { await recordScan(db, now, null, ["head " + String((e as Error)?.name ?? "error")], o.maxLag); throw e; }
   let from = BigInt((await getM(db, "cursor")) ?? String((o.startBlock ?? CHECKOUT_FROM_BLOCK) - 1n)) + 1n;
   const out = { from, to: from - 1n, purchases: 0, completions: 0, errors: [] as string[] };
   const times = new Map<bigint, number>();
@@ -124,8 +127,32 @@ export async function checkoutPass(db: D1, r: CheckoutReader, o: { nowMs?: numbe
       out.to = to; from = to + 1n;
     } catch (e) { out.errors.push(String((e as Error)?.name ?? "error")); break; }
   }
-  await setM(db, "lastPassAt", String(now));
-  return out;
+  const lag = await recordScan(db, now, head, out.errors, o.maxLag);
+  return { ...out, head, lag };
+}
+
+/** V16.4 revision: blocks the atomic scanner may trail the confirmed head and still count as caught up (~10 min). */
+export const CHECKOUT_MAX_LAG = 50n;
+/**
+ * Records one atomic scan attempt. `okAt` (the heartbeat new orders depend on) advances only when the pass read every
+ * required log range without an error and its cursor is within `maxLag` blocks of the confirmed head.
+ */
+async function recordScan(db: D1, now: number, head: bigint | null, errors: string[], maxLag = CHECKOUT_MAX_LAG) {
+  const cursor = BigInt((await getM(db, "cursor")) ?? "0");
+  const lag = head === null ? null : head > cursor ? head - cursor : 0n;
+  await setM(db, "errors", JSON.stringify(errors.slice(0, 10)));
+  if (head !== null) await setM(db, "head", head.toString());
+  if (!errors.length && lag !== null && lag <= maxLag) await setM(db, "okAt", String(now));
+  return lag;
+}
+/** The atomic scanner's state for /health and /capacity: cursor, head, lag, last attempt, last good pass and errors. */
+export async function checkoutScanState(db: D1) {
+  await ensure(db);
+  const n = async (k: string) => Number((await getM(db, k)) ?? 0) || null;
+  const cursor = await getM(db, "cursor"), head = await getM(db, "head");
+  let errors: string[] = [];
+  try { errors = JSON.parse((await getM(db, "errors")) ?? "[]") as string[]; } catch { errors = ["unreadable"]; }
+  return { cursor, head, lag: cursor && head ? Number(BigInt(head) - BigInt(cursor)) : null, lastPassAt: await n("lastPassAt"), okAt: await n("okAt"), errors };
 }
 
 export async function checkoutOpenCount(db: D1): Promise<number> {

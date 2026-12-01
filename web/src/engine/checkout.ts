@@ -36,15 +36,46 @@ export async function checkoutLive(pc: PublicClient): Promise<Live> {
 /** The selection's order id: the same selected events always give the same id, so the contract refuses a second charge. */
 export const clientOrderIdOf = (selectionId: string): Hash => keccak256(stringToHex(`imd-picks:checkout:v14:${selectionId.toLowerCase()}`));
 
-export type Quote = { price: bigint; intakePrice: bigint; balance: bigint; allowance: bigint; intakeOk: boolean; enough: boolean; needsApproval: boolean; existing: Hash | null };
-export async function quote(pc: PublicClient, customer: Address, events: number, selectionId: string): Promise<Quote> {
+/**
+ * V16.4 revision: the Intake the checkout buys from (pinned in the immutable contract) and the Swarm treasury its mutable
+ * `payTo()` must name. The checkout pays the Intake, which forwards to payTo, so a changed payTo would redirect the
+ * Swarm share: the site refuses approval and payment unless payTo is exactly the pinned treasury, read again right
+ * before simulating and before submitting. Residual risk: payTo could still change between the last read and the
+ * block that includes the payment; the deployed checkout is immutable and cannot check it on chain.
+ */
+export const INTAKE: Address = "0xa43e6F75ee006411F79Ac1C84120606C2330DE82";
+export const SWARM_TREASURY: Address = "0x4e0fA57Bde726079356537E2F34d671E9F41ADbc";
+const PAY_TO = [{ type: "function", name: "payTo", stateMutability: "view", inputs: [], outputs: [{ name: "", type: "address" }] }] as const;
+/** The Intake's payTo, or null when it cannot be read. */
+export async function intakePayTo(pc: PublicClient): Promise<Address | null> {
+  try { return (await pc.readContract({ address: INTAKE, abi: PAY_TO, functionName: "payTo" })) as Address; } catch { return null; }
+}
+/** Why the Swarm recipient refuses payment, or null when payTo is exactly the pinned treasury. */
+export const recipientProblem = (payTo: Address | null): string | null =>
+  !payTo ? "The Swarm payment recipient (Intake payTo) could not be read, so payment is closed. Nothing was charged."
+    : payTo.toLowerCase() !== SWARM_TREASURY.toLowerCase() ? `The Intake now pays the Swarm share to ${payTo}, not the pinned Swarm treasury ${SWARM_TREASURY}, so payment is closed. Nothing was charged.`
+    : null;
+/** Throws the specific refusal unless the Intake still pays the pinned treasury (called right before approve and buy). */
+export async function assertRecipient(pc: PublicClient) { const bad = recipientProblem(await intakePayTo(pc)); if (bad) throw new Error(bad); }
+
+export type Quote = { price: bigint; intakePrice: bigint; balance: bigint; allowance: bigint; intakeOk: boolean; payTo: Address | null; recipientOk: boolean; recipientReason: string | null; enough: boolean; needsApproval: boolean; existing: Hash | null };
+/**
+ * Price, balance, allowance, the Intake's price and payTo, and any earlier order of this selection. V16.4 revision:
+ * `legacyIds` are the pre-revision (start-time based) selection ids of the same fixtures, so an order paid before the
+ * stable key was introduced is still found and never charged twice.
+ */
+export async function quote(pc: PublicClient, customer: Address, events: number, selectionId: string, legacyIds: string[] = []): Promise<Quote> {
   const n = Math.min(Math.max(events, 1), MAX_EVENTS);
-  const [[price, intakePrice, balance, allowance], existing] = await Promise.all([
+  const ids = [selectionId, ...legacyIds.filter((x) => x && x !== selectionId)];
+  const [[price, intakePrice, balance, allowance], payTo, ...found] = await Promise.all([
     pc.readContract({ address: CHECKOUT, abi: checkoutAbi, functionName: "quote", args: [customer, n] }) as Promise<readonly [bigint, bigint, bigint, bigint]>,
-    pc.readContract({ address: CHECKOUT, abi: checkoutAbi, functionName: "requestOf", args: [customer, clientOrderIdOf(selectionId)] }) as Promise<Hash>,
+    intakePayTo(pc),
+    ...ids.map((id) => pc.readContract({ address: CHECKOUT, abi: checkoutAbi, functionName: "requestOf", args: [customer, clientOrderIdOf(id)] }) as Promise<Hash>),
   ]);
   if (price !== priceFor(n)) throw new Error("The checkout contract's price does not match this site; nothing can be charged.");
-  return { price, intakePrice, balance, allowance, intakeOk: intakePrice > 0n && intakePrice <= SWARM_PRICE, enough: balance >= price, needsApproval: allowance < price, existing: /^0x0{64}$/.test(existing) ? null : existing };
+  const existing = (found as Hash[]).find((x) => !/^0x0{64}$/.test(x)) ?? null;
+  const recipientReason = recipientProblem(payTo as Address | null);
+  return { price, intakePrice, balance, allowance, intakeOk: intakePrice > 0n && intakePrice <= SWARM_PRICE, payTo: payTo as Address | null, recipientOk: !recipientReason, recipientReason, enough: balance >= price, needsApproval: allowance < price, existing };
 }
 
 const ERC20 = [{ type: "function", name: "approve", stateMutability: "nonpayable", inputs: [{ name: "s", type: "address" }, { name: "v", type: "uint256" }], outputs: [{ name: "", type: "bool" }] }] as const;
@@ -53,6 +84,7 @@ const acct = (w: WalletClient) => { if (!w.account) throw new Error("Connect a w
 
 /** Approves exactly the price for the checkout contract (never an unlimited allowance). */
 export async function approveExact(pc: PublicClient, w: WalletClient, price: bigint): Promise<Hash> {
+  await assertRecipient(pc);
   const hash = await w.writeContract({ ...acct(w), address: IMD, abi: ERC20, functionName: "approve", args: [CHECKOUT, price] });
   const r = await pc.waitForTransactionReceipt({ hash });
   if (r.status !== "success") throw new Error("The approval failed on Ethereum. Nothing was charged.");
@@ -67,7 +99,10 @@ export async function buy(pc: PublicClient, w: WalletClient, a: { selectionId: s
   if ((body.length - 2) / 2 > MAX_BODY_BYTES) throw new Error("This selection is too long for one Swarm job. Remove an event and try again.");
   const price = priceFor(a.events);
   const args = [clientOrderIdOf(a.selectionId), a.events, price, body] as const;
+  // Recipient re-read immediately before simulating, and again right before the wallet is asked to sign.
+  await assertRecipient(pc);
   const { request } = await pc.simulateContract({ ...acct(w), address: CHECKOUT, abi: checkoutAbi, functionName: "buy", args });
+  await assertRecipient(pc);
   const tx = await w.writeContract(request);
   const r = await pc.waitForTransactionReceipt({ hash: tx });
   if (r.status !== "success") throw new Error("The payment transaction reverted, so nothing was charged.");

@@ -231,7 +231,7 @@ export const SPORT_BRIEF: Record<SportId, string> = {
 /** V16.4: the settlement rule in its shortest faithful form, for the most compact request level (6). */
 export const SETTLE_SHORT: Record<SportId, string> = {
   football: "90 min + stoppage", basketball: "full game incl. OT", tennis: "match as completed", cricket: "format rules (DLS if applied)",
-  "american-football": "full game incl. OT", baseball: "incl. extra innings", hockey: "incl. OT/shootout unless market says regulation",
+  "american-football": "full game incl. OT", baseball: "incl. extra innings", hockey: "incl. OT/shootout unless a regulation market",
   mma: "official bout result", boxing: "official bout result", motorsports: "official classified result", esports: "full series",
   rugby: "80 min + stoppage, no extra time unless stated", volleyball: "full match", golf: "72 holes or official length",
   handball: "60 min, no extra time unless stated", "horse-racing": "official result after enquiries", "table-tennis": "full match",
@@ -254,7 +254,8 @@ export function protocolLines(sportLabels: string[], level: 0 | 1 | 2 | 3 | 4 | 
     // V16.4: compact levels use the sport's own brief (the requester's sport-specific checks) plus its settlement rule.
     else if (level === 4) out.push(`${s.name}: ${SPORT_BRIEF[s.id]}; winners settle on ${s.period}.`);
     else if (level === 5) out.push(`${s.name}: ${SPORT_BRIEF[s.id]}; settle on ${s.period}.`);
-    else out.push(`${s.name}: ${SPORT_BRIEF[s.id]}; settles ${SETTLE_SHORT[s.id]}.`);
+    // V16.4 revision: the most compact level writes "and" as "&" (same checks, fewer characters).
+    else out.push(`${s.name}: ${SPORT_BRIEF[s.id].replace(/ and /g, " & ")}; settles ${SETTLE_SHORT[s.id]}.`);
   }
   return out;
 }

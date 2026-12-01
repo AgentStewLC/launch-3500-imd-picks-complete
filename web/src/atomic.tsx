@@ -104,7 +104,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
 
   const load = async () => {
     if (!address || !open || n === 0) return;
-    const got = await co.quote(publicClient as never, address as Address, n, job.slipId);
+    const got = await co.quote(publicClient as never, address as Address, n, job.slipId, job.legacySlipIds);
     setQ(got);
     if (got.existing && paid?.requestId !== got.existing) {
       const orders = await co.ordersOf(publicClient as never, address as Address).catch(() => []);
@@ -122,7 +122,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
     try { await fn(); } catch (e) { setMsg(errText(e)); } finally { setBusy(null); refresh(); await load().catch(() => {}); }
   };
   const s = co.shares(Math.min(Math.max(n, 1), 14));
-  const canPay = operatorOpen && job.fits && !!adm?.ok && adm.live && acked && (open && !!q && q.intakeOk && q.enough && !q.existing && adult && n > 0 && n <= co.MAX_EVENTS && !paid);
+  const canPay = operatorOpen && job.fits && !!adm?.ok && adm.live && acked && (open && !!q && q.intakeOk && q.recipientOk && q.enough && !q.existing && adult && n > 0 && n <= co.MAX_EVENTS && !paid);
   const due = deliverByFor(slip);
 
   /**
@@ -177,6 +177,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
         {live === "mismatch" && <p className="note err" role="alert">{t("The contract at the checkout address is not the published IMD PICKS checkout, so payment is closed.")}</p>}
         {!PAID_RESEARCH_OPEN ? <p className="note err" role="alert">{t("Paid research is paused while we verify report delivery and recovery.")} {t("Nothing can be charged. Your selection stays saved in this browser.")}</p>
           : !capacityOpen(cap) && <p className="note err" role="alert">{cap ? <>{t("New paid orders are paused by the operator right now. Nothing was charged. Your selection stays saved in this browser.")}{cap.reasons.length ? <span className="fine block">{t("Reason from the delivery service: {x}", { x: cap.reasons.join(", ") })}</span> : null}</> : t("Checking Swarm capacity…")}</p>}
+        {q && !q.recipientOk && <p className="note err" role="alert">{t(q.payTo ? "The Intake now pays the Swarm share to {a}, not the pinned Swarm treasury {b}, so payment is closed. Nothing was charged." : "The Swarm payment recipient (Intake payTo) could not be read, so payment is closed. Nothing was charged.", { a: q.payTo ?? "", b: co.SWARM_TREASURY })}</p>}
         {q && !q.intakeOk && <p className="note err" role="alert">{t("The Intake no longer sells this job for 0.5 IMD, so payment is closed. Nothing was charged.")}</p>}
         <section aria-labelledby="ac-sel"><h3 id="ac-sel">{t("Selected events")}</h3>
           <ul className="sel-list">{slip.map((g) => <li key={g.key}>{g.label}</li>)}</ul></section>
@@ -202,7 +203,15 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
             {q && !q.enough && <p className="note err">{t("You need {x} IMD.", { x: formatEther(q.price - q.balance) })} <a className="btn small primary" href="#/swap" onClick={onClose}>{t("Buy IMD")}</a></p>}
             <label className="check"><input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> {t("I am of legal age where I live and understand the report is analysis, not a guarantee.")}</label>
             {q?.needsApproval
-              ? <button className="btn primary block" disabled={!canPay || !!busy} onClick={approve}>{t(busy === "approve" ? "Waiting for your wallet…" : "Allow exactly {p} IMD for this payment", { p: imd(q.price) })}</button>
+              ? <>
+                {/* V16.4 revision: network, full spender and exact allowance stay in view right above the approval. */}
+                <dl className="facts approve-facts" aria-label={t("What this approval allows")}>
+                  <div><dt>{t("Network")}</dt><dd>{t("Ethereum Mainnet (chain 1)")}</dd></div>
+                  <div><dt>{t("Spender (IMD PICKS checkout contract)")}</dt><dd className="addr"><a href={etherscan("address", co.CHECKOUT)} target="_blank" rel="noreferrer">{co.CHECKOUT}</a></dd></div>
+                  <div><dt>{t("Allowance")}</dt><dd className="num">{t("{p} IMD, this payment only", { p: imd(q.price) })}</dd></div>
+                </dl>
+                <button className="btn primary block" disabled={!canPay || !!busy} onClick={approve}>{t(busy === "approve" ? "Waiting for your wallet…" : "Allow exactly {p} IMD for this payment", { p: imd(q.price) })}</button>
+              </>
               : <button className="btn primary block" disabled={!canPay || !!busy} onClick={pay}>{t(busy === "pay" ? "Waiting for your wallet…" : "Pay {p} IMD and start the Swarm", { p: priceText(n) })}</button>}
           </>}
         {revised && <p className="note err" role="alert">{t("Your selection changed while checkout was open (start times, prices or research deadlines). Review the revised selection above, then confirm again.")}</p>}
