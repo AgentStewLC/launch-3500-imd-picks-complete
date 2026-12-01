@@ -3,14 +3,14 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { join, extname } from "node:path";
-const pw = await import(process.env.HOME + "/.imd-taste/node_modules/playwright/index.mjs");
+const pw = await import(process.env.PW ?? process.env.HOME + "/.imd-taste/node_modules/playwright/index.mjs");
 const root = process.argv[2]; const only = process.argv.slice(3);
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2", ".webp": "image/webp", ".jpg": "image/jpeg" };
 const srv = createServer(async (q, r) => { try { const p = join(root, decodeURIComponent(new URL(q.url, "http://x").pathname).replace(/\/$/, "/index.html")); const b = await readFile(p); r.writeHead(200, { "content-type": MIME[extname(p)] ?? "application/octet-stream" }); r.end(b); } catch { r.writeHead(404); r.end(); } });
 await new Promise((ok) => srv.listen(0, ok)); const base = `http://127.0.0.1:${srv.address().port}/`;
 const browser = await pw.chromium.launch();
-const sg = (pk, date, away, home, { tbd = false, official = date.slice(0, 10) } = {}) => ({ gamePk: pk, gameDate: date, officialDate: official, gameType: "S", seriesDescription: "Spring Training", season: "2027",
-  status: { abstractGameState: "Preview", detailedState: "Scheduled", startTimeTBD: tbd }, venue: { name: "Park" }, teams: { away: { team: { id: 100 + pk % 97, name: away } }, home: { team: { id: 200 + pk % 97, name: home } } } });
+const sg = (pk, date, away, home, { tbd = false, official = date.slice(0, 10), state = "Preview", score } = {}) => ({ gamePk: pk, gameDate: date, officialDate: official, gameType: "S", seriesDescription: "Spring Training", season: "2027",
+  status: { abstractGameState: state, detailedState: state === "Preview" ? "Scheduled" : state, startTimeTBD: tbd }, venue: { name: "Park" }, teams: { away: { team: { id: 100 + pk % 97, name: away }, score: score?.[0] }, home: { team: { id: 200 + pk % 97, name: home }, score: score?.[1] } } });
 const ev = (id, date, away, home, timeValid) => ({ id: String(id), date, timeValid, competitions: [{ id: String(id), date, timeValid, status: { type: { state: "pre" } }, competitors: [{ homeAway: "home", team: { displayName: home } }, { homeAway: "away", team: { displayName: away } }] }] });
 const T = ["Toronto Blue Jays", "Pittsburgh Pirates", "Boston Red Sox", "Chicago White Sox", "Athletics", "Seattle Mariners", "New York Yankees", "Detroit Tigers", "Atlanta Braves", "Miami Marlins", "Houston Astros", "Texas Rangers", "Chicago Cubs", "San Diego Padres", "Kansas City Royals", "Colorado Rockies", "Minnesota Twins", "Tampa Bay Rays", "Baltimore Orioles", "Philadelphia Phillies", "Washington Nationals", "New York Mets", "St. Louis Cardinals", "Milwaukee Brewers", "Los Angeles Dodgers", "Arizona Diamondbacks", "San Francisco Giants", "Los Angeles Angels", "Cleveland Guardians", "Cincinnati Reds", "Seattle Mariners", "Northeastern Huskies", "Boston Red Sox", "Toronto Blue Jays"];
 const json = (route, body, status = 200) => route.fulfill({ status, contentType: "application/json", body: typeof body === "string" ? body : JSON.stringify(body) });
@@ -34,6 +34,8 @@ async function open({ time, tz = "America/New_York", w = 390, h = 844, hash = "#
 }
 const cards = (page) => page.$$eval("div.game", (els) => els.map((e) => ({ text: e.innerText.replace(/\s+/g, " "), cls: e.className, opacity: getComputedStyle(e).opacity, disabled: e.querySelector(".game-hit")?.disabled })));
 const out = {};
+const FEB19 = Array.from({ length: 17 }, (_, i) => i === 14 ? sg(868344, "2027-02-19T08:33:00Z", "Cleveland Guardians", "Cincinnati Reds", { tbd: true }) : i === 15 ? sg(868575, "2027-02-19T08:33:00Z", "Northeastern Huskies", "Boston Red Sox", { tbd: true })
+  : sg(868500 + i, `2027-02-19T${17 + (i % 6)}:05:00Z`, T[2 * i], T[2 * i + 1]));
 const S = {
   async f1() { // 7504aa30
     const games = Array.from({ length: 17 }, (_, i) => sg(868500 + i, `2027-02-19T${17 + (i % 6)}:05:00Z`, T[2 * i], T[2 * i + 1]));
@@ -87,6 +89,29 @@ const S = {
   async f6() { // 404ac2f9, run on the VITE_MLB_STATSAPI=off build
     const { page, ctx, log } = await open({ time: "2026-12-01T17:00:00Z", stats: (r) => json(r, { dates: [] }), espn: (r) => json(r, { events: [] }) });
     await page.waitForTimeout(3000); out.f6 = { statsRequests: log.stats, board: await page.locator(".mlb-board").count() }; await ctx.close();
+  },
+  // V16.8.2 revision findings (08eef2f2, 9409daee, b7c5e797). The 17 Feb 19 fixtures; two are date-only (TBD) with
+  // placeholder instants, as in the official capture (868344 Guardians at Reds, 868575 Northeastern at Red Sox).
+  async r1() { // 08eef2f2: ESPN Feb 19 never answers
+    const { page, ctx } = await open({ time: "2026-12-01T17:00:00Z", stats: (r, u) => json(r, ranged(FEB19)(u)), espn: (r, u) => (u.includes("baseball/mlb/scoreboard?dates=20270219") ? new Promise(() => {}) : json(r, { events: [] })) });
+    await page.waitForTimeout(13000); const c = await cards(page);
+    await page.screenshot({ path: `${process.env.SHOTS}/r1-390.png` });
+    out.r1 = { mlbCards: c.length, viewOnly: c.filter((x) => /View only/.test(x.text)).length, retry: await page.locator("text=Retry schedules").count(), gapNote: (await page.locator(".notice, [role=status]").allInnerTexts()).join(" | ").replace(/\s+/g, " ").slice(0, 300), board: (await page.locator(".mlb-board").innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 200) };
+    await ctx.close();
+  },
+  async r2() { // 9409daee: the season's last final in the current window, next season in February
+    const games = [sg(849799, "2026-10-28T23:08:00Z", "Milwaukee Brewers", "Tampa Bay Rays", { state: "Final", score: [4, 1] }), ...FEB19];
+    const { page, ctx, log } = await open({ time: "2026-10-29T18:00:00Z", stats: (r, u) => { log.urls = [...(log.urls ?? []), u.replace(/^.*schedule\?/, "")]; return json(r, ranged(games)(u)); }, espn: (r) => json(r, { events: [] }) });
+    await page.waitForTimeout(3500); const c = await cards(page);
+    out.r2 = { mlbCards: c.length, first: c[0]?.text.slice(0, 80), empty: await page.locator("text=No upcoming MLB games have been published").count(), board: (await page.locator(".mlb-board").innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 200), requests: log.urls?.filter((u) => !u.includes("linescore&") || true).slice(0, 6) };
+    await ctx.close();
+  },
+  async r3() { // b7c5e797: Feb 19 8:00 AM in Los Angeles, two date-only fixtures whose placeholder instant has passed
+    const { page, ctx } = await open({ time: "2027-02-19T16:00:00Z", tz: "America/Los_Angeles", stats: (r, u) => json(r, ranged(FEB19)(u)), espn: (r) => json(r, { events: [] }) });
+    await page.waitForTimeout(3500); const c = await cards(page);
+    await page.screenshot({ path: `${process.env.SHOTS}/r3-390.png`, fullPage: false });
+    out.r3 = { mlbCards: c.length, tbd: c.filter((x) => /Time to be confirmed/.test(x.text)).map((x) => ({ text: x.text.slice(0, 90), disabled: x.disabled, viewOnly: /View only/.test(x.text) })) };
+    await ctx.close();
   },
   async f8() { // 9ab25019
     const { page, ctx, log } = await open({ time: "2026-12-01T17:00:00Z", stats: (r) => json(r, { dates: [] }), espn: (r) => json(r, { events: [] }) });

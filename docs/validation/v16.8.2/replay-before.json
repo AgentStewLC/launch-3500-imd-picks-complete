@@ -1,0 +1,24 @@
+{
+ "r1": {
+  "mlbCards": 0,
+  "viewOnly": 0,
+  "retry": 0,
+  "gapNote": "Tap an event to add it. Select 1 to 14 events from any sports.",
+  "board": "MLB Stats API unavailable: showing ESPN's MLB schedule. No live MLB games right now. MLB data © MLB Advanced Media, L.P., read from the MLB Stats API. Individual, non-commercial use only. Terms"
+ },
+ "r2": {
+  "mlbCards": 0,
+  "empty": 1,
+  "board": "No upcoming MLB games have been published in the schedule window. Schedule from the MLB Stats API, read 10/29/2026, 2:00:00 PM. No live MLB games right now. · Latest final scores, Wed, Oct 28 MLB data",
+  "requests": [
+   "sportId=1&startDate=2026-10-28&endDate=2026-11-05&hydrate=team,probablePitcher,linescore",
+   "sportId=1&startDate=2026-10-28&endDate=2027-05-16&fields=dates,date,totalGames",
+   "sportId=1&startDate=2026-10-28&endDate=2026-10-29&hydrate=team,linescore",
+   "sportId=1&startDate=2026-10-28&endDate=2026-11-03&hydrate=team,probablePitcher,linescore"
+  ]
+ },
+ "r3": {
+  "mlbCards": 15,
+  "tbd": []
+ }
+}

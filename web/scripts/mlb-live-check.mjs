@@ -1,8 +1,9 @@
 // V16.8 live check of the MLB adapter against the real MLB Stats API and ESPN. Run from web/: node scripts/mlb-live-check.mjs src/mlb.ts
-import { build } from "esbuild"; import { writeFileSync } from "node:fs"; import { pathToFileURL } from "node:url";
+import { build } from "esbuild"; import { writeFileSync } from "node:fs"; import { pathToFileURL } from "node:url"; import { tmpdir } from "node:os"; import { join } from "node:path";
+const tmp = join(tmpdir(), "mlb-live.mjs");
 const out = await build({ entryPoints: [process.argv[2]], bundle: true, format: "esm", platform: "node", write: false, logLevel: "error", define: { "import.meta.env": "{}" } });
-writeFileSync("/tmp/mlb-live.mjs", out.outputFiles[0].text);
-const mlb = await import(pathToFileURL("/tmp/mlb-live.mjs").href);
+writeFileSync(tmp, out.outputFiles[0].text);
+const mlb = await import(pathToFileURL(tmp).href);
 const LG = { id: 4, sport: "MLB", name: "MLB", path: "baseball/mlb", teams: true };
 const urls = []; const fx = async (u, i) => { const r = await fetch(u, i); urls.push(`${r.status} ${u}`); return r; };
 const now = new Date();

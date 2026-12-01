@@ -1,0 +1,68 @@
+{
+ "f1": {
+  "mlbCards": 17,
+  "viewOnly": 17,
+  "gapNote": 1,
+  "retry": 1
+ },
+ "f2": {
+  "jays": "MLB · Spring Training Fri, Feb 19, 1:05 PM T Toronto Blue Jays P Pittsburgh Pirates ESPN's start time does not match the MLB Stats API yet. ",
+  "jaysDisabled": true,
+  "northeastern": {
+   "opacity": "1",
+   "credit": "rgb(169, 182, 202)",
+   "link": "rgb(64, 229, 172)"
+  }
+ },
+ "f5": {
+  "guardiansOn19": 1,
+  "guardiansOn18": 0
+ },
+ "f10": {
+  "nextUp": [],
+  "upcomingCards": []
+ },
+ "f3": [
+  "MLB · Spring Training Wed, Jun 30, 7:10 PM L Los Angeles Dodgers S San Francisco",
+  "MLB · Spring Training Thu, Jul 1, 3:10 PM S Seattle Mariners A Athletics Listed "
+ ],
+ "r1": {
+  "mlbCards": 17,
+  "viewOnly": 17,
+  "retry": 1,
+  "gapNote": "Tap an event to add it. Select 1 to 14 events from any sports. | Coverage gap: these days could not be read, so events on them may be missing. MLB: 2/19/2027 Retry schedules",
+  "board": "MLB off-season: these are the next scheduled MLB games, Fri, Feb 19 to Thu, Feb 25. Schedule from the MLB Stats API, read 12/1/2026, 12:00:00 PM. Games ESPN does not list yet can be viewed but not res"
+ },
+ "r2": {
+  "mlbCards": 17,
+  "first": "MLB · Spring Training Friday, February 19 · Time to be confirmed C Cleveland Gua",
+  "empty": 0,
+  "board": "MLB off-season: these are the next scheduled MLB games, Fri, Feb 19 to Thu, Feb 25. Schedule from the MLB Stats API, read 10/29/2026, 2:00:00 PM. Games ESPN does not list yet can be viewed but not res",
+  "requests": [
+   "sportId=1&startDate=2026-10-28&endDate=2026-11-05&hydrate=team,probablePitcher,linescore",
+   "sportId=1&startDate=2026-11-06&endDate=2027-05-16&fields=dates,date,totalGames",
+   "sportId=1&startDate=2026-10-28&endDate=2026-10-29&hydrate=team,linescore",
+   "sportId=1&startDate=2027-02-19&endDate=2027-02-25&hydrate=team,probablePitcher,linescore"
+  ]
+ },
+ "r3": {
+  "mlbCards": 17,
+  "tbd": [
+   {
+    "text": "MLB · Spring Training Friday, February 19 · Time to be confirmed C Cleveland Guardians C C",
+    "disabled": true,
+    "viewOnly": true
+   },
+   {
+    "text": "MLB · Spring Training Friday, February 19 · Time to be confirmed N Northeastern Huskies B ",
+    "disabled": true,
+    "viewOnly": true
+   }
+  ]
+ },
+ "f8": {
+  "board": "No upcoming MLB games have been published in the schedule window. Schedule from the MLB Stats API, read 12/1/2026, 12:00:00 PM. No live MLB games right now. MLB data © MLB Advanced Media, L.P., read from the MLB Stats AP",
+  "cards": 0,
+  "errors": []
+ }
+}

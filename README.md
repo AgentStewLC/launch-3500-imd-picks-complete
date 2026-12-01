@@ -1,6 +1,44 @@
 # IMD PICKS
 
-## V16.8.1 (2026-12-01, this round): MLB review fixes
+## V16.8.2 (2026-12-01, this round): MLB review fixes
+
+This revision answers the three review findings on V16.8.1. It changes MLB only (`web/src/mlb.ts`, one filter in `web/src/games.tsx`). Other sports, navigation, design, predictions, PDF reports, IMD Checkout, contracts, treasury addresses, the Cloudflare Worker and IMD Swarm settlement are unchanged. Nothing was deployed.
+
+**What changed**
+- **A stalled ESPN day no longer discards the official schedule** (`loadMlbBounded`, `espnMlbDays`).
+  - The 10 s bound (`MLB_TIMEOUT_MS`) now covers the official MLB Stats API schedule read only. If that read fails or stalls, MLB still falls back to ESPN only, as before.
+  - Once the schedule has arrived, its fixtures are kept. Each ESPN scoreboard day has its own 8 s deadline (`ESPN_DAY_TIMEOUT_MS`). A day that does not answer is aborted and becomes a dated `timeout` coverage gap with **Retry schedules**. Its fixtures stay View only.
+- **The season's last final no longer hides next season** (`upcomingMlb`).
+  - The first request still starts on the previous official date, so evening games after UTC midnight stay listed.
+  - The off-season search now starts the day after that window. If a window it finds holds only completed, cancelled or past fixtures, it moves to the next listed date. It reads at most `MLB_DISCOVERY_WINDOWS` = 4 windows.
+- **Date-only MLB fixtures stay listed on their published day** (`mlbDateOnlyOpen`, used in `summarize`).
+  - A fixture whose start time is to be confirmed (`startTimeTBD`) stays in the calendar through its official date, even after the API's placeholder time has passed. This is the same rule `upcomingMlb` already used.
+  - Its card still reads "Time to be confirmed" and View only. Confirmed starts keep the existing rule: they are listed only while their start is in the future.
+
+**Live MLB Stats API read** (2026-12-01 19:10 UTC, `docs/validation/v16.8.2/mlb-live-check.txt`): **111 upcoming MLB games retrieved**, 19–25 Feb 2027. 84 are selectable and 0 ESPN days are gaps. The off-season search now starts on 2026-12-09, not on the already-read 2026-11-30. The latest final is still read: Brewers 4 at Rays 1, 28 Oct (World Series).
+
+**Checks run this round**
+
+| Command | Result |
+|---|---|
+| `cd web && npm ci && npm run build` (runs `tsc --noEmit`, then `vite build` into `dist/`) | built (only the existing chunk-size warning) |
+| `cd web && npx tsc --noEmit` | exit 0 |
+| `cd web && node scripts/i18n-check.mjs` | PASS, 927 strings × 10 languages (no new strings) |
+| `cd web && node --test --experimental-strip-types --import ./tests/ts-resolve.mjs tests/*.test.mjs server/indexer.test.mjs` | 212 tests: 211 pass, 0 fail, 1 skipped (the same skip as before) |
+| `cd web && node --test tests/v1682-revision.test.mjs tests/v168-revision.test.mjs tests/v168-mlb.test.mjs` | 22 pass. There is one new test per finding in `v1682-revision` (`docs/validation/v16.8.2/unit-tests-mlb.txt`). |
+| `cd web && node --test --experimental-strip-types worker/test/*.test.mjs` | 35 pass (Worker untouched) |
+| `PW=<playwright index.mjs> SHOTS=<dir> node web/scripts/mlb-revision-replay.mjs dist r1 r2 r3 f1 f2 f3 f8` | Chromium at 390×844 (1440×900 for Home). See below. |
+| `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` | 16/16 at 320, 390 and 1440 (`artifacts/taste-results.txt`) |
+
+**Browser replay** (`docs/validation/v16.8.2/replay-before.json` on the V16.8.1 export, `replay-after.json` on this one):
+- **r1: ESPN 19 Feb left pending, 17 official fixtures, 1 Dec.** Before: "MLB Stats API unavailable: showing ESPN's MLB schedule", 0 cards, 0 retry buttons. After: the off-season board, 17 View-only cards, the coverage-gap note for 2/19/2027 and 1 **Retry schedules**.
+- **r2: 29 Oct, with the Oct 28 final and the 17 Feb 19 fixtures.** Before: the app read Oct 28–Nov 3 again, showed 0 cards and "No upcoming MLB games have been published…". After: discovery starts on 2026-11-06, the app reads Feb 19–25 and shows 17 cards.
+- **r3: 19 Feb at 8:00 AM in Los Angeles; Guardians at Reds and Northeastern at Red Sox are TBD with a placeholder of 08:33Z.** Before: 15 cards. After: 17 cards. Both TBD games read "Friday, February 19 · Time to be confirmed", are disabled and are View only.
+- The V16.8.1 regression scenarios still give the same results: f1 (invalid JSON, 17 View-only cards and the gap note), f2 (placeholder ESPN time held), f5 (date search), f10 (Home Next up empty), f3 (evening game after UTC midnight) and f8 (empty schedule message).
+
+**Limitations.** The replays use recorded or synthetic API responses at fixed clocks. Live ESPN and MLB reads were made only by `mlb-live-check.mjs`. The preview at imdpicks-v15-preview.imd.site is published from this commit's `dist/` by IMD, not by this job.
+
+## V16.8.1 (2026-12-01): MLB review fixes
 
 This revision fixes the 10 review findings on the V16.8 MLB feed. It changes MLB only. Other sports, navigation, predictions, PDF reports, IMD Checkout, contracts, treasury addresses, the Cloudflare Worker and Swarm settlement are unchanged.
 

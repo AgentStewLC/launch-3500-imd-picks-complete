@@ -525,3 +525,15 @@ The README's V16.8.1 section has every command and result, and the before/after 
   - Compare, statistics and Terms stay available on view-only games.
 
 **Not performed:** physical devices, screen readers, WebKit and Firefox, and native-speaker review of the 3 new strings in 10 languages.
+
+
+## V16.8.2 revision (2026-12-01)
+
+The three review findings were reproduced in Chromium on the V16.8.1 export (`docs/validation/v16.8.2/replay-before.json`) and fixed (`replay-after.json`):
+- 08eef2f2 (stalled ESPN day): `web/src/mlb.ts` `loadMlbBounded` now bounds only the official schedule read. Each ESPN day has its own 8 s deadline and becomes a `timeout` gap. Result: 17 View-only cards and 1 Retry schedules, where there were 0 and 0.
+- 9409daee (last final hides next season): `upcomingMlb` now starts discovery after the window it already read and skips windows with no upcoming fixture. Result: 17 cards, where there were 0.
+- b7c5e797 (TBD fixtures dropped on their day): `web/src/games.tsx` `summarize` now keeps date-only MLB fixtures through their official date (`mlbDateOnlyOpen`). Result: 17 cards, where there were 15. Both TBD fixtures are View only.
+
+Build and typecheck: exit 0. Full web tests: 211 pass, 0 fail, 1 skipped. Worker tests: 35 pass. i18n: PASS. Design probe: 16/16.
+
+Better Interface review: the six domains were not re-reviewed in a browser beyond the probe and the replay screenshots. This revision changes no markup, CSS, copy or tokens. The coverage-gap note and the View-only and "Time to be confirmed" labels are the existing components, re-checked at 390 wide in the r1 and r3 screenshots (`test/scratch`, not committed). DESIGN.md is unchanged because the design source is unchanged.

@@ -86,13 +86,31 @@ export async function upcomingMlb(now: Date, signal?: AbortSignal, fx: Fetch = f
   const pre = (gs: MlbGame[]) => gs.filter((g) => g.state === "Preview" && (g.tbd ? g.officialDate >= day(now) && Date.parse(g.date) > now.getTime() - 864e5 : Date.parse(g.date) > now.getTime()));
   let games = pre(parseMlbSchedule(await getJson(scheduleUrl(from, to), signal, fx)));
   if (games.length) return { games, from, to, offseason: false };
-  const dates = ((await getJson(datesUrl(from, addDays(from, MLB_LOOKAHEAD_DAYS)), signal, fx)) as RawSchedule).dates ?? [];
-  const first = dates.find((d) => (d.totalGames ?? 0) > 0 && d.date && d.date >= from)?.date;
-  if (!first) return { games: [], from, to, offseason: true };
-  to = addDays(first, MLB_DAYS - 1);
-  games = pre(parseMlbSchedule(await getJson(scheduleUrl(first, to), signal, fx)));
-  return { games, from: first, to, offseason: true };
+  // V16.8.2 revision: discovery starts the day after the window already read (a final or a cancelled fixture inside
+  // it, such as the season's last game, must not be picked again). A discovered window whose fixtures are all
+  // completed, cancelled or past moves on to the next listed date after it, up to MLB_DISCOVERY_WINDOWS windows.
+  const start = addDays(to, 1);
+  const dates = (((await getJson(datesUrl(start, addDays(from, MLB_LOOKAHEAD_DAYS)), signal, fx)) as RawSchedule).dates ?? [])
+    .filter((d) => (d.totalGames ?? 0) > 0 && d.date && d.date >= start).map((d) => d.date!).sort();
+  let after = to;
+  for (let i = 0; i < MLB_DISCOVERY_WINDOWS; i++) {
+    const first = dates.find((d) => d > after);
+    if (!first) break;
+    const end = addDays(first, MLB_DAYS - 1);
+    games = pre(parseMlbSchedule(await getJson(scheduleUrl(first, end), signal, fx)));
+    if (games.length) return { games, from: first, to: end, offseason: true };
+    after = end;
+  }
+  return { games: [], from, to, offseason: true };
 }
+/** How many discovered 7-day windows are read before the off-season search reports an empty schedule. */
+export const MLB_DISCOVERY_WINDOWS = 4;
+/**
+ * V16.8.2 revision: a date-only (start time to be confirmed) MLB fixture stays listed through its published official
+ * date, the same rule upcomingMlb applies, even after the Stats API's placeholder instant has passed.
+ */
+export const mlbDateOnlyOpen = (g: { mlb?: unknown; dateOnly?: boolean; startDate?: string }, now = new Date()) =>
+  !!g.mlb && !!g.dateOnly && !!g.startDate && g.startDate >= day(now);
 
 const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, "");
 /** Same club: equal names, or one name ending in the other's last two words ("Athletics" / "Oakland Athletics"). */
@@ -152,15 +170,28 @@ export function toGames(mlb: MlbGame[], joined: Map<number, Game>, lg: League, t
 }
 
 /** ESPN's MLB scoreboard for the given days (YYYY-MM-DD), read day by day as ESPN rejects MLB date ranges. */
-export async function espnMlbDays(days: string[], lg: League, signal?: AbortSignal, fx: Fetch = f0): Promise<{ games: Game[]; gaps: DayGap[]; tentative: Set<string> }> {
+/** V16.8.2 revision: the longest one ESPN MLB scoreboard day may take; a day that has not answered by then is a dated gap. */
+export const ESPN_DAY_TIMEOUT_MS = 8_000;
+export async function espnMlbDays(days: string[], lg: League, signal?: AbortSignal, fx: Fetch = f0, dayMs = ESPN_DAY_TIMEOUT_MS): Promise<{ games: Game[]; gaps: DayGap[]; tentative: Set<string> }> {
   // Revision: each day is settled on its own. An HTTP error, a network error, a body that is not JSON or a payload the
   // parser cannot read makes that day a dated coverage gap; it never rejects the batch (and so never drops the
   // official MLB schedule). `tentative`: ESPN games whose own time is a placeholder (timeValid false).
   const tentative = new Set<string>();
-  const each = await Promise.all(days.map(async (d): Promise<{ day: string; games: Game[] } | { day: string; status: number | string }> => {
+  type DayRead = { day: string; games: Game[] } | { day: string; status: number | string };
+  const each = await Promise.all(days.map(async (d): Promise<DayRead> => {
     const key = d.replaceAll("-", "");
+    // V16.8.2 revision: each day has its own deadline. A day that stalls (request or body) is aborted and becomes a
+    // "timeout" gap; the other days and the official schedule are kept.
+    const ac = new AbortController();
+    const stop = () => ac.abort();
+    signal?.addEventListener("abort", stop);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<DayRead>((ok) => { timer = setTimeout(() => { ac.abort(); ok({ day: key, status: "timeout" }); }, dayMs); });
+    return Promise.race([readDay(key, ac.signal), late]).finally(() => { clearTimeout(timer); signal?.removeEventListener("abort", stop); });
+  }));
+  async function readDay(key: string, daySignal: AbortSignal): Promise<DayRead> {
     try {
-      const x = await fx(`${ESPN}/${lg.path}/scoreboard?dates=${key}&limit=300`, { signal });
+      const x = await fx(`${ESPN}/${lg.path}/scoreboard?dates=${key}&limit=300`, { signal: daySignal });
       if (!x.ok) return { day: key, status: x.status };
       let json: unknown;
       try { json = await x.json(); } catch { return { day: key, status: "invalid JSON" }; }
@@ -175,7 +206,7 @@ export async function espnMlbDays(days: string[], lg: League, signal?: AbortSign
       if ((e as Error)?.name === "AbortError" && signal?.aborted) throw e;
       return { day: key, status: String((e as Error)?.name === "TypeError" ? "network" : (e as Error)?.name ?? "network") };
     }
-  }));
+  }
   const gaps: DayGap[] = each.filter((x): x is { day: string; status: number | string } => "status" in x).map((x) => ({ league: lg.name, day: x.day, status: x.status }));
   const seen = new Set<string>();
   const games = each.flatMap((j) => ("games" in j ? j.games : [])).filter((g) => !seen.has(g.key) && seen.add(g.key));
@@ -191,10 +222,13 @@ export const MLB_ENABLED = (() => { try { return String((import.meta as { env?: 
  * (the caller then uses the ESPN-only read, as before V16.8). ESPN days that fail are coverage gaps for joined
  * games: those games stay listed but unselectable until ESPN answers.
  */
-export async function loadMlb(lg: League, signal?: AbortSignal, fx: Fetch = f0, now = new Date()): Promise<{ games: Game[]; gaps: DayGap[] }> {
-  const up = await upcomingMlb(now, signal, fx);
+export async function loadMlb(lg: League, signal?: AbortSignal, fx: Fetch = f0, now = new Date(), dayMs = ESPN_DAY_TIMEOUT_MS): Promise<{ games: Game[]; gaps: DayGap[] }> {
+  return enrichMlb(await upcomingMlb(now, signal, fx), lg, signal, fx, dayMs);
+}
+/** Joins the official fixtures to ESPN's scoreboard days. Never rejects for an ESPN day (those are gaps). */
+async function enrichMlb(up: Awaited<ReturnType<typeof upcomingMlb>>, lg: League, signal: AbortSignal | undefined, fx: Fetch, dayMs: number): Promise<{ games: Game[]; gaps: DayGap[] }> {
   const days = [...new Set(up.games.flatMap((g) => [g.officialDate, addDays(g.officialDate, 1)]))].sort();
-  const espn = up.games.length ? await espnMlbDays(days, lg, signal, fx) : { games: [], gaps: [], tentative: new Set<string>() };
+  const espn = up.games.length ? await espnMlbDays(days, lg, signal, fx, dayMs) : { games: [], gaps: [], tentative: new Set<string>() };
   const joined = joinEspn(up.games, espn.games);
   const games = toGames(up.games, joined, lg, espn.tentative);
   // An ESPN day that failed only matters for games that could have been joined on it (their official date or the next).
@@ -202,16 +236,21 @@ export async function loadMlb(lg: League, signal?: AbortSignal, fx: Fetch = f0, 
   meta = { source: "mlb-statsapi", from: up.from, to: up.to, offseason: up.offseason, listed: games.length, joined: joined.size, readAt: new Date().toISOString() };
   return { games, gaps };
 }
-/** Revision: the longest the shared calendar waits for the MLB read before it uses the ESPN-only MLB read. */
+/** Revision: the longest the shared calendar waits for the official MLB schedule before it uses the ESPN-only MLB read. */
 export const MLB_TIMEOUT_MS = 10_000;
-/** loadMlb bounded by MLB_TIMEOUT_MS: aborts its own requests and rejects (the caller then falls back). */
-export function loadMlbBounded(lg: League, signal?: AbortSignal, fx: Fetch = f0, now = new Date(), ms = MLB_TIMEOUT_MS): Promise<{ games: Game[]; gaps: DayGap[] }> {
+/**
+ * V16.8.2 revision: MLB_TIMEOUT_MS bounds the official schedule read only (it aborts its own requests and rejects; the
+ * caller then falls back to ESPN only). Once the schedule has arrived its fixtures are kept: the ESPN join is bounded
+ * per day by ESPN_DAY_TIMEOUT_MS, and a stalled day is a retryable coverage gap with its fixtures View only.
+ */
+export async function loadMlbBounded(lg: League, signal?: AbortSignal, fx: Fetch = f0, now = new Date(), ms = MLB_TIMEOUT_MS, dayMs = ESPN_DAY_TIMEOUT_MS): Promise<{ games: Game[]; gaps: DayGap[] }> {
   const ac = new AbortController();
   const stop = () => ac.abort();
   signal?.addEventListener("abort", stop);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, rej) => { timer = setTimeout(() => { ac.abort(); rej(new Error(`MLB Stats API timed out after ${ms / 1000} s`)); }, ms); });
-  return Promise.race([loadMlb(lg, ac.signal, fx, now), timeout]).finally(() => { clearTimeout(timer); signal?.removeEventListener("abort", stop); });
+  const up = await Promise.race([upcomingMlb(now, ac.signal, fx), timeout]).finally(() => { clearTimeout(timer); signal?.removeEventListener("abort", stop); });
+  return enrichMlb(up, lg, signal, fx, dayMs);
 }
 export const setMlbFallback = (error: string, listed: number) => { meta = { source: "espn-fallback", offseason: false, listed, joined: listed, readAt: new Date().toISOString(), error }; };
 

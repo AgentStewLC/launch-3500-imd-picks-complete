@@ -10,7 +10,7 @@ import { dedupe, search, suggest } from "./search";
 import { loadWorker, type WorkerRead } from "./coveragepanel";
 import { SPORTS20 } from "./sports";
 import { countdownBand } from "./conditions";
-import { MLB_ENABLED, loadMlbBounded, setMlbFallback } from "./mlb";
+import { MLB_ENABLED, loadMlbBounded, mlbDateOnlyOpen, setMlbFallback } from "./mlb";
 import { MlbBoard, MlbStats } from "./mlbpanel";
 
 /** `field`: many entrants (golf, racing), labelled by the event name. `optional`: added in V16 and not verified this round; a failed feed is listed as unavailable coverage, not as an error. */
@@ -114,7 +114,8 @@ async function loadLeague(lg: League, signal: AbortSignal): Promise<{ games: Gam
 type LeagueRead = PromiseSettledResult<{ games: Game[]; gaps: DayGap[] }>;
 function summarize(res: LeagueRead[], pending: string[] = []) {
   const events = res.flatMap((r) => (r.status === "fulfilled" ? r.value.games : []))
-    .filter((g) => new Date(g.start).getTime() > Date.now())
+    // V16.8.2 revision: a date-only MLB fixture is kept through its published date (its start instant is a placeholder).
+    .filter((g) => new Date(g.start).getTime() > Date.now() || mlbDateOnlyOpen(g, new Date(Date.now())))
     .sort((a, b) => +new Date(a.start) - +new Date(b.start));
   const failed = LEAGUES.filter((l, i) => res[i].status === "rejected" && !l.optional).map((l) => l.name);
   const unavailable = LEAGUES.filter((l, i) => res[i].status === "rejected" && l.optional).map((l) => l.name);
