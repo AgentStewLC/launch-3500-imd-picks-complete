@@ -150,19 +150,25 @@ export function parseRuntime(j: unknown): { workerUrl: string | null; paidResear
   const url = typeof v.workerUrl === "string" && v.workerUrl ? v.workerUrl.replace(/\/+$/, "") : null;
   return { workerUrl: url, paidResearchOpen: v.paidResearchOpen === true && !!url };
 }
+/**
+ * V16.3 revision: the runtime file is authoritative for the release flag. Only a valid file that explicitly says
+ * `paidResearchOpen: true` together with an https Worker URL opens it; a valid file saying false closes an enabled build,
+ * and a missing, slow or malformed file closes it too (fail closed). The Worker's /capacity gate stays independent.
+ */
 export function applyRuntime(r: { workerUrl: string | null; paidResearchOpen: boolean }, source: Runtime["source"] = "file") {
   if (r.workerUrl) ARCHIVE_URL = r.workerUrl;
-  PAID_RESEARCH_OPEN = PAID_RESEARCH_OPEN || (r.paidResearchOpen && !!ARCHIVE_URL);
+  PAID_RESEARCH_OPEN = r.paidResearchOpen === true && !!r.workerUrl && /^https:\/\//.test(r.workerUrl);
   RUNTIME = { workerUrl: ARCHIVE_URL, paidResearchOpen: PAID_RESEARCH_OPEN, source };
 }
+const closeRuntime = (source: Runtime["source"]) => { PAID_RESEARCH_OPEN = false; RUNTIME = { workerUrl: ARCHIVE_URL, paidResearchOpen: false, source }; return RUNTIME; };
 export async function loadRuntime(fetcher: typeof fetch = (i, init) => fetch(i, init)): Promise<Runtime> {
   try {
     const r = await fetcher("./imd-runtime.json", { cache: "no-store", signal: AbortSignal.timeout(4000) });
-    if (!r.ok) { RUNTIME = { ...RUNTIME, source: "file-missing" }; return RUNTIME; }
+    if (!r.ok) return closeRuntime("file-missing");
     const p = parseRuntime(await r.json().catch(() => null));
-    if (!p) { RUNTIME = { ...RUNTIME, source: "file-invalid" }; return RUNTIME; }
+    if (!p) return closeRuntime("file-invalid");
     applyRuntime(p, "file");
-  } catch { RUNTIME = { ...RUNTIME, source: "file-missing" }; }
+  } catch { return closeRuntime("file-missing"); }
   return RUNTIME;
 }
 

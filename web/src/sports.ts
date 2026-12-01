@@ -202,7 +202,7 @@ export const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g
  * The research-protocol lines for the brief: only the sports in this selection, so the Intake body stays compact.
  * Each line names the factors, markets, settlement rules and permitted sources for that sport.
  */
-export function protocolLines(sportLabels: string[], level: 0 | 1 | 2 | 3 = 0): string[] {
+export function protocolLines(sportLabels: string[], level: 0 | 1 | 2 | 3 | 4 | 5 = 0): string[] {
   const seen = new Set<SportId>();
   const out: string[] = [];
   for (const lbl of sportLabels) {
@@ -215,7 +215,10 @@ export function protocolLines(sportLabels: string[], level: 0 | 1 | 2 | 3 = 0): 
     if (level === 0) out.push(`${s.name} protocol: check ${s.factors.join("; ")}. Explore markets: ${s.markets.join(", ")}. Settlement: ${s.settlement.join("; ")}; winner markets settle on ${s.period}. Permitted free sources include ${src}.`);
     else if (level === 1) out.push(`${s.name}: check ${s.factors.join("; ")}. Markets: ${s.markets.join(", ")}. Settlement: ${s.settlement.join("; ")}; winners on ${s.period}.`);
     else if (level === 2) out.push(`${s.name}: check ${s.factors.slice(0, 5).join("; ")}. Markets: ${s.markets.join(", ")}. Settle: ${s.settlement[0]}; winners on ${s.period}.`);
-    else out.push(`${s.name}: markets ${s.markets.slice(0, 6).join(", ")}; winners settle on ${s.period}.`);
+    else if (level === 3) out.push(`${s.name}: markets ${s.markets.slice(0, 6).join(", ")}; winners settle on ${s.period}.`);
+    // V16.3 revision: the compact clause kept at every compact level: the sport's essential factors and settlement rule.
+    else if (level === 4) out.push(`${s.name}: ${s.factors.slice(0, 2).join("; ")}; winners settle on ${s.period}.`);
+    else out.push(`${s.name}: ${s.factors[0]}; settle on ${s.period}.`);
   }
   return out;
 }

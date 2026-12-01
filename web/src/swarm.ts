@@ -538,6 +538,7 @@ export const winnerMarket = (m?: string) => WINNER_MARKETS.has((m ?? "moneyline"
 export type Settlement = "won" | "lost" | "void" | "pending" | "manual";
 type EspnCompetitor = { winner?: boolean; score?: string | { displayValue?: string }; homeAway?: string; team?: { displayName?: string }; athlete?: { displayName?: string }; linescores?: { value?: number | string | null }[] };
 type EspnCompetition = { id?: string; status?: { period?: number; type?: { completed?: boolean; name?: string; detail?: string } }; competitors?: EspnCompetitor[] };
+import { providerCompetition } from "./results";
 const ESPN = "https://site.api.espn.com/apis/site/v2/sports";
 const ymd = (t: number) => new Date(t).toISOString().slice(0, 10).replace(/-/g, "");
 /**
@@ -586,15 +587,20 @@ const scoreOf = (x: EspnCompetitor) => (typeof x.score === "object" ? x.score?.d
 export async function settle(g: ReportGame, path?: string, start?: string): Promise<{ result: Settlement; final?: string }> {
   const lg = path ? LEAGUES.find((l) => l.path === path) : g.league ? leagueByName(g.league) : undefined;
   if (!g.pick || g.verdict === "no-pick" || !g.pick.selection) return { result: "void" };
-  if (!lg || !g.espnId) return { result: "manual" };
-  const c = await competitionOf(lg.path, g.espnId, lg.teams, start ?? g.start);
+  // V16.3 revision: Worker-fed fixtures (openboxing/, tsdb/, oddsapi/, …) are routed to their provider's verified result.
+  const prov = path && /^(tsdb|openboxing|bbs|oddsapi|sportstats|panda)\//.test(path) ? path : null;
+  if (prov ? !g.espnId : !lg || !g.espnId) return { result: "manual" };
+  const lgx = prov ? { path: prov, teams: !/^openboxing\/|\/boxing$/.test(prov) } : { path: lg!.path, teams: lg!.teams };
+  const pc0 = prov ? await providerCompetition(prov, g.espnId!, g.league) : await competitionOf(lgx.path, g.espnId!, lgx.teams, start ?? g.start);
+  if (pc0 === "unsupported") return { result: "manual" };
+  const c = pc0 as EspnCompetition | null;
   if (!c) return { result: "pending" };
   const st = c.status?.type;
   if (/POSTPONED|CANCELED|CANCELLED/i.test(st?.name ?? "")) return { result: "void" };
   if (!st?.completed || !c.competitors) return { result: "pending" };
   const w = c.competitors.find((x) => x.winner), l = c.competitors.find((x) => x !== w);
   // Fights and matches read "Winner def. Loser 6-1, 6-2"; team games list each side's score.
-  const final = !lg.teams && w && l ? `${nameOf(w)} def. ${nameOf(l)}${w.linescores?.length && l.linescores?.length ? ` ${w.linescores.map((s, i) => `${s.value ?? "?"}-${l.linescores?.[i]?.value ?? "?"}`).join(", ")}` : ""}`
+  const final = !lgx.teams && w && l ? `${nameOf(w)} def. ${nameOf(l)}${w.linescores?.length && l.linescores?.length ? ` ${w.linescores.map((s, i) => `${s.value ?? "?"}-${l.linescores?.[i]?.value ?? "?"}`).join(", ")}` : ""}`
     : c.competitors.map((x) => `${nameOf(x) || "?"} ${scoreOf(x)}`.trim()).join(" · ");
   // A schema-2 pick carries its market type: dispatch on the structured rule, not on the market's wording.
   const type = g.pick.type;
@@ -604,7 +610,7 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   if (scope === "unknown") return { result: "manual", final };
   let cs = c.competitors;
   if (scope === "regulation") {
-    const reg = regulationCompetitors(c, lg.path);
+    const reg = regulationCompetitors(c, lgx.path);
     if (!reg) return { result: "manual", final };
     cs = reg;
   }
@@ -614,15 +620,15 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   if (per !== null) {
     const lineType = type === "spread" || type === "total" || type === "team-total" ? (type === "team-total" ? "team total" : type) : !type ? (g.pick.market ?? "").replace(PERIOD_WORDS, " ") : null;
     const pc = per === "other" || !lineType ? null : periodCompetitors(c.competitors, per);
-    return { result: pc ? lineSettle(lineType!, g.pick.selection.replace(PERIOD_WORDS, " "), g.pick.line, pc, lg.teams, g.pick.side) ?? "manual" : "manual", final };
+    return { result: pc ? lineSettle(lineType!, g.pick.selection.replace(PERIOD_WORDS, " "), g.pick.line, pc, lgx.teams, g.pick.side) ?? "manual" : "manual", final };
   }
   if (type && type !== "moneyline" && type !== "1x2") {
-    if (type === "spread" || type === "total" || type === "team-total") return { result: lineSettle(type === "team-total" ? "team total" : type, g.pick.selection, g.pick.line, cs, lg.teams, g.pick.side) ?? "manual", final };
-    if (type === "btts") return { result: bttsSettle(g.pick.selection, scope === "regulation" ? { ...c, competitors: cs } : c, lg.path) ?? "manual", final };
+    if (type === "spread" || type === "total" || type === "team-total") return { result: lineSettle(type === "team-total" ? "team total" : type, g.pick.selection, g.pick.line, cs, lgx.teams, g.pick.side) ?? "manual", final };
+    if (type === "btts") return { result: bttsSettle(g.pick.selection, scope === "regulation" ? { ...c, competitors: cs } : c, lgx.path) ?? "manual", final };
     return { result: "manual", final };
   }
   if (!type && !winnerMarket(g.pick.market)) {
-    const r = /btts|both teams/i.test(g.pick.market ?? "") ? bttsSettle(g.pick.selection, c, lg.path) : lineSettle(g.pick.market ?? "", g.pick.selection, g.pick.line, cs, lg.teams, g.pick.side);
+    const r = /btts|both teams/i.test(g.pick.market ?? "") ? bttsSettle(g.pick.selection, c, lgx.path) : lineSettle(g.pick.market ?? "", g.pick.selection, g.pick.line, cs, lgx.teams, g.pick.side);
     return { result: r ?? "manual", final };
   }
   const sel = g.pick.selection.toLowerCase();
@@ -639,7 +645,7 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   const mine = c.competitors.find((x) => (g.pick?.side && x.homeAway === g.pick.side) || (nameOf(x) && (sel.includes(nameOf(x).toLowerCase()) || nameOf(x).toLowerCase().includes(sel))));
   if (!mine) return { result: "manual", final };
   // A finished fight or match with no winner (draw, no contest) settles a winner pick as void; in team sports a draw loses a side pick.
-  if (!lg.teams && !c.competitors.some((x) => x.winner)) return { result: "void", final };
+  if (!lgx.teams && !c.competitors.some((x) => x.winner)) return { result: "void", final };
   return { result: mine.winner ? "won" : "lost", final };
 }
 

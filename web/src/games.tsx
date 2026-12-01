@@ -140,21 +140,47 @@ export function workerGames(w: WorkerRead | null): Game[] {
     const sport = W_SPORT[e.sport]; const prov = PROV[e.source];
     if (!sport || !prov || !e.participants?.length || Number.isNaN(Date.parse(e.startUtc))) return [];
     const pid = (e.id.split(":").slice(2).join(":") || e.id).replace(/\s+/g, "-");
-    const x = e as typeof e & { dateOnly?: boolean; country?: string; logos?: string[]; home?: string; odds?: { provider: string; home?: number; away?: number; draw?: number; observedAt: string } };
+    const x = e as typeof e & { dateOnly?: boolean; startDate?: string; verify?: { state?: string; verifiedAt?: number }; country?: string; logos?: string[]; home?: string; odds?: { provider: string; home?: number; away?: number; draw?: number; observedAt: string } };
     const two = x.participants.length === 2;
     const competitors = x.participants.map((n, k) => ({ name: n, logo: x.logos?.[k] || undefined, side: two ? (x.home ? (n === x.home ? "home" as const : "away" as const) : k === 0 ? "away" as const : "home" as const) : undefined }));
     const league = { id: 90_000 + (SPORTS20.findIndex((s) => s.id === e.sport) + 1) * 1000 + (i % 1000), sport, name: x.league || sport, path: `${prov}/${e.sport}`, teams: two };
     const odds = x.odds && x.odds.home !== undefined && x.odds.away !== undefined ? { provider: x.odds.provider, home: x.odds.home, away: x.odds.away, draw: x.odds.draw, readAt: x.odds.observedAt } : undefined;
-    return [{ key: `${league.path}:${pid}`, league, label: two ? `${x.participants[0]} vs ${x.participants[1]}` : x.name, title: x.name, start: new Date(x.startUtc).toISOString(), competitors, venue: x.venue, odds, espnId: pid, country: x.country, dateOnly: x.dateOnly, source: x.source } as Game];
+    return [{ key: `${league.path}:${pid}`, league, label: two ? `${x.participants[0]} vs ${x.participants[1]}` : x.name, title: x.name, start: new Date(x.startUtc).toISOString(), competitors, venue: x.venue, odds, espnId: pid, country: x.country, dateOnly: x.dateOnly, source: x.source,
+      // V16.3 revision: a date-only bout keeps its source calendar date and stays browseable, but it is not selectable
+      // (no research deadline or paid request) until the source publishes a verified start time.
+      ...(x.dateOnly ? { startDate: /^\d{4}-\d{2}-\d{2}$/.test(x.startDate ?? "") ? x.startDate : x.startUtc.slice(0, 10), unconfirmed: true } : {}) } as Game];
   });
+}
+/** How recent a Worker fixture's last successful provider refresh must be for it to be charged for. */
+export const WORKER_VERIFY_MAX_MS = 3 * 3600_000;
+export const isWorkerPath = (path: string) => /^(tsdb|openboxing|bbs|oddsapi|sportstats|panda)\//.test(path);
+/**
+ * V16.3 revision: the Worker reports, per event, the state of the provider slice(s) that list it and the time of the
+ * last successful refresh that listed it. Only events with state "ok" and a refresh younger than WORKER_VERIFY_MAX_MS are
+ * verified for payment; a failed or partial slice, an unreadable Worker or an older Worker without these fields leaves
+ * them unverifiable (selection kept, retry offered, nothing charged).
+ */
+export function workerVerifiedKeys(w: WorkerRead | null, now = Date.now()): Set<string> {
+  const out = new Set<string>();
+  if (!w || w.failed || !w.data) return out;
+  const games = workerGames(w);
+  const evs = w.data.events as { id: string; source: string; verify?: unknown }[];
+  evs.forEach((e) => {
+    const v = (e as { verify?: { state?: unknown; verifiedAt?: unknown } }).verify;
+    if (!v || v.state !== "ok" || typeof v.verifiedAt !== "number" || !Number.isFinite(v.verifiedAt) || now - v.verifiedAt > WORKER_VERIFY_MAX_MS || v.verifiedAt - now > 60_000) return;
+    const pid = (e.id.split(":").slice(2).join(":") || e.id).replace(/\s+/g, "-");
+    games.filter((x) => x.espnId === pid && x.source === e.source).forEach((x) => out.add(x.key));
+  });
+  return out;
 }
 async function loadAll(sig: AbortSignal) {
   const [d, w] = await Promise.all([loadGames(sig), loadWorker(true).catch(() => null)]);
   const extra = workerGames(w);
   const seen = new Set(d.events.map((g) => `${g.league.sport}|${g.competitors.map((c) => c.name.toLowerCase()).sort().join("|")}|${g.start.slice(0, 10)}`));
   const add = extra.filter((g) => !seen.has(`${g.league.sport}|${g.competitors.map((c) => c.name.toLowerCase()).sort().join("|")}|${g.start.slice(0, 10)}`));
-  const wFailed = w?.failed ? [...new Set(slip.filter((g) => /^(tsdb|openboxing|bbs|oddsapi|sportstats|panda)\//.test(g.league.path)).map((g) => g.league.name))] : [];
-  return { ...d, events: [...d.events, ...add].sort((a, b) => (a.start < b.start ? -1 : 1)), failed: [...d.failed, ...wFailed] };
+  const workerOk = !!w && !w.failed && !!w.data;
+  const wFailed = !workerOk ? [...new Set(slip.filter((g) => isWorkerPath(g.league.path)).map((g) => g.league.name))] : [];
+  return { ...d, events: [...d.events, ...add].sort((a, b) => (a.start < b.start ? -1 : 1)), failed: [...d.failed, ...wFailed], workerOk, workerVerified: workerVerifiedKeys(w) };
 }
 export const SCHEDULE_TTL = 120_000;
 const RELOAD_AFTER_FAILURE = 60_000;
@@ -222,7 +248,13 @@ export async function recheckForPayment(s: Game[], now = () => Date.now()) {
   const d = state.data;
   const fresh = d && d.at >= t0 ? d : null;
   // V16.1.2: a selected fixture whose league (or whose own UTC day) could not be read is unverifiable, not removed.
-  const feed = fresh ? { ...fresh, failed: [...new Set([...fresh.failed, ...feedGapsFor(s, fresh.gaps ?? [], fresh.unavailable)])] } : null;
+  // V16.3 revision: a selected Worker fixture is charged for only when this fresh read verified it now (its provider
+  // slice answered successfully and recently). Present but unverified = unavailable (kept, retry); absent from a good
+  // Worker read = removed (the Worker deletes a row only when a successful refresh no longer lists it).
+  const wx = fresh as (typeof fresh & { workerOk?: boolean; workerVerified?: Set<string> }) | null;
+  const unverified = wx ? s.filter((g) => isWorkerPath(g.league.path) && (!wx.workerOk || (wx.events.some((x) => x.key === g.key) && !wx.workerVerified?.has(g.key)))).map((g) => g.league.name) : [];
+  const dateOnly = fresh ? s.filter((g) => fresh.events.find((x) => x.key === g.key)?.unconfirmed).map((g) => g.league.name) : [];
+  const feed = fresh ? { ...fresh, failed: [...new Set([...fresh.failed, ...feedGapsFor(s, fresh.gaps ?? [], fresh.unavailable), ...unverified, ...dateOnly])] } : null;
   const r = recheckAgainstFeed(s, feed, latency, now());
   // The fresh read (with its observation time) replaces the saved copy; only a material change asks to confirm again.
   if (r.status === "ok" && (r.changed || r.eligible.length)) setSlip(r.eligible);
@@ -242,6 +274,9 @@ export const loadSaved = (s: Saved) => setSlip(liveSlip(s.games).slice(0, MAX_GA
 /** The locale of the language chosen on the site (EN or FR), in the browser's own time zone. */
 export const locale = () => getLang() === "en" ? (typeof navigator !== "undefined" && navigator.language?.toLowerCase().startsWith("en") ? navigator.language : "en-US") : LOCALES[getLang()];
 export const dayFmt = (s: string) => new Date(s).toLocaleDateString(locale(), { weekday: "long", month: "long", day: "numeric" });
+/** A source calendar date (YYYY-MM-DD) shown exactly as published, never shifted by the viewer's time zone. */
+export const sourceDayFmt = (ymd: string) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString(locale(), { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
+export const cardDay = (g: Pick<Game, "start" | "dateOnly" | "startDate">) => (g.dateOnly && g.startDate ? sourceDayFmt(g.startDate) : dayFmt(g.start));
 export const timeFmt = (s: string) => new Date(s).toLocaleString(locale(), { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 export const stampFmt = (v: string | number) => new Date(v).toLocaleString(locale());
 export const dateFmt = (v: string | number) => new Date(v).toLocaleDateString(locale());
@@ -317,8 +352,13 @@ export function Matchup({ g }: { g: Game }) {
         {g.odds?.overUnder !== undefined && <div><dt>{t(labels.total)}</dt><dd className="num">{g.odds.overUnder}</dd></div>}
         {nv && <div><dt>{t("Bookmaker margin")}</dt><dd className="num">{pct(nv.margin, 1)}</dd></div>}
         {g.venue && <div><dt>{t("Venue")}</dt><dd>{g.venue}</dd></div>}
-        <div><dt>{t("Local time")}</dt><dd><time dateTime={g.start}>{timeFmt(g.start)}</time></dd></div>
-        <div><dt>{t("Research closes")}</dt><dd><time dateTime={closesAt(g)}>{timeFmt(closesAt(g))}</time> <Countdown to={closesAt(g)} start={g.start} /></dd></div>
+        {g.dateOnly ? <>
+          <div><dt>{t("Date")}</dt><dd><time dateTime={g.startDate ?? g.start.slice(0, 10)}>{cardDay(g)}</time> · {t("Time to be confirmed")}</dd></div>
+          <div><dt>{t("Research closes")}</dt><dd>{t("Set once the start time is confirmed")}</dd></div>
+        </> : <>
+          <div><dt>{t("Local time")}</dt><dd><time dateTime={g.start}>{timeFmt(g.start)}</time></dd></div>
+          <div><dt>{t("Research closes")}</dt><dd><time dateTime={closesAt(g)}>{timeFmt(closesAt(g))}</time> <Countdown to={closesAt(g)} start={g.start} /></dd></div>
+        </>}
       </dl>
       {!!g.odds?.quotes?.length && <QuoteTable g={g} />}
       <Center g={g} />
@@ -402,14 +442,14 @@ export function GameCard({ g, on, onPick }: { g: Game; on: boolean; onPick: (g: 
   return (
     <div className={`game${on ? " on" : ""}${soon && !on ? " off" : ""}`}>
       <button className="game-hit" aria-pressed={on} onClick={() => onPick(g)} disabled={soon && !on}>
-        <span className="game-meta"><span className="league">{g.league.name}</span><time dateTime={g.start}>{g.dateOnly ? `${dayFmt(g.start)} · ${t("time TBC")}` : timeFmt(g.start)}</time>{g.country ? <span className="fine"> · {g.country}</span> : null}</span>
+        <span className="game-meta"><span className="league">{g.league.name}</span><time dateTime={g.dateOnly && g.startDate ? g.startDate : g.start}>{g.dateOnly ? `${cardDay(g)} · ${t("Time to be confirmed")}` : timeFmt(g.start)}</time>{g.country ? <span className="fine"> · {g.country}</span> : null}</span>
         <span className="teams">{g.competitors.map((c) => (
           <span key={c.name} className="team"><Logo c={c} /><span className="tname" title={c.name}>{c.name}{favs.includes(c.name) && <span className="fav-dot"><Star on /><span className="sr">{t("Favorite team")}</span></span>}</span>
             <span className="tside num">{c.record ? c.record : ""}{nv && c.side ? <span className="prob"> {pct(c.side === "home" ? nv.home : nv.away)}</span> : null}</span></span>
         ))}</span>
         <span className="game-foot">
-          <span className="fine">{g.unconfirmed ? t("Field and tee times not published yet. Selection opens when ESPN publishes them.") : soon ? t("Starts too soon to research") : g.odds ? `${g.odds.provider}${g.odds.details ? ` · ${t(lineLabels(g).spread ?? "")} ${g.odds.details}` : ""}${nv?.draw ? ` · ${t("Draw")} ${pct(nv.draw)}` : ""}` : t("No bookmaker line yet")}</span>
-          <span className="add">{on ? t("Added") : g.unconfirmed ? t("Field unconfirmed") : soon ? t("Closed") : t("Add")}</span>
+          <span className="fine">{g.unconfirmed ? t(g.dateOnly ? "Start time not published yet. Selection opens when the source confirms it." : "Field and tee times not published yet. Selection opens when ESPN publishes them.") : soon ? t("Starts too soon to research") : g.odds ? `${g.odds.provider}${g.odds.details ? ` · ${t(lineLabels(g).spread ?? "")} ${g.odds.details}` : ""}${nv?.draw ? ` · ${t("Draw")} ${pct(nv.draw)}` : ""}` : t("No bookmaker line yet")}</span>
+          <span className="add">{on ? t("Added") : g.unconfirmed ? t(g.dateOnly ? "Time unconfirmed" : "Field unconfirmed") : soon ? t("Closed") : t("Add")}</span>
         </span>
       </button>
       <button className="game-more" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{open ? t("Hide") : t("Compare")}</button>
@@ -465,7 +505,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
   const unavailable = <span className="count num" title={t("Schedule unavailable")}>–<span className="sr">{t("Schedule unavailable")}</span></span>;
   const onPick = (g: Game) => {
     const r = toggle(g);
-    setHint(r === "full" ? t("You can select at most {n} events. Remove one to add this.", { n: MAX_GAMES }) : r === "too-soon" ? t("This event is past its research deadline for a selection of this size.") : r === "unconfirmed" ? t("Field and tee times not published yet. Selection opens when ESPN publishes them.") : r === "added" ? t("Added {x}.", { x: g.label }) : t("Removed {x}.", { x: g.label }));
+    setHint(r === "full" ? t("You can select at most {n} events. Remove one to add this.", { n: MAX_GAMES }) : r === "too-soon" ? t("This event is past its research deadline for a selection of this size.") : r === "unconfirmed" ? t(g.dateOnly ? "Start time not published yet. Selection opens when the source confirms it." : "Field and tee times not published yet. Selection opens when ESPN publishes them.") : r === "added" ? t("Added {x}.", { x: g.label }) : t("Removed {x}.", { x: g.label }));
   };
   let dayHead = "";
   return (
@@ -507,7 +547,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
       {all && shown.length === 0 && !viewDown && !(sport === "Favorites" && favs.length === 0) && <p className="muted pad">{t(q ? "No upcoming {s}events match that search." : "No upcoming {s}events in this window.", { s: sport === "All" ? "" : `${t(sport)} ` })} {t("Team sports list the next 7 days, UFC and tennis the next 30.")}</p>}
       <ul className="grid">
         {shown.flatMap((g) => {
-          const d = dayFmt(g.start);
+          const d = cardDay(g);
           const head = !compact && d !== dayHead ? ((dayHead = d), <li key={`d-${d}`} className="day"><h3>{d}</h3></li>) : null;
           return [head, <li key={g.key}><GameCard g={g} on={picked.has(g.key)} onPick={onPick} /></li>];
         })}

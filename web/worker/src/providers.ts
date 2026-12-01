@@ -37,7 +37,7 @@ export function parseOddsEvents(j: unknown, at: string): Ev[] {
     const sport = sportOfOddsKey(str(e.sport_key)); const start = iso(e.commence_time);
     const participants = [str(e.away_team), str(e.home_team)].filter(Boolean);
     if (!sport || !start || participants.length < 2 || !e.id) return [];
-    const ev: Ev & { odds?: Px; home?: string } = { id: stableId(sport, "oddsapi", e.id, start, participants), sport, league: str(e.sport_title) || str(e.sport_key), name: `${participants[0]} vs ${participants[1]}`, startUtc: start, participants, source: "The Odds API", sourceUrl: "https://the-odds-api.com/", fetchedAt: at, home: str(e.home_team) };
+    const ev: Ev & { odds?: Px; home?: string; sportKey?: string } = { id: stableId(sport, "oddsapi", e.id, start, participants), sport, league: str(e.sport_title) || str(e.sport_key), name: `${participants[0]} vs ${participants[1]}`, startUtc: start, participants, source: "The Odds API", sourceUrl: "https://the-odds-api.com/", fetchedAt: at, home: str(e.home_team), sportKey: str(e.sport_key) } as Ev & { odds?: Px; home?: string };
     const bk = (e.bookmakers ?? []).find((b) => b.markets?.some((m) => m.key === "h2h"));
     const m = bk?.markets?.find((x) => x.key === "h2h");
     const p = (n: string) => { const o = m?.outcomes?.find((x) => x.name === n); return o && typeof o.price === "number" && o.price > 1 ? american(o.price) : undefined; };
@@ -87,7 +87,7 @@ export function parseOpenBoxing(j: unknown, at: string): Ev[] {
     if (parts.length < 2) return [];
     const start = `${b.date}T00:00:00.000Z`;
     const orgs = [...new Set((b.titles ?? []).map((t) => t.org?.name?.abbreviation).filter(Boolean))].join("/");
-    return [{ id: stableId("boxing", "openboxing", b.boutId !== undefined ? String(b.boutId) : undefined, start, parts), sport: "boxing", league: `${orgs ? `${orgs} ` : ""}${b.weight?.class ?? ""} title`.trim(), name: `${parts[0]} vs ${parts[1]}`, startUtc: start, participants: parts, dateOnly: true, venue: [b.location?.venue, b.location?.locality].filter(Boolean).join(", ") || undefined, country: b.location?.country ?? undefined, source: "OpenBoxing", sourceUrl: "https://openboxing.org/", fetchedAt: at } as Ev];
+    return [{ id: stableId("boxing", "openboxing", b.boutId !== undefined ? String(b.boutId) : undefined, start, parts), sport: "boxing", league: `${orgs ? `${orgs} ` : ""}${b.weight?.class ?? ""} title`.trim(), name: `${parts[0]} vs ${parts[1]}`, startUtc: start, startDate: b.date, participants: parts, dateOnly: true, venue: [b.location?.venue, b.location?.locality].filter(Boolean).join(", ") || undefined, country: b.location?.country ?? undefined, source: "OpenBoxing", sourceUrl: "https://openboxing.org/", fetchedAt: at } as Ev];
   });
 }
 
@@ -119,6 +119,33 @@ export function jobsFor(env: ProvEnv, minute: number, from: string, to: string, 
 }
 
 /** Same fixture from two providers (same sport, start within 3 h for date-only rows or 30 min, same participants). */
+/**
+ * V16.3 revision: GET /results/oddsapi/<eventId>. The event's sport key was recorded at sync time (sched_kv
+ * "oddsapi-key:<id>"); scores come from /v4/sports/{key}/scores?daysFrom=3&eventIds=<id> (2 credits) and a completed
+ * answer is cached for good, so each event costs at most a few credits. Refused while the remaining quota is at or
+ * below ODDS_RESERVE. 501 when no key is configured (the site then grades the market manually).
+ */
+export async function oddsResult(db: { prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown>; first<T = unknown>(): Promise<T | null> } } }, env: ProvEnv, id: string, fetcher: typeof fetch = (i, init) => fetch(i, init)): Promise<[unknown, number]> {
+  if (!env.ODDS_API_KEY) return [{ error: "not-configured" }, 501];
+  if (!/^[A-Za-z0-9_-]{6,80}$/.test(id)) return [{ error: "bad id" }, 400];
+  await db.prepare("CREATE TABLE IF NOT EXISTS sched_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)").bind().run();
+  const kv = async (k: string) => (await db.prepare("SELECT v FROM sched_kv WHERE k = ?1").bind(k).first<{ v: string }>())?.v ?? null;
+  const cached = await kv(`oddsapi-result:${id}`);
+  if (cached) return [JSON.parse(cached), 200];
+  const key = await kv(`oddsapi-key:${id}`);
+  if (!key) return [{ error: "unknown event" }, 404];
+  const rem = (await db.prepare("SELECT v FROM sched_cursor WHERE k = 'oddsapi-remaining'").bind().first<{ v: number }>().catch(() => null))?.v;
+  if (typeof rem === "number" && rem <= (Number(env.ODDS_RESERVE) || 60)) return [{ error: "quota-reserve" }, 503];
+  const r = await fetcher(`https://api.the-odds-api.com/v4/sports/${encodeURIComponent(key)}/scores?apiKey=${encodeURIComponent(env.ODDS_API_KEY)}&daysFrom=3&dateFormat=iso&eventIds=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(10_000) });
+  if (!r.ok) return [{ error: `upstream HTTP ${r.status}` }, 502];
+  const j = await r.json().catch(() => null);
+  const e = Array.isArray(j) ? (j as { id?: string; completed?: boolean; home_team?: string; away_team?: string; scores?: unknown; commence_time?: string }[]).find((x) => x.id === id) : null;
+  if (!e) return [{ error: "not in scores window" }, 404];
+  const out = { id, completed: e.completed === true, home_team: e.home_team, away_team: e.away_team, scores: Array.isArray(e.scores) ? e.scores : null, commence_time: e.commence_time, source: "The Odds API scores" };
+  if (out.completed) await db.prepare("INSERT INTO sched_kv (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2").bind(`oddsapi-result:${id}`, JSON.stringify(out)).run();
+  return [out, 200];
+}
+
 export function crossDedup(evs: (Ev & { dateOnly?: boolean })[]): Ev[] {
   const rank: Record<string, number> = { "Big Balls Data": 0, "The Odds API": 1, SportStatsAPI: 2, TheSportsDB: 3, OpenBoxing: 4 };
   const sorted = [...evs].sort((a, b) => (rank[a.source] ?? 9) - (rank[b.source] ?? 9));

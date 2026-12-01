@@ -18,10 +18,12 @@
  * Developer accounting is not served: it is read on chain in the site's signed-in #/admin view.
  */
 import { formatEther, verifyMessage, type Hash } from "viem";
-import { pass, latencyOf, safeError, type Budget } from "./keeper.ts";
+import { pass, latencyOf, safeError, archiveResult, type Budget } from "./keeper.ts";
+import { checkoutPass, viemCheckoutReader, checkoutOpenCount, checkoutCustomerOf, checkoutByCustomer, checkoutRow, checkoutLatency, checkoutToArchive, publicCheckout, type CheckoutReader } from "./checkout.ts";
 import { Store, type D1, type OrderDoc } from "./store.ts";
 import { DEPLOYED, keeperAccount, viemChain } from "./chain.ts";
 import { readSchedule, syncSchedules } from "./schedule.ts";
+import { oddsResult } from "./providers.ts";
 
 export interface Env {
   DB: D1;
@@ -93,7 +95,7 @@ export async function authorized(req: Request, token: string | undefined): Promi
   return d === 0;
 }
 
-export async function runPass(env: Env, deps: { chain?: import("./keeper.ts").Chain; fetcher?: typeof fetch; nowMs?: () => number; startBlock?: bigint } = {}) {
+export async function runPass(env: Env, deps: { chain?: import("./keeper.ts").Chain; fetcher?: typeof fetch; nowMs?: () => number; startBlock?: bigint; checkout?: CheckoutReader | null } = {}) {
   const budget: Budget = { left: num(env.SUBREQUEST_BUDGET, 45) };
   const store = new Store(env.DB);
   const v = deps.chain ? { chain: deps.chain, pc: null, problem: undefined } : viemChain(env.RPC_URL || DEFAULT_RPC, env.VERIFIER_PRIVATE_KEY, budget);
@@ -102,6 +104,17 @@ export async function runPass(env: Env, deps: { chain?: import("./keeper.ts").Ch
   if (r.ran) {
     await store.setMeta("keeperProblem", v.problem ?? "");
     if (v.pc && v.chain.keeper && budget.left > 0) { try { await store.setMeta("verifierWei", (await v.pc.getBalance({ address: v.chain.keeper.address as Hash })).toString()); } catch { /* next pass */ } }
+    // V16.3 revision: the atomic checkout's purchases and Intake outcomes (read-only), then archive delivered reports.
+    const reader = deps.checkout !== undefined ? deps.checkout : v.pc ? viemCheckoutReader(v.pc) : null;
+    if (reader && budget.left > 6) {
+      try { (r as typeof r & { checkout?: unknown }).checkout = await checkoutPass(env.DB, reader, { nowMs: (deps.nowMs ?? Date.now)() }); }
+      catch (e) { r.errors.push(`checkout ${safeError(e, secretsOf(env)).slice(0, 120)}`); }
+      for (const x of await checkoutToArchive(env.DB).catch(() => [])) {
+        if (budget.left < 3) break;
+        try { await archiveResult({ fetcher, budget, store, secrets: secretsOf(env) }, x.request_id, x.uri, x.result_hash, num(env.ARCHIVE_MAX_BYTES, 20_000_000)); }
+        catch (e) { r.errors.push(`checkout archive ${x.request_id.slice(0, 10)} ${safeError(e, secretsOf(env)).slice(0, 80)}`); }
+      }
+    }
   }
   return r;
 }
@@ -117,10 +130,13 @@ export async function capacity(env: Env, store: Store, nowMs = Date.now()) {
   const wei = BigInt((await store.meta("verifierWei")) ?? "0");
   const minWei = BigInt(Math.floor(num(env.MIN_VERIFIER_WEI, 2e15)));
   if (key.account && wei < minWei) reasons.push("verifier-gas-low");
-  const queue = await store.openCount();
+  // V16.3 revision: the queue counts open escrow orders and open atomic-checkout purchases (the orders the site creates).
+  const escrowQueue = await store.openCount();
+  const checkoutQueue = await checkoutOpenCount(store.db as D1);
+  const queue = escrowQueue + checkoutQueue;
   const maxOpen = num(env.MAX_OPEN_ORDERS, 8);
   if (queue >= maxOpen) reasons.push("queue-full");
-  return { accepting: reasons.length === 0, reasons, queue, maxOpen, lastPassAt: last || null, verifierEth: key.account ? formatEther(wei) : null, escrow: DEPLOYED.escrow, chainId: DEPLOYED.chainId };
+  return { accepting: reasons.length === 0, reasons, queue, maxOpen, at: nowMs, escrowQueue, checkoutQueue, lastPassAt: last || null, verifierEth: key.account ? formatEther(wei) : null, escrow: DEPLOYED.escrow, chainId: DEPLOYED.chainId };
 }
 
 /** Largest admission-check payload forwarded: the Intake body limit plus the {action, input} wrapper. */
@@ -255,26 +271,35 @@ export default {
       return json(env, req, { ok: healthy, keeperProblem: problem, head: await store.meta("head"), cursor: await store.meta("cursor"), lastPassAt: c.lastPassAt, queue: c.queue, lastErrors: (JSON.parse((await store.meta("lastErrors")) ?? "[]") as string[]).map((x) => safeError(String(x), secretsOf(env))) }, healthy ? 200 : 503);
     }
     if (p === "/schedule") return json(env, req, await readSchedule(env.DB as never, url.searchParams.get("sport")), 200, { "cache-control": "public, max-age=60" });
+    { const mr = /^\/results\/oddsapi\/([^/]{1,100})$/.exec(p); if (mr) return json(env, req, ...(await oddsResult(env.DB as never, env, decodeURIComponent(mr[1]))), { "cache-control": "public, max-age=300" }); }
     if (p === "/capacity") return json(env, req, await capacity(env, store), 200, { "cache-control": "public, max-age=20" });
-    if (p === "/latency") return json(env, req, latencyOf(await store.all(), Number((await store.meta("lastPassAt")) ?? 0) || null), 200, { "cache-control": "public, max-age=30" });
+    if (p === "/latency") {
+      // V16.3 revision: measured from escrow deliveries and from atomic-checkout Purchased -> Intake Completed.
+      const l = latencyOf(await store.all(), Number((await store.meta("lastPassAt")) ?? 0) || null);
+      const c = await checkoutLatency(env.DB);
+      return json(env, req, { ...l, samples: [...l.samples, ...c.samples], failures: [...l.failures, ...c.failures], queue: l.queue + (await checkoutOpenCount(env.DB)), source: `${l.source}; ImdPicksCheckout Purchased -> Intake Completed (delivered = sample)` }, 200, { "cache-control": "public, max-age=30" });
+    }
     // V16.2.2: everything below is private to the paying wallet (or a configured admin wallet) with a verified session.
     const who = /^\/(orders|reports)(\/|$)/.test(p) ? await sessionWallet(env.DB, req) : null;
     const deny = (why: string, status: number) => json(env, req, { error: why }, status, PRIVATE);
     const may = (payer: string | undefined) => !!who && (isAdmin(env, who) || (!!payer && payer.toLowerCase() === who));
-    const payerOfRequest = async (rid: string) => (await env.DB.prepare("SELECT payer FROM orders WHERE request_id = ? OR request_id = ?").bind(rid, rid.toLowerCase()).first<{ payer: string | null }>())?.payer ?? undefined;
+    const payerOfRequest = async (rid: string) => (await env.DB.prepare("SELECT payer FROM orders WHERE request_id = ? OR request_id = ?").bind(rid, rid.toLowerCase()).first<{ payer: string | null }>())?.payer ?? (await checkoutCustomerOf(env.DB, rid));
     if (p === "/orders") {
       const payer = url.searchParams.get("payer") ?? "";
       if (!isAddr(payer)) return json(env, req, { error: "payer must be an address" }, 400, PRIVATE);
       if (!who) return deny("wallet_session_required", 401);
       if (!may(payer)) return deny("forbidden", 403);
-      return json(env, req, { payer: payer.toLowerCase(), orders: (await store.byPayer(payer)).map((d) => publicOrder(d, secretsOf(env))) }, 200, PRIVATE);
+      return json(env, req, { payer: payer.toLowerCase(), orders: (await store.byPayer(payer)).map((d) => publicOrder(d, secretsOf(env))), checkout: await checkoutByCustomer(env.DB, payer) }, 200, PRIVATE);
     }
     let m = /^\/orders\/(0x[0-9a-fA-F]{64})$/.exec(p);
     if (m) {
       if (!who) return deny("wallet_session_required", 401);
       const d = await store.get(m[1]);
       // An unknown order and another wallet's order answer the same, so ids cannot be probed.
-      return d && may(d.payer) ? json(env, req, publicOrder(d, secretsOf(env)), 200, PRIVATE) : deny("unknown order", 404);
+      if (d) return may(d.payer) ? json(env, req, publicOrder(d, secretsOf(env)), 200, PRIVATE) : deny("unknown order", 404);
+      // V16.3 revision: an atomic-checkout purchase by its request id (delivery evidence, owner or admin only).
+      const c = await checkoutRow(env.DB, m[1]);
+      return c && may(c.customer) ? json(env, req, publicCheckout(c), 200, PRIVATE) : deny("unknown order", 404);
     }
     m = /^\/reports\/(0x[0-9a-fA-F]{64})$/.exec(p);
     if (m) {

@@ -107,6 +107,12 @@ async function fetchVerified(ctx: Ctx, uri: string, expect?: string | null, maxB
   }
   throw new Error(errs.join("; "));
 }
+/** V16.3 revision: archives a checkout delivery's on-chain result URI (hash-checked bytes) for owner-scoped download. */
+export async function archiveResult(ctx: Pick<Ctx, "fetcher" | "budget" | "store" | "secrets">, rid: string, uri: string, hash: string | null, max = ARCHIVE_MAX_BYTES) {
+  const got = await fetchVerified(ctx as Ctx, uri, hash, max);
+  await ctx.store.putArtifact({ requestId: rid, name: "result", mediaType: got.type, hash, hashOk: got.ok, size: got.bytes.length, source: got.url, body: got.bytes });
+  return got.ok;
+}
 /** A delivered file above the archive's supported size: never settled unarchived; retried, then refunded at VERIFY_WINDOW. */
 class TooLarge extends Error {
   constructor(n: number, max: number) { super(`archive-too-large: a delivered file is ${n} bytes, above the supported ${max}; not settled (retried until the verification window closes, then refunded)`); }
@@ -120,7 +126,7 @@ export const reportFirst = <T extends ManifestFile>(files: T[]) => {
 };
 
 /** Retrieves (or completes) one delivery into the D1 archive. Returns the report.json candidates' bytes. */
-async function retrieve(ctx: Ctx, d: OrderDoc): Promise<Uint8Array[]> {
+async function retrieve(ctx: Ctx, d: OrderDoc): Promise<Cand[]> {
   const rid = d.requestId!;
   const max = ctx.archiveMaxBytes ?? ARCHIVE_MAX_BYTES;
   let main = await ctx.store.artifact(rid, "result");

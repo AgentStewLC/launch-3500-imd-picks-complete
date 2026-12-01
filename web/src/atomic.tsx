@@ -122,15 +122,21 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
   const canPay = operatorOpen && job.fits && !!adm?.ok && adm.live && acked && (open && !!q && q.intakeOk && q.enough && !q.existing && adult && n > 0 && n <= co.MAX_EVENTS && !paid);
   const due = deliverByFor(slip);
 
-  const pay = () => client && act("pay", async () => {
-    // Rechecked at the charge boundary: the contract still verifies, the schedule still holds, the tier is unchanged.
+  /**
+   * V16.3 revision: the same fresh gate runs immediately before the allowance approval and before the payment. Release
+   * flag, a fresh valid `accepting` answer from the Worker, the verified checkout contract, the schedule recheck (every
+   * selected fixture verified now), deadlines, delivery-risk acknowledgement, current bundle and an affirmative live
+   * admission answer for the exact body. Any stop throws (the sheet shows why) or returns null when the selection was
+   * revised; the wallet is opened only after all of them pass.
+   */
+  const preflight = async () => {
     if (!PAID_RESEARCH_OPEN) throw new Error(t("Paid research is paused while we verify report delivery and recovery."));
     const c = await refreshCapacity();
     if (!capacityOpen(c)) throw new Error(t("New paid orders are paused by the operator right now. Nothing was charged. Your selection stays saved in this browser.") + (c?.reasons.length ? ` (${c.reasons.join(", ")})` : ""));
     if ((await refreshLive(true)) !== "verified") throw new Error(t("The checkout contract is not on Ethereum yet, so nothing can be charged. Your selection stays saved in this browser."));
     const chk = await recheckForPayment(rawSlip);
     if (chk.status === "unavailable") throw new Error(t("Could not confirm the schedule for {x}. Nothing was charged. Review your selection and try again.", { x: chk.unavailable.join(", ") || "ESPN" }));
-    if (chk.changed || !chk.eligible.length || priceFor(chk.eligible.length) !== q?.price) { setRevised(true); return; }
+    if (chk.changed || !chk.eligible.length || priceFor(chk.eligible.length) !== q?.price) { setRevised(true); return null; }
     if (!deliverByFor(chk.eligible)) throw new Error(t("This event is past its research deadline for a selection of this size."));
     const after = riskyOf(chk.eligible).map((g) => g.key).join("|");
     if (after && after !== ack) { setAck(""); throw new Error(t("Delivery risk changed for your selection. Read the warning and confirm it again.")); }
@@ -141,6 +147,19 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
     const a = await admit(body);
     setAdm(a);
     if (!a.ok || !a.live) throw new Error(a.unavailable ? t("Live admission check unavailable. Nothing was charged.") : t("The Swarm's admission check refused this job, so nothing was charged: {x}", { x: a.reason ?? "" }));
+    // Last look at the operator switch right before the wallet opens (a pause during the checks above still stops it).
+    if (!PAID_RESEARCH_OPEN || !capacityOpen(await refreshCapacity())) throw new Error(t("New paid orders are paused by the operator right now. Nothing was charged. Your selection stays saved in this browser."));
+    return { chk, body };
+  };
+  const approve = () => client && q && act("approve", async () => {
+    const pre = await preflight();
+    if (!pre) return;
+    await co.approveExact(publicClient as never, client, q.price);
+  });
+  const pay = () => client && act("pay", async () => {
+    const pre = await preflight();
+    if (!pre) return;
+    const { chk, body } = pre;
     const b = await co.buy(publicClient as never, client, { selectionId: body.slipId, events: chk.eligible.length, body: body.body });
     setPaid({ requestId: b.requestId, block: b.block });
     if (address) watchRequest(address, b.requestId, b.block);
@@ -180,7 +199,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
             {q && !q.enough && <p className="note err">{t("You need {x} IMD.", { x: formatEther(q.price - q.balance) })} <a className="btn small primary" href="#/swap" onClick={onClose}>{t("Buy IMD")}</a></p>}
             <label className="check"><input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> {t("I am of legal age where I live and understand the report is analysis, not a guarantee.")}</label>
             {q?.needsApproval
-              ? <button className="btn primary block" disabled={!canPay || !!busy} onClick={() => client && act("approve", () => co.approveExact(publicClient as never, client, q.price))}>{t(busy === "approve" ? "Waiting for your wallet…" : "Allow exactly {p} IMD for this payment", { p: imd(q.price) })}</button>
+              ? <button className="btn primary block" disabled={!canPay || !!busy} onClick={approve}>{t(busy === "approve" ? "Waiting for your wallet…" : "Allow exactly {p} IMD for this payment", { p: imd(q.price) })}</button>
               : <button className="btn primary block" disabled={!canPay || !!busy} onClick={pay}>{t(busy === "pay" ? "Waiting for your wallet…" : "Pay {p} IMD and start the Swarm", { p: priceText(n) })}</button>}
           </>}
         {revised && <p className="note err" role="alert">{t("Your selection changed while checkout was open (start times, prices or research deadlines). Review the revised selection above, then confirm again.")}</p>}

@@ -6,7 +6,7 @@
 import { BOOKMAKERS, fold, sportFor } from "./sports";
 
 /** The fields search reads from a schedule entry (a structural subset of games.tsx `Game`). */
-export type Searchable = {
+export type Searchable = { country?: string;
   key: string; label: string; title: string; start: string; espnId?: string;
   league: { name: string; sport: string; path: string };
   competitors: { name: string }[]; odds?: { provider?: string }; venue?: string;
@@ -32,12 +32,17 @@ const COUNTRY: [RegExp, string[]][] = [
   [/rugby/, ["international"]], [/racing\/f1|golf/, ["international", "world"]],
 ];
 export const countriesOf = (path: string) => COUNTRY.filter(([re]) => re.test(path)).flatMap(([, c]) => c);
+/**
+ * V16.3 revision: the countries an event is findable by. The explicit country a provider gives (printed on the card and
+ * used by the Country filter) comes first; the competition-path countries are the fallback for feeds without one.
+ */
+export const countriesOfGame = (g: { league: { path: string }; country?: string }) => [...new Set([...(g.country ? [fold(g.country)] : []), ...countriesOf(g.league.path)])];
 
 /** Everything a game can be found by, folded. */
 export function haystack(g: Searchable): string {
   const sport = sportFor(g.league.sport);
   return fold([g.label, g.title, g.league.name, g.league.sport, sport?.name ?? "", ...(sport?.aliases.slice(0, 4) ?? []), ...g.competitors.map((c) => c.name),
-    g.odds?.provider ?? "", g.venue ?? "", ...countriesOf(g.league.path), g.start.slice(0, 10)].join(" | "));
+    g.odds?.provider ?? "", g.venue ?? "", ...countriesOfGame(g), g.start.slice(0, 10)].join(" | "));
 }
 
 /** Expands each folded query token into its alternatives (itself plus alias targets). */
@@ -94,7 +99,7 @@ export function search<T extends Searchable>(list: T[], q: string, f: Filters = 
   const book = f.bookmaker ? fold(f.bookmaker) : "";
   return dedupe(list).filter((g) => (!f.sport || f.sport === "All" || g.league.sport === f.sport)
     && (!f.league || f.league === "all" || g.league.name === f.league)
-    && (!country || countriesOf(g.league.path).includes(country))
+    && (!country || countriesOfGame(g).includes(country))
     && (!book || fold(g.odds?.provider ?? "").includes(book))
     && (!f.day || dayKey(new Date(g.start)) === f.day)
     && matches(g, q, now));
@@ -114,7 +119,7 @@ export function suggest(list: Searchable[], q: string, max = 8): Suggestion[] {
     if (starts(g.league.name)) add({ kind: "competition", label: g.league.name, value: g.league.name });
     const s = sportFor(g.league.sport);
     if (s && (starts(s.name) || s.aliases.some((a) => a.startsWith(f)))) add({ kind: "sport", label: s.name, value: s.name });
-    for (const c of countriesOf(g.league.path)) if (c.startsWith(f)) add({ kind: "country", label: c[0].toUpperCase() + c.slice(1), value: c });
+    for (const c of countriesOfGame(g)) if (c.startsWith(f)) add({ kind: "country", label: g.country && fold(g.country) === c ? g.country : c[0].toUpperCase() + c.slice(1), value: c });
   }
   for (const b of BOOKMAKERS) if (fold(b).startsWith(f)) add({ kind: "bookmaker", label: b, value: b });
   const rank = { team: 0, alias: 1, competition: 2, sport: 3, country: 4, bookmaker: 5 } as const;

@@ -139,10 +139,12 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
     `Markets: do not stop at the winner; research every market with a reliable price (totals, spreads/handicaps, sets/rounds, method, props) and skip a market rather than invent a price or statistic. For each give your probability, the implied probability at the observed price and the EV; name the highest-probability selection and the best-value one separately; flag correlated selections.`,
     ...(attempt > 1 ? [`Fresh research request #${attempt} for this selection by the same customer: a new, separately paid order. Research anew.`] : []),
     ...(level >= 5 ? [MASTER_RULES[0]] : level >= 3 ? [MASTER_RULES[0], MASTER_RULES[1]] : MASTER_RULES),
-    ...(level >= 5 ? [] : level === 4 ? ["Apply each sport's own protocol (form, opponent strength, lineups and absences, fatigue, travel, motivation, tactics, weather) and settle each market under the cited book rule."] : protocolLines(sorted.map((g) => g.league.sport), level as 0 | 1 | 2 | 3)),
+    // V16.3 revision: every selected sport keeps its own protocol clause at every level (levels 4-6 use the short clause).
+    ...protocolLines(sorted.map((g) => g.league.sport), (level >= 6 ? 5 : level >= 4 ? 4 : level) as 0 | 1 | 2 | 3 | 4 | 5),
     "Keep four things separate per event: probability, confidence, value against an observed price and the wagering verdict. Always state one primary evidence-supported prediction even when the verdict is no-pick; say \"insufficient evidence\" rather than invent certainty. Give a combined probability only with a defensible joint model. Never guarantee a result.",
     level >= 6 ? `${fundingLine(n).split(";")[0]}; the job is funded with 0.5 IMD.` : fundingLine(n),
-    ...(feedback && level < 6 ? [`IMD PICKS verified record so far, settled before this request (use it to correct systematic bias, never to copy): ${feedback.slice(0, level >= 3 ? 600 : 1500)}`] : []),
+    // V16.3 revision: verified feedback is kept at every level (shortened at level 6, never dropped).
+    ...(feedback ? [level >= 6 ? `Verified record before this request (correct bias, never copy): ${feedback.slice(0, 240)}` : `IMD PICKS verified record so far, settled before this request (use it to correct systematic bias, never to copy): ${feedback.slice(0, level >= 3 ? 600 : 1500)}`] : []),
     ...(languageLine(lang) ? [languageLine(lang)] : []),
     ...(q ? [`${Q_PREFIX}${q}`, "Answer the follow-up question in report.md and in report.json as followUp."] : []),
     "Events:", ...lines,

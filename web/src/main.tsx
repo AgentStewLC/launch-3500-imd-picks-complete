@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState, type CSSProperties } from "react";
+import { StrictMode, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { IMD, etherscan, loadRuntime, short } from "./config";
@@ -13,7 +13,7 @@ import { priceText } from "./tiers";
 import { Swap } from "./swap";
 import { Admin, Dashboard, HomePerformance, How, MyResearch, ReadFailed, Record, PrivateResearch } from "./pages";
 import { scanAnalyses, type Analysis } from "./swarm";
-import { researchOnly, sportFor } from "./sports";
+import { sportFor } from "./sports";
 import { HeaderBell } from "./notify";
 import { AccountControl, WalletProvider } from "./wallet";
 
@@ -65,6 +65,13 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
   // Only events still open for research (before their dynamic deadline) are featured; those with a bookmaker line come first,
   // and eligible events without one fill the remaining slots.
   const open = (data?.events ?? []).filter((g) => !tooSoon(g));
+  // V16.3 revision: homepage tiles come from the same verified selectable inventory as the selector (not closed, not
+  // unconfirmed). A sport with no selectable upcoming event has no tile; the grid is hidden when none has, and every
+  // tile returns by itself on the next schedule refresh that lists a selectable event.
+  const tiles = useMemo(() => {
+    const sel = new Set((data?.events ?? []).filter((g) => !g.unconfirmed && !tooSoon(g)).map((g) => g.league.sport));
+    return [...new Set([...SPORTS, ...(data?.events ?? []).map((g) => g.league.sport)])].filter((s) => sel.has(s));
+  }, [data]);
   const next = [...open.filter((g) => noVig(g.odds)), ...open.filter((g) => !noVig(g.odds))].slice(0, 4);
   const delivered = recent?.filter((r) => r.outcome?.status === 0).length ?? 0;
   return (
@@ -99,14 +106,14 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
         {data && data.failed.length === 0 && next.length === 0 && <p className="note" role="status">{t("No events open for research right now. Each event shows when its research closes.")}</p>}
         {next.length > 0 && <p className="fine">{t("Percentages beside each name are the bookmaker's no-vig probabilities from the ESPN line, not the Swarm's.")}</p>}
       </section>
-      <section className="stack" aria-labelledby="sp-h">
+      {tiles.length > 0 && <section className="stack" aria-labelledby="sp-h">
         <h2 id="sp-h">{t("Browse available sports")}</h2>
-        <ul className="sport-tiles">{[...SPORTS, ...researchOnly().map((x) => x.name)].map((s) => (
-          <li key={s}><a className="tile" href={`#/sports/${encodeURIComponent(s)}`}>{PHOTOS[s] ? <img src={`./img/${PHOTOS[s]}.webp`} alt="" loading="lazy" width={640} height={400} /> : <span className="tile-art" style={{ "--c": sportFor(s)?.color ?? "#40E5AC" } as CSSProperties} aria-hidden="true" />}<span>{t(s)}{!SPORTS.includes(s) && <small className="tile-tag">{t("Research only")}</small>}</span></a></li>
+        <ul className="sport-tiles">{tiles.map((s) => (
+          <li key={s}><a className="tile" href={`#/sports/${encodeURIComponent(s)}`}>{PHOTOS[s] ? <img src={`./img/${PHOTOS[s]}.webp`} alt="" loading="lazy" width={640} height={400} /> : <span className="tile-art" style={{ "--c": sportFor(s)?.color ?? "#40E5AC" } as CSSProperties} aria-hidden="true" />}<span>{t(s)}</span></a></li>
         ))}</ul>
-      </section>
+      </section>}
       <section className="steps three" aria-label={t("How it works")}>
-        <div className="card step"><span className="step-n num">1</span><h3>{t("You select")}</h3><p>{t("Browse 20 sports and add up to 14 available events.")}</p></div>
+        <div className="card step"><span className="step-n num">1</span><h3>{t("You select")}</h3><p>{t("Browse upcoming events and add up to 14 to your selection.")}</p></div>
         <div className="card step"><span className="step-n num">2</span><h3>{t("The Swarm researches")}</h3><p>{t("Specialists, a model, both sides argued and a critic. No pick when there is no edge.")}</p></div>
         <div className="card step"><span className="step-n num">3</span><h3>{t("Results stay public")}</h3><p>{t("Timestamped on Ethereum before kick-off and settled from ESPN finals, wins and losses alike.")}</p></div>
       </section>
