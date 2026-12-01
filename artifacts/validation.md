@@ -1,3 +1,18 @@
+# Validation record: V16.5 (2026-12-01, this round)
+
+Commands and results: README "V16.5", `artifacts/FINAL_REPORT.md`, raw files in `artifacts/v16.5/`.
+- **Build and checks:** build OK; site and Worker typechecks clean; i18n PASS; unit tests 173/174 (1 skipped); Worker
+  35/35.
+- **Design probe** (Playwright with temporary headless Chromium outside the repo): 16/16 pass at 320/390/1440. The 390
+  screenshot shows brand, Connect, nav, "Get Swarm sports forecasts", the one-line description and "Select events" on the
+  first screen.
+- **Browser interaction:** routes, h1 and overflow checked at 390 and 1440, 0 px overflow. Live feeds were not reachable
+  from the sandboxed browser.
+- **Payment readiness:** chain 8/8 PASS; runtime 2/2 PASS; Worker 1/6 PASS (outdated deployment, owner must redeploy).
+- **Better Interface:** six domains reviewed for the changed parts (README V16.5). Findings are at `web/src/orders.ts:296`
+  and `web/src/capacity.ts:30`, both fixed.
+- **Not performed:** screen reader, Lighthouse, real wallet, real payment, live Swarm job.
+
 # Validation record: V16.2 (2026-11-30, this round)
 
 Commands and results: `artifacts/v16.2/test-results.txt`. Build exit 0, typecheck clean, unit 53/54 pass (1 skipped),

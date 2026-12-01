@@ -240,18 +240,23 @@ test("HTTP: /capacity stays closed until the switch, a fresh tracker pass and qu
   let c = await (await call(env, "/capacity", { headers: { "cf-connecting-ip": "2" } })).json();
   assert.equal(c.accepting, false);
   // V16.4: atomic checkout (default) never needs the obsolete verifier key; escrow mode still does.
-  assert.deepEqual(c.reasons, ["payments-switched-off", "keeper-not-running"]);
+  // V16.5: the default atomic mode answers with its own tracker reasons (the legacy keeper neither vouches nor blocks).
+  assert.deepEqual(c.reasons, ["payments-switched-off", "checkout-scanner-not-running", "checkout-scanner-behind"]);
   assert.equal(c.mode, "atomic"); assert.ok(Number.isFinite(c.at) && c.at > 0, "capacity carries its generation time");
   const ce = await (await call({ ...env, SETTLEMENT_MODE: "escrow" }, "/capacity", { headers: { "cf-connecting-ip": "2" } })).json();
   assert.deepEqual(ce.reasons, ["payments-switched-off", "verifier-key-not-configured", "keeper-not-running"]);
   await s.store.setMeta("lastPassAt", String(Date.now()));
+  // V16.5: a fresh, error-free atomic tracker pass at the chain head (what checkoutPass records) is what opens atomic mode.
+  for (const [k, v] of [["okAt", String(Date.now())], ["lastPassAt", String(Date.now())], ["cursor", "1000"], ["head", "1000"], ["errors", "[]"]])
+    await s.db.prepare("INSERT INTO checkout_meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, v).run();
   const open = await (await call({ ...env, PAYMENTS_OPEN: "true" }, "/capacity", { headers: { "cf-connecting-ip": "2" } })).json();
   assert.equal(open.accepting, true, "atomic mode opens with the switch on and a fresh tracker pass, without any key");
   assert.deepEqual(open.reasons, []);
   for (let i = 0; i < 8; i++) s.m.pay(PAYER, 1, { body: bodyFor(ids(1)), cid: `q${i}` });
   await runPass(env, { chain: s.m.chain, fetcher: s.fetcher, nowMs: () => s.m.now * 1000, startBlock: 1000n });
   await s.store.setMeta("lastPassAt", String(Date.now()));
-  c = await (await call({ ...env, PAYMENTS_OPEN: "true" }, "/capacity", { headers: { "cf-connecting-ip": "2" } })).json();
+  // V16.5: open escrow orders fill the combined queue in escrow mode; atomic mode counts only atomic purchases.
+  c = await (await call({ ...env, PAYMENTS_OPEN: "true", SETTLEMENT_MODE: "escrow" }, "/capacity", { headers: { "cf-connecting-ip": "2" } })).json();
   assert.ok(c.reasons.includes("queue-full")); assert.ok(!c.reasons.includes("payments-switched-off"));
 });
 

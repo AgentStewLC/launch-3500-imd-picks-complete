@@ -25,7 +25,11 @@ const isCount = (v: unknown): v is number => typeof v === "number" && Number.isI
 export function parseCapacity(j: unknown, now = Date.now()): Capacity {
   if (!j || typeof j !== "object" || Array.isArray(j)) return closed("unreadable");
   const v = j as Record<string, unknown>;
-  const reasons = Array.isArray(v.reasons) && v.reasons.every((x) => typeof x === "string") ? (v.reasons as string[]) : null;
+  // V16.5: a Worker built before V16.4 has no `mode` (and no `at`): it still runs the old escrow-only checks and has no
+  // /admission/check route, so it can never admit an atomic purchase. Say so instead of a generic "malformed" answer.
+  const outdated = v.mode !== "atomic" && v.mode !== "escrow";
+  const reasons0 = Array.isArray(v.reasons) && v.reasons.every((x) => typeof x === "string") ? (v.reasons as string[]) : null;
+  const reasons = reasons0 && outdated ? [...reasons0, "worker-outdated"] : reasons0;
   if (typeof v.accepting !== "boolean" || !reasons || !isCount(v.queue) || !isCount(v.maxOpen) || typeof v.at !== "number" || !Number.isFinite(v.at) || v.at <= 0)
     return { ...closed("malformed-capacity"), reasons: reasons?.length ? [...reasons, "malformed-capacity"] : ["malformed-capacity"] };
   const out: Capacity = { accepting: v.accepting, reasons: [...reasons], queue: v.queue, maxOpen: v.maxOpen, at: v.at, receivedAt: now };

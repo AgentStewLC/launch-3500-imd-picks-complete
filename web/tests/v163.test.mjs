@@ -49,9 +49,10 @@ test("V16.3: boxing feeds never take wrestling; Odds API and OpenBoxing parse to
   assert.equal(o.length, 1); assert.equal(o[0].id, "boxing:oddsapi:abc"); assert.deepEqual([o[0].odds.home, o[0].odds.away], [-200, 170]);
   const b = P.parseOpenBoxing([{ boutId: 7292, date: "2027-01-30", status: "SCHEDULED", boxers: { boxerA: { name: { first: "Daniel", last: "Dubois" } }, boxerB: { name: { first: "Joseph", last: "Parker" } } }, weight: { class: "Heavyweight" }, titles: [{ org: { name: { abbreviation: "WBO" } } }] }, { boutId: 1, date: "2020-01-01", status: "FINISHED" }], at);
   assert.equal(b.length, 1); assert.equal(b[0].dateOnly, true); assert.equal(b[0].league, "WBO Heavyweight title");
-  assert.throws(() => P.parseBbs("cricket")({ error: "unauthorized" }, at), /unreadable/, "an answer not understood stores nothing");
-  const bb = P.parseBbs("cricket")({ data: [{ id: 9, league: { name: "IPL" }, home: { name: "CSK" }, away: { name: "MI" }, kickoff_utc: "2026-12-07T14:00:00Z", status: "scheduled" }, { id: 10, home: { name: "A" }, away: { name: "B" }, kickoff_utc: "2026-12-01T10:00:00Z", status: "finished" }] }, at);
-  assert.equal(bb.length, 1); assert.equal(bb[0].id, "cricket:bbs:9");
-  assert.match(P.providerState({ SPORTSTATS_KEY: "k" }).sportstats, /^not-permitted/, "SportStatsAPI free plan is non-commercial");
+  // V16.5: Big Balls Data and SportStatsAPI were removed from the sync (docs/api-backup/); only The Odds API and OpenBoxing remain keyed/keyless priority feeds.
+  assert.equal(P.parseBbs, undefined); assert.equal(P.parseSportStats, undefined);
+  assert.deepEqual(Object.keys(P.providerState({})).sort(), ["oddsapi", "openboxing"]);
+  assert.equal(P.jobsFor({ BBS_API_KEY: "k", SPORTSTATS_KEY: "k", SPORTSTATS_COMMERCIAL_OK: "true" }, 2, "2026-12-01", "2026-12-14", [], () => false).length, 0, "removed feeds never run");
+  const bb = [{ id: "cricket:bbs:9", sport: "cricket", league: "IPL", name: "MI vs CSK", startUtc: "2026-12-07T14:00:00.000Z", participants: ["MI", "CSK"], source: "Big Balls Data", sourceUrl: "https://bigballsdata.com/", fetchedAt: at }];
   assert.equal(P.crossDedup([...bb, { ...bb[0], id: "cricket:oddsapi:z", source: "The Odds API" }]).length, 1);
 });

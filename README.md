@@ -1,5 +1,69 @@
 # IMD PICKS
 
+## V16.5 (2026-12-01, this round): final fix: payments, API audit, rebuild
+
+Full report: `artifacts/FINAL_REPORT.md`. Raw outputs: `artifacts/v16.5/`.
+
+**Payment root cause:** the contracts are correct. Checkout code hash, tier prices, Intake price and payTo, and the IMD token
+were all verified read-only today. Two things block payment. The preview's `imd-runtime.json` had no Worker URL, and the
+deployed settlement Worker runs a pre-V16.4 build: no `/admission/check` (405), no atomic mode, and escrow-only capacity
+reasons. This round:
+- sets the Worker URL and `paidResearchOpen: true` in the runtime file (preview);
+- makes the site name an outdated Worker (`worker-outdated`; admission 404/405 = unavailable, not a refusal);
+- adds `web/scripts/payment-readiness.mjs`;
+- rebuilds `dist/` and `web/worker/dist/worker.js` from current source (both were stale after the last V16.4 commits).
+
+**Owner action:** paste `web/worker/dist/worker.js` into the Worker, set `PAYMENTS_OPEN=true`, then run the readiness check
+until every line says PASS. Nothing else is needed for new orders: no verifier key, no keeper gas.
+
+**APIs:**
+- Kept: ESPN, TheSportsDB (now also volleyball pro leagues), OpenBoxing, The Odds API (dormant without key).
+- Removed: Big Balls Data (unused, terms unverified) and SportStatsAPI (non-commercial free plan; now HTTP 402 pay-per-call).
+- Backup of the removed code: `docs/api-backup/`.
+- Not integrated (nothing to remove): BoxerBook, SportsEvents24.
+
+### Install, preview, rebuild (V16.5)
+
+```bash
+cd web
+npm ci                       # Node 20+; installs from package-lock.json
+npm run dev                  # local dev server
+npm run build                # tsc --noEmit + vite build -> ../dist (relative ./ asset URLs)
+npm run preview              # serve the built ../dist
+node worker/build.mjs        # Worker bundle -> web/worker/dist/worker.js (paste into Cloudflare)
+node scripts/payment-readiness.mjs   # read-only chain + runtime + Worker readiness (exit 0 = ready)
+```
+
+### Commands run in this round, and results
+
+| Command (from `web/`) | Result |
+|---|---|
+| `npm run build` | OK (vite 5, 1.58 MB JS / 48 KB CSS; size warning only) |
+| `npx tsc --noEmit` / `npx tsc --noEmit -p worker` | clean / clean |
+| `node scripts/i18n-check.mjs` | PASS, 875 strings × 10 languages |
+| `node --test --experimental-strip-types --import ./tests/ts-resolve.mjs tests/*.test.mjs server/indexer.test.mjs` | 174 tests: 173 pass, 0 fail, 1 skipped |
+| `node --test --experimental-strip-types worker/test/*.test.mjs` | 35 pass, 0 fail |
+| `node scripts/payment-readiness.mjs` | 11 PASS (chain + runtime), 5 FAIL (all: deployed Worker outdated) |
+| `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` (repo root, temporary Playwright outside the repo) | 16/16 checks pass at 320/390/1440 |
+| headless Chromium interaction run on `dist/` | 7 routes × 390/1440: h1 renders, 0 px overflow; `#/sports/Volleyball` opens; runtime file + Worker `/capacity` requested |
+
+Not performed: real wallet connection or payment (forbidden and no wallet here), a live Swarm job, Worker deployment, and
+live data in the browser. The sandboxed Chromium had no internet: it ignores the proxy, so ESPN/Worker fetches failed
+there, while the same URLs answered through curl. Because of that, event selection and the checkout sheet were not
+observed rendered.
+
+### Better Interface review (six domains, changed parts)
+
+- **Accessibility:** the new reasons are text, with the code beside them (`web/src/atomic.tsx:84`); no colour-only state.
+  Screen reader not run.
+- **Layout:** no layout changes; 0 px overflow at 390/1440 on all routes (browser run).
+- **Writing:** finding `web/src/orders.ts:296`: an outdated Worker's 405 read as a refusal of the customer's selection.
+  Fixed: it now says the check is unavailable, why, and that nothing was charged. Finding `web/src/capacity.ts:30`: a
+  generic "malformed" reason. Fixed: it names the outdated build.
+- **Typography:** no new sizes (probe: type-sizes pass).
+- **Colours:** unchanged tokens; the probe's contrast check passes. Contrast over photos was not measured.
+- **UI:** Volleyball pro leagues join the existing Volleyball filter (`web/src/games.tsx:135`); no new controls.
+
 ## V16.2 (2026-11-30, this round): delivery fix, 20-sport coverage, Live Swarm wizard, notifications
 
 **Critical delivery fix.** The refused 14-event request 0x2e341e…0c77 (block 26530964) was refused by Swarm admission:

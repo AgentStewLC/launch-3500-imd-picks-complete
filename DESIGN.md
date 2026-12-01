@@ -264,3 +264,16 @@ ancestors (`:has`), light paper theme, branded header `.print-head` (IMD PICKS, 
   each row has a 4 px left border in the sport colour from `sports.ts`; state pills 13 px: events/ESPN #6EE7B7,
   failed #FCA5A5, empty/not activated #FDE68A, unsupported #CBD5E1. Summary row is 44 px tall.
 - Type scale unchanged (probe: 13, 15, 17, 22 px plus the 40/56 px display size); fonts unchanged (Space Grotesk, Inter).
+
+
+## V16.5 (2026-12-01): no visual change
+
+This round changed behaviour and copy only. Tokens, type scale, spacing, components and breakpoints above are unchanged and
+still match `web/src/styles.css`; the design probe passes 16/16 at 320/390/1440.
+- **New text-only states in the checkout sheet's existing reason list** (`web/src/atomic.tsx:84`): "The settlement
+  Worker runs an outdated build and must be redeployed (worker-outdated)", the unreadable-status and unreachable states,
+  and the admission "outdated Worker build" message. They reuse the `.note.err` / `.fine` styles.
+- **Volleyball:** professional leagues from TheSportsDB appear as ordinary event cards under the existing Volleyball sport
+  (`web/src/games.tsx:135`): same card, colour `#FDE047` and photo `img/volleyball.webp`.
+- **Responsive behaviour:** unchanged. One column at 320–390, multi-column from the existing breakpoints, 0 px horizontal
+  overflow measured at 390 and 1440 on all seven routes.

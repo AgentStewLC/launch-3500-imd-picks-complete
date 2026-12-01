@@ -4,7 +4,7 @@
  * shared cache with stable ids, UTC times, league and participants, and serves them read-only at GET /schedule.
  *
  * - TheSportsDB (THESPORTSDB_KEY, default free test key "123", 30 requests/minute): boxing, darts, snooker, handball,
- *   badminton, table tennis; one (sport, day) pair per request, 7–14 days ahead, at most SLICE requests per pass.
+ *   badminton, table tennis, volleyball (V16.5); one (sport, day) pair per request, 7–14 days ahead, at most SLICE requests per pass.
  * - PandaScore (PANDASCORE_TOKEN, free fixtures plan): esports, only when the token is set.
  * Every sport keeps its own status row: "ok" (count may be 0 = empty schedule), "partial" (some UTC days failing),
  * "failed" (with the HTTP status), or "not-configured". Nothing is ever invented: a successful day replaces that day's
@@ -13,7 +13,8 @@
 export type SchedEnv = ProvEnv & { THESPORTSDB_KEY?: string; PANDASCORE_TOKEN?: string; SCHEDULE_DAYS?: string; SCHEDULE_SLICE?: string };
 export type D1Like = { prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown>; all<T = unknown>(): Promise<{ results: T[] }>; first<T = unknown>(): Promise<T | null> }; run?(): Promise<unknown> }; exec?(sql: string): Promise<unknown> };
 
-export const TSDB_SPORTS: Record<string, string> = { boxing: "Fighting", darts: "Darts", snooker: "Snooker", handball: "Handball", badminton: "Badminton", "table-tennis": "Table Tennis" };
+/** V16.5: volleyball added (TheSportsDB lists professional leagues, e.g. Bundesliga, CEV, SuperLega) so volleyball stays selectable outside the NCAA season ESPN covers. */
+export const TSDB_SPORTS: Record<string, string> = { boxing: "Fighting", darts: "Darts", snooker: "Snooker", handball: "Handball", badminton: "Badminton", "table-tennis": "Table Tennis", volleyball: "Volleyball" };
 export type Ev = { id: string; sport: string; league: string; name: string; startUtc: string; participants: string[]; source: string; sourceUrl: string; venue?: string; image?: string; fetchedAt: string;
   /** V16.3: optional provider extras. dateOnly = no published start time (shown "time TBC"). */
   dateOnly?: boolean; startDate?: string; country?: string; logos?: string[]; home?: string; odds?: { provider: string; home?: number; away?: number; draw?: number; observedAt: string } };
@@ -33,8 +34,6 @@ export function priorityReserve(env: ProvEnv & { PANDASCORE_TOKEN?: string }, mi
   const slot = minute % 10;
   let n = 0;
   if (slot === 0) n += 1; // OpenBoxing
-  if (env.BBS_API_KEY && (slot === 2 || slot === 7)) n += 2;
-  if (env.SPORTSTATS_KEY && env.SPORTSTATS_COMMERCIAL_OK === "true" && slot === 5) n += 2;
   if (env.ODDS_API_KEY && (slot === 3 || slot === 8)) n += 1 + ODDS_FIXTURES_PER_PASS; // discovery (when due) + fixtures
   if (env.PANDASCORE_TOKEN && minute % 15 === 0) n += 1;
   return n;
@@ -282,7 +281,7 @@ export async function readSchedule(db: D1Like, sport: string | null, now = new D
   for (const x of sl) for (const id of JSON.parse(x.ids || "[]") as string[]) { const a = sliceOf.get(id) ?? []; a.push({ state: x.state, checkedAt: x.checked_at }); sliceOf.set(id, a); }
   const verifyOf = (id: string, updated: number) => { const a = sliceOf.get(id) ?? []; return { state: a.length && a.every((x) => x.state === "ok") ? "ok" : a.length ? "failed" : "unknown", verifiedAt: updated, checkedAt: a.length ? Math.max(...a.map((x) => x.checkedAt)) : null }; };
   const st = await db.prepare("SELECT sport, state, detail, count, checked_at FROM sched_status").bind().all<{ sport: string; state: string; detail: string; count: number | null; checked_at: number }>();
-  // V16.3: one fixture listed by two providers is shown once (Big Balls Data > The Odds API > SportStatsAPI > TheSportsDB > OpenBoxing).
+  // V16.3: one fixture listed by two providers is shown once (The Odds API > TheSportsDB > OpenBoxing; V16.5 removed Big Balls Data and SportStatsAPI).
   const evs = crossDedup(rows.results.map((r) => ({ ...(JSON.parse(r.doc) as Ev), verify: verifyOf((JSON.parse(r.doc) as Ev).id, r.updated_at) })).filter((e) => e.dateOnly || e.startUtc > at));
   return { events: evs, status: st.results, slices: sl.map((x) => ({ sport: x.sport, slice: x.day, state: x.state, checkedAt: x.checked_at })), at, generatedAt: now.getTime() };
 }

@@ -30,8 +30,8 @@ export interface Env {
   RPC_URL?: string; VERIFIER_PRIVATE_KEY?: string; ADMIN_TOKEN?: string;
   ALLOWED_ORIGINS?: string; ADMIN_ADDRESSES?: string; PAYMENTS_OPEN?: string; MAX_OPEN_ORDERS?: string; MIN_VERIFIER_WEI?: string;
   SUBREQUEST_BUDGET?: string; RATE_LIMIT_PER_MIN?: string; THESPORTSDB_KEY?: string; PANDASCORE_TOKEN?: string; SCHEDULE_DAYS?: string; SCHEDULE_SLICE?: string; STALE_MS?: string;
-  /** V16.3 priority feeds (secrets): The Odds API, Big Balls Data, SportStatsAPI (+ licence switch). */
-  ODDS_API_KEY?: string; BBS_API_KEY?: string; SPORTSTATS_KEY?: string; SPORTSTATS_COMMERCIAL_OK?: string; ODDS_REFRESH_H?: string; ODDS_RESERVE?: string; ARCHIVE_MAX_BYTES?: string;
+  /** V16.3 priority feed (secret): The Odds API. V16.5 removed Big Balls Data and SportStatsAPI (see providers.ts). */
+  ODDS_API_KEY?: string; ODDS_REFRESH_H?: string; ODDS_RESERVE?: string; ARCHIVE_MAX_BYTES?: string;
   /**
    * V16.4: which payment engine new orders use. "atomic" (default): ImdPicksCheckout 0x7Ab2…AeF1 pays the Swarm, burn and
    * both developer wallets in one transaction, so new orders need no verifier key, no funded keeper and no escrow

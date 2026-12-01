@@ -132,7 +132,7 @@ type Schedule = Awaited<ReturnType<typeof loadGames>>;
  * every valid provider alike. The job line keeps its format ("espn <provider>/<sport> <provider id>") so every parser
  * reads it. A Worker outage marks the Worker leagues failed (selected Worker events are then unverifiable, never paid).
  */
-const W_SPORT: Record<string, string> = { baseball: "MLB", cricket: "Cricket", boxing: "Boxing", darts: "Darts", snooker: "Snooker", handball: "Handball", badminton: "Badminton", "table-tennis": "Table tennis", esports: "Esports" };
+const W_SPORT: Record<string, string> = { baseball: "MLB", cricket: "Cricket", boxing: "Boxing", darts: "Darts", snooker: "Snooker", handball: "Handball", badminton: "Badminton", "table-tennis": "Table tennis", esports: "Esports", volleyball: "Volleyball" };
 const PROV: Record<string, string> = { TheSportsDB: "tsdb", OpenBoxing: "openboxing", "Big Balls Data": "bbs", "The Odds API": "oddsapi", SportStatsAPI: "sportstats", PandaScore: "panda" };
 export function workerGames(w: WorkerRead | null): Game[] {
   const evs = w?.data?.events ?? [];

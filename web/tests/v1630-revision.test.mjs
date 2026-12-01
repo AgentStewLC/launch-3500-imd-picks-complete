@@ -37,11 +37,11 @@ test("16819698: capacity must be a complete, consistent, fresh Worker answer", a
   assert.equal(K.capacityOpen(K.parseCapacity({ accepting: true }, now), now), false, "missing fields");
   const contra = K.parseCapacity({ accepting: true, reasons: ["payments-switched-off"], queue: 9, maxOpen: 8, at: 0 }, now);
   assert.equal(K.capacityOpen(contra, now), false, "contradictory"); assert.equal(contra.at, 0, "Worker time is never replaced");
-  assert.equal(K.capacityOpen(K.parseCapacity({ accepting: true, reasons: [], queue: 8, maxOpen: 8, at: now }, now), now), false, "queue not below maxOpen");
-  assert.equal(K.capacityOpen(K.parseCapacity({ accepting: true, reasons: [], queue: 1.5, maxOpen: 8, at: now }, now), now), false, "non-integer");
-  assert.equal(K.capacityOpen(K.parseCapacity({ accepting: true, reasons: [], queue: 1, maxOpen: 8, at: now - 130_000 }, now), now), false, "stale Worker timestamp");
-  assert.equal(K.capacityOpen(K.parseCapacity({ accepting: true, reasons: [], queue: 1, maxOpen: 8, at: now + 600_000 }, now), now), false, "future timestamp");
-  assert.equal(K.capacityOpen(K.parseCapacity({ accepting: true, reasons: [], queue: 1, maxOpen: 8, at: now - 5_000 }, now), now), true, "valid answer opens");
+  assert.equal(K.capacityOpen(K.parseCapacity({ accepting: true, reasons: [], mode: "atomic", queue: 8, maxOpen: 8, at: now }, now), now), false, "queue not below maxOpen");
+  assert.equal(K.capacityOpen(K.parseCapacity({ accepting: true, reasons: [], mode: "atomic", queue: 1.5, maxOpen: 8, at: now }, now), now), false, "non-integer");
+  assert.equal(K.capacityOpen(K.parseCapacity({ accepting: true, reasons: [], mode: "atomic", queue: 1, maxOpen: 8, at: now - 130_000 }, now), now), false, "stale Worker timestamp");
+  assert.equal(K.capacityOpen(K.parseCapacity({ accepting: true, reasons: [], mode: "atomic", queue: 1, maxOpen: 8, at: now + 600_000 }, now), now), false, "future timestamp");
+  assert.equal(K.capacityOpen(K.parseCapacity({ accepting: true, reasons: [], mode: "atomic", queue: 1, maxOpen: 8, at: now - 5_000 }, now), now), true, "valid answer opens");
 });
 
 test("16819698: the Worker's /capacity carries its own generation time and counts checkout purchases", async () => {

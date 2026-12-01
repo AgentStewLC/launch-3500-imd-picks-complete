@@ -5,10 +5,11 @@
  *   lists fixtures for baseball_* (MLB, NPB, KBO, MiLB, winter leagues when in season), cricket_* and boxing_boxing.
  *   Prices (/odds, h2h, region eu) cost 1 credit each; they are refreshed at most every ODDS_REFRESH_H hours per key and
  *   only while x-requests-remaining stays above ODDS_RESERVE (free plan: 500 credits/month).
- * - Big Balls Data (BBS_API_KEY, header X-Api-Key): /v1/matches?sport=cricket|baseball, primary for cricket. Free plan
- *   1,000 requests/day, 100/min.
- * - SportStatsAPI (SPORTSTATS_KEY, Bearer): /api/v1/{sport}/matches. Its free plan is NON-COMMERCIAL ONLY, so it runs
- *   only when the owner sets SPORTSTATS_COMMERCIAL_OK = "true" after buying a plan or getting written permission.
+ * - V16.5 API audit: Big Balls Data and SportStatsAPI were removed from the sync (never configured on the deployed Worker,
+ *   commercial terms unconfirmed / non-commercial free plan, and SportStatsAPI now answers HTTP 402 asking for a per-call
+ *   x402 payment). Cricket and baseball stay covered by ESPN and, when ODDS_API_KEY is set, The Odds API. The removed
+ *   code is backed up in docs/api-backup/providers.v16.4.ts.txt (and in git at 792ffb3). Saved slips and reports whose
+ *   path starts with bbs/ or sportstats/ still render and settle through the site's historical mappings.
  * - OpenBoxing (no key): /api/bouts/scheduled/index.json, scheduled world title bouts. Date only: such bouts are shown
  *   with "time TBC" and their start is taken as 00:00 UTC of that date, which only makes deadlines earlier, never later.
  *
@@ -19,13 +20,12 @@
  */
 import { dedup, norm, stableId, type Ev } from "./schedule.ts";
 
-export type ProvEnv = { ODDS_API_KEY?: string; BBS_API_KEY?: string; SPORTSTATS_KEY?: string; SPORTSTATS_COMMERCIAL_OK?: string; ODDS_REFRESH_H?: string; ODDS_RESERVE?: string };
+export type ProvEnv = { ODDS_API_KEY?: string; ODDS_REFRESH_H?: string; ODDS_RESERVE?: string };
 export type Px = { provider: string; home?: number; away?: number; draw?: number; observedAt: string };
 export type Job = { provider: string; sport: "baseball" | "cricket" | "boxing"; url: string; headers?: Record<string, string>; parse: (j: unknown, at: string) => Ev[]; slice: string };
 
 const iso = (s: unknown) => { if (typeof s !== "string" || !s) return null; const t = Date.parse(s); return Number.isNaN(t) ? null : new Date(t).toISOString(); };
 const str = (x: unknown) => (typeof x === "string" ? x.trim() : typeof x === "number" ? String(x) : "");
-const nameOf = (x: unknown) => (typeof x === "string" ? x.trim() : x && typeof x === "object" ? str((x as { name?: unknown }).name) : "");
 /** Decimal to American, as the site's odds model stores prices. */
 export const american = (d: number) => (d >= 2 ? Math.round((d - 1) * 100) : Math.round(-100 / (d - 1)));
 export const sportOfOddsKey = (k: string): Job["sport"] | null => (k === "boxing_boxing" ? "boxing" : k.startsWith("baseball_") ? "baseball" : k.startsWith("cricket_") ? "cricket" : null);
@@ -46,37 +46,6 @@ export function parseOddsEvents(j: unknown, at: string): Ev[] {
   }));
 }
 
-/** Big Balls Data's shared envelope (id, league, home/away {name, logo_url}, kickoff_utc, status). */
-export function parseBbs(sport: Job["sport"]) {
-  return (j: unknown, at: string): Ev[] => {
-    const rows = Array.isArray(j) ? j : j && typeof j === "object" ? ((j as { data?: unknown; matches?: unknown; results?: unknown }).data ?? (j as { matches?: unknown }).matches ?? (j as { results?: unknown }).results) : null;
-    if (!Array.isArray(rows)) throw new TypeError("unreadable");
-    return dedup(rows.flatMap((r: Record<string, unknown>) => {
-      const start = iso(r.kickoff_utc ?? r.start_utc ?? r.scheduled_utc ?? r.start_time);
-      const st = str(r.status).toLowerCase();
-      const parts = [nameOf(r.away), nameOf(r.home)].filter(Boolean);
-      if (!start || parts.length < 2 || /final|finished|complete|cancel|abandon|postpon/.test(st)) return [];
-      const home = r.home as { logo_url?: string } | undefined, away = r.away as { logo_url?: string } | undefined;
-      return [{ id: stableId(sport, "bbs", str(r.id) || undefined, start, parts), sport, league: nameOf(r.league) || str(r.competition) || sport, name: `${parts[0]} vs ${parts[1]}`, startUtc: start, participants: parts, logos: [away?.logo_url ?? "", home?.logo_url ?? ""], country: str(r.country) || undefined, source: "Big Balls Data", sourceUrl: "https://bigballsdata.com/", fetchedAt: at } as Ev];
-    }));
-  };
-}
-
-/** SportStatsAPI list rows (league_name, start_date, start_time, home_team.name, away_team.name, status). */
-export function parseSportStats(sport: Job["sport"]) {
-  return (j: unknown, at: string): Ev[] => {
-    const rows = Array.isArray(j) ? j : j && typeof j === "object" ? ((j as { data?: unknown; matches?: unknown }).data ?? (j as { matches?: unknown }).matches) : null;
-    if (!Array.isArray(rows)) throw new TypeError("unreadable");
-    return dedup(rows.flatMap((r: Record<string, unknown>) => {
-      const d = str(r.start_date), tm = str(r.start_time);
-      const start = /^\d{4}-\d{2}-\d{2}$/.test(d) && /^\d{2}:\d{2}/.test(tm) ? iso(`${d}T${tm.slice(0, 5)}:00Z`) : iso(r.start_utc);
-      const parts = [nameOf(r.away_team), nameOf(r.home_team)].filter(Boolean);
-      if (!start || parts.length < 2 || /finish|final|ended|cancel|abandon|postpon/i.test(str(r.status))) return [];
-      return [{ id: stableId(sport, "sportstats", str(r.id) || undefined, start, parts), sport, league: str(r.league_name) || str(r.league_code) || sport, name: `${parts[0]} vs ${parts[1]}`, startUtc: start, participants: parts, source: "SportStatsAPI", sourceUrl: "https://sportstatsapi.com/", fetchedAt: at } as Ev];
-    }));
-  };
-}
-
 type Bout = { boutId?: number; date?: string; status?: string; boxers?: { boxerA?: { name?: unknown }; boxerB?: { name?: unknown } }; weight?: { class?: string }; titles?: { org?: { name?: { abbreviation?: string } } }[]; location?: { venue?: string | null; locality?: string | null; country?: string | null } };
 const boxer = (n: unknown) => (typeof n === "string" ? n : n && typeof n === "object" ? `${str((n as { first?: unknown }).first)} ${str((n as { last?: unknown }).last)}`.trim() : "");
 export function parseOpenBoxing(j: unknown, at: string): Ev[] {
@@ -95,8 +64,6 @@ export function parseOpenBoxing(j: unknown, at: string): Ev[] {
 export function providerState(env: ProvEnv) {
   return {
     oddsapi: env.ODDS_API_KEY ? "configured" : "not-configured: ODDS_API_KEY not set",
-    bbs: env.BBS_API_KEY ? "configured" : "not-configured: BBS_API_KEY not set",
-    sportstats: !env.SPORTSTATS_KEY ? "not-configured: SPORTSTATS_KEY not set" : env.SPORTSTATS_COMMERCIAL_OK === "true" ? "configured" : "not-permitted: free plan is non-commercial; set SPORTSTATS_COMMERCIAL_OK=true only with a commercial plan or written permission",
     openboxing: "configured",
   } as const;
 }
@@ -108,8 +75,6 @@ export function providerState(env: ProvEnv) {
 export function jobsFor(env: ProvEnv, minute: number, from: string, to: string, oddsKeys: string[], wantPrices: (k: string) => boolean): Job[] {
   const slot = minute % 10; const out: Job[] = [];
   if (slot === 0) out.push({ provider: "openboxing", sport: "boxing", url: "https://openboxing.org/api/bouts/scheduled/index.json", parse: parseOpenBoxing, slice: "openboxing-window" });
-  if (env.BBS_API_KEY && (slot === 2 || slot === 7)) for (const s of ["cricket", "baseball"] as const) out.push({ provider: "bbs", sport: s, url: `https://api.bigballsdata.com/v1/matches?sport=${s}&from=${from}&to=${to}&limit=200`, headers: { "x-api-key": env.BBS_API_KEY }, parse: parseBbs(s), slice: `bbs-${s}-window` });
-  if (env.SPORTSTATS_KEY && env.SPORTSTATS_COMMERCIAL_OK === "true" && slot === 5) for (const s of ["cricket", "baseball"] as const) out.push({ provider: "sportstats", sport: s, url: `https://api.sportstatsapi.com/api/v1/${s}/matches?from=${from}&to=${to}`, headers: { authorization: `Bearer ${env.SPORTSTATS_KEY}` }, parse: parseSportStats(s), slice: `sportstats-${s}-window` });
   if (env.ODDS_API_KEY && (slot === 3 || slot === 8)) for (const k of oddsKeys) {
     const sport = sportOfOddsKey(k)!; const priced = wantPrices(k);
     const q = `apiKey=${encodeURIComponent(env.ODDS_API_KEY)}&dateFormat=iso&commenceTimeFrom=${from}T00:00:00Z&commenceTimeTo=${to}T23:59:59Z`;
@@ -147,6 +112,7 @@ export async function oddsResult(db: { prepare(sql: string): { bind(...v: unknow
 }
 
 export function crossDedup(evs: (Ev & { dateOnly?: boolean })[]): Ev[] {
+  // Historical rows from the removed feeds (Big Balls Data, SportStatsAPI) keep their old rank until they age out.
   const rank: Record<string, number> = { "Big Balls Data": 0, "The Odds API": 1, SportStatsAPI: 2, TheSportsDB: 3, OpenBoxing: 4 };
   const sorted = [...evs].sort((a, b) => (rank[a.source] ?? 9) - (rank[b.source] ?? 9));
   const out: Ev[] = [];

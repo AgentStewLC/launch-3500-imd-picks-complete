@@ -81,6 +81,9 @@ const LABEL: Record<string, string> = {
   "keeper-not-running": "The legacy keeper is not running",
   "verifier-gas-low": "The legacy verifier is low on gas",
   "queue-full": "Too many orders are being researched right now",
+  "worker-outdated": "The settlement Worker runs an outdated build and must be redeployed",
+  "malformed-capacity": "The settlement Worker's status answer could not be read",
+  unreachable: "The settlement Worker could not be reached",
 };
 export const reasonText = (t: (k: string) => string, c: string) => (LABEL[c] ? `${t(LABEL[c])} (${c})` : c);
 

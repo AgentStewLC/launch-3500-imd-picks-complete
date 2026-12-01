@@ -39,8 +39,8 @@ test("b2587d85: a Worker answer of accepting:false keeps the operator switch clo
   const now = Date.now();
   assert.equal(capacityOpen({ accepting: false, reasons: ["payments-switched-off"], queue: 0, maxOpen: 0, at: now }, now), false);
   assert.equal(capacityOpen(null, now), false);
-  assert.equal(capacityOpen({ accepting: true, reasons: [], queue: 0, maxOpen: 5, at: now - 121_000 }, now), false, "stale answer");
-  assert.equal(capacityOpen({ accepting: true, reasons: [], queue: 0, maxOpen: 5, at: now }, now), true);
+  assert.equal(capacityOpen({ accepting: true, reasons: [], mode: "atomic", queue: 0, maxOpen: 5, at: now - 121_000 }, now), false, "stale answer");
+  assert.equal(capacityOpen({ accepting: true, reasons: [], mode: "atomic", queue: 0, maxOpen: 5, at: now }, now), true);
 });
 
 test("92092cd8: only an affirmative job.open decision admits; HTML and {ok:false} do not", async () => {

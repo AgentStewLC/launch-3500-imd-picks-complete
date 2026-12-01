@@ -80,3 +80,11 @@ a timeout, malformed JSON, a non-https `workerUrl` or a non-boolean `paidResearc
 - Measured from the build machine on 30 Nov 2026 (TheSportsDB free key, `eventsday`): snooker 1/1/3, handball 3/3/3,
   badminton 1/0/0, darts 0/0/0, boxing 0/0/0, table tennis 0/0/0 events for 1/3/6 Dec; further calls were rate-limited
   (HTTP 429, Cloudflare 1015) so esports, horse racing and second checks were not measured.
+
+
+## V16.5 API audit (2026-12-01)
+
+Removed from the Worker sync: **Big Balls Data** (`BBS_API_KEY`) and **SportStatsAPI** (`SPORTSTATS_KEY`,
+`SPORTSTATS_COMMERCIAL_OK`). These secrets are no longer read; delete them from the Worker if they were set. Backups are in
+`docs/api-backup/`. TheSportsDB now also syncs Volleyball. For commercial use, set a premium `THESPORTSDB_KEY`. Full
+licensing table: `artifacts/FINAL_REPORT.md`.
