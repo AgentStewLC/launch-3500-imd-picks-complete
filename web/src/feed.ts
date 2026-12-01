@@ -28,7 +28,7 @@ type Side = { close?: { odds?: string | number }; open?: { odds?: string | numbe
 type RawOdds = { provider?: { displayName?: string; name?: string }; details?: string; overUnder?: number; drawOdds?: { moneyLine?: number };
   homeTeamOdds?: { moneyLine?: number }; awayTeamOdds?: { moneyLine?: number };
   moneyline?: { home?: Side; away?: Side; draw?: Side } };
-type RawComp = { type?: { abbreviation?: string; text?: string }; id?: string; date?: string; startDate?: string; venue?: { fullName?: string }; odds?: RawOdds[]; status?: { type?: { state?: string } };
+type RawComp = { type?: { abbreviation?: string; text?: string }; id?: string; date?: string; startDate?: string; venue?: { fullName?: string; address?: { city?: string; state?: string; country?: string } }; odds?: RawOdds[]; status?: { type?: { state?: string } };
   competitors?: { homeAway?: string; records?: { summary?: string }[]; team?: { displayName?: string; logo?: string }; athlete?: { displayName?: string; fullName?: string; flag?: { href?: string } } }[] };
 type Raw = { id?: string; name?: string; date?: string; competitions?: RawComp[]; groupings?: { competitions?: RawComp[] }[]; status?: { type?: { state?: string } } };
 
@@ -81,12 +81,42 @@ export function parse(json: { events?: Raw[] }, lg: League, readAt?: string): Ga
       out.push({
         key: `${lg.id}:${ev.id}:${c.id ?? ev.id}`, espnId: String(c.id ?? ev.id), league: lg, title: lg.teams ? lg.name : String(ev.name ?? lg.name),
         label: lg.field ? cleanLabel(`${ev.name ?? lg.name}${c.type?.text ? ` · ${c.type.text}` : ""}`) : cleanLabel(lg.teams ? `${comps[0].name} at ${comps[1].name}` : `${comps[0].name} vs ${comps[1].name}`),
-        start: String(start), competitors: comps, venue: c.venue?.fullName, odds: parseOdds(c.odds, lg.path.startsWith("soccer/"), readAt),
+        start: String(start), competitors: comps, venue: c.venue?.fullName, ...(countryOf(c.venue, lg.path) ? { country: countryOf(c.venue, lg.path) } : {}), odds: parseOdds(c.odds, lg.path.startsWith("soccer/"), readAt),
         ...(unconfirmed ? { unconfirmed: true } : {}),
       });
     }
   }
   return out;
+}
+
+/**
+ * V16.4 revision: the country of an ESPN fixture, for the Country filter and search. Order of trust:
+ * 1. the venue's explicit `address.country` (UFC, NBA, NHL, soccer venues),
+ * 2. a venue name written "City, Country" (ESPN tennis tournaments) whose last part is a known country name,
+ * 3. the competition's own country for single-country domestic leagues (eng.1 → England, esp.1 → Spain …).
+ * Anything else stays empty: no guessing from team names. Country names are normalised to one spelling.
+ */
+const COUNTRY_ALIASES: Record<string, string> = { "usa": "USA", "us": "USA", "united states": "USA", "united states of america": "USA", "u.s.a.": "USA",
+  "uk": "United Kingdom", "great britain": "United Kingdom", "united kingdom": "United Kingdom", "england": "England", "scotland": "Scotland", "wales": "Wales",
+  "uae": "United Arab Emirates", "united arab emirates": "United Arab Emirates", "ksa": "Saudi Arabia", "saudi arabia": "Saudi Arabia", "korea": "South Korea", "south korea": "South Korea", "republic of korea": "South Korea" };
+export const KNOWN_COUNTRIES = ["Argentina", "Australia", "Austria", "Belgium", "Brazil", "Bulgaria", "Canada", "Chile", "China", "Colombia", "Croatia", "Czech Republic", "Czechia", "Denmark",
+  "Egypt", "England", "Finland", "France", "Germany", "Greece", "Hong Kong", "Hungary", "India", "Indonesia", "Ireland", "Israel", "Italy", "Japan", "Kazakhstan", "Mexico", "Monaco", "Morocco",
+  "Netherlands", "New Zealand", "Norway", "Peru", "Poland", "Portugal", "Qatar", "Romania", "Saudi Arabia", "Scotland", "Serbia", "Singapore", "Slovakia", "Slovenia", "South Africa", "South Korea",
+  "Spain", "Sweden", "Switzerland", "Thailand", "Tunisia", "Turkey", "Türkiye", "USA", "Ukraine", "United Arab Emirates", "United Kingdom", "Uruguay", "Wales"];
+const KNOWN = new Map(KNOWN_COUNTRIES.map((c) => [c.toLowerCase(), c]));
+export const normCountry = (raw?: string): string | undefined => {
+  const k = (raw ?? "").trim().toLowerCase();
+  if (!k) return undefined;
+  return COUNTRY_ALIASES[k] ?? KNOWN.get(k) ?? raw!.trim();
+};
+const DOMESTIC: [RegExp, string][] = [[/^soccer\/eng\./, "England"], [/^soccer\/esp\./, "Spain"], [/^soccer\/ger\./, "Germany"], [/^soccer\/ita\./, "Italy"], [/^soccer\/fra\./, "France"],
+  [/^soccer\/ned\./, "Netherlands"], [/^soccer\/por\./, "Portugal"], [/^soccer\/sco\./, "Scotland"], [/^soccer\/mex\./, "Mexico"], [/^soccer\/bra\./, "Brazil"], [/^soccer\/arg\./, "Argentina"]];
+export function countryOf(venue: RawComp["venue"] | undefined, path: string): string | undefined {
+  const explicit = normCountry(venue?.address?.country);
+  if (explicit) return explicit;
+  const tail = venue?.fullName?.split(",").map((x) => x.trim()).filter(Boolean);
+  if (tail && tail.length >= 2) { const c = tail[tail.length - 1].toLowerCase(); const hit = COUNTRY_ALIASES[c] ?? KNOWN.get(c); if (hit) return hit; }
+  return DOMESTIC.find(([re]) => re.test(path))?.[1];
 }
 
 /** UTC day key, as ESPN's `dates=` parameter reads it. */

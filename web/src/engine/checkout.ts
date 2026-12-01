@@ -7,7 +7,7 @@
  * before deployment and compiled in here. The site opens payment only when the code at that address hashes to the
  * runtime hash of the committed source build: nothing else can ever be paid.
  */
-import { decodeEventLog, getContractAddress, keccak256, stringToHex, type Address, type Hash, type Hex, type PublicClient, type WalletClient } from "viem";
+import { decodeEventLog, getContractAddress, hexToString, keccak256, parseAbiItem, stringToHex, type Address, type Hash, type Hex, type PublicClient, type WalletClient } from "viem";
 import { CHECKOUT_ARTIFACT, checkoutAbi } from "./checkout-artifact";
 import { priceFor, splitOf } from "./pricing";
 
@@ -64,7 +64,7 @@ export type Quote = { price: bigint; intakePrice: bigint; balance: bigint; allow
  * `legacyIds` are the pre-revision (start-time based) selection ids of the same fixtures, so an order paid before the
  * stable key was introduced is still found and never charged twice.
  */
-export async function quote(pc: PublicClient, customer: Address, events: number, selectionId: string, legacyIds: string[] = []): Promise<Quote> {
+export async function quote(pc: PublicClient, customer: Address, events: number, selectionId: string, legacyIds: string[] = [], opts: RecoverOpts = {}): Promise<Quote> {
   const n = Math.min(Math.max(events, 1), MAX_EVENTS);
   const ids = [selectionId, ...legacyIds.filter((x) => x && x !== selectionId)];
   const [[price, intakePrice, balance, allowance], payTo, ...found] = await Promise.all([
@@ -73,7 +73,11 @@ export async function quote(pc: PublicClient, customer: Address, events: number,
     ...ids.map((id) => pc.readContract({ address: CHECKOUT, abi: checkoutAbi, functionName: "requestOf", args: [customer, clientOrderIdOf(id)] }) as Promise<Hash>),
   ]);
   if (price !== priceFor(n)) throw new Error("The checkout contract's price does not match this site; nothing can be charged.");
-  const existing = (found as Hash[]).find((x) => !/^0x0{64}$/.test(x)) ?? null;
+  let existing = (found as Hash[]).find((x) => !/^0x0{64}$/.test(x)) ?? null;
+  // V16.4 revision: a legacy order keyed by its old start time is invisible to requestOf once the provider moves the
+  // fixture. Recover it from the wallet's own on-chain orders: read each earlier order's committed body and map it to
+  // its stable fixture ids. A read failure throws, so checkout stays closed instead of risking a second charge.
+  if (!existing && opts.idOfBody) existing = await recoverExisting(pc, customer, selectionId, opts.idOfBody, opts.cache);
   const recipientReason = recipientProblem(payTo as Address | null);
   return { price, intakePrice, balance, allowance, intakeOk: intakePrice > 0n && intakePrice <= SWARM_PRICE, payTo: payTo as Address | null, recipientOk: !recipientReason, recipientReason, enough: balance >= price, needsApproval: allowance < price, existing };
 }
@@ -135,6 +139,40 @@ export async function ordersOf(pc: PublicClient, customer: Address): Promise<Che
     return { requestId, customer: c, events: Number(events), paidAt: Number(paidAt), price, clientOrderId, bodyHash };
   }));
   return rows.reverse();
+}
+
+/** Maps a job body to its stable selection id (orders.selectionIdOfBody), kept out of this module to avoid a cycle. */
+export type RecoverOpts = { idOfBody?: (body: string) => string | null; cache?: Map<string, string | null> };
+const REQUESTED = parseAbiItem("event Requested(bytes32 indexed requestId, address indexed payer, bytes32 indexed action, bytes body, address callbackTarget, bytes4 callbackSelector, address asset, uint256 amount)");
+/** requestId → stable selection id of its body (null = body unreadable as a selection). Bodies are immutable on chain. */
+const RECOVERED = new Map<string, string | null>();
+/**
+ * The committed job body of one checkout order: the Intake's Requested log in the payment's block, accepted only when
+ * keccak256(body) equals the order's on-chain bodyHash (so a forged or different log can never map an order).
+ */
+export async function orderBody(pc: PublicClient, o: Pick<CheckoutOrder, "requestId" | "paidAt" | "bodyHash">): Promise<string | null> {
+  const block = await purchaseBlock(pc, o.requestId, o.paidAt);
+  if (block === null) throw new Error("An earlier order's payment block could not be read, so checkout stays closed. Nothing was charged.");
+  const logs = (await pc.getLogs({ address: INTAKE, event: REQUESTED, args: { requestId: o.requestId }, fromBlock: block, toBlock: block })) as unknown as { args: { body?: Hex } }[];
+  const body = logs.map((l) => l.args.body).find((b): b is Hex => !!b && keccak256(b).toLowerCase() === o.bodyHash.toLowerCase());
+  if (!body) throw new Error("An earlier order's committed request could not be verified, so checkout stays closed. Nothing was charged.");
+  try { return hexToString(body); } catch { return null; }
+}
+/**
+ * The earlier order of this wallet whose committed body has the same stable selection id (same fixtures, same explicit
+ * attempt and follow-up), whatever start time it was keyed with. Only orders whose clientOrderId is not the current
+ * stable key are read; results are cached per request id. An intentional fresh order (attempt ≥ 2) has its own id.
+ */
+export async function recoverExisting(pc: PublicClient, customer: Address, selectionId: string, idOfBody: (body: string) => string | null, cache: Map<string, string | null> = RECOVERED): Promise<Hash | null> {
+  const stable = clientOrderIdOf(selectionId).toLowerCase();
+  const orders = await ordersOf(pc, customer);
+  for (const o of orders) {
+    if (o.clientOrderId.toLowerCase() === stable) return o.requestId;
+    const k = o.requestId.toLowerCase();
+    if (!cache.has(k)) { const body = await orderBody(pc, o); cache.set(k, body === null ? null : (idOfBody(body)?.toLowerCase() ?? null)); }
+    if (cache.get(k) === selectionId.toLowerCase()) return o.requestId;
+  }
+  return null;
 }
 
 /** The block of an order's payment (= the Intake's Requested log), found from its timestamp with one narrow log read. */

@@ -19,7 +19,7 @@
  */
 import { formatEther, verifyMessage, type Hash } from "viem";
 import { pass, latencyOf, safeError, archiveResult, type Budget } from "./keeper.ts";
-import { checkoutPass, viemCheckoutReader, checkoutOpenCount, checkoutCustomerOf, checkoutByCustomer, checkoutRow, checkoutLatency, checkoutToArchive, publicCheckout, checkoutScanState, CHECKOUT_MAX_LAG, type CheckoutReader } from "./checkout.ts";
+import { checkoutPass, viemCheckoutReader, checkoutOpenCount, checkoutCustomerOf, checkoutByCustomer, checkoutRow, checkoutLatency, checkoutToArchive, markArchive, publicCheckout, checkoutScanState, CHECKOUT_MAX_LAG, type CheckoutReader } from "./checkout.ts";
 import { Store, type D1, type OrderDoc } from "./store.ts";
 import { DEPLOYED, keeperAccount, viemChain } from "./chain.ts";
 import { readSchedule, syncSchedules } from "./schedule.ts";
@@ -128,8 +128,11 @@ export async function runPass(env: Env, deps: { chain?: import("./keeper.ts").Ch
     catch (e) { scanErrors.push(`checkout ${safeError(e, secretsOf(env)).slice(0, 120)}`); }
     for (const x of await checkoutToArchive(env.DB).catch(() => [])) {
       if (budget.left < 3) break;
-      try { await archiveResult({ fetcher, budget, store, secrets: secretsOf(env) }, x.request_id, x.uri, x.result_hash, num(env.ARCHIVE_MAX_BYTES, 20_000_000)); }
-      catch (e) { scanErrors.push(`checkout archive ${x.request_id.slice(0, 10)} ${safeError(e, secretsOf(env)).slice(0, 80)}`); }
+      try {
+        const a = await archiveResult({ fetcher, budget, store, secrets: secretsOf(env), log: (m) => console.log(m) }, x.request_id, x.uri, x.result_hash, num(env.ARCHIVE_MAX_BYTES, 20_000_000));
+        await markArchive(env.DB, x.request_id, a.complete, a.missing, nowMs());
+        if (!a.complete) scanErrors.push(`checkout archive ${x.request_id.slice(0, 10)} incomplete: ${a.missing.slice(0, 3).join(", ")}`);
+      } catch (e) { await markArchive(env.DB, x.request_id, false, ["result"], nowMs()).catch(() => {}); scanErrors.push(`checkout archive ${x.request_id.slice(0, 10)} ${safeError(e, secretsOf(env)).slice(0, 80)}`); }
     }
   };
   // Atomic mode: the scanner owns the first `reserve` subrequests; the legacy pass gets the rest.

@@ -72,7 +72,7 @@ export function dedup(evs: Ev[]): Ev[] {
   return out;
 }
 
-type TsdbEvent = { idEvent?: string; strEvent?: string; strLeague?: string; strHomeTeam?: string | null; strAwayTeam?: string | null; strTimestamp?: string | null; dateEvent?: string; strTime?: string | null; strVenue?: string | null; strThumb?: string | null; strSport?: string };
+type TsdbEvent = { idEvent?: string; strEvent?: string; strLeague?: string; strHomeTeam?: string | null; strAwayTeam?: string | null; strTimestamp?: string | null; dateEvent?: string; strTime?: string | null; strVenue?: string | null; strThumb?: string | null; strSport?: string; strStatus?: string | null; strPostponed?: string | null };
 /** Parses one TheSportsDB eventsday answer. Events without a parseable UTC time are skipped, never guessed. */
 /**
  * V16.2.1: TheSportsDB has no boxing-only day feed; its "Fighting" sport mixes boxing with wrestling (WWE, NJPW), MMA
@@ -80,8 +80,16 @@ type TsdbEvent = { idEvent?: string; strEvent?: string; strLeague?: string; strH
  */
 export const BOXING_LEAGUE = /\bboxing\b/i;
 export const accepts = (sport: string, e: { strLeague?: string; strSport?: string }) => sport !== "boxing" || BOXING_LEAGUE.test(e.strLeague ?? "");
+/**
+ * V16.4 revision: provider statuses that make a fixture unselectable. A cancelled, postponed, abandoned, suspended or
+ * already finished/started row is never written, so the slice reconciliation deletes any earlier cached copy and the
+ * next pre-payment recheck no longer finds it. `strPostponed: "yes"` alone is enough.
+ */
+export const TSDB_DEAD = /cancel|postpon|abandon|suspend|interrupt|walkover|award|forfeit|void|^(ft|aet|aot|pen|aw|awd|wo|canc|pst|abd|susp|int|ns-canc)$|finish|ended|match finished|after (extra|over)|^(1h|2h|ht|et|bt|p|live|q[1-4]|ot)$|in progress|not played/i;
+export const tsdbLive = (e: { strStatus?: string | null; strPostponed?: string | null }) =>
+  !/^(yes|y|true|1)$/i.test((e.strPostponed ?? "").trim()) && !TSDB_DEAD.test((e.strStatus ?? "").trim());
 export function parseTsdb(sport: string, j: { events?: TsdbEvent[] | null }, fetchedAt: string): Ev[] {
-  return (j.events ?? []).filter((e) => accepts(sport, e)).flatMap((e) => {
+  return (j.events ?? []).filter((e) => accepts(sport, e) && tsdbLive(e)).flatMap((e) => {
     const iso = e.strTimestamp ? `${e.strTimestamp.replace(" ", "T").replace(/(\+00:00|Z)?$/, "")}Z` : e.dateEvent && e.strTime ? `${e.dateEvent}T${e.strTime.slice(0, 8)}Z` : null;
     if (!iso || Number.isNaN(Date.parse(iso)) || !e.strEvent) return [];
     const startUtc = new Date(iso).toISOString();

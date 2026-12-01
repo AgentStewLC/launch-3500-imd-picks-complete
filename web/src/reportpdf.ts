@@ -114,18 +114,23 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
   // Verdict pill.
   pg.need(56); x.font = font(700, 20); const lab = tr(v.label) + (e.verdictText ? ` · ${e.verdictText}` : ""); const lw = Math.min(W - 2 * M, x.measureText(lab).width + 32);
   x.fillStyle = VC[v.cls] + "33"; x.fillRect(M, pg.y, lw, 40); x.fillStyle = VC[v.cls]; x.fillRect(M, pg.y, 6, 40); x.fillStyle = INK; x.fillText(clip(x, lab, lw - 28), M + 18, pg.y + 27); pg.y += 52;
-  if (e.explanation) pg.text(e.explanation, { size: 20 }); else if (e.topics.support[0]) pg.text(e.topics.support[0], { size: 20 });
+  // V16.4 revision: text taken from the English report.json because the localized report had none is labelled in the
+  // export too ("En anglais" in French), next to the text it covers. Picks, probabilities, lines and rules are unchanged.
+  const en = (f: NonNullable<DocEvent["enFields"]>[number]) => !!e.enFields?.includes(f);
+  const enTag = (f: NonNullable<DocEvent["enFields"]>[number]) => (en(f) ? ` (${tr("In English")})` : "");
+  if (e.explanation) { pg.text(e.explanation, { size: 20, gap: en("explanation") ? 0 : 6 }); if (en("explanation")) pg.text(tr("In English: the report has no translation of this text"), { size: 16, weight: 600, color: "#B26A00" }); }
+  else if (e.topics.support[0]) { pg.text(e.topics.support[0], { size: 20, gap: en("support") ? 0 : 6 }); if (en("support")) pg.text(tr("In English: the report has no translation of this text"), { size: 16, weight: 600, color: "#B26A00" }); }
   const alts = alternatives(e).slice(0, 8);
   if (alts.length) { pg.heading(tr("Alternative predictions")); pg.table([tr("Outcome"), tr("Market"), tr("Swarm")], alts.map((p) => [p.outcome, `${mlab(p)}\n${specRest(tr, p)}${p.book ? `\n${p.book}${p.at ? ` ${p.at}` : ""}` : ""}`, pct(p.probability, 1)]), [3, 3, 1], color); }
   const games = e.prices.filter((p) => !p.prop), props = e.prices.filter((p) => p.prop);
   if (games.length) { pg.heading(tr("Game markets")); pg.table(PRICE_HEAD(), priceRows(games), [2.2, 2.6, 1.1, 1.4, 1, 1, 1, 1], color); }
   if (props.length) { pg.heading(tr("Player markets ({n})", { n: props.length })); pg.table(PRICE_HEAD(), priceRows(props), [2.6, 1.6, 1.1, 1.3, 1, 1, 1, 1], color); }
-  if (e.topics.support.length) { pg.heading(tr("Supporting evidence"), "#0B8A5E"); pg.bullets(e.topics.support, "#12B886"); }
-  if (e.topics.against.length) { pg.heading(tr("Evidence against"), "#B26A00"); pg.bullets(e.topics.against, "#F59F00"); }
+  if (e.topics.support.length) { pg.heading(tr("Supporting evidence") + enTag("support"), "#0B8A5E"); pg.bullets(e.topics.support, "#12B886"); }
+  if (e.topics.against.length) { pg.heading(tr("Evidence against") + enTag("against"), "#B26A00"); pg.bullets(e.topics.against, "#F59F00"); }
   if (e.findings.length) { pg.heading(tr("Key findings")); pg.bullets(e.findings, color); }
   if (e.topics.momentum.length) { pg.heading(tr("Momentum and previous meetings")); pg.bullets(e.topics.momentum, color); }
   if (e.topics.injuries.length) { pg.heading(tr("Lineups, injuries and news")); pg.bullets(e.topics.injuries, color); }
-  if (e.topics.risks.length) { pg.heading(tr("Risks and uncertainty"), "#C92A2A"); pg.bullets(e.topics.risks, "#E03131"); }
+  if (e.topics.risks.length) { pg.heading(tr("Risks and uncertainty") + enTag("risks"), "#C92A2A"); pg.bullets(e.topics.risks, "#E03131"); }
   const notes = e.notes.filter((n) => n.label);
   if (notes.length) { pg.heading(tr("Complete Swarm analysis")); for (const n of notes) { pg.text(n.label, { size: 19, weight: 700, gap: 0 }); pg.text(n.text, { size: 19 }); } }
   if (gaps?.length) { pg.heading(tr("Research gaps stated by the Swarm"), "#B26A00"); pg.bullets(gaps, "#F59F00"); }
@@ -183,7 +188,7 @@ export async function loadPdfFonts(text: string) {
 
 export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; requestId: string; title: string; verify: string; leagues: (string | undefined)[]; starts: (string | undefined)[]; langNote?: string }) {
   await loadPdfFonts([JSON.stringify(doc), o.title, o.verify, o.langNote ?? "", ...o.starts.map((s) => (s && !Number.isNaN(Date.parse(s)) ? timeFmt(s) : "")),
-    ...["Research, not advice. No result is guaranteed. 18+ only.", "Wager supported", "Lean only", "No wager", "Primary Swarm prediction", "Market", "Selection", "Line", "Period", "Rule", "How it wins", "Alternative predictions", "Game markets", "Sources", "Page {n} of {m}", "not stated", "No line", "Outcome", "Swarm", "Verdict", "Event", "Bookmaker", "Implied", "Value", "Confidence", "Why the Swarm chose this", "Risks and uncertainty", "Bookmaker odds unavailable", "Uncalibrated estimate", "Download PDF"].map((k) => tr(k, { n: 1, m: 2 }))].join(" "));
+    ...["Research, not advice. No result is guaranteed. 18+ only.", "In English", "In English: the report has no translation of this text", "Wager supported", "Lean only", "No wager", "Primary Swarm prediction", "Market", "Selection", "Line", "Period", "Rule", "How it wins", "Alternative predictions", "Game markets", "Sources", "Page {n} of {m}", "not stated", "No line", "Outcome", "Swarm", "Verdict", "Event", "Bookmaker", "Implied", "Value", "Confidence", "Why the Swarm chose this", "Risks and uncertainty", "Bookmaker odds unavailable", "Uncalibrated estimate", "Download PDF"].map((k) => tr(k, { n: 1, m: 2 }))].join(" "));
   const title = doc.title ?? o.title;
   const pg = new Pager(title, `${tr("Research, not advice. No result is guaranteed. 18+ only.")} · ${o.requestId.slice(0, 14)}…`);
   const x = pg.x;

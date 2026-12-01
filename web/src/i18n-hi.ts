@@ -5,7 +5,9 @@
  */
 import { V21 } from "./i18n-ui/v21";
 import { V22 } from "./i18n-ui/v22";
+import { V23 } from "./i18n-ui/v23";
 export const HI_ALL: Record<string, string> = {
+  ...V23.hi,
   ...V22.hi,
   ...V21.hi,
   "Swarm job {id} submitted. The report appears here and under My Research when the Swarm delivers it.": "Swarm जॉब {id} जमा हो गया। जब Swarm इसे देगा, रिपोर्ट यहाँ और मेरा शोध में दिखेगी।",

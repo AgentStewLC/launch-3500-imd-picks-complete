@@ -14,7 +14,7 @@ import { getLatency, liveSlip, recheckForPayment, riskyOf, useSlip } from "./gam
 import { deliverByFor, leadFor } from "./engine/deadline";
 import { useQuestion } from "./prefs";
 import { getFeedback } from "./swarm";
-import { admissionCheck, jobBody, outcomeOf, validatePayload, type Outcome } from "./orders";
+import { admissionCheck, jobBody, outcomeOf, selectionIdOfBody, validatePayload, type Outcome } from "./orders";
 import { fmt, useDialog, useWallet } from "./wallet";
 import { getLang, useT } from "./i18n";
 import { imd, priceFor } from "./engine/pricing";
@@ -68,6 +68,22 @@ export async function admit(job: { body: string; fits: boolean }, base: string |
   return r.ok ? { ok: true, live: true } : { ok: false, live: !r.unavailable, unavailable: r.unavailable, reason: r.reason };
 }
 
+/**
+ * V16.4 revision: the Worker's capacity reason codes in the visitor's language. The original code stays beside the
+ * translation so support can match it; an unknown code is shown unchanged.
+ */
+const LABEL: Record<string, string> = {
+  "payments-switched-off": "Payments are switched off by the operator",
+  "checkout-scanner-not-running": "The order tracker has not run recently",
+  "checkout-scanner-failing": "The order tracker reported errors",
+  "checkout-scanner-behind": "The order tracker is behind Ethereum",
+  "verifier-key-not-configured": "The legacy verifier key is not configured",
+  "keeper-not-running": "The legacy keeper is not running",
+  "verifier-gas-low": "The legacy verifier is low on gas",
+  "queue-full": "Too many orders are being researched right now",
+};
+export const reasonText = (t: (k: string) => string, c: string) => (LABEL[c] ? `${t(LABEL[c])} (${c})` : c);
+
 export function AtomicCheckout({ onClose }: { onClose: () => void }) {
   const t = useT();
   const rawSlip = useSlip();
@@ -104,7 +120,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
 
   const load = async () => {
     if (!address || !open || n === 0) return;
-    const got = await co.quote(publicClient as never, address as Address, n, job.slipId, job.legacySlipIds);
+    const got = await co.quote(publicClient as never, address as Address, n, job.slipId, job.legacySlipIds, { idOfBody: selectionIdOfBody });
     setQ(got);
     if (got.existing && paid?.requestId !== got.existing) {
       const orders = await co.ordersOf(publicClient as never, address as Address).catch(() => []);
@@ -135,7 +151,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
   const preflight = async () => {
     if (!PAID_RESEARCH_OPEN) throw new Error(t("Paid research is paused while we verify report delivery and recovery."));
     const c = await refreshCapacity();
-    if (!capacityOpen(c)) throw new Error(t("New paid orders are paused by the operator right now. Nothing was charged. Your selection stays saved in this browser.") + (c?.reasons.length ? ` (${c.reasons.join(", ")})` : ""));
+    if (!capacityOpen(c)) throw new Error(t("New paid orders are paused by the operator right now. Nothing was charged. Your selection stays saved in this browser.") + (c?.reasons.length ? ` (${c.reasons.map((x) => reasonText(t, x)).join(", ")})` : ""));
     if ((await refreshLive(true)) !== "verified") throw new Error(t("The checkout contract is not on Ethereum yet, so nothing can be charged. Your selection stays saved in this browser."));
     const chk = await recheckForPayment(rawSlip);
     if (chk.status === "unavailable") throw new Error(t("Could not confirm the schedule for {x}. Nothing was charged. Review your selection and try again.", { x: chk.unavailable.join(", ") || "ESPN" }));
@@ -176,7 +192,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
         {(live === "absent" || live === "error") && <p className="note err" role="alert">{t("The checkout contract is not on Ethereum yet, so nothing can be charged. Your selection stays saved in this browser.")}</p>}
         {live === "mismatch" && <p className="note err" role="alert">{t("The contract at the checkout address is not the published IMD PICKS checkout, so payment is closed.")}</p>}
         {!PAID_RESEARCH_OPEN ? <p className="note err" role="alert">{t("Paid research is paused while we verify report delivery and recovery.")} {t("Nothing can be charged. Your selection stays saved in this browser.")}</p>
-          : !capacityOpen(cap) && <p className="note err" role="alert">{cap ? <>{t("New paid orders are paused by the operator right now. Nothing was charged. Your selection stays saved in this browser.")}{cap.reasons.length ? <span className="fine block">{t("Reason from the delivery service: {x}", { x: cap.reasons.join(", ") })}</span> : null}</> : t("Checking Swarm capacity…")}</p>}
+          : !capacityOpen(cap) && <p className="note err" role="alert">{cap ? <>{t("New paid orders are paused by the operator right now. Nothing was charged. Your selection stays saved in this browser.")}{cap.reasons.length ? <span className="fine block">{t("Reason from the delivery service: {x}", { x: cap.reasons.map((x) => reasonText(t, x)).join(", ") })}</span> : null}</> : t("Checking Swarm capacity…")}</p>}
         {q && !q.recipientOk && <p className="note err" role="alert">{t(q.payTo ? "The Intake now pays the Swarm share to {a}, not the pinned Swarm treasury {b}, so payment is closed. Nothing was charged." : "The Swarm payment recipient (Intake payTo) could not be read, so payment is closed. Nothing was charged.", { a: q.payTo ?? "", b: co.SWARM_TREASURY })}</p>}
         {q && !q.intakeOk && <p className="note err" role="alert">{t("The Intake no longer sells this job for 0.5 IMD, so payment is closed. Nothing was charged.")}</p>}
         <section aria-labelledby="ac-sel"><h3 id="ac-sel">{t("Selected events")}</h3>

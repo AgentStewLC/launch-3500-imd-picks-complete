@@ -108,10 +108,44 @@ async function fetchVerified(ctx: Ctx, uri: string, expect?: string | null, maxB
   throw new Error(errs.join("; "));
 }
 /** V16.3 revision: archives a checkout delivery's on-chain result URI (hash-checked bytes) for owner-scoped download. */
-export async function archiveResult(ctx: Pick<Ctx, "fetcher" | "budget" | "store" | "secrets">, rid: string, uri: string, hash: string | null, max = ARCHIVE_MAX_BYTES) {
-  const got = await fetchVerified(ctx as Ctx, uri, hash, max);
-  await ctx.store.putArtifact({ requestId: rid, name: "result", mediaType: got.type, hash, hashOk: got.ok, size: got.bytes.length, source: got.url, body: got.bytes });
-  return got.ok;
+/**
+ * V16.4 revision: when the on-chain result is a delivery manifest, every file it lists is archived too, under its
+ * manifest name (e.g. "artifacts/report.md"), and only once its bytes match the manifest hash. A manifest is only
+ * trusted after its own bytes matched the on-chain resultHash. `complete` is false while any hashed file (or any file
+ * the site reads by name) is missing, so the caller keeps the delivery in its retry set; the result itself is not
+ * fetched again once archived. Returns ok = the result bytes' hash check, files = names archived now or before.
+ */
+export async function archiveResult(ctx: Pick<Ctx, "fetcher" | "budget" | "store" | "secrets"> & { log?: (m: string) => void }, rid: string, uri: string, hash: string | null, max = ARCHIVE_MAX_BYTES): Promise<{ ok: boolean | null; complete: boolean; files: string[]; missing: string[] }> {
+  await ctx.store.init(); // atomic mode archives before the legacy pass, which used to be the first to create these tables
+  let main = await ctx.store.artifact(rid, "result");
+  if (!main?.body) {
+    const got = await fetchVerified(ctx as Ctx, uri, hash, max);
+    await ctx.store.putArtifact({ requestId: rid, name: "result", mediaType: got.type, hash, hashOk: got.ok, size: got.bytes.length, source: got.url, body: got.bytes });
+    main = await ctx.store.artifact(rid, "result");
+    if (!main?.body || main.body.length !== got.bytes.length) return { ok: got.ok, complete: false, files: [], missing: ["result"] };
+  }
+  const ok = main.hashOk;
+  const list = ok === true ? asManifest(main.body!) : undefined;
+  if (!list) return { ok, complete: ok !== false, files: [], missing: [] };
+  const files: string[] = [], missing: string[] = [];
+  for (const [i, f] of list.entries()) {
+    const name = f.path ?? f.name ?? f.url ?? `file-${i}`;
+    if (i >= MANIFEST_MAX_FILES) { if (f.hash) missing.push(name); continue; }
+    const have = await ctx.store.artifact(rid, name);
+    if (have?.body && (!f.hash || have.hashOk === true)) { files.push(name); continue; }
+    if (!f.url || ctx.budget.left < 1) { if (f.hash || isReportCandidate(name)) missing.push(name); continue; }
+    try {
+      const got = await fetchVerified(ctx as Ctx, f.url, f.hash ?? null, max);
+      if (f.hash && got.ok !== true) throw new Error("hash not verifiable");
+      await ctx.store.putArtifact({ requestId: rid, name, mediaType: f.mediaType ?? got.type, hash: f.hash ?? null, hashOk: got.ok, size: got.bytes.length, source: got.url, body: got.bytes });
+      const back = await ctx.store.artifact(rid, name);
+      if (back?.body?.length === got.bytes.length) files.push(name); else missing.push(name);
+    } catch (e) {
+      ctx.log?.(`${rid} ${name}: ${safeError(e, ctx.secrets).slice(0, 160)}`);
+      if (f.hash || isReportCandidate(name)) missing.push(name);
+    }
+  }
+  return { ok, complete: missing.length === 0, files, missing };
 }
 /** A delivered file above the archive's supported size: never settled unarchived; retried, then refunded at VERIFY_WINDOW. */
 class TooLarge extends Error {

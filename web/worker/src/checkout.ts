@@ -77,6 +77,9 @@ export const CHECKOUT_SCHEMA = [
   "CREATE INDEX IF NOT EXISTS checkout_orders_customer ON checkout_orders (customer)",
   "CREATE INDEX IF NOT EXISTS checkout_orders_status ON checkout_orders (status)",
   "CREATE TABLE IF NOT EXISTS checkout_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
+  // V16.4 revision (additive): per-delivery archive progress. complete = 1 once the result and every file its verified
+  // manifest lists are archived and hash-checked; until then the delivery stays in the retry set (oldest check first).
+  "CREATE TABLE IF NOT EXISTS checkout_archive (request_id TEXT PRIMARY KEY, complete INTEGER NOT NULL, missing TEXT NOT NULL DEFAULT '[]', tries INTEGER NOT NULL DEFAULT 0, checked_at INTEGER NOT NULL)",
 ];
 /** Researching = paid, Intake request recorded, no Completed yet. Status names mirror the site's STATUS_TEXT. */
 export const OUTCOME = ["Delivered", "Refused", "Ended"] as const;
@@ -174,7 +177,15 @@ export async function checkoutRow(db: D1, requestId: string) {
 /** Delivered rows whose report bytes are not archived yet (the keeper archives them within its budget). */
 export async function checkoutToArchive(db: D1, limit = 2) {
   await ensure(db);
-  return (await db.prepare("SELECT co.request_id, co.uri, co.result_hash FROM checkout_orders co WHERE co.status = 'Delivered' AND co.uri IS NOT NULL AND NOT EXISTS (SELECT 1 FROM artifacts a WHERE a.request_id = co.request_id AND a.name = 'result') ORDER BY co.completed_block LIMIT ?").bind(limit).all<{ request_id: string; uri: string; result_hash: string }>()).results;
+  // V16.4 revision: a delivery leaves the set only when its archive is complete (result + verified manifest files), not
+  // when the result row alone exists; incomplete ones rotate by their last check so one stuck file cannot starve others.
+  return (await db.prepare("SELECT co.request_id, co.uri, co.result_hash FROM checkout_orders co LEFT JOIN checkout_archive ca ON ca.request_id = co.request_id WHERE co.status = 'Delivered' AND co.uri IS NOT NULL AND COALESCE(ca.complete, 0) = 0 ORDER BY COALESCE(ca.checked_at, 0), co.completed_block LIMIT ?").bind(limit).all<{ request_id: string; uri: string; result_hash: string }>()).results;
+}
+/** Records one archive attempt's outcome (see checkoutToArchive). */
+export async function markArchive(db: D1, requestId: string, complete: boolean, missing: string[], nowMs = Date.now()) {
+  await ensure(db);
+  await db.prepare("INSERT INTO checkout_archive (request_id, complete, missing, tries, checked_at) VALUES (?, ?, ?, 1, ?) ON CONFLICT(request_id) DO UPDATE SET complete = excluded.complete, missing = excluded.missing, tries = checkout_archive.tries + 1, checked_at = excluded.checked_at")
+    .bind(requestId.toLowerCase(), complete ? 1 : 0, JSON.stringify(missing.slice(0, 40)), nowMs).run();
 }
 /** Delivery evidence as served to the owner (chain facts only). */
 export const publicCheckout = (r: CheckoutRow) => ({
