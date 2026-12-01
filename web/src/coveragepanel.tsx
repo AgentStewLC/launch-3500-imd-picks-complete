@@ -14,15 +14,31 @@ type WEv = { id: string; sport: string; league: string; name: string; startUtc: 
 type WStatus = { sport: string; state: string; detail?: string; count: number | null; checked_at: number };
 type Feed = { events: WEv[]; status: WStatus[] } | null;
 
-let cache: { at: number; data: Feed; failed: boolean } | null = null;
-async function loadWorker(): Promise<{ data: Feed; failed: boolean }> {
-  if (!ARCHIVE_URL) return { data: null, failed: false };
-  if (cache && Date.now() - cache.at < 120_000) return cache;
+/**
+ * V16.2.2: `failed` means the configured Worker could not be read (HTTP error, network, unreadable JSON). The last verified
+ * snapshot is kept beside it (`data`, `snapAt`) so an outage never empties the list or reads as an unactivated feed.
+ */
+export type WorkerRead = { at: number; data: Feed; failed: boolean; snapAt?: number; detail?: string };
+let cache: WorkerRead | null = null;
+export async function loadWorker(force = false, base: string | null = ARCHIVE_URL, fetcher: typeof fetch = (i, init) => fetch(i, init)): Promise<WorkerRead> {
+  if (!base) return { at: Date.now(), data: null, failed: false };
+  if (!force && cache && Date.now() - cache.at < 120_000) return cache;
+  const prev = cache;
   try {
-    const r = await fetch(`${ARCHIVE_URL}/schedule`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
-    cache = { at: Date.now(), data: r.ok ? await r.json() : null, failed: !r.ok };
-  } catch { cache = { at: Date.now(), data: null, failed: true }; }
+    const r = await fetcher(`${base}/schedule`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    const j = r.ok ? ((await r.json().catch(() => null)) as Feed) : null;
+    cache = j && Array.isArray(j.events) && Array.isArray(j.status) ? { at: Date.now(), data: j, failed: false, snapAt: Date.now() }
+      : { at: Date.now(), data: prev?.data ?? null, snapAt: prev?.snapAt, failed: true, detail: r.ok ? "unreadable answer" : `HTTP ${r.status}` };
+  } catch (e) { cache = { at: Date.now(), data: prev?.data ?? null, snapAt: prev?.snapAt, failed: true, detail: (e as Error)?.name ?? "network error" }; }
   return cache;
+}
+/** The state one Worker-fed sport is shown in; an outage of the configured Worker is never "not activated". */
+export function workerRowState(c: (typeof COVERAGE)[number], w: WorkerRead | null, configuredUrl: boolean): FeedState | "browser" | "service-down" {
+  if (c.feed === "espn") return "browser";
+  if (c.feed === "worker" && configuredUrl && w?.failed) return "service-down";
+  const st = w?.data?.status.find((s) => s.sport === c.sport);
+  const evs = (w?.data?.events ?? []).filter((e) => e.sport === c.sport);
+  return feedState(c, { configured: c.feed === "worker" && configuredUrl && !!st && st.state !== "not-configured", ok: st ? st.state !== "failed" : undefined, partial: st?.state === "partial", count: evs.length });
 }
 
 const left = (iso: string) => {
@@ -32,27 +48,30 @@ const left = (iso: string) => {
 
 export function CoveragePanel({ focus }: { focus: string | null }) {
   const t = useT();
-  const [w, setW] = useState<{ data: Feed; failed: boolean } | null>(null);
+  const [w, setW] = useState<WorkerRead | null>(null);
+  const [busy, setBusy] = useState(false);
   useEffect(() => { let stop = false; void loadWorker().then((x) => { if (!stop) setW(x); }); return () => { stop = true; }; }, []);
+  const retry = () => { setBusy(true); void loadWorker(true).then((x) => { setW(x); setBusy(false); }); };
   const focusId = focus ? sportFor(focus)?.id ?? null : null;
   useEffect(() => { if (focusId) document.getElementById(`cov-${focusId}`)?.scrollIntoView({ block: "nearest" }); }, [focusId]);
   const rows = COVERAGE.map((c) => {
     const sp = SPORTS20.find((s) => s.id === c.sport)!;
     const st = w?.data?.status.find((s) => s.sport === c.sport);
     const evs = (w?.data?.events ?? []).filter((e) => e.sport === c.sport);
-    const state: FeedState | "browser" = c.feed === "espn" ? "browser"
-      : feedState(c, { configured: c.feed === "worker" && !!ARCHIVE_URL && !!st && st.state !== "not-configured", ok: st ? st.state !== "failed" && !w?.failed : undefined, partial: st?.state === "partial", count: evs.length });
+    const state = workerRowState(c, w, !!ARCHIVE_URL);
     return { c, sp, st, evs, state };
   });
   return (
     <details className="card coverage" open={!!focusId}>
       <summary><span className="cov-title">{t("All 20 sports: schedule coverage")}</span></summary>
+      {!!ARCHIVE_URL && w?.failed && <div className="load-fail" role="alert"><p className="err-text">{t("Schedule service unavailable")} ({w.detail}).{w.snapAt ? ` ${t("Showing the last verified snapshot from {d} UTC.", { d: new Date(w.snapAt).toISOString().slice(0, 16).replace("T", " ") })}` : ""}</p>
+        <button className="btn small ghost" onClick={retry} disabled={busy}>{t("Retry")}</button></div>}
       <p className="fine">{t("Sports marked ESPN load live in your browser. The others come from free feeds synced by the IMD PICKS Worker; until a feed is activated it says so here. No event or price is ever invented.")}</p>
       <ul className="cov-list">
         {rows.map(({ c, sp, st, evs, state }) => (
           <li key={c.sport} id={`cov-${c.sport}`} className={`cov-row${focusId === c.sport ? " on" : ""}`} style={{ "--c": sp.color } as CSSProperties}>
             <div className="cov-head"><strong>{t(sp.name)}</strong>
-              <span className={`cov-state s-${state}`}>{state === "browser" ? t("Live from ESPN in your browser") : t(FEED_STATE_TEXT[state])}</span></div>
+              <span className={`cov-state s-${state}`}>{state === "browser" ? t("Live from ESPN in your browser") : state === "service-down" ? t("Schedule service unavailable") : t(FEED_STATE_TEXT[state])}</span></div>
             <p className="fine">{c.provider ? PROVIDERS[c.provider].name : t("No permitted free feed")} · {c.note}{c.observed ? ` · ${t("Measured")}: ${c.observed}` : ""}{st?.state === "partial" || st?.state === "failed" ? ` · ${st.detail}` : ""}{st?.checked_at ? ` · ${t("Checked")} ${new Date(st.checked_at).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}</p>
             {evs.length > 0 && (
               <ul className="cov-events">{evs.slice(0, focusId === c.sport ? 30 : 3).map((e) => (

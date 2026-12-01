@@ -7,14 +7,17 @@
  *   GET /health                      keeper freshness, configuration problems, queue
  *   GET /capacity                    whether new paid orders should be accepted now, and why not
  *   GET /latency                     measured delivery latency of verified orders (the site's dynamic deadlines)
- *   GET /orders/<orderId>            one order's tracked state
- *   GET /orders?payer=0x…            wallet-based recovery (the site also recovers from chain logs without this)
- *   GET /reports/<requestId>         the archive index of one delivery
- *   GET /reports/<requestId>/<name>  archived bytes ("result" = the on-chain URI's file); the site re-checks every hash
+ *   GET /auth/challenge?address=0x…  V16.2.2: a single-use sign-in message for one wallet (no gas, no transaction)
+ *   POST /auth/session               {address, nonce, signature} -> a 24 h private session token for that wallet
+ *   GET /orders/<orderId>            one order's tracked state            (session: the payer or an ADMIN_ADDRESSES wallet)
+ *   GET /orders?payer=0x…            wallet-based recovery                (session: that payer or an admin)
+ *   GET /reports/<requestId>         the archive index of one delivery    (session: the payer or an admin)
+ *   GET /reports/<requestId>/<name>  archived bytes; the site re-checks every hash (session: the payer or an admin)
+ * Private answers carry `cache-control: private, no-store`.
  *   POST /admin/pass                 run a pass now; requires `Authorization: Bearer <ADMIN_TOKEN>`; no CORS
  * Developer accounting is not served: it is read on chain in the site's signed-in #/admin view.
  */
-import { formatEther, type Hash } from "viem";
+import { formatEther, verifyMessage, type Hash } from "viem";
 import { pass, latencyOf, safeError, type Budget } from "./keeper.ts";
 import { Store, type D1, type OrderDoc } from "./store.ts";
 import { DEPLOYED, keeperAccount, viemChain } from "./chain.ts";
@@ -23,7 +26,7 @@ import { readSchedule, syncSchedules } from "./schedule.ts";
 export interface Env {
   DB: D1;
   RPC_URL?: string; VERIFIER_PRIVATE_KEY?: string; ADMIN_TOKEN?: string;
-  ALLOWED_ORIGINS?: string; PAYMENTS_OPEN?: string; MAX_OPEN_ORDERS?: string; MIN_VERIFIER_WEI?: string;
+  ALLOWED_ORIGINS?: string; ADMIN_ADDRESSES?: string; PAYMENTS_OPEN?: string; MAX_OPEN_ORDERS?: string; MIN_VERIFIER_WEI?: string;
   SUBREQUEST_BUDGET?: string; RATE_LIMIT_PER_MIN?: string; THESPORTSDB_KEY?: string; PANDASCORE_TOKEN?: string; SCHEDULE_DAYS?: string; SCHEDULE_SLICE?: string; STALE_MS?: string; ARCHIVE_MAX_BYTES?: string;
 }
 const secretsOf = (env: Env) => [env.RPC_URL, env.VERIFIER_PRIVATE_KEY, env.ADMIN_TOKEN];
@@ -47,7 +50,8 @@ export function publicOrder(d: OrderDoc, secrets: (string | undefined)[] = []) {
 type Ctx = { waitUntil(p: Promise<unknown>): void };
 
 const DEFAULT_RPC = "https://ethereum-rpc.publicnode.com";
-const DEFAULT_ORIGINS = "https://imdpicks.com,https://www.imdpicks.com,https://imd-picks-you-select-the-ga-e617.imd.site";
+/** V16.2.2: the same-domain preview (imdpicks-v15-preview.imd.site) is allowed by default alongside production. */
+export const DEFAULT_ORIGINS = "https://imdpicks-v15-preview.imd.site,https://imdpicks.com,https://www.imdpicks.com,https://imd-picks-you-select-the-ga-e617.imd.site";
 const num = (v: string | undefined, d: number) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : d; };
 const isHash = (v: string) => /^0x[0-9a-fA-F]{64}$/.test(v);
 const isAddr = (v: string) => /^0x[0-9a-fA-F]{40}$/.test(v);
@@ -64,7 +68,7 @@ export function originAllowed(origin: string | null, list: string): boolean {
 function headers(env: Env, req: Request, extra: Record<string, string> = {}): Headers {
   const h = new Headers({ "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cache-control": "no-store", ...extra });
   const origin = req.headers.get("origin");
-  if (originAllowed(origin, env.ALLOWED_ORIGINS ?? DEFAULT_ORIGINS)) { h.set("access-control-allow-origin", origin!); h.set("vary", "Origin"); h.set("access-control-allow-methods", "GET, POST, OPTIONS"); h.set("access-control-allow-headers", "content-type"); h.set("access-control-max-age", "86400"); }
+  if (originAllowed(origin, env.ALLOWED_ORIGINS ?? DEFAULT_ORIGINS)) { h.set("access-control-allow-origin", origin!); h.set("vary", "Origin"); h.set("access-control-allow-methods", "GET, POST, OPTIONS"); h.set("access-control-allow-headers", "content-type, authorization"); h.set("access-control-max-age", "86400"); }
   return h;
 }
 const json = (env: Env, req: Request, v: unknown, status = 200, extra: Record<string, string> = {}) =>
@@ -137,9 +141,71 @@ export async function admissionProxy(text: string, fetcher: typeof fetch = (i, i
     const j = await r.json().catch(() => undefined) as Record<string, unknown> | undefined;
     if (!j || typeof j !== "object" || Array.isArray(j)) return [{ error: "bad_gateway", detail: `admission answered HTTP ${r.status} without JSON` }, 502];
     if (r.ok && !Array.isArray(j.blockers)) return [{ error: "bad_gateway", detail: `admission answered HTTP ${r.status} without a job.open decision` }, 502];
+    // V16.2.2: a 2xx answer with no blockers is relayed only when it is a well-formed job.open plan (see planValid).
+    if (r.ok && !(j.blockers as unknown[]).length && !planValid(j)) return [{ error: "bad_gateway", detail: `admission answered HTTP ${r.status} with a malformed job.open plan` }, 502];
     return [j, r.ok ? 200 : r.status];
   } catch (e) { return [{ error: "unreachable", detail: safeError(e).slice(0, 120) }, 502]; }
 }
+
+/**
+ * V16.2.2: the affirmative job.open answer as api.imd.fun returns it: action "job.open", a non-empty string `kind`, and a
+ * non-empty `plan` whose every stage is an object with a non-empty string title and skill and a stage number or name.
+ * The site applies the same check (src/orders.ts admissionDecision).
+ */
+export function planValid(j: Record<string, unknown>): boolean {
+  if (j.action !== "job.open" || typeof j.kind !== "string" || !j.kind.trim() || !Array.isArray(j.plan) || !j.plan.length) return false;
+  const str = (v: unknown) => typeof v === "string" && v.trim() !== "";
+  return j.plan.every((x) => !!x && typeof x === "object" && !Array.isArray(x) && str((x as Record<string, unknown>).title) && str((x as Record<string, unknown>).skill)
+    && (str((x as Record<string, unknown>).stage) || (typeof (x as Record<string, unknown>).stage === "number" && Number.isFinite((x as Record<string, unknown>).stage))));
+}
+
+/* ---------- V16.2.2 wallet sessions: private orders and archives need a signed wallet, verified server-side ---------- */
+export const AUTH_SCHEMA = [
+  "CREATE TABLE IF NOT EXISTS auth_challenges (nonce TEXT PRIMARY KEY, address TEXT NOT NULL, message TEXT NOT NULL, expires INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS auth_sessions (token_hash TEXT PRIMARY KEY, address TEXT NOT NULL, expires INTEGER NOT NULL)",
+];
+const CHALLENGE_MS = 10 * 60_000, SESSION_MS = 24 * 3600_000;
+const hex = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+const sha = async (s: string) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+const randomHex = (n: number) => hex(crypto.getRandomValues(new Uint8Array(n)));
+async function authInit(db: D1) { for (const q of AUTH_SCHEMA) await db.prepare(q).run(); }
+/** The exact text the wallet signs. It names the wallet, the site origin, the nonce and the expiry; it approves nothing. */
+export const challengeText = (address: string, origin: string, nonce: string, issued: number, expires: number) =>
+  `IMD PICKS private dashboard sign-in\n\nWallet: ${address.toLowerCase()}\nSite: ${origin}\nNonce: ${nonce}\nIssued: ${new Date(issued).toISOString()}\nExpires: ${new Date(expires).toISOString()}\n\nSigning proves you control this wallet. It costs no gas and approves no transaction or token spending.`;
+export async function issueChallenge(db: D1, address: string, origin: string, now = Date.now()) {
+  await authInit(db);
+  const nonce = randomHex(16), expires = now + CHALLENGE_MS;
+  const message = challengeText(address, origin || "unknown origin", nonce, now, expires);
+  await db.prepare("DELETE FROM auth_challenges WHERE expires < ?").bind(now).run();
+  await db.prepare("INSERT INTO auth_challenges (nonce, address, message, expires) VALUES (?, ?, ?, ?)").bind(nonce, address.toLowerCase(), message, expires).run();
+  return { nonce, message, expiresAt: new Date(expires).toISOString() };
+}
+/** Verifies the signature over the stored single-use challenge (EOA personal_sign) and opens a session for that wallet. */
+export async function openSession(db: D1, body: { address?: unknown; nonce?: unknown; signature?: unknown }, now = Date.now(), verify: typeof verifyMessage = verifyMessage): Promise<[unknown, number]> {
+  await authInit(db);
+  const address = String(body.address ?? ""), nonce = String(body.nonce ?? ""), signature = String(body.signature ?? "");
+  if (!isAddr(address) || !/^[0-9a-f]{32}$/.test(nonce) || !/^0x[0-9a-fA-F]{130,}$/.test(signature)) return [{ error: "invalid_request" }, 400];
+  const c = await db.prepare("SELECT address, message, expires FROM auth_challenges WHERE nonce = ?").bind(nonce).first<{ address: string; message: string; expires: number }>();
+  await db.prepare("DELETE FROM auth_challenges WHERE nonce = ?").bind(nonce).run();
+  if (!c || c.expires < now || c.address !== address.toLowerCase()) return [{ error: "challenge_expired" }, 401];
+  let ok = false;
+  try { ok = await verify({ address: address as Hash, message: c.message, signature: signature as Hash }); } catch { ok = false; }
+  if (!ok) return [{ error: "bad_signature" }, 401];
+  const token = randomHex(32), expires = now + SESSION_MS;
+  await db.prepare("DELETE FROM auth_sessions WHERE expires < ?").bind(now).run();
+  await db.prepare("INSERT INTO auth_sessions (token_hash, address, expires) VALUES (?, ?, ?)").bind(await sha(token), address.toLowerCase(), expires).run();
+  return [{ token, address: address.toLowerCase(), expiresAt: new Date(expires).toISOString() }, 200];
+}
+/** The wallet a bearer session token belongs to, or null (missing, unknown or expired). */
+export async function sessionWallet(db: D1, req: Request, now = Date.now()): Promise<string | null> {
+  const tok = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get("authorization") ?? "")?.[1];
+  if (!tok) return null;
+  await authInit(db);
+  const r = await db.prepare("SELECT address, expires FROM auth_sessions WHERE token_hash = ?").bind(await sha(tok)).first<{ address: string; expires: number }>();
+  return r && r.expires >= now ? r.address : null;
+}
+export const isAdmin = (env: Env, wallet: string | null) => !!wallet && (env.ADMIN_ADDRESSES ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(isAddr).includes(wallet);
+const PRIVATE = { "cache-control": "private, no-store", vary: "Origin, Authorization" };
 
 export default {
   async scheduled(_e: unknown, env: Env, ctx: Ctx) {
@@ -163,6 +229,17 @@ export default {
       const r = await runPass(env);
       return new Response(JSON.stringify(r), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
+    if (p === "/auth/challenge") {
+      const address = url.searchParams.get("address") ?? "";
+      if (req.method !== "GET" || !isAddr(address)) return json(env, req, { error: "address required" }, 400, PRIVATE);
+      return json(env, req, await issueChallenge(env.DB, address, req.headers.get("origin") ?? url.origin), 200, PRIVATE);
+    }
+    if (p === "/auth/session") {
+      if (req.method !== "POST") return json(env, req, { error: "method not allowed" }, 405);
+      let b: Record<string, unknown> = {};
+      try { b = JSON.parse(await req.text()) as Record<string, unknown>; } catch { /* invalid below */ }
+      return json(env, req, ...(await openSession(env.DB, b ?? {})), PRIVATE);
+    }
     if (p === "/admission/check") {
       if (req.method !== "POST") return json(env, req, { error: "method not allowed" }, 405);
       return json(env, req, ...(await admissionProxy(await req.text())));
@@ -178,23 +255,41 @@ export default {
     if (p === "/schedule") return json(env, req, await readSchedule(env.DB as never, url.searchParams.get("sport")), 200, { "cache-control": "public, max-age=60" });
     if (p === "/capacity") return json(env, req, await capacity(env, store), 200, { "cache-control": "public, max-age=20" });
     if (p === "/latency") return json(env, req, latencyOf(await store.all(), Number((await store.meta("lastPassAt")) ?? 0) || null), 200, { "cache-control": "public, max-age=30" });
+    // V16.2.2: everything below is private to the paying wallet (or a configured admin wallet) with a verified session.
+    const who = /^\/(orders|reports)(\/|$)/.test(p) ? await sessionWallet(env.DB, req) : null;
+    const deny = (why: string, status: number) => json(env, req, { error: why }, status, PRIVATE);
+    const may = (payer: string | undefined) => !!who && (isAdmin(env, who) || (!!payer && payer.toLowerCase() === who));
+    const payerOfRequest = async (rid: string) => (await env.DB.prepare("SELECT payer FROM orders WHERE request_id = ? OR request_id = ?").bind(rid, rid.toLowerCase()).first<{ payer: string | null }>())?.payer ?? undefined;
     if (p === "/orders") {
       const payer = url.searchParams.get("payer") ?? "";
-      if (!isAddr(payer)) return json(env, req, { error: "payer must be an address" }, 400);
-      return json(env, req, { payer: payer.toLowerCase(), orders: (await store.byPayer(payer)).map((d) => publicOrder(d, secretsOf(env))) });
+      if (!isAddr(payer)) return json(env, req, { error: "payer must be an address" }, 400, PRIVATE);
+      if (!who) return deny("wallet_session_required", 401);
+      if (!may(payer)) return deny("forbidden", 403);
+      return json(env, req, { payer: payer.toLowerCase(), orders: (await store.byPayer(payer)).map((d) => publicOrder(d, secretsOf(env))) }, 200, PRIVATE);
     }
     let m = /^\/orders\/(0x[0-9a-fA-F]{64})$/.exec(p);
-    if (m) { const d = await store.get(m[1]); return d ? json(env, req, publicOrder(d, secretsOf(env))) : json(env, req, { error: "unknown order" }, 404); }
+    if (m) {
+      if (!who) return deny("wallet_session_required", 401);
+      const d = await store.get(m[1]);
+      // An unknown order and another wallet's order answer the same, so ids cannot be probed.
+      return d && may(d.payer) ? json(env, req, publicOrder(d, secretsOf(env)), 200, PRIVATE) : deny("unknown order", 404);
+    }
     m = /^\/reports\/(0x[0-9a-fA-F]{64})$/.exec(p);
-    if (m) { const files = await store.artifacts(m[1]); return files.length ? json(env, req, { requestId: m[1].toLowerCase(), files }) : json(env, req, { error: "not archived" }, 404); }
+    if (m) {
+      if (!who) return deny("wallet_session_required", 401);
+      if (!may(await payerOfRequest(m[1]))) return deny("not archived", 404);
+      const files = await store.artifacts(m[1]); return files.length ? json(env, req, { requestId: m[1].toLowerCase(), files }, 200, PRIVATE) : deny("not archived", 404);
+    }
     m = /^\/reports\/(0x[0-9a-fA-F]{64})\/([^/]{1,200})$/.exec(p);
     if (m && isHash(m[1])) {
+      if (!who) return deny("wallet_session_required", 401);
+      if (!may(await payerOfRequest(m[1]))) return deny("not archived", 404);
       const name = decodeURIComponent(m[2]);
       let a = await store.artifact(m[1], name);
       if (!a) { const list = await store.artifacts(m[1]); const hit = list.find((f) => f.name.split("/").pop() === name); if (hit) a = await store.artifact(m[1], hit.name); }
       // Only bytes whose hash verified (or that had no hash to check) are served; the site checks them again.
       if (!a?.body || a.hashOk === false) return json(env, req, { error: "not archived" }, 404);
-      return new Response(a.body as unknown as BodyInit, { headers: headers(env, req, { "content-type": a.mediaType || "application/octet-stream", "cache-control": "public, max-age=31536000, immutable", "content-security-policy": "default-src 'none'; sandbox" }) });
+      return new Response(a.body as unknown as BodyInit, { headers: headers(env, req, { "content-type": a.mediaType || "application/octet-stream", ...PRIVATE, "content-security-policy": "default-src 'none'; sandbox" }) });
     }
     void ctx;
     return json(env, req, { error: "not found" }, 404);

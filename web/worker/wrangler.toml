@@ -21,7 +21,7 @@ database_id = "SET_AFTER_CREATING_THE_D1_DATABASE"
 [vars]
 # The activation switch on the Worker side. "true" only after the end-to-end checklist in docs/CLOUDFLARE.md passed.
 PAYMENTS_OPEN = "false"
-ALLOWED_ORIGINS = "https://imdpicks.com,https://www.imdpicks.com,https://imd-picks-you-select-the-ga-e617.imd.site"
+ALLOWED_ORIGINS = "https://imdpicks-v15-preview.imd.site,https://imdpicks.com,https://www.imdpicks.com,https://imd-picks-you-select-the-ga-e617.imd.site"
 # New paid orders are refused (site shows "busy") while this many orders are still researching.
 MAX_OPEN_ORDERS = "8"
 # 0.002 ETH: below this the verifier cannot reliably pay verifyDelivery + settle gas, so new orders are refused.

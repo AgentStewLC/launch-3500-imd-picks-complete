@@ -1,6 +1,7 @@
 import { parseBundle, type Bundle } from "./engine/report";
 import { classifyLegs, type LegInput, type LegSettlement } from "./engine/legs";
 import { hexToString, keccak256, sha256, type Address, type Hash } from "viem";
+import { authHeaders } from "./session";
 import { ARCHIVE_URL, BURN, BURN_SHARE, DEV_SHARE_V1, IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, LEGS_V2, WALLET_1, WALLET_2, W1_SHARE, W2_SHARE, erc20Abi, intakeAbi, publicClient, type LegTag } from "./config";
 import { leagueByName, LEAGUES } from "./games";
 import { loadFeedback, saveFeedback } from "./backtest";
@@ -70,8 +71,9 @@ export async function download(uri: string, expect?: string, archive?: string): 
   for (const url of archive ? [...urls, archive] : urls) {
     const fromArchive = url === archive;
     try {
-      const res = await fetch(url);
-      if (!res.ok) { errs.push(`${fromArchive ? "archive" : new URL(url).host} HTTP ${res.status}`); continue; }
+      // V16.2.2: the archive is private: it answers only with the connected wallet's own signed session.
+      const res = await fetch(url, fromArchive ? { headers: authHeaders(), cache: "no-store" } : undefined);
+      if (!res.ok) { errs.push(fromArchive && res.status === 401 ? "archive needs a signed wallet session" : `${fromArchive ? "archive" : new URL(url).host} HTTP ${res.status}`); continue; }
       const bytes = new Uint8Array(await res.arrayBuffer());
       // A gateway that answers 200 with a notice instead of the content is skipped when the expected hash is known.
       if (known && !hashMatches(bytes, expect!)) { if (!fromArchive) wrong ??= { bytes, url, type: res.headers.get("content-type") ?? "" }; errs.push(`${fromArchive ? "archive" : new URL(url).host} wrong bytes`); continue; }
@@ -534,7 +536,7 @@ export const blockTime = async (b: bigint) => Number((await publicClient.getBloc
 const WINNER_MARKETS = new Set(["moneyline", "money line", "ml", "h2h", "head to head", "1x2", "3-way", "three-way", "winner", "to win", "win", "match winner", "game winner", "fight winner", "bout winner", "match result", "game result", "fight result", "full time result", "full-time result", "ft result", "result"]);
 export const winnerMarket = (m?: string) => WINNER_MARKETS.has((m ?? "moneyline").toLowerCase().replace(/\(.*?\)/g, "").replace(/[_\s]+/g, " ").trim());
 export type Settlement = "won" | "lost" | "void" | "pending" | "manual";
-type EspnCompetitor = { winner?: boolean; score?: string | { displayValue?: string }; homeAway?: string; team?: { displayName?: string }; athlete?: { displayName?: string }; linescores?: { value?: number }[] };
+type EspnCompetitor = { winner?: boolean; score?: string | { displayValue?: string }; homeAway?: string; team?: { displayName?: string }; athlete?: { displayName?: string }; linescores?: { value?: number | string | null }[] };
 type EspnCompetition = { id?: string; status?: { period?: number; type?: { completed?: boolean; name?: string; detail?: string } }; competitors?: EspnCompetitor[] };
 const ESPN = "https://site.api.espn.com/apis/site/v2/sports";
 const ymd = (t: number) => new Date(t).toISOString().slice(0, 10).replace(/-/g, "");
@@ -596,24 +598,43 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
     : c.competitors.map((x) => `${nameOf(x) || "?"} ${scoreOf(x)}`.trim()).join(" · ");
   // A schema-2 pick carries its market type: dispatch on the structured rule, not on the market's wording.
   const type = g.pick.type;
+  // V16.2.2: the pick's stated settlement rule decides which score counts. Regulation-only markets are graded from the
+  // verified regulation line scores; a rule this grader cannot interpret is unverifiable (manual), never a guess.
+  const scope = ruleScope(g.pick.rule);
+  if (scope === "unknown") return { result: "manual", final };
+  let cs = c.competitors;
+  if (scope === "regulation") {
+    const reg = regulationCompetitors(c, lg.path);
+    if (!reg) return { result: "manual", final };
+    cs = reg;
+  }
   // V16.2.1: a period market (first period, first half, a quarter, an inning) is graded only from that period's verified
   // score; when ESPN does not expose it, the pick is unverifiable (manual), never graded from the full-game score.
   const per = periodOf(`${g.pick.market ?? ""} ${g.pick.period ?? ""} ${g.pick.selection}`);
   if (per !== null) {
     const lineType = type === "spread" || type === "total" || type === "team-total" ? (type === "team-total" ? "team total" : type) : !type ? (g.pick.market ?? "").replace(PERIOD_WORDS, " ") : null;
-    const cs = per === "other" || !lineType ? null : periodCompetitors(c.competitors, per);
-    return { result: cs ? lineSettle(lineType!, g.pick.selection.replace(PERIOD_WORDS, " "), g.pick.line, cs, lg.teams, g.pick.side) ?? "manual" : "manual", final };
+    const pc = per === "other" || !lineType ? null : periodCompetitors(c.competitors, per);
+    return { result: pc ? lineSettle(lineType!, g.pick.selection.replace(PERIOD_WORDS, " "), g.pick.line, pc, lg.teams, g.pick.side) ?? "manual" : "manual", final };
   }
   if (type && type !== "moneyline" && type !== "1x2") {
-    if (type === "spread" || type === "total" || type === "team-total") return { result: lineSettle(type === "team-total" ? "team total" : type, g.pick.selection, g.pick.line, c.competitors, lg.teams, g.pick.side) ?? "manual", final };
-    if (type === "btts") return { result: bttsSettle(g.pick.selection, c, lg.path) ?? "manual", final };
+    if (type === "spread" || type === "total" || type === "team-total") return { result: lineSettle(type === "team-total" ? "team total" : type, g.pick.selection, g.pick.line, cs, lg.teams, g.pick.side) ?? "manual", final };
+    if (type === "btts") return { result: bttsSettle(g.pick.selection, scope === "regulation" ? { ...c, competitors: cs } : c, lg.path) ?? "manual", final };
     return { result: "manual", final };
   }
   if (!type && !winnerMarket(g.pick.market)) {
-    const r = /btts|both teams/i.test(g.pick.market ?? "") ? bttsSettle(g.pick.selection, c, lg.path) : lineSettle(g.pick.market ?? "", g.pick.selection, g.pick.line, c.competitors, lg.teams, g.pick.side);
+    const r = /btts|both teams/i.test(g.pick.market ?? "") ? bttsSettle(g.pick.selection, c, lg.path) : lineSettle(g.pick.market ?? "", g.pick.selection, g.pick.line, cs, lg.teams, g.pick.side);
     return { result: r ?? "manual", final };
   }
   const sel = g.pick.selection.toLowerCase();
+  if (scope === "regulation") {
+    // A regulation-time result (three-way markets) is read from the regulation score, not the winner flag.
+    const sc = cs.map((x) => Number(scoreOf(x)));
+    if (cs.length !== 2 || sc.some((x) => !Number.isFinite(x))) return { result: "manual", final };
+    if (/draw|tie/.test(sel) || g.pick.side === "draw") return { result: sc[0] === sc[1] ? "won" : "lost", final };
+    const i = cs.findIndex((x) => (g.pick?.side && x.homeAway === g.pick.side) || (nameOf(x) && (sel.includes(nameOf(x).toLowerCase()) || nameOf(x).toLowerCase().includes(sel))));
+    if (i < 0) return { result: "manual", final };
+    return { result: sc[i] > sc[1 - i] ? "won" : "lost", final };
+  }
   if (/draw|tie/.test(sel) || g.pick.side === "draw") return { result: c.competitors.some((x) => x.winner) ? "lost" : "won", final };
   const mine = c.competitors.find((x) => (g.pick?.side && x.homeAway === g.pick.side) || (nameOf(x) && (sel.includes(nameOf(x).toLowerCase()) || nameOf(x).toLowerCase().includes(sel))));
   if (!mine) return { result: "manual", final };
@@ -621,6 +642,47 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   if (!lg.teams && !c.competitors.some((x) => x.winner)) return { result: "void", final };
   return { result: mine.winner ? "won" : "lost", final };
 }
+
+/**
+ * V16.2.2: the score a stated settlement rule refers to. No rule (legacy picks) and an explicit "overtime included" rule
+ * use the official final; "regulation only" / "overtime not included" / "60 minutes" / "90 minutes" use the regulation
+ * score; any other stated rule is "unknown" and the pick is unverifiable rather than graded on an assumption.
+ */
+export function ruleScope(rule?: string | null): "final" | "regulation" | "unknown" {
+  const r = (rule ?? "").toLowerCase().trim();
+  if (!r) return "final";
+  if (/\b(regulation|regular time|60 minutes|90 minutes|normal time|full[- ]time result)\b|(overtime|ot|extra time)( and shootout| \/ shootout)? (not included|excluded)|exclud(es|ing) (overtime|ot|extra time)|no (overtime|ot)\b/.test(r)
+    && !/\b(overtime|ot|extra time)( and shootout| \/ shootout)? (is |are )?included\b|\binclud(es|ing) (overtime|ot|extra time)/.test(r)) return "regulation";
+  if (/\b(overtime|ot|extra time)( and (shootout|penalties)| \/ shootout)? (is |are )?included\b|\binclud(es|ing) (overtime|ot|extra time)|\bofficial (final|result)\b|\bfinal\b|\bfull game\b|\bsettled manually\b/.test(r)) return "final";
+  return "unknown";
+}
+/** Regulation periods per league path; leagues not listed cannot be graded on a regulation-only rule. */
+const REG_PERIODS: [RegExp, number][] = [[/^hockey\//, 3], [/^basketball\/(nba|wnba)$/, 4], [/^basketball\/mens-college/, 2], [/^basketball\/womens-college/, 4], [/^football\//, 4], [/^soccer\//, 2], [/^baseball\//, 9]];
+/** Both competitors scored over regulation only, from verified numeric line scores; null when any is missing. */
+export function regulationCompetitors(c: EspnCompetition, path: string): EspnCompetitor[] | null {
+  const n = REG_PERIODS.find(([re]) => re.test(path))?.[1];
+  const cs = c.competitors;
+  if (!n || !cs || cs.length !== 2) return null;
+  // A game ESPN marks as finished inside regulation (no overtime, extra time or shootout) has its final as the regulation score.
+  const st = `${c.status?.type?.name ?? ""} ${c.status?.type?.detail ?? ""}`;
+  if (c.status?.type?.completed && typeof c.status.period === "number" && c.status.period <= n && !/\b(OT|AET|PEN|PENS|EXTRA|SHOOTOUT|SO)\b|\/OT|\/SO/i.test(st)) {
+    const sc = cs.map((x) => numericScore(scoreOf(x)));
+    if (sc.every((v) => v !== null)) return cs.map((x, i) => ({ ...x, score: String(sc[i]), winner: undefined, linescores: undefined }));
+  }
+  const out = cs.map((x) => {
+    const ls = x.linescores ?? [];
+    if (ls.length < n) return null;
+    let sum = 0;
+    for (let i = 0; i < n; i++) { const v = numericScore(ls[i]?.value); if (v === null) return null; sum += v; }
+    return { ...x, score: String(sum), winner: undefined, linescores: undefined };
+  });
+  return out.every(Boolean) ? (out as EspnCompetitor[]) : null;
+}
+/** A verified numeric score: a finite non-negative number or numeric string; null, "" and anything else are not scores. */
+const numericScore = (v: unknown): number | null => {
+  const x = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  return Number.isFinite(x) && x >= 0 ? x : null;
+};
 
 /** Wording that scopes a market to part of the game. */
 const PERIOD_WORDS = /\b(1st|2nd|3rd|4th|first|second|third|fourth|half|halves|1h|2h|quarter|q[1-4]|period|p[1-3]|inning|innings|f5|first five|set|round|map|frame|regulation)\b/gi;
@@ -646,7 +708,7 @@ function periodCompetitors(cs: EspnCompetitor[] | undefined, p: { n: number; kin
   if (!cs || cs.length !== 2) return null;
   // A half maps to one line score only where the sport records halves (two regulation line scores).
   if (p.kind === "half" && cs.some((x) => (x.linescores?.length ?? 0) < 2 || (x.linescores?.length ?? 0) > 3)) return null;
-  const out = cs.map((x) => { const v = Number(x.linescores?.[p.n - 1]?.value); return Number.isFinite(v) && v >= 0 ? { ...x, score: String(v), linescores: undefined } : null; });
+  const out = cs.map((x) => { const v = numericScore(x.linescores?.[p.n - 1]?.value); return v !== null ? { ...x, score: String(v), linescores: undefined } : null; });
   return out.every(Boolean) ? (out as EspnCompetitor[]) : null;
 }
 

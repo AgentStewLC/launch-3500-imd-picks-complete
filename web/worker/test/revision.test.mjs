@@ -7,6 +7,7 @@ import { pass, safeError, ARCHIVE_MAX_BYTES } from "../src/keeper.ts";
 import { Store, CHUNK_BYTES } from "../src/store.ts";
 import worker, { runPass, publicOrder } from "../src/index.ts";
 import { d1 } from "./d1-shim.mjs";
+import { authFor } from "./session-helper.mjs";
 import { Model, E, SWARM_SHARE, priceFor, bodyFor, bundleFor, ids, gateway } from "./model.mjs";
 
 const PAYER = "0x00000000000000000000000000000000000000c1";
@@ -25,7 +26,7 @@ function delivered(n, report = bundleFor(ids(n)), opts = {}) {
   return { ...s, orderId, bytes };
 }
 const envOf = (db, extra = {}) => ({ DB: db, ADMIN_TOKEN: "x".repeat(40), RPC_URL: RPC, ...extra });
-const call = (env, path) => worker.fetch(new Request(`https://w.example${path}`, { headers: { "cf-connecting-ip": "7" } }), env, { waitUntil() {} });
+const call = (env, path, init = {}) => worker.fetch(new Request(`https://w.example${path}`, { ...init, headers: { "cf-connecting-ip": "7", ...(init.headers ?? {}) } }), env, { waitUntil() {} });
 const deps = (t) => ({ chain: t.chain ?? t.m.chain, fetcher: t.fetcher, nowMs: () => t.m.now * 1000, startBlock: 1000n });
 
 test("finding 23871db8: an RPC failure never puts the RPC URL or its token into public order, recovery or health JSON", async () => {
@@ -38,11 +39,12 @@ test("finding 23871db8: an RPC failure never puts the RPC URL or its token into 
   await runPass(env, { ...deps(t), chain });
   const raw = JSON.stringify(await t.store.get(t.orderId));
   assert.ok(!raw.includes(SECRET) && !raw.includes("rpc.example.invalid"), "the stored order holds no URL or token");
+  const auth = await authFor(t.db, PAYER);
   for (const path of [`/orders/${t.orderId}`, `/orders?payer=${PAYER}`, "/health"]) {
-    const body = await (await call(env, path)).text();
+    const body = await (await call(env, path, { headers: auth })).text();
     assert.ok(!body.includes(SECRET) && !body.includes("rpc.example.invalid"), `${path} leaks nothing`);
   }
-  const d = await (await call(env, `/orders/${t.orderId}`)).json();
+  const d = await (await call(env, `/orders/${t.orderId}`, { headers: auth })).json();
   assert.match(d.lastError, /^rpc-unavailable: .*HTTP 503/);
   // A wrapped viem error (a contract read whose transport failed) is classified the same way.
   const wrapped = new ContractFunctionExecutionError(new HttpRequestError({ status: 429, url: RPC }), { abi: [], functionName: "orders" });
@@ -104,7 +106,7 @@ test("finding 28204521: a 1.5 MB+ report is archived completely (D1 chunks) befo
   assert.equal(d.status, "Settled"); assert.equal(d.reportComplete, true);
   const a = await t.store.artifact(d.requestId, "result");
   assert.equal(a.body.length, t.bytes.length);
-  const r = await call(env, `/reports/${d.requestId}/result`);
+  const r = await call(env, `/reports/${d.requestId}/result`, { headers: await authFor(t.db, d.payer) });
   assert.equal(r.status, 200);
   assert.equal(keccak256(new Uint8Array(await r.arrayBuffer())), keccak256(t.bytes));
   assert.ok(t.db.raw.prepare("SELECT COUNT(*) AS n FROM artifact_chunks").get().n >= 2);

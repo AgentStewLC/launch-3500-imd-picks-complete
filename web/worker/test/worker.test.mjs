@@ -9,6 +9,7 @@ import { Store } from "../src/store.ts";
 import worker, { runPass, originAllowed, authorized, limited } from "../src/index.ts";
 import { keeperAccount } from "../src/chain.ts";
 import { d1 } from "./d1-shim.mjs";
+import { authFor } from "./session-helper.mjs";
 import { Model, E, SWARM_SHARE, splitOf, priceFor, bodyFor, bundleFor, reportFor, ids, gateway } from "./model.mjs";
 
 const PAYER = "0x00000000000000000000000000000000000000c1";
@@ -212,13 +213,19 @@ test("HTTP: CORS only for allowed origins; recovery by wallet; archived bytes se
   const t = delivered(1);
   const env = envOf(t.db);
   await runPass(env, { chain: t.m.chain, fetcher: t.fetcher, nowMs: () => t.m.now * 1000, startBlock: 1000n });
-  let r = await call(env, `/orders?payer=${PAYER}`, { headers: { origin: "https://imdpicks.com", "cf-connecting-ip": "1" } });
+  // V16.2.2: order history and archived bytes need the payer's verified wallet session.
+  assert.equal((await call(env, `/orders?payer=${PAYER}`, { headers: { origin: "https://imdpicks.com", "cf-connecting-ip": "1" } })).status, 401);
+  const auth = await authFor(t.db, PAYER);
+  let r = await call(env, `/orders?payer=${PAYER}`, { headers: { origin: "https://imdpicks.com", "cf-connecting-ip": "1", ...auth } });
   assert.equal(r.headers.get("access-control-allow-origin"), "https://imdpicks.com");
+  assert.equal(r.headers.get("cache-control"), "private, no-store");
   const list = await r.json(); assert.equal(list.orders.length, 1); assert.equal(list.orders[0].status, "Settled");
   r = await call(env, `/orders/${t.orderId}`, { headers: { origin: "https://evil.example", "cf-connecting-ip": "1" } });
   assert.equal(r.headers.get("access-control-allow-origin"), null);
   const rid = list.orders[0].requestId;
-  r = await call(env, `/reports/${rid}/result`, { headers: { "cf-connecting-ip": "1" } });
+  assert.equal((await call(env, `/reports/${rid}/result`, { headers: { "cf-connecting-ip": "1" } })).status, 401);
+  r = await call(env, `/reports/${rid}/result`, { headers: { "cf-connecting-ip": "1", ...auth } });
+  assert.equal(r.headers.get("cache-control"), "private, no-store");
   assert.equal(keccak256(new Uint8Array(await r.arrayBuffer())), keccak256(t.bytes));
   assert.equal((await call(env, "/admin/pass", { method: "POST", headers: { "cf-connecting-ip": "1" } })).status, 401);
   assert.equal((await call(env, "/admin/pass", { method: "POST", headers: { authorization: "Bearer wrong", "cf-connecting-ip": "1" } })).status, 401);

@@ -15,6 +15,8 @@ import { toV2, type Event as EventV2, type Market as MarketV2 } from "./predict"
 import { refusalOf } from "./refusal";
 import { STATUS, download as fetchBytes, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, eventsOf, fetchReport, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
 import { fmt, useAnnounced, useWallet } from "./wallet";
+import { sessionOf, signIn } from "./session";
+import { ARCHIVE_URL } from "./config";
 import { tr, useLang, useT } from "./i18n";
 import { enableNotifications, markSeen, notifyOnce, notifyState, optedIn, setOptIn, useOptIn } from "./prefs";
 import { useSchedule, tooSoon } from "./games";
@@ -164,19 +166,32 @@ export function PrivacyLimits() {
 export function PrivateResearch({ requestId, block }: { requestId: Hash; block: bigint }) {
   const t = useT();
   const { address, openSheet } = useWallet();
-  const own = useAsync(async () => (address ? ownsRequest(address as Address, requestId, block) : false), [address, requestId, block]);
+  // V16.2.2: the answer is bound to the wallet it was checked for, so a wallet switch hides the previous wallet's report at once.
+  const own = useAsync(async () => ({ for: address?.toLowerCase() ?? null, ok: address ? await ownsRequest(address as Address, requestId, block) : false }), [address, requestId, block]);
+  const mine = own.data && own.data.for === (address?.toLowerCase() ?? null) ? own.data.ok : undefined;
   if (!address) return (
     <section className="card stack gate" aria-labelledby="pg-h"><h1 id="pg-h" className="page-h">{t("Private research")}</h1>
       <p>{t("This report is private to the wallet that paid for it. Connect that wallet to open it.")}</p>
       <button className="btn primary" onClick={() => openSheet(true)}>{t("Connect wallet")}</button>
       <PrivacyLimits /></section>);
-  if (own.loading && own.data === undefined) return <p className="muted pad" role="status">{t("Checking that this wallet paid for this research…")}</p>;
-  if (own.err) return <ReadFailed what={t("Request {x}", { x: short(requestId) })} err={own.err} retry={own.retry} />;
-  if (!own.data) return (
+  if (own.err && !own.loading) return <ReadFailed what={t("Request {x}", { x: short(requestId) })} err={own.err} retry={own.retry} />;
+  if (mine === undefined) return <p className="muted pad" role="status">{t("Checking that this wallet paid for this research…")}</p>;
+  if (!mine) return (
     <section className="card stack gate" aria-labelledby="pg-h"><h1 id="pg-h" className="page-h">{t("Private research")}</h1>
       <p>{t("The connected wallet {a} did not pay for this research, so it is not shown. Switch to the wallet that paid.", { a: short(address) })}</p>
       <a className="btn ghost" href="#/mine">{t("My Research")}</a><PrivacyLimits /></section>);
-  return <ResearchView requestId={requestId} block={block} owner={address} />;
+  return <><ResearchView key={address.toLowerCase()} requestId={requestId} block={block} owner={address} /><ArchiveSession /></>;
+}
+/** V16.2.2: optional sign-in for the private archive copy (used only when IPFS gateways fail). No gas, no transaction. */
+function ArchiveSession() {
+  const t = useT();
+  const { address, wallet } = useWallet();
+  const [state, setState] = useState<"idle" | "busy" | "ok" | string>(() => (sessionOf(address) ? "ok" : "idle"));
+  useEffect(() => { setState(sessionOf(address) ? "ok" : "idle"); }, [address]);
+  if (!ARCHIVE_URL || !address || !wallet) return null;
+  return <p className="fine">{state === "ok" ? t("Private archive: signed in as {a} for this tab.", { a: short(address) }) : <>
+    <button className="btn small ghost" disabled={state === "busy"} onClick={() => { setState("busy"); signIn(wallet.provider, address).then(() => setState("ok"), (e) => setState(String((e as Error)?.message ?? e).slice(0, 80))); }}>{t("Sign in to the private archive")}</button>{" "}
+    {t("Only needed if IPFS gateways fail. Signing a message costs no gas and approves nothing.")}{state !== "idle" && state !== "busy" ? ` ${state}` : ""}</>}</p>;
 }
 
 /** IMD that left the paying wallet in the payment transaction (the token's own Transfer logs). */
@@ -709,7 +724,7 @@ const RESULT: Record<Settlement, string> = { won: "Won", lost: "Lost", void: "Vo
 /* ================= Track Record ================= */
 /** `primary`: the event's primary forecast, scored apart from the wagering verdict (a no-pick verdict is an abstention, not a void).
  * `legacy`: read from a verified (hash-matched) Markdown report that has no structured JSON. */
-type Settled = { g: ReportGame & { probability?: number; bookmakerProbability?: number; winnerProbability?: number; markets?: NormMarket[] }; result: Settlement; winner: Settlement | null; market: string; sport: string; before: boolean | null; requestId: Hash; block: bigint; at: number; start?: number; odds?: number;
+type Settled = { g: ReportGame & { probability?: number; bookmakerProbability?: number; winnerProbability?: number; markets?: NormMarket[] }; result: Settlement; winner: Settlement | null; market: string; sport: string; before: boolean | null; requestId: Hash; payer?: string; block: bigint; at: number; start?: number; odds?: number;
   primary?: { selection: string; market: string; probability?: number; confidence?: string; result: Settlement }; legacy?: boolean };
 /** A wagering verdict of no-pick (or no pick at all) is an abstention. */
 export const abstained = (p: { g: { pick?: unknown; verdict?: unknown } }) => !p.g.pick || p.g.verdict === "no-pick" || p.g.verdict === "insufficient-evidence";
@@ -732,9 +747,9 @@ async function loadRecord() {
     const legacyGames: ReportGame[] = legacyDoc?.events.filter((e) => e.primary).map((e) => ({
       label: e.label, espnId: e.espnId, league: e.league, start: e.start, confidence: e.primary!.confidence, probability: e.primary!.probability,
       verdict: e.verdict === "pick" ? "pick" : e.verdict === "lean" ? "lean" : "no-pick",
-      pick: e.verdict === "pick" || e.verdict === "lean" ? { market: e.primary!.market ?? "", selection: e.primary!.selection, side: null } : undefined,
+      pick: e.verdict === "pick" || e.verdict === "lean" ? { market: e.primary!.market ?? "", selection: e.primary!.selection, side: null, line: e.primary!.line, period: e.primary!.period, rule: e.primary!.settlement } : undefined,
       likelyWinner: e.winner?.name, winnerProbability: e.winner?.probability,
-      _primary: { selection: e.primary!.selection, market: e.primary!.market ?? "", probability: e.primary!.probability, confidence: e.primary!.confidence },
+      _primary: { selection: e.primary!.selection, market: e.primary!.market ?? "", line: e.primary!.line, period: e.primary!.period, rule: e.primary!.settlement, probability: e.primary!.probability, confidence: e.primary!.confidence },
     }) as unknown as ReportGame) ?? [];
     if ("err" in f || (!f.jsonOk && !legacyGames.length)) {
       unverified.push({ a, why: "err" in f ? `report could not be downloaded (${f.err})` : f.hashOk === false ? "report does not match its on-chain hash" : f.hashOk === null ? "no hash was written on-chain" : f.jsonSource === "sibling" ? "predictions are in a report.json the hash does not cover" : "no structured predictions in the hashed report" });
@@ -752,11 +767,13 @@ async function loadRecord() {
     const eo = ESCROW ? await sdk.orderOfRequest(publicClient, ESCROW, a.requestId).catch(() => null) : null;
     const escrowLate = !!eo && (eo.status === "Late" || !/^0x0{64}$/.test(eo.lateResultHash) || (eo.reportedAt > 0 && eo.reportedAt > eo.deliverBy));
     // The primary forecast: the stated primary (legacy Markdown), else the value pick, else the most probable winner.
-    const prim = games.map((g) => { const x = (g as unknown as { _primary?: { selection: string; market: string; probability?: number; confidence?: string } })._primary; return x ?? (g.pick?.selection ? { selection: g.pick.selection, market: g.pick.market ?? "", probability: (g as { probability?: number }).probability, confidence: g.confidence as string | undefined } : g.likelyWinner ? { selection: g.likelyWinner, market: "moneyline", probability: (g as { winnerProbability?: number }).winnerProbability, confidence: g.confidence as string | undefined } : undefined); });
-    const primRes = await Promise.all(games.map((g, i) => prim[i] ? settle({ ...g, verdict: "pick", pick: { market: prim[i]!.market, selection: prim[i]!.selection, side: null } }, sent(g)?.path, sent(g)?.start).then((x) => x.result, () => "pending" as Settlement) : Promise.resolve("pending" as Settlement)));
+    // V16.2.2: the primary keeps its exact typed market, line, unit, period and rule, so it is graded under the same scope it was forecast on.
+    type Prim = { selection: string; market: string; probability?: number; confidence?: string; pick: NonNullable<ReportGame["pick"]> };
+    const prim = games.map((g): Prim | undefined => { const x = (g as unknown as { _primary?: { selection: string; market: string; line?: number; period?: string; rule?: string; probability?: number; confidence?: string } })._primary; return x ? { ...x, pick: { market: x.market, selection: x.selection, side: null, line: x.line, period: x.period, rule: x.rule } } : (g.pick?.selection ? { selection: g.pick.selection, market: g.pick.market ?? "", probability: (g as { probability?: number }).probability, confidence: g.confidence as string | undefined, pick: g.pick } : g.likelyWinner ? { selection: g.likelyWinner, market: "moneyline", probability: (g as { winnerProbability?: number }).winnerProbability, confidence: g.confidence as string | undefined, pick: { market: "moneyline", selection: g.likelyWinner, side: null } } : undefined); });
+    const primRes = await Promise.all(games.map((g, i) => prim[i] ? settle({ ...g, verdict: "pick", pick: prim[i]!.pick }, sent(g)?.path, sent(g)?.start).then((x) => x.result, () => "pending" as Settlement) : Promise.resolve("pending" as Settlement)));
     games.forEach((g, i) => {
       const start = Date.parse(sent(g)?.start ?? "");
-      out.push({ g, legacy: !f.jsonOk, primary: prim[i] ? { ...prim[i]!, confidence: prim[i]!.confidence, result: primRes[i] } : undefined, result: res[i].result, winner: win[i], market: marketName(g.pick?.market), sport: g.league ?? "Other", before: escrowLate ? false : Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt, start: Number.isFinite(start) ? start : undefined, odds: priceOf(g) });
+      out.push({ g, payer: a.payer, legacy: !f.jsonOk, primary: prim[i] ? { ...prim[i]!, confidence: prim[i]!.confidence, result: primRes[i] } : undefined, result: res[i].result, winner: win[i], market: marketName(g.pick?.market), sport: g.league ?? "Other", before: escrowLate ? false : Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt, start: Number.isFinite(start) ? start : undefined, odds: priceOf(g) });
     });
     const idx = games.map((g, i) => i).filter((i) => games[i].pick && games[i].verdict !== "no-pick");
     if (idx.length > 1) parlays.push({ requestId: a.requestId, legs: idx.map((i) => res[i].result), eligible: idx.every((i) => out[out.length - games.length + i].before === true) });
@@ -906,6 +923,8 @@ export function Record() {
   const t = useT();
   const r = useRecord();
   const preds = r.data?.preds ?? [];
+  const me = useWallet().address?.toLowerCase() ?? null;
+  const mineRows = me ? preds.filter((p) => (p as { payer?: string }).payer?.toLowerCase() === me) : [];
   const { late, settled, won, voidOnly, abstentions } = summarize(preds);
   const primRows = preds.filter((p) => p.primary && p.before === true);
   const primSettled = primRows.filter((p) => p.primary!.result === "won" || p.primary!.result === "lost");
@@ -984,9 +1003,11 @@ export function Record() {
       {r.data && <BacktestCard b={r.data.backtest} />}
       </div></details>
       <section className="stack">
-        <h2>{t("Every prediction")}</h2>
-        {r.data && preds.length === 0 && <p className="muted">{t("No verified reports delivered yet. Nothing is shown until the Swarm has actually delivered.")}</p>}
-        <ul className="history">{preds.map((p, i) => (
+        <h2>{t("Your predictions")}</h2>
+        {/* V16.2.2: the public Track Record shows anonymous totals only; individual rows appear for the connected payer's own requests. */}
+        <p className="fine">{t("Individual forecasts are private. Connect the wallet that paid to list its own forecasts here; requests paid through the checkout or escrow contract are listed in My Research.")}</p>
+        {r.data && mineRows.length === 0 && <p className="muted">{t("No forecasts from the connected wallet.")}</p>}
+        <ul className="history">{mineRows.map((p, i) => (
           <li key={i} className="hist-row card">
             <a className="hist-main" href={shareHash(p)}><span>{p.g.label}</span>
               {p.primary && <span className="fine block">{t("Primary forecast")}: {p.primary.selection}{p.primary.market ? ` · ${p.primary.market}` : ""} · {pct(p.primary.probability)}{p.primary.confidence ? ` · ${t("Confidence")} ${t(p.primary.confidence)}` : ""} · <span className="strong">{t(RESULT[p.primary.result])}</span></span>}
@@ -1000,7 +1021,7 @@ export function Record() {
         <section className="stack">
           <h2>{t("Delivered but not verified")}</h2>
           <p className="muted">{t("These reports are listed with their receipts and left out of every number above.")}</p>
-          <ul className="history">{r.data.unverified.map(({ a, why }) => (
+          <ul className="history">{r.data.unverified.filter(({ a }) => !!me && a.payer.toLowerCase() === me).map(({ a, why }) => (
             <li key={a.requestId} className="hist-row card">
               <a className="hist-main" href={shareHash(a)}><span>{t(a.games === 1 ? "1 event · block {b}" : "{n} events · block {b}", { n: a.games, b: a.block.toString() })}</span><span className="fine">{t(why)}</span></a>
               <Tx h={a.outcome?.tx} label={t("receipt")} />

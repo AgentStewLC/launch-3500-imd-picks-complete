@@ -48,7 +48,8 @@ The committed `web/worker/dist/worker.js` is that build of the current source.
    | Name | Value | Meaning |
    |---|---|---|
    | `PAYMENTS_OPEN` | `false` | **Worker activation switch.** `/capacity` answers `accepting: false` while it is not `true`, and the site then charges nothing. Turning it off needs no rebuild. |
-   | `ALLOWED_ORIGINS` | `https://imdpicks.com,https://www.imdpicks.com,https://imd-picks-you-select-the-ga-e617.imd.site` | Exact CORS origins (comma-separated). Add your Pages domain, e.g. `https://imd-picks.pages.dev` or `https://*.imd-picks.pages.dev` for previews. Nothing else gets CORS headers. |
+   | `ALLOWED_ORIGINS` | `https://imdpicks-v15-preview.imd.site,https://imdpicks.com,https://www.imdpicks.com,https://imd-picks-you-select-the-ga-e617.imd.site` | Exact CORS origins (comma-separated). The same-domain preview `https://imdpicks-v15-preview.imd.site` is also in the Worker's built-in default, so its `/schedule`, `/capacity` and `/admission/check` calls work before this variable is set. Add your Pages domain, e.g. `https://imd-picks.pages.dev` or `https://*.imd-picks.pages.dev` for previews. Nothing else gets CORS headers. |
+   | `ADMIN_ADDRESSES` | empty, or your admin wallet(s), comma-separated | V16.2.2. Wallets that may read every order history and archive after signing in. Without it only each payer reads their own. |
    | `MAX_OPEN_ORDERS` | `8` | New paid orders pause while this many are researching (congestion guard). |
    | `MIN_VERIFIER_WEI` | `2000000000000000` | 0.002 ETH. Below this the verifier cannot pay settlement gas, so new orders pause. |
    | `SUBREQUEST_BUDGET` | `45` (Free) / `500` (Paid) | Network calls per pass. |
@@ -92,6 +93,13 @@ The committed `dist/` is built without these variables, so its payment is closed
 redeploy Pages so the site is rebuilt.
 
 ## 5. Security and limits
+
+- V16.2.2 private routes: `GET /orders`, `GET /orders/<id>`, `GET /reports/<requestId>` and `/reports/<requestId>/<file>`
+  answer only with a wallet session. The site asks the wallet to sign a single-use challenge from `GET /auth/challenge`
+  (personal_sign: no gas, no transaction, no token approval; plain EOA signatures, smart-contract wallets are not
+  supported for this sign-in), `POST /auth/session` verifies it server-side and returns a 24-hour token bound to that
+  wallet. The payer, or a wallet in `ADMIN_ADDRESSES`, may read; everyone else gets 401/403/404 with
+  `cache-control: private, no-store`. Ethereum, IPFS and the IMD Explorer stay public systems outside this control.
 
 - The public API is read-only and serves chain data and hash-verified report bytes. Order JSON is an explicit
   allow-list (`publicOrder`). Error text is reduced by `safeError`: an RPC transport failure becomes

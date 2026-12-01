@@ -2,7 +2,8 @@ import { StrictMode, useEffect, useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { IMD, etherscan, short } from "./config";
-import { paidOpen, useCheckoutLive } from "./live";
+import { useCheckoutLive } from "./live";
+import { usePaidGate } from "./gate";
 import { AtomicCheckout } from "./atomic";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
 import { GameCard, GamesList, Matchup, Slip, SPORTS, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
@@ -49,6 +50,7 @@ const PHOTOS: Record<string, string> = { NBA: "nba", NHL: "nhl", NFL: "nfl", MLB
   Handball: "handball", "Horse racing": "horse-racing", "Table tennis": "table-tennis", Badminton: "badminton", Darts: "darts", Snooker: "snooker" };
 
 function Home({ onCheckout }: { onCheckout: () => void }) {
+  const gate = usePaidGate();
   const t = useT();
   const { data, err: schedErr, retry } = useSchedule();
   const slip = useSlip();
@@ -70,8 +72,8 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
         <div className="hero-copy">
           <h1 id="hero-h">{t("Get Swarm sports forecasts")}</h1>
           <p className="lede">{t("Choose 1–14 events for an IMD Swarm report, starting at 1 IMD plus gas.")}</p>
-          <div className="cta"><a className="btn primary" href="#/sports">{t("Select events")}</a>{slip.length > 0 && <button className="btn ghost" onClick={onCheckout}>{paidOpen() ? t("Research {n} for {p} IMD", { n: liveSlip(slip).length, p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>}</div>
-          {!paidOpen() && <p className="fine pause-note" role="status">{t("Paid research is paused. You can browse events and save selections.")}</p>}
+          <div className="cta"><a className="btn primary" href="#/sports">{t("Select events")}</a>{slip.length > 0 && <button className="btn ghost" onClick={onCheckout}>{gate ? t("Research {n} for {p} IMD", { n: liveSlip(slip).length, p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>}</div>
+          {!gate && <p className="fine pause-note" role="status">{t("Paid research is paused. You can browse events and save selections.")}</p>}
         </div>
         {/* V9: Next Up sits beside the hero on desktop again (a later 320px rule had collapsed the hero to one column). */}
         <aside className="hero-side" aria-labelledby="nu-h">
@@ -102,7 +104,7 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
         ))}</ul>
       </section>
       <section className="steps three" aria-label={t("How it works")}>
-        <div className="card step"><span className="step-n num">1</span><h3>{t("You select")}</h3><p>{t("Up to 14 events across 20 sports, from football and tennis to darts and snooker.")}</p></div>
+        <div className="card step"><span className="step-n num">1</span><h3>{t("You select")}</h3><p>{t("Browse 20 sports and add up to 14 available events.")}</p></div>
         <div className="card step"><span className="step-n num">2</span><h3>{t("The Swarm researches")}</h3><p>{t("Specialists, a model, both sides argued and a critic. No pick when there is no edge.")}</p></div>
         <div className="card step"><span className="step-n num">3</span><h3>{t("Results stay public")}</h3><p>{t("Timestamped on Ethereum before kick-off and settled from ESPN finals, wins and losses alike.")}</p></div>
       </section>
@@ -157,6 +159,7 @@ function Picks({ onCheckout }: { onCheckout: () => void }) {
 
 function App() {
   useCheckoutLive();
+  const gate = usePaidGate();
   const t = useT();
   const lang = useLang();
   const hash = useHash();
@@ -200,7 +203,7 @@ function App() {
         <div className="dock" role="region" aria-label={t("Selection")}>
           {page === "#/picks" ? <button className="dock-l linkish plain" onClick={() => document.getElementById("picks-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{t("{n} selected · save", { n: slip.length })}</button>
             : <a href="#/picks" className="dock-l">{t("{n} selected · review", { n: slip.length })}</a>}
-          <button className="btn primary small" onClick={checkout} disabled={!liveSlip(slip).length}>{paidOpen() ? t("Research for {p} IMD", { p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>
+          <button className="btn primary small" onClick={checkout} disabled={!liveSlip(slip).length}>{gate ? t("Research for {p} IMD", { p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>
         </div>
       )}
       <footer className="foot wrap">

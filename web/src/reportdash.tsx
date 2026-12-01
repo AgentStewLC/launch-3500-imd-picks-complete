@@ -9,7 +9,7 @@ import { leagueByName, pct, timeFmt } from "./games";
 import { Markdown } from "./markdown";
 import { combine, condText, freshness, jointBounds, winningCondition } from "./conditions";
 import { SPORTS20 } from "./sports";
-import { alternatives, american, decText, marketLabel, primaryPrice, sameEvent, specOf, type DocEvent, type Price, type ReportDoc, type Verdict } from "./reportdoc";
+import { alternatives, american, decText, marketLabel, primaryPrice, unverifiedPrimaryQuotes, sameEvent, specOf, type DocEvent, type Price, type ReportDoc, type Verdict } from "./reportdoc";
 
 /** One colour per sport; DESIGN.md lists them. Unknown leagues use the brand mint. */
 export const SPORT_COLOR: Record<string, string> = { ...Object.fromEntries(SPORTS20.map((s) => [s.name, s.color])), NHL: "#38BDF8", NBA: "#FB923C", NFL: "#A78BFA", MLB: "#F87171", UFC: "#FACC15", Football: "#84CC16", Tennis: "#E879F9", Cricket: "#2DD4BF" };
@@ -113,6 +113,7 @@ function MatchCard({ e, sent, lang, foreign, active, doc }: { e: DocEvent; sent?
   const logos = useLogos(sent?.path, e.espnId ?? sent?.espnId);
   const v = VERDICT[e.verdict];
   const price = primaryPrice(e);
+  const loose = price ? [] : unverifiedPrimaryQuotes(e);
   const alts = alternatives(e);
   const games = e.prices.filter((p) => !p.prop), props = e.prices.filter((p) => p.prop);
   const books = new Set(e.prices.map((p) => p.book).filter(Boolean));
@@ -174,6 +175,7 @@ function MatchCard({ e, sent, lang, foreign, active, doc }: { e: DocEvent; sent?
           <div><dt>{t("Implied")}</dt><dd className="num">{price.implied !== undefined ? pct(price.implied, 1) : "–"}</dd></div>
           <div><dt>{t("Value")}</dt><dd className={`num ${price.ev === undefined ? "" : price.ev >= 0 ? "good-t" : "bad-t"}`}>{evText(price.ev)}</dd></div>
         </dl>{price.at && <p className="fine num odds-at">{t("Observed {d}", { d: Number.isNaN(Date.parse(price.at)) ? price.at : timeFmt(price.at) })}{fresh ? ` · ${t("{n} min old", { n: fresh.minutes })}` : ""}</p>}</> : <p className="fine odds-none"><span className="strong">{t("Bookmaker odds unavailable")}</span> · {unavailable ? t("The report observed no price for this selection ({w}).", { w: unavailable }) : t("No verified price for this selection in the report.")}</p>}
+        {loose.length > 0 && <p className="fine">{t("Also observed for this selection without its settlement rule, so not used as the verified price:")} {loose.map((q) => `${q.book ?? t("Bookmaker")} ${decText(q.decimal)} (${american(q.decimal)})`).join(" · ")}</p>}
       </div>
 
       <div className={`verdict ${v.cls}`}>

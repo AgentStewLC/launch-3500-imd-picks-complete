@@ -4,7 +4,9 @@
  * Etherscan, KyberSwap, MetaMask, Rabby) stay in Latin script; numbers and {placeholders} are unchanged.
  */
 import { V21 } from "./i18n-ui/v21";
+import { V22 } from "./i18n-ui/v22";
 export const HI_ALL: Record<string, string> = {
+  ...V22.hi,
   ...V21.hi,
   "Swarm job {id} submitted. The report appears here and under My Research when the Swarm delivers it.": "Swarm जॉब {id} जमा हो गया। जब Swarm इसे देगा, रिपोर्ट यहाँ और मेरा शोध में दिखेगी।",
   "The Swarm is researching…": "Swarm शोध कर रहा है…",

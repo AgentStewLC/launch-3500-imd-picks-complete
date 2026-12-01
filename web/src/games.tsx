@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ARCHIVE_URL, MAX_GAMES } from "./config";
-import { paidOpen } from "./live";
+import { usePaidGate } from "./gate";
 import { TIERS, countdownParts, deadlineState, leadFor, recheck, recheckAgainstFeed, type LatencyStats } from "./engine/deadline";
 import { LOCALES, getLang, useT } from "./i18n";
 import { formScore, lineLabels, summaryOf, type Summary } from "./insight";
@@ -476,6 +476,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
 
 /** The selection panel: what is selected, how many remain, the follow-up question and the one action. */
 export function Slip({ onCheckout }: { onCheckout: () => void }) {
+  const gate = usePaidGate();
   const t = useT();
   const s = useSlip();
   const ok = liveSlip(s);
@@ -513,7 +514,7 @@ export function Slip({ onCheckout }: { onCheckout: () => void }) {
       {ok.length > 0 && <p className="fine">{t("Estimated delivery about {m} min after payment", { m: leadFor(ok.length, getLatency()).estimatedDeliveryMin })}</p>}
       {risky.length > 0 && <div className="note warn" role="status"><p>{t("Delivery risk: the report may arrive close to the start of {x}.", { x: risky.map((g) => g.label).join(", ") })}</p>
         <label className="check"><input type="checkbox" checked={ack === riskKey} onChange={(e) => setAck(e.target.checked ? riskKey : "")} /> {t("I understand the report could arrive late for these events.")}</label></div>}
-      <button className="btn primary block" disabled={ok.length === 0 || !acked} onClick={onCheckout}>{ok.length ? (!paidOpen() ? t("Preview checkout") : ok.length === 1 ? t("Research 1 event for {p} IMD", { p: priceText(1) }) : t("Research {n} events for {p} IMD", { n: ok.length, p: priceText(ok.length) })) : t("Add an event to continue")}</button>
+      <button className="btn primary block" disabled={ok.length === 0 || !acked} onClick={onCheckout}>{ok.length ? (!gate ? t("Preview checkout") : ok.length === 1 ? t("Research 1 event for {p} IMD", { p: priceText(1) }) : t("Research {n} events for {p} IMD", { n: ok.length, p: priceText(ok.length) })) : t("Add an event to continue")}</button>
       {s.length > 0 && (
         <form className="save-row" onSubmit={(e) => { e.preventDefault(); saveSelection(name.trim()); setName(""); setSavedMsg(t("Saved to My Research.")); }}>
           <label className="sr" htmlFor="save-name">{t("Name this selection")}</label>

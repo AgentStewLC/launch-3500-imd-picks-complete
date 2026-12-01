@@ -1,3 +1,4 @@
+import { setActiveWallet } from "./session";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createWalletClient, custom, formatUnits, getAddress, numberToHex, type Address, type EIP1193Provider, type WalletClient } from "viem";
 import { CHAIN, CHAIN_ID, IMD, erc20Abi, publicClient, short, errText } from "./config";
@@ -41,6 +42,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const announced = useAnnounced();
   const [wallet, setWallet] = useState<Announced | null>(null);
   const [address, setAddress] = useState<Address | null>(null);
+  // V16.2.2: private Worker requests carry only the currently connected wallet's own session.
+  setActiveWallet(address);
   const [chainId, setChainId] = useState<number | null>(null);
   const [balance, setBalance] = useState<bigint | null>(null);
   const [ethBalance, setEth] = useState<bigint | null>(null);

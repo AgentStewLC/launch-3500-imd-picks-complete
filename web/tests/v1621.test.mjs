@@ -50,7 +50,8 @@ test("92092cd8: only an affirmative job.open decision admits; HTML and {ok:false
   assert.equal(code, 502);
   assert.equal((await proxied(200, JSON.stringify({ ok: false }))).ok, false);
   assert.equal((await proxied(200, JSON.stringify({ action: "job.open", kind: "job", blockers: [] }))).ok, false, "no plan");
-  const good = await proxied(200, JSON.stringify({ action: "job.open", kind: "job", plan: [{ step: 1 }, { step: 2 }], blockers: [] }));
+  // V16.2.2: the approval fixture now has the live job.open stage shape (kind "report"; title, short, skill, stage).
+  const good = await proxied(200, JSON.stringify({ action: "job.open", kind: "report", plan: [{ title: "Research", short: "r", skill: "research", stage: "research" }, { title: "Report", short: "w", skill: "write", stage: "report" }], blockers: [] }));
   assert.deepEqual(good, { ok: true, plan: 2 });
   const refused = await proxied(200, JSON.stringify({ action: "job.open", plan: [], blockers: [{ code: "body_invalid", detail: "objective too long" }] }));
   assert.equal(refused.ok, false); assert.equal(refused.reason, "objective too long"); assert.ok(!refused.unavailable);

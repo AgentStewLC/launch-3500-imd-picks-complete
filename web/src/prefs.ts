@@ -1,13 +1,23 @@
 import { useSyncExternalStore } from "react";
 
 /** A tiny persistent store in localStorage, shared by every component that reads it. */
+/**
+ * V16.2.2: every read goes back to localStorage, so a value another tab wrote (opt-out, delivered ids) is seen before
+ * the next delivery, and the `storage` event re-renders this tab's controls when another tab changes it.
+ */
 function store<T>(key: string, fallback: T) {
   let v: T = fallback;
-  try { const raw = localStorage.getItem(key); if (raw) v = JSON.parse(raw) as T; } catch { /* corrupt or blocked */ }
+  let last: string | null = null;
+  const read = () => {
+    try { const raw = localStorage.getItem(key); if (raw !== last) { last = raw; v = raw ? (JSON.parse(raw) as T) : fallback; } } catch { /* corrupt or blocked: keep the last value */ }
+    return v;
+  };
+  read();
   const subs = new Set<() => void>();
-  const set = (n: T) => { v = n; try { localStorage.setItem(key, JSON.stringify(n)); } catch { /* blocked */ } subs.forEach((f) => f()); };
-  const use = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => v);
-  return { get: () => v, set, use };
+  const set = (n: T) => { v = n; try { const raw = JSON.stringify(n); localStorage.setItem(key, raw); last = raw; } catch { /* blocked */ } subs.forEach((f) => f()); };
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("storage", (e) => { if (e.key === key || e.key === null) { read(); subs.forEach((f) => f()); } });
+  const use = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), read);
+  return { get: read, set, use };
 }
 
 /* ---------- Favorite teams and athletes ---------- */

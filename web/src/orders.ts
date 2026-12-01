@@ -182,7 +182,14 @@ export function admissionDecision(j: unknown): { ok: boolean; reason?: string; p
   const v = j as { error?: unknown; ok?: unknown; action?: unknown; blockers?: unknown; plan?: unknown };
   if (v.error !== undefined || v.ok === false || (v.action !== undefined && v.action !== "job.open") || !Array.isArray(v.blockers)) return null;
   if (v.blockers.length) return { ok: false, reason: (v.blockers as { detail?: unknown; code?: unknown }[]).map((b) => String(b?.detail ?? b?.code ?? "blocked")).join("; ") };
-  if (!Array.isArray(v.plan) || !v.plan.length) return null;
+  // V16.2.2: an approval must be the live job.open plan: action "job.open", a string kind, and every stage an object
+  // with a title, a skill and a stage. Anything less ([null], [{}], no kind) is unverified and payment stays closed.
+  const str = (x: unknown) => typeof x === "string" && x.trim() !== "";
+  const kind = (j as { kind?: unknown }).kind;
+  if (v.action !== "job.open" || !str(kind) || !Array.isArray(v.plan) || !v.plan.length) return null;
+  const stageOk = (x: unknown) => !!x && typeof x === "object" && !Array.isArray(x) && str((x as { title?: unknown }).title) && str((x as { skill?: unknown }).skill)
+    && (str((x as { stage?: unknown }).stage) || (typeof (x as { stage?: unknown }).stage === "number" && Number.isFinite((x as { stage: number }).stage)));
+  if (!v.plan.every(stageOk)) return null;
   return { ok: true, plan: v.plan.length };
 }
 

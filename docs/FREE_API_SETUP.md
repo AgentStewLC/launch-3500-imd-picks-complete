@@ -22,6 +22,20 @@ is saved the next cron pass (one per minute) uses it; nothing else needs to be s
 4. The site reads it when built with `VITE_IMD_ARCHIVE_URL=https://<worker>` (docs/CLOUDFLARE.md). Without it the Sports page
    says "Free feed not activated yet" for those sports, never an empty list.
 
+## Allowed site origins
+
+The Worker answers browsers only from `ALLOWED_ORIGINS`. Its built-in default already includes the same-domain preview
+`https://imdpicks-v15-preview.imd.site` plus `https://imdpicks.com` and `https://www.imdpicks.com`; set the variable only to
+add another host (copy the default and append, comma-separated).
+
+## Feed states (V16.2.2)
+
+- PandaScore answers one snapshot of the window. A complete answer (fewer than 100 matches) replaces the cached esports list,
+  so a withdrawn match disappears; a full page of 100 is kept as `partial`; an HTTP failure keeps the last verified rows
+  (`partial`, or `failed` when nothing is cached).
+- The Sports page shows "Schedule service unavailable" with Retry when the configured Worker itself cannot be read, keeps
+  the last verified snapshot, and keeps "Free feed not activated yet" for a build without a Worker or a feed without its key.
+
 ## Status of this round
 
 - Implemented: schedule sync for TheSportsDB and PandaScore (`web/worker/src/schedule.ts`), `GET /schedule`, D1 tables

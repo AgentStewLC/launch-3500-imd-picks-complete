@@ -102,6 +102,11 @@ async function slice(db: D1Like, sport: string, d: string, state: "ok" | "failed
     .bind(sport, d, state, detail, JSON.stringify(ids ?? before), now).run();
 }
 
+/** PandaScore page size and the slice key its window snapshot is reconciled under. */
+export const PANDA_PAGE = 100;
+const PANDA_SLICE = "pandascore-window";
+const count2 = async (db: D1Like, at: string) => (await db.prepare("SELECT COUNT(*) AS n FROM sched_events WHERE sport = 'esports' AND start_utc > ?1").bind(at).first<{ n: number }>())?.n ?? 0;
+
 /** One bounded sync pass. Returns the number of subrequests used. */
 export async function syncSchedules(db: D1Like, env: SchedEnv, fetcher: typeof fetch = fetch, now = new Date(), budget = 8): Promise<{ used: number; stored: number; errors: string[] }> {
   await ensure(db);
@@ -138,10 +143,26 @@ export async function syncSchedules(db: D1Like, env: SchedEnv, fetcher: typeof f
   else if (used < budget && now.getUTCMinutes() % 15 === 0) {
     used++;
     try {
-      const r = await fetcher(`https://api.pandascore.co/matches/upcoming?per_page=100&range[begin_at]=${at},${new Date(ms + days * 864e5).toISOString()}`, { headers: { authorization: `Bearer ${env.PANDASCORE_TOKEN}` }, signal: AbortSignal.timeout(8000) });
-      if (!r.ok) await status(db, "esports", "failed", `HTTP ${r.status}`, null, ms);
-      else { const evs = dedup(parsePanda(await r.json(), at)); await put(db, evs, ms); stored += evs.length; await status(db, "esports", "ok", "PandaScore", evs.length, ms); }
-    } catch (e) { await status(db, "esports", "failed", (e as Error).name, null, ms); }
+      const r = await fetcher(`https://api.pandascore.co/matches/upcoming?per_page=${PANDA_PAGE}&range[begin_at]=${at},${new Date(ms + days * 864e5).toISOString()}`, { headers: { authorization: `Bearer ${env.PANDASCORE_TOKEN}` }, signal: AbortSignal.timeout(8000) });
+      // V16.2.2: PandaScore answers one snapshot of the whole window. A complete answer (an array shorter than one page)
+      // is reconciled like a TheSportsDB day: ids it no longer lists are deleted. A full page may be truncated, so its
+      // rows are added but nothing is deleted and the sport says partial. A failure keeps the last verified rows.
+      if (!r.ok) { const n = await count2(db, at); await status(db, "esports", n ? "partial" : "failed", `PandaScore HTTP ${r.status}${n ? "; showing the last verified snapshot" : ""}`, n || null, ms); }
+      else {
+        const raw = await r.json();
+        if (!Array.isArray(raw)) throw new TypeError("unexpected answer");
+        const evs = dedup(parsePanda(raw, at).filter((e) => Date.parse(e.startUtc) > ms));
+        await put(db, evs, ms); stored += evs.length;
+        const complete = raw.length < PANDA_PAGE;
+        if (complete) await slice(db, "esports", PANDA_SLICE, "ok", "PandaScore", evs.map((e) => e.id), ms);
+        else {
+          const prev = await db.prepare("SELECT ids FROM sched_slices WHERE sport = 'esports' AND day = ?1").bind(PANDA_SLICE).first<{ ids: string }>();
+          const keep = [...new Set([...(prev ? (JSON.parse(prev.ids || "[]") as string[]) : []), ...evs.map((e) => e.id)])];
+          await slice(db, "esports", PANDA_SLICE, "ok", "PandaScore (first page only)", keep, ms);
+        }
+        await status(db, "esports", complete ? "ok" : "partial", complete ? "PandaScore" : `PandaScore: first ${PANDA_PAGE} matches only; later matches may be missing`, await count2(db, at), ms);
+      }
+    } catch (e) { const n = await count2(db, at); await status(db, "esports", n ? "partial" : "failed", `PandaScore ${(e as Error).name}${n ? "; showing the last verified snapshot" : ""}`, n || null, ms); }
   }
   await db.prepare("DELETE FROM sched_events WHERE start_utc < ?1").bind(new Date(ms - 864e5).toISOString()).run();
   await db.prepare("DELETE FROM sched_slices WHERE day < ?1").bind(day(new Date(ms - 864e5))).run();

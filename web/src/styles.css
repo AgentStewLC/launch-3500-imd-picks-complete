@@ -591,6 +591,8 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 .bell:focus-visible { outline: 2px solid var(--accent, #40E5AC); outline-offset: 2px; }
 .bell-n { position: absolute; top: 4px; right: 4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #F87171; color: #111; font-size: 12px; line-height: 18px; font-weight: 700; }
 .bell-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: min(320px, 92vw); display: grid; gap: 8px; }
+/* V16.2.2: on phones the panel hangs from the full-width sticky header with 16px insets, so it and its opt-out stay on screen. */
+@media (max-width: 639.98px) { .bell-wrap { position: static; } .bell-pop { left: 16px; right: 16px; width: auto; max-width: none; } }
 .coverage summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
 .cov-title { font-weight: 600; }
 .cov-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
@@ -604,3 +606,4 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 .cov-state.s-unsupported { color: #CBD5E1; }
 .cov-events { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 4px; }
 .cov-events li { display: grid; gap: 2px; }
+.cov-state.s-service-down { color: #FCA5A5; }

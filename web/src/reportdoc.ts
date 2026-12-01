@@ -578,6 +578,7 @@ export function primaryPrice(e: DocEvent): Price | undefined {
   const cands = e.prices.filter((p) => typeof p.decimal === "number" && p.decimal > 1);
   if (P.key) return cands.find((p) => p.key === P.key);
   if (!P.market) return undefined;
+  // Exact identity only; when no quote states the same market, line, unit, period and rule there is no primary price.
   return cands.find((p) => sameIdentity(p, P));
 }
 /** "full" for an unstated or full-game period; otherwise the normalised period ("first period" = "1st period"). */
@@ -585,7 +586,12 @@ const periodKey = (s?: string) => {
   const x = (s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\bfirst\b/g, "1st").replace(/\bsecond\b/g, "2nd").replace(/\bthird\b/g, "3rd").replace(/\bfourth\b/g, "4th").replace(/[^a-z0-9]+/g, "");
   return !x || /^(full|fullgame|fullmatch|fulltime|game|match|wholegame|ft)$/.test(x) ? "full" : x;
 };
-const optSame = (a?: string, b?: string) => !a || !b || a.toLowerCase().trim() === b.toLowerCase().trim();
+/**
+ * V16.2.2: a scope field the primary states must be stated identically by the quote (normalised); a quote that omits
+ * it is not verified for the primary and stays a separate observation. A field the primary leaves unstated is not compared.
+ */
+const skey = (s?: string) => (s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const optSame = (quote?: string, primary?: string) => !skey(primary) || skey(quote) === skey(primary);
 /**
  * V16.2.1: one complete market identity for matching and filtering: market, outcome, line and period always; unit and
  * settlement rule wherever both state them. A full-game row never stands in for a first-period primary.
@@ -595,8 +601,19 @@ function sameIdentity(p: Price, P: Primary) {
   return mkey(p.outcome) === mkey(P.selection) && mkey(p.market) === mkey(P.market ?? "") && sameLine(p.line, P.line)
     && periodKey(pp.period) === periodKey(P.period) && optSame(pp.unit, P.unit) && optSame(pp.rule, P.settlement);
 }
-const isPrimaryRow = (e: DocEvent, p: Price) => !!e.primary && (p.key && e.primary.key ? p.key === e.primary.key : !!e.primary.market && sameIdentity(p, e.primary));
-/** Other outcomes the Swarm priced, most probable first, excluding only the primary's exact identity. */
+/**
+ * V16.2.2: the same pick observed without a scope field the primary states (unit or settlement rule): not the verified
+ * primary price, kept as a separate, labelled observation of the primary selection, never offered as an alternative.
+ */
+function samePickScopeUnstated(p: Price, P: Primary) {
+  const pp = p as Price & { unit?: string; rule?: string };
+  return !sameIdentity(p, P) && mkey(p.outcome) === mkey(P.selection) && mkey(p.market) === mkey(P.market ?? "") && sameLine(p.line, P.line)
+    && periodKey(p.period) === periodKey(P.period) && (!skey(pp.unit) || optSame(pp.unit, P.unit)) && (!skey(pp.rule) || optSame(pp.rule, P.settlement));
+}
+/** Quotes of the primary selection that state less than the primary's scope (see samePickScopeUnstated). */
+export const unverifiedPrimaryQuotes = (e: DocEvent) => (e.primary && !e.primary.key && e.primary.market ? e.prices.filter((p) => typeof p.decimal === "number" && p.decimal > 1 && samePickScopeUnstated(p, e.primary!)) : []);
+const isPrimaryRow = (e: DocEvent, p: Price) => !!e.primary && (p.key && e.primary.key ? p.key === e.primary.key : !!e.primary.market && (sameIdentity(p, e.primary) || samePickScopeUnstated(p, e.primary)));
+/** Other outcomes the Swarm priced, most probable first, excluding the primary selection itself. */
 export const alternatives = (e: DocEvent) => e.prices.filter((p) => p.probability !== undefined && !isPrimaryRow(e, p)).sort((a, b) => (b.probability ?? 0) - (a.probability ?? 0));
 
 /**
