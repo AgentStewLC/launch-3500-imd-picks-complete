@@ -32,7 +32,15 @@ export interface Env {
   SUBREQUEST_BUDGET?: string; RATE_LIMIT_PER_MIN?: string; THESPORTSDB_KEY?: string; PANDASCORE_TOKEN?: string; SCHEDULE_DAYS?: string; SCHEDULE_SLICE?: string; STALE_MS?: string;
   /** V16.3 priority feeds (secrets): The Odds API, Big Balls Data, SportStatsAPI (+ licence switch). */
   ODDS_API_KEY?: string; BBS_API_KEY?: string; SPORTSTATS_KEY?: string; SPORTSTATS_COMMERCIAL_OK?: string; ODDS_REFRESH_H?: string; ODDS_RESERVE?: string; ARCHIVE_MAX_BYTES?: string;
+  /**
+   * V16.4: which payment engine new orders use. "atomic" (default): ImdPicksCheckout 0x7Ab2…AeF1 pays the Swarm, burn and
+   * both developer wallets in one transaction, so new orders need no verifier key, no funded keeper and no escrow
+   * settlement; the cron pass only tracks purchases and archives reports (read-only). "escrow": the old ImdPicksEscrow
+   * 0xa198…8E98 flow, which still requires the verifier key and its gas. Old escrow orders are tracked in both modes.
+   */
+  SETTLEMENT_MODE?: string;
 }
+export const settlementMode = (env: Env): "atomic" | "escrow" => ((env.SETTLEMENT_MODE ?? "atomic").trim().toLowerCase() === "escrow" ? "escrow" : "atomic");
 const secretsOf = (env: Env) => [env.RPC_URL, env.VERIFIER_PRIVATE_KEY, env.ADMIN_TOKEN];
 
 /**
@@ -123,20 +131,23 @@ export async function runPass(env: Env, deps: { chain?: import("./keeper.ts").Ch
 export async function capacity(env: Env, store: Store, nowMs = Date.now()) {
   const reasons: string[] = [];
   if ((env.PAYMENTS_OPEN ?? "false").trim().toLowerCase() !== "true") reasons.push("payments-switched-off");
+  const mode = settlementMode(env);
   const key = keeperAccount(env.VERIFIER_PRIVATE_KEY);
-  if (!key.account) reasons.push("verifier-key-not-configured");
+  // V16.4: the verifier key and its gas are escrow-settlement requirements only; the atomic checkout never uses them.
+  if (mode === "escrow" && !key.account) reasons.push("verifier-key-not-configured");
   const last = Number((await store.meta("lastPassAt")) ?? 0);
+  // The cron pass (read-only tracker in atomic mode) must have run recently: it is what recovers and archives reports.
   if (!last || nowMs - last > num(env.STALE_MS, 600_000)) reasons.push("keeper-not-running");
   const wei = BigInt((await store.meta("verifierWei")) ?? "0");
   const minWei = BigInt(Math.floor(num(env.MIN_VERIFIER_WEI, 2e15)));
-  if (key.account && wei < minWei) reasons.push("verifier-gas-low");
+  if (mode === "escrow" && key.account && wei < minWei) reasons.push("verifier-gas-low");
   // V16.3 revision: the queue counts open escrow orders and open atomic-checkout purchases (the orders the site creates).
   const escrowQueue = await store.openCount();
   const checkoutQueue = await checkoutOpenCount(store.db as D1);
   const queue = escrowQueue + checkoutQueue;
   const maxOpen = num(env.MAX_OPEN_ORDERS, 8);
   if (queue >= maxOpen) reasons.push("queue-full");
-  return { accepting: reasons.length === 0, reasons, queue, maxOpen, at: nowMs, escrowQueue, checkoutQueue, lastPassAt: last || null, verifierEth: key.account ? formatEther(wei) : null, escrow: DEPLOYED.escrow, chainId: DEPLOYED.chainId };
+  return { accepting: reasons.length === 0, reasons, queue, maxOpen, at: nowMs, mode, checkout: DEPLOYED_CHECKOUT, escrowQueue, checkoutQueue, lastPassAt: last || null, verifierEth: key.account ? formatEther(wei) : null, escrow: DEPLOYED.escrow, chainId: DEPLOYED.chainId };
 }
 
 /** Largest admission-check payload forwarded: the Intake body limit plus the {action, input} wrapper. */
@@ -222,6 +233,8 @@ export async function sessionWallet(db: D1, req: Request, now = Date.now()): Pro
   const r = await db.prepare("SELECT address, expires FROM auth_sessions WHERE token_hash = ?").bind(await sha(tok)).first<{ address: string; expires: number }>();
   return r && r.expires >= now ? r.address : null;
 }
+/** V16.4: the atomic checkout new orders pay through (ImdPicksCheckout on Ethereum chain 1). Reported by /capacity. */
+export const DEPLOYED_CHECKOUT = "0x7Ab255626b971f65CFFa1778400653B48140AeF1";
 export const isAdmin = (env: Env, wallet: string | null) => !!wallet && (env.ADMIN_ADDRESSES ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(isAddr).includes(wallet);
 const PRIVATE = { "cache-control": "private, no-store", vary: "Origin, Authorization" };
 

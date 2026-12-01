@@ -102,7 +102,22 @@ export const RENDER_MARGIN = 400;
  * level by level until the total meets the target; a body over the hard cap never reaches payment.
  */
 export const TOTAL_TARGET = 6500;
-export const TOTAL_MAX = 7000;
+/** V16.4: the owner's HARD MAX is 6,999 characters (was 7,000), counted on the serialized payload itself: the JSON job
+ * body with every space, line break, event, instruction, quote and escape. It also bounds the instruction total. */
+export const TOTAL_MAX = 6999;
+export const PAYLOAD_MAX = 6999;
+/** Characters as a person counts them (Unicode code points), so Hindi or accented names are not over- or under-counted. */
+export const charCount = (x: string) => [...x].length;
+/**
+ * V16.4 shared research protocol, written once per request whatever the number of events or sports. Full form for the
+ * roomier levels; the compact form also carries the 16 master factors so they are not listed twice (level 8).
+ */
+export const SHARED_PROTOCOL = "Shared protocol for every event, adapted to the actual teams or athletes: form and momentum, opposition strength, H2H, home/away, injuries, lineups, new recruits and chemistry, coaching and tactics, motivation, rotation, fatigue and travel, venue and weather, verified official social accounts and interviews, news, odds and counter-evidence. Cross-check key facts in two independent sources, label rumours as rumours, disclose every gap; never invent statistics or odds; never promise a win.";
+export const SHARED_PROTOCOL_COMPACT = "Shared protocol (adapt to the actual teams/athletes). Record 16 master factors as checked, n/a or not checked + reason: style, momentum, form, injuries, opposition, level, experience, tactics, fatigue, schedule, coaching, motivation, travel, weather, news, context. Also research H2H, home/away, lineups, recruits, chemistry, rotation, venue, verified socials, interviews, odds. Cross-check key facts in 2 sources; label rumours; disclose gaps; never invent stats or odds; never promise wins.";
+/** V16.4: the same duties in the fewest words (level 9). */
+export const FORECAST_RULE_SHORT = "Per event: compare plausible markets under exact rules (line, unit, period, settlement); strongest supported primary forecast, alternatives, probability (0-1, interval), confidence, risks; highest win probability and best value named separately; verdict pick|lean|no-pick|probability-only, primary always given. Slip: flag correlated and weakest legs; combined probability only from a defensible joint model, else bounds or 'unavailable'; say 'insufficient evidence' rather than invent certainty.";
+/** V16.4 per-slip forecasting duties (compact form; the roomier levels word the same duties at length). */
+export const FORECAST_RULE = "Per event: compare plausible markets under their exact rules (line, unit, period, settlement); give the strongest supported primary forecast, alternatives, probability (0-1, interval), confidence and risks; name the highest win probability and the best value separately; verdict pick|lean|no-pick|probability-only, always with a primary forecast. Slip: flag correlated legs and the weakest legs; combined probability only from a defensible joint model, else bounds or \"unavailable\". Say \"insufficient evidence\" rather than invent certainty; never guarantee a result.";
 /** V16.3: the attempt line that makes an intentional repeat purchase by the same wallet a new order (new clientOrderId). */
 export const attemptOf = (objective: string) => { const m = /Fresh research request #(\d+)/.exec(objective); return m ? Math.max(1, Number(m[1])) : 1; };
 /** The 16 master factors every event report records, each checked, not applicable or not checked with a reason. */
@@ -122,18 +137,22 @@ export const JOB_OUTPUTS = [
  * blocks payment), and `limits` says which.
  */
 export function jobBody(games: Game[], question = "", feedback = "", lang = "en", attempt = 1) {
-  const levels = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+  const levels = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
   const all = levels.map((l) => jobBodyAt(games, question, feedback, lang, l, attempt));
-  const out = all.find((x) => x.ok && x.limits.total <= TOTAL_TARGET) ?? [...all].filter((x) => x.ok).sort((a, b) => a.limits.total - b.limits.total)[0] ?? all[all.length - 1];
+  // V16.4: the target and the hard cap apply to the serialized payload (limits.chars), the strictest measure.
+  const out = all.find((x) => x.ok && x.limits.chars <= TOTAL_TARGET) ?? [...all].filter((x) => x.ok).sort((a, b) => a.limits.chars - b.limits.chars)[0] ?? all[all.length - 1];
   const { ok, ...rest } = out;
   return { ...rest, fits: ok, attempt };
 }
 
-function jobBodyAt(games: Game[], question: string, feedback: string, lang: string, level: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7, attempt = 1) {
+function jobBodyAt(games: Game[], question: string, feedback: string, lang: string, level: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9, attempt = 1) {
   const q = cleanQuestion(question);
   // V16.3 revision 2: level 7 keeps every duty, sport clause and the feedback line but words the shared boilerplate
   // tightly and drops the seconds from event times, so a 14-event mixed request fits the 6,500 target.
   const c = level >= 7;
+  // V16.4: level 9 also shortens each sport's settlement clause and the feedback line (both kept, never dropped).
+  // V16.4: level 8 merges the master factors into the shared protocol and words every duty once (compress repetition first).
+  const m = level >= 8;
   const sorted = [...games].sort((a, b) => (a.key < b.key ? -1 : 1));
   const lines = sorted.map((g, i) => {
     const o = g.odds;
@@ -143,9 +162,22 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
     return `${i + 1}. [${g.league.name}] ${g.label} | starts ${new Date(g.start).toISOString().replace(c ? ":00.000Z" : ".000Z", "Z")} | espn ${g.league.path} ${g.espnId}${book}${line}${total}`;
   });
   const n = sorted.length;
-  const objective = [
+  const objective = (m ? [
+    level >= 9 ? `IMD PICKS slip of ${n} event${n > 1 ? "s" : ""}, times UTC. Genuine IMD Swarm research only, each event independently before it starts; own evidence-based probabilities, not anchored on odds or one stat; no default bias to favourites, underdogs, veterans or newcomers.`
+      : `IMD PICKS slip of ${n} event${n > 1 ? "s" : ""}, times UTC. Genuine IMD Swarm research only: research each event independently before it starts; own evidence-based probabilities, never anchored on odds or one statistic; no default bias to favourites, underdogs, veterans or newcomers.`,
+    SHARED_PROTOCOL_COMPACT,
+    ...(attempt > 1 ? [`Fresh research request #${attempt} by the same customer: a new, separately paid order; research anew.`] : []),
+    ...protocolLines(sorted.map((g) => g.league.sport), level >= 9 ? 6 : 5),
+    level >= 9 ? FORECAST_RULE_SHORT : FORECAST_RULE,
+    level >= 9 ? `Funding: tier ${tierFor(Math.min(Math.max(n, 1), 14)).tier}, customer paid ${imd(tierFor(Math.min(Math.max(n, 1), 14)).price)} IMD; job funded with 0.5 IMD.` : `${fundingLine(n).split(";")[0]}; job funded with 0.5 IMD.`,
+    ...(feedback ? [`Verified settled record (prospective evaluation: correct bias, never copy; no retraining claims): ${feedback.slice(0, level >= 9 ? 160 : 240)}`] : []),
+    ...(languageLine(lang) ? [level >= 9 ? `Language ${lang} (${REPORT_LANGS[lang]}): report.md in ${REPORT_LANGS[lang]}, report.en.md English; translate prose only, keep names/numbers/prices/dates/links exact; report.json English.` : compactLanguageLine(lang)] : []),
+    ...(q ? [`${Q_PREFIX}${q}`, "Answer the follow-up question in report.md and in report.json as followUp."] : []),
+    "Events:", ...lines,
+  ] : [
     c ? `IMD PICKS slip of ${n} event${n > 1 ? "s" : ""}. Research each independently before it starts; give your own evidence-based probabilities, never anchored on odds or one statistic; no default bias to favourites, underdogs, veterans or newcomers.`
       : `IMD PICKS slip of ${n} event${n > 1 ? "s" : ""}. Research each event independently before it starts and reach your own evidence-based conclusion. Estimate your own probabilities; never anchor on bookmaker odds or one statistic. Never favour favourites, underdogs, veterans or newcomers by default.`,
+    c ? SHARED_PROTOCOL_COMPACT.split(" Record 16")[0].replace("Shared protocol (adapt to the actual teams/athletes).", "Shared protocol, adapted to the actual teams/athletes: research H2H, home/away, lineups, recruits, chemistry, rotation, venue, verified socials, interviews, odds; cross-check key facts in 2 sources; label rumours; never invent stats or odds.") : SHARED_PROTOCOL,
     c ? `Master factors (all 16 per event: checked, not applicable or not checked + reason): playing style, momentum, recent form, injuries/health, opponent quality, competition level, experience, tactics, fatigue, recovery/schedule density, coaching, motivation, travel, weather, news, overlooked context.`
       : `Master factors (record all 16 per event as checked, not applicable or not checked with the reason): playing style, momentum, recent form, injuries and health, opponent quality, competition level, experience, tactics, fatigue, recovery and schedule density, coaching, motivation, travel, weather, news, overlooked context.`,
     c ? `Markets beyond the winner (totals, spreads/handicaps, sets/rounds, method, props) where reliably priced; skip rather than invent a price or statistic. Per market: your probability, implied probability at the observed price, EV; most-probable and best-value selections named separately; correlations flagged.`
@@ -154,17 +186,24 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
     ...(c ? [COMPACT_EVIDENCE_RULE] : level >= 5 ? [MASTER_RULES[0]] : level >= 3 ? [MASTER_RULES[0], MASTER_RULES[1]] : MASTER_RULES),
     // V16.3 revision: every selected sport keeps its own protocol clause at every level (levels 4-6 use the short clause).
     ...protocolLines(sorted.map((g) => g.league.sport), (level >= 6 ? 5 : level >= 4 ? 4 : level) as 0 | 1 | 2 | 3 | 4 | 5),
-    c ? "Per event keep probability, confidence, value vs an observed price and verdict separate. Always give one primary evidence-based prediction, even on no-pick; say \"insufficient evidence\" rather than invent certainty. Combined probability only with a defensible joint model; never guarantee a result."
-      : "Keep four things separate per event: probability, confidence, value against an observed price and the wagering verdict. Always state one primary evidence-supported prediction even when the verdict is no-pick; say \"insufficient evidence\" rather than invent certainty. Give a combined probability only with a defensible joint model. Never guarantee a result.",
+    // V16.4: one forecasting rule for every level (the most compact levels use FORECAST_RULE / FORECAST_RULE_SHORT).
+    FORECAST_RULE,
     level >= 6 ? `${fundingLine(n).split(";")[0]}; ${c ? "job funded with" : "the job is funded with"} 0.5 IMD.` : fundingLine(n),
     // V16.3 revision: verified feedback is kept at every level (shortened at level 6, never dropped).
     ...(feedback ? [level >= 6 ? `${c ? "Verified record so far" : "Verified record before this request"} (correct bias, never copy): ${feedback.slice(0, 240)}` : `IMD PICKS verified record so far, settled before this request (use it to correct systematic bias, never to copy): ${feedback.slice(0, level >= 3 ? 600 : 1500)}`] : []),
     ...(languageLine(lang) ? [c ? compactLanguageLine(lang) : languageLine(lang)] : []),
     ...(q ? [`${Q_PREFIX}${q}`, "Answer the follow-up question in report.md and in report.json as followUp."] : []),
     "Events:", ...lines,
-  ].join("\n");
+  ]).join("\n");
   // V16.3: compact stage briefs (same duties, fewer characters): stage 1 researches, stage 2 verifies and writes.
-  const research = c ? [
+  const research = m ? [
+    `Stage 1, research (own seat): reserve ~15% of budget for stage 2 QC; split the rest evenly over the ${n} event${n > 1 ? "s" : ""}.`,
+    level >= 9 ? "Per event first: exact-market prices (Pinnacle, bet365, Stake, BET99, FanDuel, BetMGM, Betway, DraftKings), news, injuries, lineups, sport stats. No geo/login/paywall bypass; unobserved price = \"not observed\"."
+      : "Per event first: exact-market prices from permitted public books (Pinnacle, bet365, Stake, BET99, FanDuel, BetMGM, Betway, DraftKings); news, injuries, lineups; the sport's stats; then the rest. Never bypass geo, login or paywalls; unobserved price = \"not observed\".",
+    level >= 9 ? "Write artifacts/research.md: '## N. <Away> vs <Home>' per event in order: (a) attempts: kind, source, URL, UTC time, result (found|blocked|not found|not permitted), reason; (b) 16-row factor table; (c) observed prices (book, decimal, American, time, line, period, settlement)."
+      : "Write artifacts/research.md: '## N. <Away> vs <Home>' per event in order: (a) attempts: kind, source, URL, UTC time, result (found|blocked|not found|not permitted), reason; (b) 16-row factor table: factor, status, finding, reason; (c) markets with observed prices (book, decimal, American, time, line, period, settlement).",
+    "End with '## Participation': real role and model; never present simulated roles as independent agents.",
+  ].join("\n") : c ? [
     `Stage 1, research (own seat): keep ~15% of budget for stage 2; split the rest evenly over the ${n} event${n > 1 ? "s" : ""} so none is skipped.`,
     "Per event first: (1) prices for the exact market, line, unit, period from permitted public books (Pinnacle, bet365, Stake, BET99, FanDuel, BetMGM, Betway, DraftKings, others); (2) news, injuries, withdrawals, lineups; (3) the sport's stats and form; then the other factors and markets beyond the winner. Never bypass geo, login or paywalls; an unobserved price is \"not observed\".",
     "Write artifacts/research.md: '## N. <Away> vs <Home>' per event in listed order: (a) attempts table: kind (odds|news|injuries|lineups|stats|other), source, URL, UTC time, result (found|blocked|not found|not permitted), reason; (b) 16-row factor table: factor, status (checked|not applicable|not checked), finding, reason; (c) markets with observed prices (book, decimal, American, time, line, period, settlement).",
@@ -176,7 +215,13 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
     "Write artifacts/research.md: '## N. <Away> vs <Home>' per event in listed order with (a) attempts table: kind (odds|news|injuries|lineups|stats|other), source, URL, UTC time, result (found|blocked|not found|not permitted), reason; (b) 16-row factor table: factor, status (checked|not applicable|not checked), finding, reason; (c) markets with observed prices (book, decimal, American, time, line, period, settlement).",
     "End with '## Participation': the role and model you ran as; never describe simulated roles as independent agents.",
   ].join("\n");
-  const verify = [
+  const verify = m ? [
+    level >= 9 ? "Stage 2, verify and write (separate seat): re-check research.md prices, lines, periods, key facts at their URLs; mark the unconfirmed; counter-evidence first."
+      : "Stage 2, verify and write (separate seat): re-check research.md prices, lines, periods and key facts at their URLs; mark the unconfirmed; attack the leading view with counter-evidence first.",
+    "Write artifacts/report.md: '## N. <Away> vs <Home>' per event in order, bold labels Primary prediction (market, selection, line, unit, period, how it wins), Probability, Confidence, Evidence quality, Why (2-3 sentences), Facts, Counter-evidence, Risks, Alternatives, Odds (book, decimal, time, or not observed), Verdict; then '## Research log', '## Participation'.",
+    `Write artifacts/report.json: {schema:"${REPORT_SCHEMA}",briefVersion:"${BRIEF_VERSION}",reports:[per event {schema,reportId,modelVersion,createdAt,event:{id:"<sport>:espn:<id>",sport,name,start,participants:[{id,name}]},markets:[{id,kind,label,line,unit,period,settlement,outcomes:[{id,label,p,interval,price:{decimal,book,observedAt}}],mostLikely,bestValue,confidence,evidenceQuality,verdict,supporting[],opposing[],risks[]}],primary:{marketId,outcomeId,why},factors:[16 x {id,status,finding,reason}],attempts[],sources:[{url,fetchedAt,kind}],agents:[{role,model,stage,participated,summary}],timing:"pre-event",disclaimer}]}. Market p sums to 1; price only when observed; a pick needs a priced outcome, positive EV, moderate+ evidence.`,
+    "End report.md with the same JSON as ONE fenced ```json block.",
+  ].join("\n") : [
     c ? "Stage 2, verify and write (separate seat): read artifacts/research.md; re-check prices, lines, periods, key facts at their URLs; mark the unconfirmed; attack the leading view with counter-evidence first."
       : "Stage 2, verification and final report (separate seat). Read artifacts/research.md; re-check prices, lines, periods and key facts at their URLs; mark what you could not confirm; attack the leading view (counter-evidence) before concluding.",
     c ? "Write artifacts/report.md: '## N. <Away> vs <Home>' per event in listed order, bold labels Primary prediction (market, selection, line, unit, period, how it wins), Probability (0-1, interval), Confidence, Evidence quality, Why (2-3 sentences), Facts, Counter-evidence, Risks, Alternatives, Odds (book, decimal, time, or not observed), Verdict; then '## Research log', '## Participation'."
@@ -187,10 +232,32 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
   const body = JSON.stringify({ objective, shape: "chain", steps: [{ skill: "research-report", objective: research }, { skill: "research-report", objective: verify }], outputs: JOB_OUTPUTS });
   const bytes = bodyBytes(body);
   const rendered = objective.length + Math.max(research.length, verify.length) + RENDER_MARGIN;
-  const total = objective.length + research.length + verify.length;
-  const limits = { objective: objective.length, research: research.length, verify: verify.length, rendered, bytes, total };
-  const ok = objective.length <= OBJECTIVE_MAX && rendered <= OBJECTIVE_MAX && research.length <= STEP_OBJECTIVE_MAX && verify.length <= STEP_OBJECTIVE_MAX && bytes <= MAX_BODY_BYTES && total <= TOTAL_MAX;
+  const total = charCount(objective) + charCount(research) + charCount(verify);
+  const chars = charCount(body);
+  const limits = { objective: objective.length, research: research.length, verify: verify.length, rendered, bytes, total, chars };
+  const ok = objective.length <= OBJECTIVE_MAX && rendered <= OBJECTIVE_MAX && research.length <= STEP_OBJECTIVE_MAX && verify.length <= STEP_OBJECTIVE_MAX && bytes <= MAX_BODY_BYTES && total <= TOTAL_MAX && chars <= PAYLOAD_MAX;
   return { body, bytes, level, limits, ok, slipId: selectionId([...sorted.map((g) => eventKey(g.league.path, g.espnId, g.start)), ...questionKey(q), ...(attempt > 1 ? [`attempt:${attempt}`] : [])]), question: q, legacyId: keccak256(toHex(body)), games: sorted.map((g) => ({ key: g.key, label: g.label, league: g.league.name, start: g.start })) };
+}
+
+/**
+ * V16.4: the last local gate on the exact serialized payload, run again immediately before approval and before payment.
+ * It re-parses what will be sent (not the builder's own numbers): JSON shape, chain of two stages, every selected event
+ * present once in the objective, 1-14 events, and the owner's 6,999-character hard cap plus the stricter upstream limits.
+ * Returns the refusal reason, or null when the payload may go on to the live admission check.
+ */
+export function validatePayload(body: string, expectedEvents?: number): string | null {
+  let j: { objective?: unknown; shape?: unknown; steps?: { objective?: unknown }[] };
+  try { j = JSON.parse(body); } catch { return "The research request is not valid JSON. Nothing was charged."; }
+  if (typeof j?.objective !== "string" || j.shape !== "chain" || !Array.isArray(j.steps) || j.steps.length !== 2 || j.steps.some((x) => typeof x?.objective !== "string"))
+    return "The research request is malformed. Nothing was charged.";
+  const ev = eventsOf(body).length;
+  if (ev < 1 || ev > 14 || (expectedEvents !== undefined && ev !== expectedEvents)) return `The research request lists ${ev} events instead of ${expectedEvents ?? "1-14"}. Nothing was charged.`;
+  const chars = charCount(body);
+  if (chars > PAYLOAD_MAX) return `The research request is ${chars} characters; the limit is ${PAYLOAD_MAX}. Remove an event. Nothing was charged.`;
+  const st = j.steps.map((x) => x.objective as string);
+  if (j.objective.length > OBJECTIVE_MAX || st.some((x) => x.length > STEP_OBJECTIVE_MAX) || j.objective.length + Math.max(...st.map((x) => x.length)) + RENDER_MARGIN > OBJECTIVE_MAX || bodyBytes(body) > MAX_BODY_BYTES)
+    return "The research request is over the Swarm's admission limits. Remove an event. Nothing was charged.";
+  return null;
 }
 
 /**

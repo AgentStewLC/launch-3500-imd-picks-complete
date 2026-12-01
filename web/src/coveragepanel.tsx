@@ -63,7 +63,7 @@ export function CoveragePanel({ focus }: { focus: string | null }) {
   });
   return (
     <details className="card coverage" open={!!focusId}>
-      <summary><span className="cov-title">{t("All 20 sports: schedule coverage")}</span></summary>
+      <summary><span className="cov-title">Schedule coverage by sport (operator diagnostics)</span></summary>
       {!!ARCHIVE_URL && w?.failed && <div className="load-fail" role="alert"><p className="err-text">{t("Schedule service unavailable")} ({w.detail}).{w.snapAt ? ` ${t("Showing the last verified snapshot from {d} UTC.", { d: new Date(w.snapAt).toISOString().slice(0, 16).replace("T", " ") })}` : ""}</p>
         <button className="btn small ghost" onClick={retry} disabled={busy}>{t("Retry")}</button></div>}
       <p className="fine">{t("Sports marked ESPN load live in your browser. The others come from free feeds synced by the IMD PICKS Worker; until a feed is activated it says so here. No event or price is ever invented.")}</p>

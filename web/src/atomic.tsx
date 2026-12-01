@@ -14,7 +14,7 @@ import { getLatency, liveSlip, recheckForPayment, riskyOf, useSlip } from "./gam
 import { deliverByFor, leadFor } from "./engine/deadline";
 import { useQuestion } from "./prefs";
 import { getFeedback } from "./swarm";
-import { admissionCheck, jobBody, outcomeOf, type Outcome } from "./orders";
+import { admissionCheck, jobBody, outcomeOf, validatePayload, type Outcome } from "./orders";
 import { fmt, useDialog, useWallet } from "./wallet";
 import { getLang, useT } from "./i18n";
 import { imd, priceFor } from "./engine/pricing";
@@ -59,6 +59,9 @@ function JobProgress({ requestId, block, onOpen }: { requestId: Hash; block: big
  */
 export async function admit(job: { body: string; fits: boolean }, base: string | null = ARCHIVE_URL ?? null, fetcher?: typeof fetch): Promise<{ ok: boolean; live: boolean; unavailable?: boolean; reason?: string }> {
   if (!job.fits) return { ok: false, live: false, reason: "This selection is too long for one Swarm job. Remove an event and try again." };
+  // V16.4: re-validate the exact serialized payload (6,999-character hard cap, shape, events, upstream limits) every time.
+  const bad = validatePayload(job.body);
+  if (bad) return { ok: false, live: false, reason: bad };
   // V16.1.2: only an affirmative live answer for this exact payload admits a charge. The local length check never does.
   if (!base) return { ok: false, live: false, unavailable: true, reason: "Live admission check unavailable. Nothing was charged." };
   const r = await admissionCheck(job.body, base, fetcher);

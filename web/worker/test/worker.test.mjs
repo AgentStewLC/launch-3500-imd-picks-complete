@@ -234,13 +234,20 @@ test("HTTP: CORS only for allowed origins; recovery by wallet; archived bytes se
   assert.equal((await call(env, "/orders", { method: "DELETE", headers: { "cf-connecting-ip": "1" } })).status, 405);
 });
 
-test("HTTP: /capacity stays closed until the switch, the key, a fresh keeper, gas and queue room all agree", async () => {
+test("HTTP: /capacity stays closed until the switch, a fresh tracker pass and queue room agree (V16.4: key/gas only in escrow mode)", async () => {
   const s = setup();
   const env = envOf(s.db);
   let c = await (await call(env, "/capacity", { headers: { "cf-connecting-ip": "2" } })).json();
   assert.equal(c.accepting, false);
-  assert.deepEqual(c.reasons, ["payments-switched-off", "verifier-key-not-configured", "keeper-not-running"]);
+  // V16.4: atomic checkout (default) never needs the obsolete verifier key; escrow mode still does.
+  assert.deepEqual(c.reasons, ["payments-switched-off", "keeper-not-running"]);
+  assert.equal(c.mode, "atomic"); assert.ok(Number.isFinite(c.at) && c.at > 0, "capacity carries its generation time");
+  const ce = await (await call({ ...env, SETTLEMENT_MODE: "escrow" }, "/capacity", { headers: { "cf-connecting-ip": "2" } })).json();
+  assert.deepEqual(ce.reasons, ["payments-switched-off", "verifier-key-not-configured", "keeper-not-running"]);
   await s.store.setMeta("lastPassAt", String(Date.now()));
+  const open = await (await call({ ...env, PAYMENTS_OPEN: "true" }, "/capacity", { headers: { "cf-connecting-ip": "2" } })).json();
+  assert.equal(open.accepting, true, "atomic mode opens with the switch on and a fresh tracker pass, without any key");
+  assert.deepEqual(open.reasons, []);
   for (let i = 0; i < 8; i++) s.m.pay(PAYER, 1, { body: bodyFor(ids(1)), cid: `q${i}` });
   await runPass(env, { chain: s.m.chain, fetcher: s.fetcher, nowMs: () => s.m.now * 1000, startBlock: 1000n });
   await s.store.setMeta("lastPassAt", String(Date.now()));

@@ -202,7 +202,42 @@ export const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g
  * The research-protocol lines for the brief: only the sports in this selection, so the Intake body stays compact.
  * Each line names the factors, markets, settlement rules and permitted sources for that sport.
  */
-export function protocolLines(sportLabels: string[], level: 0 | 1 | 2 | 3 | 4 | 5 = 0): string[] {
+/**
+ * V16.4: the compact sport protocol, one clause per selected sport (written once per sport, never per event). Each names
+ * the sport-specific evidence the requester listed; the shared protocol (orders.ts SHARED_PROTOCOL) covers the rest.
+ */
+export const SPORT_BRIEF: Record<SportId, string> = {
+  hockey: "confirmed goalies, GSAx, 5v5 xG, special teams (PP/PK), back-to-backs",
+  football: "xG/xGA, pressing, set pieces, lineups and rotation, fixture congestion",
+  basketball: "pace, offensive/defensive ratings, usage, rest and back-to-backs, rotation minutes",
+  "american-football": "EPA/play, QB status, pressure rate, line matchups, weather",
+  tennis: "surface Elo, serve/return and hold/break, fatigue, retirement risk",
+  mma: "styles, striking, grappling/wrestling, reach, cardio, weight cut",
+  boxing: "styles, striking volume and power, reach, cardio, weight/rehydration, opponent quality",
+  baseball: "starting pitchers, FIP, bullpen workload, platoon splits, park and weather",
+  cricket: "format, pitch, toss and dew, batting and bowling form, playing XI",
+  volleyball: "attack and block efficiency, reception, serve, rotation depth",
+  golf: "strokes gained by category, course fit, form, tee-time weather",
+  motorsports: "qualifying and long-run pace, tyres and strategy, reliability, weather",
+  esports: "patch/meta, map pool, roster changes, LAN vs online",
+  rugby: "set piece, discipline, kicking, selected XV, weather",
+  handball: "goalkeeper save %, fast breaks, squad depth",
+  "horse-racing": "going, draw, form and class, trainer/jockey, weight",
+  "table-tennis": "ranking, style matchup, H2H, schedule density",
+  badminton: "ranking, H2H, drift and hall, fatigue",
+  darts: "3-dart average, checkout %, 180s, throw",
+  snooker: "frame-win %, long-pot and safety, centuries, session fatigue",
+};
+/** V16.4: the settlement rule in its shortest faithful form, for the most compact request level (6). */
+export const SETTLE_SHORT: Record<SportId, string> = {
+  football: "90 min + stoppage", basketball: "full game incl. OT", tennis: "match as completed", cricket: "format rules (DLS if applied)",
+  "american-football": "full game incl. OT", baseball: "incl. extra innings", hockey: "incl. OT/shootout unless market says regulation",
+  mma: "official bout result", boxing: "official bout result", motorsports: "official classified result", esports: "full series",
+  rugby: "80 min + stoppage, no extra time unless stated", volleyball: "full match", golf: "72 holes or official length",
+  handball: "60 min, no extra time unless stated", "horse-racing": "official result after enquiries", "table-tennis": "full match",
+  badminton: "full match", darts: "full match", snooker: "full match",
+};
+export function protocolLines(sportLabels: string[], level: 0 | 1 | 2 | 3 | 4 | 5 | 6 = 0): string[] {
   const seen = new Set<SportId>();
   const out: string[] = [];
   for (const lbl of sportLabels) {
@@ -216,9 +251,10 @@ export function protocolLines(sportLabels: string[], level: 0 | 1 | 2 | 3 | 4 | 
     else if (level === 1) out.push(`${s.name}: check ${s.factors.join("; ")}. Markets: ${s.markets.join(", ")}. Settlement: ${s.settlement.join("; ")}; winners on ${s.period}.`);
     else if (level === 2) out.push(`${s.name}: check ${s.factors.slice(0, 5).join("; ")}. Markets: ${s.markets.join(", ")}. Settle: ${s.settlement[0]}; winners on ${s.period}.`);
     else if (level === 3) out.push(`${s.name}: markets ${s.markets.slice(0, 6).join(", ")}; winners settle on ${s.period}.`);
-    // V16.3 revision: the compact clause kept at every compact level: the sport's essential factors and settlement rule.
-    else if (level === 4) out.push(`${s.name}: ${s.factors.slice(0, 2).join("; ")}; winners settle on ${s.period}.`);
-    else out.push(`${s.name}: ${s.factors[0]}; settle on ${s.period}.`);
+    // V16.4: compact levels use the sport's own brief (the requester's sport-specific checks) plus its settlement rule.
+    else if (level === 4) out.push(`${s.name}: ${SPORT_BRIEF[s.id]}; winners settle on ${s.period}.`);
+    else if (level === 5) out.push(`${s.name}: ${SPORT_BRIEF[s.id]}; settle on ${s.period}.`);
+    else out.push(`${s.name}: ${SPORT_BRIEF[s.id]}; settles ${SETTLE_SHORT[s.id]}.`);
   }
   return out;
 }
