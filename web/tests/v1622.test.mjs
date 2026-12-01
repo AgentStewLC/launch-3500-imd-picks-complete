@@ -175,7 +175,8 @@ test("62b5386b: orders and archives need a server-verified wallet signature; oth
 test("62b5386b: report view is bound to the wallet it was checked for; public Track Record lists no individual rows", () => {
   const src = readFileSync(new URL("../src/pages.tsx", import.meta.url), "utf8");
   assert.match(src, /own\.data && own\.data\.for === \(address\?\.toLowerCase\(\) \?\? null\) \? own\.data\.ok : undefined/);
-  assert.match(src, /<ResearchView key=\{address\.toLowerCase\(\)\}/);
+  // V16.7: keyed by wallet, request and payment block, so nothing from one request survives a route to another.
+  assert.match(src, /<ResearchView key=\{`\$\{address\.toLowerCase\(\)\}:\$\{requestId\.toLowerCase\(\)\}:\$\{block\}`\}/);
   assert.match(src, /const mineRows = me \? preds\.filter/);
   assert.doesNotMatch(src, /\{preds\.map\(\(p, i\) => \(/);
 });
@@ -199,7 +200,9 @@ test("136c95c7: one gate drives the landing page, dock and checkout: closed when
   const now = Date.now();
   assert.equal(gateOpen("verified", true, { accepting: false, reasons: ["payments-switched-off"], queue: 0, maxOpen: 8, at: now }, now), false);
   assert.equal(gateOpen("verified", false, { accepting: true, reasons: [], queue: 0, maxOpen: 8, at: now }, now), false);
-  assert.equal(gateOpen("verified", true, { accepting: true, reasons: [], queue: 0, maxOpen: 8, at: now }, now), true);
+  assert.equal(gateOpen("verified", true, { mode: "atomic", accepting: true, reasons: [], queue: 0, maxOpen: 8, at: now }, now), true);
+  // V16.7: an escrow-mode answer vouches only for the legacy keeper and never opens the atomic checkout.
+  assert.equal(gateOpen("verified", true, { mode: "escrow", accepting: true, reasons: [], queue: 0, maxOpen: 8, at: now }, now), false);
   const main = readFileSync(new URL("../src/main.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(main, /paidOpen\(\)/);
   assert.match(main, /\{!gate && <p className="fine pause-note"/);

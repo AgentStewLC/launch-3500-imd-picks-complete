@@ -32,7 +32,7 @@ const KEY = "imd-picks:wallet";
 type Ctx = {
   wallet: Announced | null; address: Address | null; chainId: number | null; balance: bigint | null; ethBalance: bigint | null;
   client: WalletClient | null; connecting: string | null; error: string | null;
-  connect: (w: Announced) => Promise<void>; disconnect: () => Promise<void>; switchChain: () => Promise<void>; refresh: () => void;
+  connect: (w: Announced) => Promise<void>; disconnect: () => Promise<void>; switchChain: () => Promise<string | null>; refresh: () => void;
   sheet: boolean; openSheet: (v: boolean) => void;
 };
 const WalletCtx = createContext<Ctx | null>(null);
@@ -115,17 +115,22 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setWallet(null); setAddress(null); setChainId(null);
   }, [wallet]);
 
-  const switchChain = useCallback(async () => {
-    if (!wallet) return;
+  // V16.7: also returns the error it recorded (null on success), so the checkout can show a declined switch beside its button.
+  const switchChain = useCallback(async (): Promise<string | null> => {
+    if (!wallet) return null;
     setError(null);
     try {
       await wallet.provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: numberToHex(CHAIN_ID) }] });
+      return null;
     } catch (e) {
       if ((e as { code?: number }).code === 4902) {
         try {
           await wallet.provider.request({ method: "wallet_addEthereumChain", params: [{ chainId: numberToHex(CHAIN_ID), chainName: CHAIN.name, nativeCurrency: CHAIN.nativeCurrency, rpcUrls: ["https://ethereum-rpc.publicnode.com"], blockExplorerUrls: ["https://etherscan.io"] }] });
-        } catch (e2) { setError(tr(errText(e2))); }
-      } else setError(tr(errText(e)));
+          return null;
+        } catch (e2) { const m = tr(errText(e2)); setError(m); return m; }
+      }
+      const m = (e as { code?: number }).code === 4001 ? tr("Request declined in the wallet.") : tr(errText(e));
+      setError(m); return m;
     }
   }, [wallet]);
 

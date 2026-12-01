@@ -110,7 +110,7 @@ export function MyResearch({ slipId }: { slipId: string }) {
   const block = useAsync(async () => (o?.requestTx ? (await publicClient.getTransactionReceipt({ hash: o.requestTx })).blockNumber : null), [o?.requestTx]);
   if (!address) return <div className="card empty"><p>{t("Connect the wallet that paid for this analysis to open it.")}</p><button className="btn primary" onClick={() => openSheet(true)}>{t("Connect wallet")}</button></div>;
   if (!o) return <p className="muted pad">{t("This analysis is not saved in this browser for {a}. Find it under Swarm Research.", { a: short(address) })}</p>;
-  if (o.requestId && o.requestOk !== false && block.data) return <ResearchView requestId={o.requestId} block={block.data} order={o} />;
+  if (o.requestId && o.requestOk !== false && block.data) return <ResearchView key={`${o.requestId.toLowerCase()}:${block.data}`} requestId={o.requestId} block={block.data} order={o} />;
   return (
     <section className="stack">
       <h1 className="page-h">{t("Your analysis")}</h1>
@@ -181,7 +181,7 @@ export function PrivateResearch({ requestId, block }: { requestId: Hash; block: 
     <section className="card stack gate" aria-labelledby="pg-h"><h1 id="pg-h" className="page-h">{t("Private research")}</h1>
       <p>{t("The connected wallet {a} did not pay for this research, so it is not shown. Switch to the wallet that paid.", { a: short(address) })}</p>
       <a className="btn ghost" href="#/mine">{t("My Research")}</a><PrivacyLimits /></section>);
-  return <><ResearchView key={address.toLowerCase()} requestId={requestId} block={block} owner={address} /><ArchiveSession /></>;
+  return <><ResearchView key={`${address.toLowerCase()}:${requestId.toLowerCase()}:${block}`} requestId={requestId} block={block} owner={address} /><ArchiveSession /></>;
 }
 /** V16.2.2: optional sign-in for the private archive copy (used only when IPFS gateways fail). No gas, no transaction. */
 function ArchiveSession() {
@@ -236,14 +236,17 @@ export function ResearchView({ requestId, block, order, owner }: { requestId: Ha
   const rep0 = useAsync(async () => (a.data?.outcome?.status === 0 && a.data.outcome.uri ? fetchReport(a.data.outcome.uri, a.data.outcome.resultHash, requestId) : null), [a.data?.outcome?.uri]);
   // Files a verified manifest lists that did not download: retried on their own (button, and each minute's poll), reusing
   // the verified manifest and every file already verified. A retry is a download, never a new payment.
-  const [fixed, setFixed] = useState<Fetched | null>(null);
+  // V16.7: a retried download belongs to this request and its on-chain result hash only; it never outlives either.
+  const repKey = `${requestId.toLowerCase()}:${block}:${a.data?.outcome?.resultHash ?? ""}:${a.data?.outcome?.uri ?? ""}`;
+  const [fixed, setFixed] = useState<{ key: string; f: Fetched } | null>(null);
   const [retrying, setRetrying] = useState(false);
-  const repData = fixed ?? rep0.data;
+  const repData = fixed && fixed.key === repKey ? fixed.f : rep0.data;
   const rep = { ...rep0, data: repData };
   const retryFiles = () => {
     if (!repData?.missing?.length || retrying) return;
     setRetrying(true);
-    retryMissing(repData).then(setFixed).finally(() => setRetrying(false));
+    const k = repKey;
+    retryMissing(repData).then((f) => setFixed({ key: k, f })).finally(() => setRetrying(false));
   };
   useEffect(() => { if (tick > 0 && repData?.missing?.length) retryFiles(); }, [tick]); // eslint-disable-line
   // A report that could not be downloaded at all is tried again each minute too (original sources, then the archive).
@@ -307,6 +310,9 @@ export function ResearchView({ requestId, block, order, owner }: { requestId: Ha
       {!!rep.data?.missing?.length && <div className="note err" role="alert">
         <p>{t("The delivery manifest verified, but these report files are not downloaded yet: {x}. Files that verified are shown below.", { x: rep.data.missing.join(", ") })}</p>
         <button className="btn ghost small" onClick={retryFiles} disabled={retrying}>{t(retrying ? "Downloading the Swarm report…" : "Retry the download (no new payment)")}</button></div>}
+      {rep.data && !verifiedAny(rep.data) && !rep.loading && <div className="note err" role="alert">
+        <p>{t("The downloaded report could not be verified against the hash the Swarm wrote on Ethereum, so no predictions or report text are shown.")}</p>
+        <button className="btn ghost small" onClick={() => { setFixed(null); rep0.retry(); }}>{t("Retry the download (no new payment)")}</button></div>}
       {rep.data && <ReportView f={rep.data} events={events} title={t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })} requestId={requestId} onchain={x.outcome} reportLang={reportLangOf(x.body)} deliveredAtMs={typeof doneAt.data === "number" ? doneAt.data : undefined} timeErr={!!doneAt.err} retryTime={doneAt.retry}
         prep={prep} share={shareBtn} status={visual ? <>{stepsEl}{jobEl}</> : undefined} receipt={visual && order ? <Receipt o={order} /> : undefined} />}
       {!(x.outcome && x.outcome.status !== 0) && <FollowUp events={events} />}
@@ -459,6 +465,8 @@ async function shareCard(title: string, rows: { label: string; pick: string }[],
   if (blob) download(`imd-picks-${requestId.slice(2, 10)}.png`, blob, "image/png");
 }
 
+/** V16.7: whether any downloaded report bytes verified (structured predictions or text). */
+const verifiedAny = (f: Fetched) => f.jsonOk || (!!f.text && (f.artifacts ? f.textOk === true : f.hashOk === true));
 const verifyNote = (f: Fetched) => {
   if (f.hashOk === false) return "Warning: the report does not match its on-chain hash. Its predictions are not verified and are left out of the Track Record.";
   if (f.hashOk === null) return "The Swarm wrote no hash for this report, so it could not be verified. Its predictions are left out of the Track Record.";
@@ -468,7 +476,7 @@ const verifyNote = (f: Fetched) => {
     return "The delivery manifest matches its on-chain hash, but none of the files it lists could be downloaded and verified. Nothing unverified is shown as the report.";
   }
   if (f.jsonOk) return f.jsonSource === "embedded" ? "Verified: the predictions below are inside the report whose bytes match the hash the Swarm wrote on Ethereum." : "Verified: the predictions below are the exact bytes that match the hash the Swarm wrote on Ethereum.";
-  if (f.jsonSource === "sibling") return "The report text matches its on-chain hash, but the predictions below come from a separate report.json that the hash does not cover. They are unverified and left out of the Track Record.";
+  if (f.jsonSource === "sibling") return "The report text matches its on-chain hash. Predictions in a separate report.json are not covered by that hash, so they are not shown and are left out of the Track Record.";
   return "Verified: the report's bytes match the hash the Swarm wrote on Ethereum.";
 };
 
@@ -504,7 +512,11 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   const lang = useLang();
   // The report prose is shown as delivered. When it is not in the reader's language, say so and mark its language.
   const foreign = reportLang !== lang && !(reportLang === "en" && lang === "en-NG");
-  const games = attachEvents((f.json?.games ?? []).map(normGame), events);
+  // V16.7: only hash-verified bytes are rendered or exported as the Swarm's: structured predictions when jsonOk, the
+  // original text when its own hash (or its manifest entry) verified. Unverified bytes show only the verification note.
+  const json = f.jsonOk ? f.json : undefined;
+  const textOk = !!f.text && (f.artifacts ? f.textOk === true : f.hashOk === true);
+  const games = attachEvents((json?.games ?? []).map(normGame), events);
   const all = games.map((g, i) => ({ i, g })).filter(({ g }) => g.verdict !== "no-pick" && g.verdict !== "insufficient-evidence" && g.pick && g.probability !== undefined).map(({ i, g }) => ({
     i, p: g.probability!, event: g.espnId ?? g.label ?? "", league: g.league ?? "", day: (g.start ?? "").slice(0, 10), market: g.pick?.market, selection: g.pick?.selection, side: g.pick?.side, g,
   }));
@@ -513,7 +525,7 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   const pr = legs.length > 1 ? parlay(legs) : null;
   const weak = legs.filter((l) => l.p < 0.55 || (l.g.edge !== undefined && l.g.edge < 0)).map((l) => l.g.label);
   // Schema 2: every outcome of every market, recomputed and checked. The original predictions are kept inside it verbatim.
-  const v2 = useMemo(() => toV2(f.json?.v2 ?? f.json ?? { games: [] }, { origin: f.json?.v2 ? "swarm-v2" : f.json?.recoveredFrom ? "recovered-summary-table" : "swarm-json", requestId, resultHash: onchain?.resultHash, uri: onchain?.uri ?? f.url, url: f.url, verified: f.jsonOk, events, originalText: f.json?.recoveredFrom && f.text ? f.text : undefined }), [f, events, requestId, onchain]);
+  const v2 = useMemo(() => toV2(json?.v2 ?? json ?? { games: [] }, { origin: json?.v2 ? "swarm-v2" : json?.recoveredFrom ? "recovered-summary-table" : "swarm-json", requestId, resultHash: onchain?.resultHash, uri: onchain?.uri ?? f.url, url: f.url, verified: f.jsonOk, events, originalText: json?.recoveredFrom && textOk ? f.text : undefined }), [f, json, textOk, events, requestId, onchain]);
   const errs = v2.validation.filter((x) => x.level === "error"), warns = v2.validation.filter((x) => x.level === "warning");
   const sm = v2.summary;
   // V8.1: v3 bundles are validated against the confirmed (on-chain) delivery time when it is known.
@@ -521,9 +533,9 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   // (or its read failed) the report, recovery and downloads stay rendered and the v3 reports are shown unvalidated.
   const confirmedMs = typeof deliveredAtMs === "number" && Number.isFinite(deliveredAtMs) ? deliveredAtMs : undefined;
   const v3 = useMemo((): { errors: string[]; reports: unknown[]; pending?: boolean } => {
-    if (!f.json?.v3) return { errors: [], reports: [] };
-    if (confirmedMs === undefined) return { errors: [], reports: f.json.v3.reports ?? [], pending: true };
-    try { return validateBundle(f.json.v3, confirmedMs); } catch (e) { return { errors: [String((e as Error).message ?? e)], reports: f.json.v3.reports ?? [] }; }
+    if (!json?.v3) return { errors: [], reports: [] };
+    if (confirmedMs === undefined) return { errors: [], reports: json.v3.reports ?? [], pending: true };
+    try { return validateBundle(json.v3, confirmedMs); } catch (e) { return { errors: [String((e as Error).message ?? e)], reports: json.v3.reports ?? [] }; }
   }, [f, confirmedMs]);
   // V8.1 localized report view: built from the verified structured predictions in the reader's language. Names,
   // prices, probabilities, source links and source times are copied unchanged; only labels, dates and verdicts localize.
@@ -542,38 +554,38 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   const pdfName = `IMD-PICKS-report-${requestId.slice(2, 10)}`;
   const onPdf = () => downloadReportPdf(doc, { fileName: `${pdfName}.pdf`, requestId, title, verify: t(verifyNote(f)), leagues: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.league), starts: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.start),
     langNote: docLang && docLang !== lang ? t("The Swarm wrote this report in {l}. Labels are shown in your language; the Swarm's explanations are not translated.", { l: langName(docLang, lang) }) : undefined }).then(() => undefined);
-  const md = f.artifacts ? (f.textOk && f.text ? f.text : undefined) : f.text && (!f.json || !f.jsonOk) ? f.text : undefined;
+  const md = textOk && (f.artifacts || !f.jsonOk) ? f.text : undefined;
   return (
     <>
       {visual && <ReportDashboard doc={doc} sent={events} reportLang={docLang} title={title} reportId={requestId} onPdf={onPdf} share={share} />}
       <div className="card no-print">
         <h2>{t(visual ? "Verification and downloads" : "Swarm report")}</h2>
         {status}
-        <p className={f.json && !f.jsonOk ? "note err" : "fine"}>{t(verifyNote(f))} <a href={f.url} target="_blank" rel="noreferrer">{t("Open the original")}</a>{f.siblingUrl && <> · <a href={f.siblingUrl} target="_blank" rel="noreferrer">report.json</a></>}</p>
-        {f.json && !v2.agents.reported && <p className="fine">{t("Agent participation is not stated in this report.")}</p>}
-        {f.json?.agents?.count !== undefined && <p>{t("The Swarm reports {n} agents took part", { n: f.json.agents.count })}{f.json.agents.roles?.length ? `: ${f.json.agents.roles.join(", ")}` : ""}.</p>}
-        {f.json?.generatedAt && <p className="fine">{t("Generated {d}", { d: stampFmt(f.json.generatedAt) })}</p>}
+        <p className={!verifiedAny(f) || (f.json && !f.jsonOk) ? "note err" : "fine"}>{t(verifyNote(f))} <a href={f.url} target="_blank" rel="noreferrer">{t("Open the original")}</a>{f.siblingUrl && <> · <a href={f.siblingUrl} target="_blank" rel="noreferrer">report.json</a></>}</p>
+        {json && !v2.agents.reported && <p className="fine">{t("Agent participation is not stated in this report.")}</p>}
+        {json?.agents?.count !== undefined && <p>{t("The Swarm reports {n} agents took part", { n: json.agents.count })}{json.agents.roles?.length ? `: ${json.agents.roles.join(", ")}` : ""}.</p>}
+        {json?.generatedAt && <p className="fine">{t("Generated {d}", { d: stampFmt(json.generatedAt) })}</p>}
         <div className="row-actions wrap-row">
           {visual && <button className="btn primary small" onClick={() => void onPdf()}>{t("Download PDF")}</button>}
           {visual && <button className="btn ghost small" onClick={() => printReport(pdfName)}>{t("Print report")}</button>}
           {/* V16.1: the original research, byte for byte as delivered (its SHA-256 matched), separate from the PDF. */}
-          {f.text && (f.hashOk === true || f.textOk) && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}-original.md`, f.text!, "text/markdown")}>{t("Download original research (Markdown)")}</button>}
-          {f.json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.json`, JSON.stringify(f.json, null, 2), "application/json")}>{t("Download predictions (JSON)")}</button>}
-          {f.json?.v3 ? <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.v3.json`, JSON.stringify({ ...f.json!.v3, reports: v3.reports, validation: v3.pending ? "pending: delivery time on Ethereum not read yet" : v3.errors }, null, 2), "application/json")}>{t("Download structured report (schema 3)")}</button>
-            : f.json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.v2.json`, JSON.stringify(v2, null, 2), "application/json")}>{t("Download structured report (schema 2)")}</button>}
+          {textOk && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}-original.md`, f.text!, "text/markdown")}>{t("Download original research (Markdown)")}</button>}
+          {json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.json`, JSON.stringify(json, null, 2), "application/json")}>{t("Download predictions (JSON)")}</button>}
+          {json?.v3 ? <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.v3.json`, JSON.stringify({ ...json!.v3, reports: v3.reports, validation: v3.pending ? "pending: delivery time on Ethereum not read yet" : v3.errors }, null, 2), "application/json")}>{t("Download structured report (schema 3)")}</button>
+            : json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.v2.json`, JSON.stringify(v2, null, 2), "application/json")}>{t("Download structured report (schema 2)")}</button>}
           {foreign && games.length > 0 && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.${lang}.md`, localMd, "text/markdown")}>{t("Download localized summary")}</button>}
           {f.jsonOk && games.length > 0 && <button className="btn ghost small" onClick={() => shareCard(title, cardRows, requestId)}>{t("Download share card")}</button>}
         </div>
         {v3.pending && (timeErr
           ? <p className="note err" role="alert">{t("Could not read the delivery time from Ethereum, so pre-event timing is not checked yet.")} {retryTime && <button className="btn ghost small" onClick={retryTime}>{t("Retry")}</button>}</p>
           : <p className="fine" role="status">{t("Reading the delivery time from Ethereum. Pre-event timing is checked once it is confirmed.")}</p>)}
-        {f.json?.followUp && <div className="note"><p className="strong">{t("Answer to the follow-up question")}</p><p>{f.json.followUp}</p></div>}
+        {json?.followUp && <div className="note"><p className="strong">{t("Answer to the follow-up question")}</p><p>{json.followUp}</p></div>}
         {(sm.highestProbability || sm.bestValue) && <dl className="facts">
           {sm.highestProbability && <div><dt>{t("Highest-probability call")}</dt><dd>{sm.highestProbability.label} · <span className="strong">{sm.highestProbability.selection}</span> · <span className="num">{pct(sm.highestProbability.probability)}</span></dd></div>}
           {sm.leastCertain && <div><dt>{t("Least certain call")}</dt><dd>{sm.leastCertain.label} · {sm.leastCertain.selection} · <span className="num">{pct(sm.leastCertain.probability)}</span></dd></div>}
           {sm.bestValue && <div><dt>{t("Best estimated value")}</dt><dd>{sm.bestValue.label} · {sm.bestValue.selection} · <span className="num">{sm.bestValue.ev >= 0 ? "+" : ""}{(sm.bestValue.ev * 100).toFixed(1)}%</span></dd></div>}
         </dl>}
-        {f.json && <details className="checks"><summary>{t("Calculation checks: {e} errors, {w} warnings", { e: errs.length, w: warns.length })}</summary>
+        {json && <details className="checks"><summary>{t("Calculation checks: {e} errors, {w} warnings", { e: errs.length, w: warns.length })}</summary>
           <ul className="dots">{v2.validation.map((x, i) => <li key={i} className={x.level === "error" ? "bad-t" : ""}>{t(CHECKS[x.code] ?? x.code)} · <span className="fine">{x.where}</span></li>)}</ul></details>}
         {!!f.artifacts?.length && <ul className="ledger">{f.artifacts.map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noreferrer">{x.name}</a><span className="fine">{x.ok === true ? t("hash verified") : x.ok === false ? t("hash does not match, not shown") : x.err ? t("not downloaded: {e}", { e: x.err }) : t("not checked")}{x.bytes ? ` · ${t("{n} bytes", { n: x.bytes.toLocaleString() })}` : ""}</span></li>)}</ul>}
       </div>
@@ -590,9 +602,9 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
           <dl className="facts">
             <div><dt>{t("If the legs were independent")}</dt><dd className="num">{!pr ? t("needs 2 legs") : pr.conflict ? t("not possible") : pct(pr.independent, 2)}</dd></div>
             <div><dt>{t("Correlation-adjusted")}</dt><dd className="num">{!pr ? t("needs 2 legs") : pr.conflict ? "0%" : pr.adjusted === null ? t("unavailable") : pct(pr.adjusted, 2)}</dd></div>
-            {off.length === 0 && !pr?.conflict && f.json?.parlay?.probability !== undefined && <div><dt>{t("The Swarm's own estimate")}</dt><dd className="num">{pct(normGame({ probability: f.json.parlay.probability }).probability, 2)}</dd></div>}
+            {off.length === 0 && !pr?.conflict && json?.parlay?.probability !== undefined && <div><dt>{t("The Swarm's own estimate")}</dt><dd className="num">{pct(normGame({ probability: json.parlay.probability }).probability, 2)}</dd></div>}
           </dl>
-          {f.json?.parlay?.correlationNote && <p className="fine">{t("The Swarm's correlation note")}: {f.json.parlay.correlationNote}</p>}
+          {json?.parlay?.correlationNote && <p className="fine">{t("The Swarm's correlation note")}: {json.parlay.correlationNote}</p>}
           {pr?.conflict && <p className="note err" role="alert">{t("These selections cannot both win. Remove one to recalculate.")}</p>}
           {pr?.unmodelled && <p className="note" role="status">{t("Two legs are on the same event and no verified joint model covers that combination, so the adjusted chance is unavailable. Remove one to recalculate.")}</p>}
           {weak.length > 0 && <p className="note err">{t("Weak selections (under 55% or negative edge): {x}. Consider leaving them out.", { x: weak.join(", ") })}</p>}

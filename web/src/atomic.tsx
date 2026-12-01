@@ -22,29 +22,68 @@ import { TierTable, priceText } from "./tiers";
 import { refreshLive, useCheckoutLive } from "./live";
 import { bundleIsCurrent, watchRequest } from "./notify";
 import { FrogWizard } from "./wizard";
+import { explorerJobUrl, intakeStatus, jobInfo, terminal, type IntakeStatus } from "./explorer";
 
 const reportHref = (requestId: Hash, block: bigint) => `#/r/${requestId}/${block}`;
 const STATUS_TEXT = ["Report delivered", "Refused by the Swarm", "Ended without a result"];
 
-/** The paid job's progress: polls the Intake's Completed event every 20 s until the Swarm answers. */
-function JobProgress({ requestId, block, onOpen }: { requestId: Hash; block: bigint | null; onOpen: () => void }) {
+/**
+ * The paid job's progress (V16.7). Ethereum's Completed event settles delivered / refused / ended. Until then the Swarm's
+ * own answer for this exact request decides the copy: the Intake API (by payment transaction) must name the admitted
+ * job, and "researching" is shown only while the job API reports that job as running. A failed read says so; it never
+ * reads as progress. Polls every 20 s.
+ */
+type Progress =
+  | { st: "chain-error" }
+  | { st: "done"; out: NonNullable<Outcome> }
+  | { st: "no-tx" }
+  | { st: "pending" }
+  | { st: "intake-error" }
+  | { st: "refused"; detail?: string }
+  | { st: "admitted"; jobId: string; state?: string; err?: boolean };
+function JobProgress({ requestId, block, tx, onOpen }: { requestId: Hash; block: bigint | null; tx: Hash | null; onOpen: () => void }) {
   const t = useT();
-  const [out, setOut] = useState<Outcome | undefined>(undefined);
+  const [p, setP] = useState<Progress | undefined>(undefined);
   useEffect(() => {
     let stop = false;
-    const tick = () => outcomeOf(requestId, block ?? undefined).then((o) => { if (!stop) setOut(o); }, () => {});
-    tick();
-    const id = setInterval(() => { if (!stop) tick(); }, 20_000);
+    const tick = async () => {
+      let out: Outcome;
+      try { out = await outcomeOf(requestId, block ?? undefined); } catch { if (!stop) setP({ st: "chain-error" }); return; }
+      if (out) { if (!stop) setP({ st: "done", out }); return; }
+      if (!tx) { if (!stop) setP({ st: "no-tx" }); return; }
+      let st: IntakeStatus;
+      try { st = await intakeStatus(tx, requestId); } catch { if (!stop) setP({ st: "intake-error" }); return; }
+      if (st.state && /^(refused|rejected|failed)$/i.test(st.state) && !st.jobId) { if (!stop) setP({ st: "refused", detail: st.detail ?? st.reason }); return; }
+      if (!st.jobId) { if (!stop) setP({ st: "pending" }); return; }
+      const jobId = st.jobId;
+      try { const j = await jobInfo(jobId); if (!stop) setP({ st: "admitted", jobId, state: j.state }); }
+      catch { if (!stop) setP({ st: "admitted", jobId, err: true }); }
+    };
+    void tick();
+    const id = setInterval(() => { if (!stop) void tick(); }, 20_000);
     return () => { stop = true; clearInterval(id); };
-  }, [requestId, block]);
-  const done = out && out.status === 0;
+  }, [requestId, block, tx]);
+  const out = p?.st === "done" ? p.out : null;
+  const running = p?.st === "admitted" && !p.err && !!p.state && !terminal(p.state);
+  const wizard = out ? (out.status === 0 ? "delivered" : "refused") : p?.st === "refused" ? "refused" : running ? "researching" : "waiting";
+  const line = !p ? t("Checking the Swarm's answer for this payment…")
+    : p.st === "done" ? t(STATUS_TEXT[p.out.status] ?? "Ended without a result")
+    : p.st === "chain-error" ? t("Ethereum could not be read, so the job's status is unknown right now. Checking again in 20 seconds.")
+    : p.st === "intake-error" ? t("Payment confirmed. The IMD Intake API could not be read, so Swarm admission is not confirmed yet. Checking again in 20 seconds.")
+    : p.st === "refused" ? t("Payment confirmed. The Intake reports the Swarm did not admit this job: {x}. The final outcome is written on Ethereum shortly.", { x: p.detail ?? "refused" })
+    : p.st === "pending" || p.st === "no-tx" ? t("Payment confirmed. Waiting for Swarm admission.")
+    : running ? t("The Swarm admitted job {id} and is researching…", { id: p.jobId.slice(0, 8) })
+    : p.err ? t("The Swarm admitted job {id}. Its status could not be read right now.", { id: p.jobId.slice(0, 8) })
+    : t("The Swarm admitted job {id}. Job status: {s}.", { id: p.jobId.slice(0, 8), s: p.state ?? "unknown" });
+  const bad = (out && out.status !== 0) || p?.st === "refused" || p?.st === "chain-error" || p?.st === "intake-error";
   return (
     <div className="stack" role="status">
-      <FrogWizard state={out === undefined || out === null ? "researching" : out.status === 0 ? "delivered" : "refused"} />
-      <p className="note">{t("Swarm job {id} submitted. The report appears here and under My Research when the Swarm delivers it.", { id: short(requestId) })}</p>
-      <p className={out && out.status !== 0 ? "note err" : "fine"}>{out === undefined || out === null ? t("The Swarm is researching…") : t(STATUS_TEXT[out.status] ?? "Ended without a result")}</p>
+      <FrogWizard state={wizard} />
+      <p className="note">{t("Payment for request {id} confirmed. The report appears here and under My Research when the Swarm delivers it.", { id: short(requestId) })}</p>
+      <p className={bad ? "note err" : "fine"}>{line}</p>
+      {p?.st === "admitted" && <p className="fine"><a href={explorerJobUrl(p.jobId)} target="_blank" rel="noreferrer">{t("Open job {x} in Explorer", { x: p.jobId.slice(0, 8) })}</a></p>}
       <p className="wrap-row">
-        {done && block !== null && <a className="btn primary" href={reportHref(requestId, block)} onClick={onOpen}>{t("Open the report")}</a>}
+        {out?.status === 0 && block !== null && <a className="btn primary" href={reportHref(requestId, block)} onClick={onOpen}>{t("Open the report")}</a>}
         <a className="btn ghost small" href="#/mine" onClick={onOpen}>{t("My Research")}</a>
       </p>
     </div>
@@ -81,6 +120,7 @@ const LABEL: Record<string, string> = {
   "keeper-not-running": "The legacy keeper is not running",
   "verifier-gas-low": "The legacy verifier is low on gas",
   "queue-full": "Too many orders are being researched right now",
+  "worker-escrow-mode": "The settlement Worker is in legacy escrow mode. New orders are paused",
   "worker-outdated": "The settlement Worker runs an outdated build and must be redeployed",
   "malformed-capacity": "The settlement Worker's status answer could not be read",
   unreachable: "The settlement Worker could not be reached",
@@ -93,13 +133,13 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
   const rawSlip = useSlip();
   const slip = liveSlip(rawSlip);
   const live = useCheckoutLive();
-  const { address, chainId, balance, client, openSheet, switchChain, refresh } = useWallet();
+  const { address, chainId, balance, client, openSheet, switchChain, refresh, sheet } = useWallet();
   const question = useQuestion();
   const [attempt, setAttempt] = useState(1);
   const job = jobBody(slip, question, getFeedback(), getLang(), attempt);
   const n = slip.length;
   const [q, setQ] = useState<co.Quote | null>(null);
-  const [paid, setPaid] = useState<{ requestId: Hash; block: bigint | null } | null>(null);
+  const [paid, setPaid] = useState<{ requestId: Hash; block: bigint | null; tx: Hash | null } | null>(null);
   const [busy, setBusy] = useState<"approve" | "pay" | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [revised, setRevised] = useState(false);
@@ -129,13 +169,23 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
     if (got.existing && paid?.requestId !== got.existing) {
       const orders = await co.ordersOf(publicClient as never, address as Address).catch(() => []);
       const o = orders.find((x) => x.requestId === got.existing);
-      const block = o ? await co.purchaseBlock(publicClient as never, o.requestId, o.paidAt).catch(() => null) : null;
-      setPaid({ requestId: got.existing, block });
+      const pu = o ? await co.purchaseOf(publicClient as never, o.requestId, o.paidAt).catch(() => null) : null;
+      setPaid({ requestId: got.existing, block: pu?.block ?? null, tx: pu?.tx ?? null });
     }
   };
   useEffect(() => { setQ(null); load().catch((e) => setMsg(errText(e))); }, [address, open, job.slipId, n]); // eslint-disable-line
   useEffect(() => { let stop = false; setAdm(null); if (n > 0) admit(job).then((r) => { if (!stop) setAdm(r); }); return () => { stop = true; }; }, [job.body]); // eslint-disable-line
-  useEffect(() => { const k = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose(); addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [busy, onClose]);
+  // V16.7: Escape belongs to the top dialog only. While the wallet chooser is open over checkout, its own handler closes it
+  // (focus returns to "Connect a wallet to pay"); a second Escape then closes checkout.
+  useEffect(() => { const k = (e: KeyboardEvent) => e.key === "Escape" && !busy && !sheet && onClose(); addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [busy, onClose, sheet]);
+  // V16.7: a declined or failed network switch is shown beside "Switch to Ethereum"; cleared on retry or success.
+  const [switchErr, setSwitchErr] = useState<string | null>(null);
+  const [switching, setSwitching] = useState(false);
+  useEffect(() => { if (chainId === CHAIN_ID) setSwitchErr(null); }, [chainId]);
+  const doSwitch = async () => {
+    setSwitchErr(null); setSwitching(true);
+    try { setSwitchErr(await switchChain()); } finally { setSwitching(false); }
+  };
 
   const act = async (kind: NonNullable<typeof busy>, fn: () => Promise<unknown>) => {
     setBusy(kind); setMsg(null);
@@ -184,7 +234,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
     if (!pre) return;
     const { chk, body } = pre;
     const b = await co.buy(publicClient as never, client, { selectionId: body.slipId, events: chk.eligible.length, body: body.body });
-    setPaid({ requestId: b.requestId, block: b.block });
+    setPaid({ requestId: b.requestId, block: b.block, tx: b.tx });
     if (address) watchRequest(address, b.requestId, b.block);
   });
 
@@ -215,9 +265,12 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
         <p className="fine">{n > 0 && due && t("Estimated delivery about {m} min after payment", { m: leadFor(n, getLatency()).estimatedDeliveryMin })}</p>
         {risky.length > 0 && !paid && <div className="note warn" role="status"><p>{t("Delivery risk: the report may arrive close to the start of {x}.", { x: risky.map((g) => g.label).join(", ") })}</p>
           <label className="check"><input type="checkbox" checked={ack === riskKey} onChange={(e) => setAck(e.target.checked ? riskKey : "")} /> {t("I understand the report could arrive late for these events.")}</label></div>}
-        {paid ? <JobProgress requestId={paid.requestId} block={paid.block} onOpen={onClose} />
+        {paid ? <JobProgress requestId={paid.requestId} block={paid.block} tx={paid.tx} onOpen={onClose} />
           : !address ? <button className="btn primary block" onClick={() => openSheet(true)}>{t("Connect a wallet to pay")}</button>
-          : chainId !== CHAIN_ID ? <button className="btn primary block" onClick={switchChain}>{t("Switch to Ethereum")}</button>
+          : chainId !== CHAIN_ID ? <>
+            <button className="btn primary block" onClick={() => void doSwitch()} disabled={switching}>{t("Switch to Ethereum")}</button>
+            {switchErr && <p className="note err" role="alert">{/declined|4001|reject|denied/i.test(switchErr) ? t("Request declined in the wallet. Switch to Ethereum to continue.") : switchErr}</p>}
+          </>
           : <>
             {open && !q && <p className="note" role="status">{t("Checking your order on Ethereum…")}</p>}
             {q && !q.enough && <p className="note err">{t("You need {x} IMD.", { x: formatEther(q.price - q.balance) })} <a className="btn small primary" href="#/swap" onClick={onClose}>{t("Buy IMD")}</a></p>}

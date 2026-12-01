@@ -11,16 +11,23 @@ import { UUID_RE } from "./swarm";
 export const IMD_API = "https://api.imd.fun";
 export const explorerJobUrl = (jobId: string) => `https://explorer.imd.fun/jobs/${jobId}`;
 
-type IntakeEntry = { kind?: string; intake?: string; requestId?: string; state?: string; admission?: { result?: { jobId?: string } } | null };
-/** The job id the Intake API maps this exact request to, or null when it names none (yet). Throws when unreadable. */
-export async function resolveJobId(tx: string, requestId: string, fetcher: typeof fetch = fetch, intake: string = INTAKE): Promise<string | null> {
+type IntakeEntry = { kind?: string; intake?: string; requestId?: string; state?: string; reason?: string; detail?: string; admission?: { result?: { jobId?: string } } | null };
+/** What the Intake API says about this exact request: found = it lists the request; jobId only when its admission names one. */
+export type IntakeStatus = { found: boolean; state?: string; jobId: string | null; reason?: string; detail?: string };
+/** The Intake API entry for this exact request (this site's Intake, this requestId). Throws when unreadable. */
+export async function intakeStatus(tx: string, requestId: string, fetcher: typeof fetch = fetch, intake: string = INTAKE): Promise<IntakeStatus> {
   const r = await fetcher(`${IMD_API}/intake/1/${tx}`, { signal: AbortSignal.timeout(15_000) });
-  if (r.status === 404) return null;
+  if (r.status === 404) return { found: false, jobId: null };
   if (!r.ok) throw new Error(`Intake API HTTP ${r.status}`);
   const j = (await r.json()) as { entries?: IntakeEntry[] };
   const hit = (j.entries ?? []).find((e) => e.kind === "request" && e.intake?.toLowerCase() === intake.toLowerCase() && e.requestId?.toLowerCase() === requestId.toLowerCase());
-  const id = hit?.admission?.result?.jobId;
-  return typeof id === "string" && UUID_RE.test(id) ? id.toLowerCase() : null;
+  if (!hit) return { found: false, jobId: null };
+  const id = hit.admission?.result?.jobId;
+  return { found: true, state: typeof hit.state === "string" ? hit.state : undefined, jobId: typeof id === "string" && UUID_RE.test(id) ? id.toLowerCase() : null, reason: hit.reason, detail: hit.detail };
+}
+/** The job id the Intake API maps this exact request to, or null when it names none (yet). Throws when unreadable. */
+export async function resolveJobId(tx: string, requestId: string, fetcher: typeof fetch = fetch, intake: string = INTAKE): Promise<string | null> {
+  return (await intakeStatus(tx, requestId, fetcher, intake)).jobId;
 }
 
 export type JobNode = { key: string; state: string; attempt?: number; seat?: string; agent?: string; model?: string; updatedAt?: string };

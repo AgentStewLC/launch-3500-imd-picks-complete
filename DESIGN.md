@@ -288,3 +288,16 @@ plus the 40/56 px display), spacing, components and breakpoints above are unchan
   - the matching admission message (`web/src/orders.ts:302`).
   Both reuse the `.note.err` alert and the `.fine` reason line.
 - **Responsive behaviour:** unchanged. One column at 320–390, multi-column from the existing breakpoints.
+
+## V16.7 (2026-12-01): no visual change
+
+Tokens, type scale (Space Grotesk and Inter; 13, 15, 17 and 22 px plus the 40/56 px display), spacing, components and
+breakpoints are unchanged and still match `web/src/styles.css`. Text and state changes inside existing components:
+- **Checkout progress** (`web/src/atomic.tsx:44`):
+  - The `FrogWizard` now starts in its existing `waiting` state and moves to `researching` only when the job API reports the admitted job running.
+  - Status lines use `.fine`, or `.note.err` for refusals and read failures.
+  - An admitted job adds one plain Explorer link.
+- **Switch to Ethereum** (`web/src/atomic.tsx:272`): a declined switch adds one `.note.err` alert under the existing full-width button.
+- **Report** (`web/src/pages.tsx`): when no downloaded bytes verify, one `.note.err` alert with the existing ghost "Retry the download (no new payment)" button replaces the unverified sections.
+- **Keyboard:** Escape closes the top dialog only (wallet chooser first, then checkout); focus returns to the control that opened it.
+- **Responsive behaviour:** unchanged. The design probe passes at 320, 390 and 1440 wide with no horizontal scroll or overlap.

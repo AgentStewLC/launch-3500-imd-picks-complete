@@ -177,14 +177,18 @@ export async function recoverExisting(pc: PublicClient, customer: Address, selec
 
 /** The block of an order's payment (= the Intake's Requested log), found from its timestamp with one narrow log read. */
 export async function purchaseBlock(pc: PublicClient, requestId: Hash, paidAt: number): Promise<bigint | null> {
+  return (await purchaseOf(pc, requestId, paidAt))?.block ?? null;
+}
+/** V16.7: the block and transaction of an order's payment (its Purchased log), for the Intake API's per-transaction lookup. */
+export async function purchaseOf(pc: PublicClient, requestId: Hash, paidAt: number): Promise<{ block: bigint; tx: Hash } | null> {
   const head = await pc.getBlock();
   const back = BigInt(Math.max(0, Math.floor((Number(head.timestamp) - paidAt) / 12)));
   const lo = head.number - back - 64n, hi = head.number - (back * 9n) / 10n + 64n;
   const ev = checkoutAbi.find((x) => x.type === "event" && x.name === "Purchased")!;
   for (let f = lo; f <= (hi > head.number ? head.number : hi); f += 5_000n) {
     const to = f + 4_999n > head.number ? head.number : f + 4_999n;
-    const logs = (await pc.getLogs({ address: CHECKOUT, event: ev as never, args: { requestId } as never, fromBlock: f, toBlock: to })) as unknown as { blockNumber: bigint }[];
-    if (logs[0]) return logs[0].blockNumber;
+    const logs = (await pc.getLogs({ address: CHECKOUT, event: ev as never, args: { requestId } as never, fromBlock: f, toBlock: to })) as unknown as { blockNumber: bigint; transactionHash: Hash }[];
+    if (logs[0]) return { block: logs[0].blockNumber, tx: logs[0].transactionHash };
   }
   return null;
 }

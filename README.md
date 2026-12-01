@@ -1,5 +1,49 @@
 # IMD PICKS
 
+## V16.7 revision (2026-12-01, this round): reviewer findings
+
+The design is unchanged. This round fixes integration behaviour only. Nothing was deployed, signed or charged.
+
+- **Checkout status follows Swarm admission** (`web/src/atomic.tsx:44`).
+  - Payment success no longer reads as research. The payment transaction hash is passed to `JobProgress`.
+  - Each 20 s poll first reads the Intake `Completed` event on Ethereum, which settles delivered or refused.
+  - Until that event appears, the exact-request lookup decides the copy. This is `intakeStatus` (`web/src/explorer.ts:18`), the same Intake API lookup `explorer.ts` already used.
+  - The copy shows:
+    - "Payment confirmed. Waiting for Swarm admission." until the Intake API names a job;
+    - "researching" only while `api.imd.fun/jobs/<id>` reports that job in a non-terminal state;
+    - separate messages when the Ethereum read or the Intake API read fails;
+    - an "Intake reports the Swarm did not admit this job" message when the API reports a refusal.
+  - Reopened orders recover the payment transaction from the `Purchased` log (`purchaseOf`, `web/src/engine/checkout.ts`).
+- **Atomic checkout needs atomic mode** (`web/src/capacity.ts:38,66`). An `accepting` answer in `escrow` mode adds the reason `worker-escrow-mode` ("The settlement Worker is in legacy escrow mode. New orders are paused"). `capacityOpen` also requires `mode === "atomic"`. The same gate runs in `preflight()` before the approval and before the payment wallet prompt.
+- **Report keyed per request** (`web/src/pages.tsx:113,184,240`).
+  - `ResearchView` is keyed by wallet, request ID and payment block.
+  - A retried artifact download is stored with its request, block, result hash and URI. It is never shown for another request.
+- **Only verified bytes are rendered** (`web/src/pages.tsx:469,517`).
+  - `ReportView` reads predictions, follow-up answers, summaries, calculation checks and JSON exports only when `f.jsonOk` is true.
+  - The original text appears only when its own hash (or its manifest entry) verified.
+  - When no bytes verify, the page shows the verification failure and a "Retry the download (no new payment)" button.
+- **Escape order** (`web/src/atomic.tsx:180`). While the wallet chooser is open, Escape closes only that chooser, and `useDialog` returns focus to "Connect a wallet to pay". A second Escape closes checkout.
+- **Declined network switch** (`web/src/atomic.tsx:272`, `web/src/wallet.tsx:119`).
+  - `switchChain` now returns the error it recorded.
+  - Checkout shows "Request declined in the wallet. Switch to Ethereum to continue." as an alert under "Switch to Ethereum". Other errors show their own text.
+  - The alert clears on retry or once the wallet reports chain 1.
+- New strings are translated in all 10 languages (`web/src/i18n-ui/v26.ts`).
+
+### Commands run in this round (after the last source change), and results
+
+| Command (from `web/`) | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `node scripts/i18n-check.mjs` | PASS: 888 strings × 10 languages |
+| `node --import ./tests/ts-resolve.mjs --test tests/*.test.mjs` | 161 tests: 160 pass, 0 fail, 1 skipped |
+| `node --test tests/v167-revision.test.mjs` | 5 pass. Covers: escrow-mode capacity is closed; Intake status shapes, including the real refused entry for `0x55a96d…8152`; server-rendered `ReportView` with the reviewer's wrong-hash fixture shows no 93.0 %, no follow-up answer and no JSON exports. The render test fails on the previous `pages.tsx`. |
+| `npm run build` | built `../dist`; `dist/index.html` uses relative `./assets/…` URLs |
+| design probe `taste.mjs` on `dist/` (Playwright/Chromium from `/opt/imd-tools`) | all 16 checks pass: render, layout at 320/390/1440, targets, contrast, type sizes, faces, share tags, among others |
+
+Limitations:
+- The Escape order and the declined-switch alert are checked in source (unit tests) and by the build. No browser session with an injected wallet provider was run this round.
+- The Worker deployment and `PAYMENTS_OPEN` remain owner actions; see V16.6 below.
+
 ## V16.6 (2026-12-01, this round): IMD payments and IMD Swarm integration
 
 Full report: `docs/V16_6_SWARM_INTEGRATION.md` (copy: `artifacts/v16.6/FINAL_REPORT.md`). Raw outputs are in
