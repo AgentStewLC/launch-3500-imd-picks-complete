@@ -1,6 +1,47 @@
 # IMD PICKS
 
-## V16.7 revision (2026-12-01, this round): reviewer findings
+## V16.7.1 revision (2026-12-01, this round): reviewer findings
+
+Two findings from another contributor's review were checked against this code before anything was changed.
+
+**`055263b1…` (high): the reopened order showed research when no job was confirmed.** Reproduced in source and unit tests:
+- `Waiting` (web/src/pages.tsx) always said "Researching for {x}" whenever Ethereum had no outcome yet.
+- The step "Swarm researching" was marked done whenever any outcome existed, including a refusal.
+- `jobInfo` (web/src/explorer.ts:47) turned a missing job state into `"unknown"`. The sheet's `!terminal("unknown")` test then read that as researching.
+
+What changed:
+- **One shared status.** `swarmStatus()` and `useSwarmStatus()` (web/src/explorer.ts) read the Intake entry for this exact request, then the job state for the job it names. `swarmLine()` turns that into one line of copy. The checkout sheet (`JobProgress`, web/src/atomic.tsx) and the reopened order (`ResearchView` / `Waiting`, web/src/pages.tsx) now both use them.
+- **Waiting for admission.** If the Intake names no job yet, both views say "Payment confirmed. Waiting for Swarm admission." The time is shown as "Paid {x} ago", not as research time.
+- **Researching.** This now needs a running state from the job API (`isRunning`, which matches `executing` as the live API reports it, and similar states).
+- **Missing state.** If the job API gives no state (HTTP 200 `{}`), the copy says "Job status unavailable". Any other state is shown under its own name.
+- **Steps.** A delivered report keeps "Swarm researching" as done. Otherwise the step reads "Admitted by the Swarm as job {id}" once the Intake names the job. A refused or failed order with no confirmed job has no research step.
+
+**`3074eb82…` (medium): closing checkout opened from the dock lost keyboard focus.** Reproduced in Chromium at 390×844 on the previous committed `dist/`. After the second Escape, `document.activeElement` was `BODY`.
+- Fix: the dock now stays mounted while checkout is open, hidden with `hidden={pay}` and `.dock[hidden]{display:none}` (web/src/main.tsx, web/src/styles.css:177).
+- `App` remembers which control opened checkout and gives it focus again when checkout closes. This runs after the wallet chooser has returned focus to its own opener.
+- After the fix, the same script ends with focus on the dock's "Preview checkout" button.
+
+New strings are translated in all 10 languages (`web/src/i18n-ui/v27.ts`).
+
+### Commands run in this round (after the last source change), and results
+
+| Command | Result |
+|---|---|
+| `cd web && npx tsc --noEmit` | exit 0 |
+| `cd web && node scripts/i18n-check.mjs` | PASS: 892 strings × 10 languages |
+| `cd web && node --test --experimental-strip-types --import ./tests/ts-resolve.mjs tests/*.test.mjs server/indexer.test.mjs` | 190 tests: 189 pass, 0 fail, 1 skipped |
+| `cd web && node --test tests/v1671-revision.test.mjs` (new) | 7 pass. Covers the reviewer's cases through the real `swarmStatus` and `swarmLine` with a stub fetcher: Intake `received` with `admission: null` gives the waiting copy; `refused` with `admission: null` gives the refusal; job HTTP 200 `{}` gives "Job status unavailable"; only `executing` reads as research. Also checks the shared wiring, the step rules and the dock focus code. |
+| `cd web && node --test --experimental-strip-types worker/test/*.test.mjs` | 35 pass, 0 fail |
+| `cd web && npm run build` | built `../dist` (only the existing chunk-size warning); relative `./assets/…` URLs |
+| Chromium 390×844 focus script on the previous and the new `dist/` (real ESPN schedule passed through a test-only CORS route) | previous: dialogs 2→1→0, focus after the 2nd Escape `BODY`. New: dialogs 2→1→0, focus after the 1st Escape "Connect a wallet to pay", after the 2nd the dock's "Preview checkout" |
+| design probe `taste.mjs --out test/scratch/taste` | 16/16 at 320, 390 and 1440. The 390 screenshot was opened: the logo, Connect, the headline, the one-line description and **Select events** are on the first screen. |
+
+Limitations:
+- WebKit could not start on this machine because system libraries such as libgtk-4 are missing, so the focus check ran in Chromium only.
+- The reopened-order page was not rendered in a browser against a replayed Mainnet receipt, because that needs a paying wallet and an RPC replay. Its copy and steps are covered by the unit tests above and by a source review.
+- The Worker deployment and `PAYMENTS_OPEN` remain owner actions; see V16.6 below.
+
+## V16.7 revision (2026-12-01, previous round): reviewer findings
 
 The design is unchanged. This round fixes integration behaviour only. Nothing was deployed, signed or charged.
 

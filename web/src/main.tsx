@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { StrictMode, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { IMD, etherscan, loadRuntime, short } from "./config";
@@ -177,7 +177,16 @@ function App() {
   const mine = /^#\/research\/(0x[0-9a-fA-F]{64})$/.exec(hash)?.[1];
   const pub = /^#\/r\/(0x[0-9a-fA-F]{64})\/(\d+)$/.exec(hash);
   const page = mine || pub ? "#/research" : /^#\/sports\/[^/]+$/.test(hash) ? "#/sports" : HIDDEN.includes(hash) ? hash : NAV.find((n) => n.hash === hash)?.hash ?? "#/";
-  const checkout = () => setPay(true);
+  // V16.7.1: the control that opened checkout (the dock's button, a panel button) stays mounted while the sheet is open
+  // and gets focus back when it closes, after the nested wallet chooser has returned focus to its own opener.
+  const opener = useRef<HTMLElement | null>(null);
+  const checkout = () => { opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null; setPay(true); };
+  useEffect(() => {
+    if (pay || !opener.current) return;
+    const el = opener.current; opener.current = null;
+    const id = setTimeout(() => { if (el.isConnected && !el.closest("[inert],[hidden]")) el.focus(); }, 0);
+    return () => clearTimeout(id);
+  }, [pay]);
   useEffect(() => { document.title = page === "#/" ? `IMD PICKS · ${t("Beyond the Odds.").replace(/\.$/, "")}` : `${t(NAV.find((n) => n.hash === page)?.label ?? (page === "#/admin" ? "Admin" : "Research"))} · IMD PICKS`; }, [page, lang]); // eslint-disable-line
   return (
     <>
@@ -208,8 +217,8 @@ function App() {
         {page === "#/admin" && <Admin />}
         {page === "#/how" && <How />}
       </main>
-      {slip.length > 0 && !pay && (
-        <div className="dock" role="region" aria-label={t("Selection")}>
+      {slip.length > 0 && (
+        <div className="dock" role="region" aria-label={t("Selection")} hidden={pay}>
           {page === "#/picks" ? <button className="dock-l linkish plain" onClick={() => document.getElementById("picks-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{t("{n} selected · save", { n: slip.length })}</button>
             : <a href="#/picks" className="dock-l">{t("{n} selected · review", { n: slip.length })}</a>}
           <button className="btn primary small" onClick={checkout} disabled={!liveSlip(slip).length}>{gate ? t("Research for {p} IMD", { p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>

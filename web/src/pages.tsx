@@ -1,5 +1,5 @@
 ﻿import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { explorerJobUrl, jobInfo, resolveJobId, terminal, type JobInfo } from "./explorer";
+import { explorerJobUrl, jobInfo, resolveJobId, swarmLine, terminal, useSwarmStatus, type JobInfo, type SwarmStatus } from "./explorer";
 import { PHOTO_NOTE } from "./i18n-v161";
 import { backtestLine, runBacktest, type Backtest, type Snapshot } from "./backtest";
 import { formatUnits, parseEventLogs, verifyMessage, type Address, type Hash, type Hex } from "viem";
@@ -233,6 +233,9 @@ export function ResearchView({ requestId, block, order, owner }: { requestId: Ha
   const paidAt = useAsync(() => blockTime(block), [block]);
   const doneAt = useAsync(async () => (a.data?.outcome ? blockTime(a.data.outcome.block) : null), [a.data?.outcome?.block]);
   const escrowOrder = useEscrowOrderOf(requestId);
+  // V16.7.1: the Swarm's answer for this exact request (Intake admission + job state), the same one the checkout sheet
+  // shows. Not needed once Ethereum records a delivered report.
+  const sw = useSwarmStatus(a.data?.tx, requestId, !!a.data && a.data.outcome?.status !== 0);
   const rep0 = useAsync(async () => (a.data?.outcome?.status === 0 && a.data.outcome.uri ? fetchReport(a.data.outcome.uri, a.data.outcome.resultHash, requestId) : null), [a.data?.outcome?.uri]);
   // Files a verified manifest lists that did not download: retried on their own (button, and each minute's poll), reusing
   // the verified manifest and every file already verified. A retry is a download, never a new payment.
@@ -272,7 +275,11 @@ export function ResearchView({ requestId, block, order, owner }: { requestId: Ha
   const lateLabel = eo?.status === "Refunded" ? "Report delivered after the deadline: marked late, not a pre-event prediction. {r} IMD was refunded." : "Report delivered after the deadline: marked late, not a pre-event prediction. {r} IMD is refundable.";
   const steps: { label: string; vars?: Record<string, string>; done: boolean; at?: number; tx?: Hash }[] = [
     { label: "Paid on Ethereum", done: true, at: paidAt.data, tx: x.tx },
-    { label: "Swarm researching", done: !!x.outcome, at: undefined, tx: undefined },
+    // Admission is shown only as the Intake API confirms it (a delivered report also proves the job ran). An order that
+    // ended or was refused without a confirmed job has no research step.
+    ...(x.outcome?.status === 0 ? [{ label: "Swarm researching", done: true }]
+      : sw?.st === "admitted" ? [{ label: "Admitted by the Swarm as job {id}", vars: { id: sw.jobId.slice(0, 8) }, done: true }]
+      : x.outcome ? [] : [{ label: "Admitted by the Swarm", done: false }]),
     { label: x.outcome && x.outcome.status !== 0 ? STATUS[x.outcome.status] : late ? lateLabel : "Report delivered", vars: late && !(x.outcome && x.outcome.status !== 0) ? { r: lateRefund } : undefined, done: !!x.outcome, at: doneAt.data ?? undefined, tx: x.outcome?.tx },
     // A refused or failed order has no report to verify: no pending hash step is shown for it.
     ...(x.outcome && x.outcome.status !== 0 ? [] : rep.data?.manifest ? [
@@ -297,7 +304,7 @@ export function ResearchView({ requestId, block, order, owner }: { requestId: Ha
         {shareBtn}</div>}
       {!visual && stepsEl}
       {!visual && jobEl}
-      {!x.outcome && <Waiting paidAt={paidAt.data} />}
+      {!x.outcome && <Waiting paidAt={paidAt.data} sw={sw} />}
       {!x.outcome && <LiveSwarm events={events} job={<SwarmJob tx={x.tx} requestId={requestId} live />} />}
       {x.outcome && x.outcome.status !== 0 && (ESCROW && x.payer.toLowerCase() === ESCROW.toLowerCase() ? (
         <div className="card callout"><h2>{t("The Swarm did not deliver")}</h2>
@@ -371,7 +378,7 @@ export function SwarmJob({ tx, requestId, fallbackJobId, live = false }: { tx?: 
       <div><dt>{t("Explorer")}</dt><dd>{!resolved ? t("Looking up the Swarm job for this request…")
         : id ? <><a href={explorerJobUrl(id)} target="_blank" rel="noreferrer">{t("Open job {x} in Explorer", { x: id.slice(0, 8) })}</a><span className="fine block">{t(resolved.via === "intake" ? "Matched by the IMD Intake API to this exact Ethereum request." : "Job id from the hash-verified delivery manifest.")}</span></>
         : resolved.err ? t("The IMD Intake API could not be read, so no job link is shown yet.") : t("The IMD Intake API has not mapped this request to a job yet.")}</dd></div>
-      {info && <div><dt>{t("Job status")}</dt><dd>{info.state}{mins !== undefined && <> · <span className="num">{t("{m} min", { m: mins })}</span></>}</dd></div>}
+      {info && <div><dt>{t("Job status")}</dt><dd>{info.state ?? t("Job status unavailable")}{mins !== undefined && <> · <span className="num">{t("{m} min", { m: mins })}</span></>}</dd></div>}
       {info && <div><dt>{t("Stages and seats")}</dt><dd>{info.nodes.length ? <ul className="dots">{info.nodes.map((n) => <li key={n.key}>{n.key} · {n.state}{n.attempt ? ` · ${t("attempt {n}", { n: n.attempt })}` : ""}{n.seat ? ` · ${t("seat {s}", { s: n.seat })}` : ""}{n.agent ? ` · ${t("agent {a}", { a: n.agent })}` : ""}{n.model ? ` · ${n.model}` : ""}</li>)}</ul> : t("No stage assigned yet.")}
         {info.nodes.length === 1 && <span className="fine block">{t("One seat took part in this job; roles named inside its report are perspectives of that seat, not independent agents.")}</span>}
         {!info.nodes.some((n) => n.model) && <span className="fine block">{t("Models are not exposed by the job API.")}</span>}</dd></div>}
@@ -400,18 +407,25 @@ function LiveSwarm({ events, job }: { events: ReturnType<typeof eventsOf>; job?:
   );
 }
 
-/** Honest progress while the Swarm works: elapsed time from the payment block, and what to do if it runs long. */
-function Waiting({ paidAt }: { paidAt?: number }) {
+/**
+ * Honest progress after payment (V16.7.1). The copy follows the Swarm's own answer for this exact request: until the
+ * Intake names an admitted job it says it is waiting for admission and counts time since payment as such; "researching"
+ * appears only while the job API reports a running state; a refusal or a missing job state says so.
+ */
+function Waiting({ paidAt, sw }: { paidAt?: number; sw?: SwarmStatus }) {
   const t = useT();
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(i); }, []);
   const h = paidAt ? (now - paidAt) / 3600_000 : 0;
   const el = paidAt ? (h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : `${h.toFixed(1)} h`) : "…";
+  const refused = sw?.st === "refused";
+  const line = swarmLine(t, sw);
   return (
-    <div className={`note${h > 48 ? " err" : ""}`} role="status">
-      <p>{t("Researching for {x}. The Swarm writes its answer on Ethereum when the work ends; this page checks every minute, and you can close it and come back with the share link or from My Research.", { x: el })}</p>
-      {h > 6 && h <= 48 && <p>{t("This is taking longer than usual. Nothing is lost: the payment and the job are on Ethereum and the report will appear here when it is written.")}</p>}
-      {h > 48 && <p>{t("The Swarm has not answered in 48 hours, which is overdue. Your receipts are on this page. The job stays open on the IdentityMD Intake and can still complete; if it ends without a result this page will say so. Contact IdentityMD with the request id above; a refund cannot be automatic because part of the payment is burned.")}</p>}
+    <div className={`note${refused || h > 48 ? " err" : ""}`} role="status">
+      <p>{line}</p>
+      <p>{t("Paid {x} ago. The outcome is written on Ethereum when the Swarm ends the job; this page checks every minute, and you can close it and come back from My Research.", { x: el })}</p>
+      {!refused && h > 6 && h <= 48 && <p>{t("This is taking longer than usual. Nothing is lost: the payment and the job are on Ethereum and the report will appear here when it is written.")}</p>}
+      {!refused && h > 48 && <p>{t("The Swarm has not answered in 48 hours, which is overdue. Your receipts are on this page. The job stays open on the IdentityMD Intake and can still complete; if it ends without a result this page will say so. Contact IdentityMD with the request id above; a refund cannot be automatic because part of the payment is burned.")}</p>}
     </div>
   );
 }

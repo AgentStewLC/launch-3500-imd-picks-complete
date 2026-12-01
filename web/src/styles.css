@@ -174,6 +174,7 @@ select:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-o
 .total{font-family:var(--font-display);font-size:var(--t-l);font-weight:600}
 .save-row{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
 .save-row input{flex:1 1 140px}
+.dock[hidden]{display:none}
 .dock{position:fixed;inset-inline:var(--s3);bottom:max(var(--s3),env(safe-area-inset-bottom));z-index:25;display:flex;align-items:center;justify-content:space-between;gap:var(--s3);padding:var(--s2) var(--s2) var(--s2) var(--s4);border-radius:var(--r);background:var(--card-2);box-shadow:0 12px 32px #000B;max-width:520px;margin-inline:auto}
 .dock-l{color:var(--text);font-weight:600;text-decoration:none;min-height:44px;display:flex;align-items:center}
 @media (min-width:1100px){.dock{display:none}}

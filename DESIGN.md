@@ -69,7 +69,7 @@ Source: `web/src/styles.css` (one stylesheet, tokens in `:root`) and the compone
   - the primary action and save-by-name
 
   The internal split is not shown anywhere in the customer interface.
-- **Dock** (`.dock`): under 1100px, a fixed bottom bar whenever a selection exists.
+- **Dock** (`.dock`): under 1100px, a fixed bottom bar whenever a selection exists. While checkout is open the dock stays mounted but hidden (`hidden` attribute, `.dock[hidden]{display:none}`). When checkout closes, focus goes back to the control that opened it.
 - **Checkout** (`.sheet`):
   - the live Intake price check, bounded at 25s
   - "Complete analysis of n events 1 IMD", a "follow-up question included" row, and estimated gas

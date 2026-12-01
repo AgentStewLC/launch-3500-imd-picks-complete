@@ -436,3 +436,21 @@ Finding `9ea7f753…` (Schedule unavailable label widens the Sports page at 320 
 - Design probe `taste.mjs --out test/scratch/taste`: **16/16** at 320, 390 and 1440 (`artifacts/taste-results.txt`). The 390 screenshot was opened: the logo, language and Connect controls, "Beyond the Odds.", the one-line description and **Select events** are on the first screen. ESPN was unreachable in the probe's browser too, so the home page showed its outage state.
 - Better Interface (layout domain): this fixes the "no horizontal page scroll" check. No other domain is affected by a one-property CSS change.
 - Simulated: the ESPN outage is simulated by blocking requests. No live payment or Swarm verification was part of this revision.
+
+
+## Revision 2026-12-01 (V16.7.1): Swarm status on the reopened order, dock focus
+
+- **Finding `055263b1…` (fixed).** Reproduced in source and unit tests, as described in the README's V16.7.1 section. The checkout sheet and the reopened order now share `swarmStatus`, `useSwarmStatus` and `swarmLine` (web/src/explorer.ts).
+  - "Researching" needs a running job state (`isRunning`).
+  - A job with no state reads "Job status unavailable".
+  - While no job is admitted, both views say "Payment confirmed. Waiting for Swarm admission." and show the time as "Paid {x} ago".
+  - A refused order with no admitted job has no research step.
+  - `web/tests/v1671-revision.test.mjs`: 7 pass.
+- **Finding `3074eb82…` (fixed).** Reproduced in Chromium at 390×844 on the previous `dist/`: focus fell to `BODY` after the second Escape. After the fix it returns to the dock's "Preview checkout" (web/src/main.tsx; web/src/styles.css:177). WebKit could not start here because system libraries are missing.
+- **Better Interface review** of the changed parts:
+  - Accessibility: focus returns to the control that opened each nested dialog. The status lines keep `role="status"`, and a refusal uses the error note style.
+  - Writing: each status line states what is confirmed and nothing more.
+  - UI: steps are shown only when confirmed.
+  - Layout, typography and colour: no new tokens or sizes. The only CSS change is one `[hidden]` rule.
+- **Design probe:** 16/16 at 320, 390 and 1440 (`artifacts/taste-results.txt`). The first screen at 390 was inspected and is unchanged.
+- Typecheck exit 0. i18n PASS (892 × 10). 190 tests: 189 pass, 0 fail, 1 skipped. Worker tests 35/35. Production build succeeded.

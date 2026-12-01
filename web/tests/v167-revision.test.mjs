@@ -47,8 +47,8 @@ test("V16.7: checkout progress copy never claims research before the job API rep
   const s = src("atomic.tsx");
   assert.ok(!s.includes('t("The Swarm is researching…")'), "the old unconditional research line is gone");
   assert.match(s, /Payment confirmed\. Waiting for Swarm admission\./);
-  assert.match(s, /const running = p\?\.st === "admitted" && !p\.err && !!p\.state && !terminal\(p\.state\)/);
-  assert.match(s, /st: "chain-error"/); assert.match(s, /st: "intake-error"/);
+  assert.match(s, /const running = p\?\.st === "admitted" && !p\.err && isRunning\(p\.state\)/, "V16.7.1: only a recognized running state reads as research");
+  assert.match(s, /st: "chain-error"/); assert.match(src("explorer.ts"), /st: "intake-error"/, "V16.7.1: shared with the order page");
   assert.match(s, /!sheet && onClose\(\)/, "Escape closes checkout only when the wallet chooser is not on top");
   assert.match(s, /Request declined in the wallet\. Switch to Ethereum to continue\./);
 });

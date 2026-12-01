@@ -22,7 +22,7 @@ import { TierTable, priceText } from "./tiers";
 import { refreshLive, useCheckoutLive } from "./live";
 import { bundleIsCurrent, watchRequest } from "./notify";
 import { FrogWizard } from "./wizard";
-import { explorerJobUrl, intakeStatus, jobInfo, terminal, type IntakeStatus } from "./explorer";
+import { explorerJobUrl, isRunning, swarmLine, swarmStatus, type SwarmStatus } from "./explorer";
 
 const reportHref = (requestId: Hash, block: bigint) => `#/r/${requestId}/${block}`;
 const STATUS_TEXT = ["Report delivered", "Refused by the Swarm", "Ended without a result"];
@@ -37,10 +37,7 @@ type Progress =
   | { st: "chain-error" }
   | { st: "done"; out: NonNullable<Outcome> }
   | { st: "no-tx" }
-  | { st: "pending" }
-  | { st: "intake-error" }
-  | { st: "refused"; detail?: string }
-  | { st: "admitted"; jobId: string; state?: string; err?: boolean };
+  | SwarmStatus;
 function JobProgress({ requestId, block, tx, onOpen }: { requestId: Hash; block: bigint | null; tx: Hash | null; onOpen: () => void }) {
   const t = useT();
   const [p, setP] = useState<Progress | undefined>(undefined);
@@ -51,30 +48,23 @@ function JobProgress({ requestId, block, tx, onOpen }: { requestId: Hash; block:
       try { out = await outcomeOf(requestId, block ?? undefined); } catch { if (!stop) setP({ st: "chain-error" }); return; }
       if (out) { if (!stop) setP({ st: "done", out }); return; }
       if (!tx) { if (!stop) setP({ st: "no-tx" }); return; }
-      let st: IntakeStatus;
-      try { st = await intakeStatus(tx, requestId); } catch { if (!stop) setP({ st: "intake-error" }); return; }
-      if (st.state && /^(refused|rejected|failed)$/i.test(st.state) && !st.jobId) { if (!stop) setP({ st: "refused", detail: st.detail ?? st.reason }); return; }
-      if (!st.jobId) { if (!stop) setP({ st: "pending" }); return; }
-      const jobId = st.jobId;
-      try { const j = await jobInfo(jobId); if (!stop) setP({ st: "admitted", jobId, state: j.state }); }
-      catch { if (!stop) setP({ st: "admitted", jobId, err: true }); }
+      // The same exact-request Intake + job status the reopened order page shows (explorer.ts swarmStatus).
+      const sw = await swarmStatus(tx, requestId);
+      if (!stop) setP(sw);
     };
     void tick();
     const id = setInterval(() => { if (!stop) void tick(); }, 20_000);
     return () => { stop = true; clearInterval(id); };
   }, [requestId, block, tx]);
   const out = p?.st === "done" ? p.out : null;
-  const running = p?.st === "admitted" && !p.err && !!p.state && !terminal(p.state);
+  // "Researching" only for a state the job API names as running; no state, an unreadable job or any other state never reads as research.
+  const running = p?.st === "admitted" && !p.err && isRunning(p.state);
   const wizard = out ? (out.status === 0 ? "delivered" : "refused") : p?.st === "refused" ? "refused" : running ? "researching" : "waiting";
   const line = !p ? t("Checking the Swarm's answer for this payment…")
     : p.st === "done" ? t(STATUS_TEXT[p.out.status] ?? "Ended without a result")
     : p.st === "chain-error" ? t("Ethereum could not be read, so the job's status is unknown right now. Checking again in 20 seconds.")
-    : p.st === "intake-error" ? t("Payment confirmed. The IMD Intake API could not be read, so Swarm admission is not confirmed yet. Checking again in 20 seconds.")
-    : p.st === "refused" ? t("Payment confirmed. The Intake reports the Swarm did not admit this job: {x}. The final outcome is written on Ethereum shortly.", { x: p.detail ?? "refused" })
-    : p.st === "pending" || p.st === "no-tx" ? t("Payment confirmed. Waiting for Swarm admission.")
-    : running ? t("The Swarm admitted job {id} and is researching…", { id: p.jobId.slice(0, 8) })
-    : p.err ? t("The Swarm admitted job {id}. Its status could not be read right now.", { id: p.jobId.slice(0, 8) })
-    : t("The Swarm admitted job {id}. Job status: {s}.", { id: p.jobId.slice(0, 8), s: p.state ?? "unknown" });
+    : p.st === "no-tx" ? t("Payment confirmed. Waiting for Swarm admission.")
+    : swarmLine(t, p);
   const bad = (out && out.status !== 0) || p?.st === "refused" || p?.st === "chain-error" || p?.st === "intake-error";
   return (
     <div className="stack" role="status">
