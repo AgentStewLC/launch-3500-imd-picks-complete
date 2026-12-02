@@ -760,9 +760,10 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 .fsel select{min-height:44px;padding:0 var(--s3);border-radius:var(--r-s);border:1px solid var(--line-2);background:var(--card);color:var(--text);font:500 var(--t-s)/1 var(--font-body)}
 .fsel select:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 .fcount{flex:1 0 100%;margin:0}
-.tip{position:relative;display:inline-flex}
+.dbasis{position:relative}
+.tip{position:static;display:inline-flex}
 .tip-btn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;border:1px solid var(--line-2);background:transparent;color:var(--muted);font:600 var(--t-xs)/1 var(--font-body);cursor:help}
-.tip-box{position:absolute;z-index:20;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);width:min(280px,80vw);padding:var(--s2) var(--s3);border-radius:var(--r-s);background:var(--card-2);border:1px solid var(--line-2);color:var(--text);font:400 var(--t-xs)/1.4 var(--font-body);visibility:hidden;opacity:0;transition:opacity .15s}
-.tip:hover .tip-box,.tip:focus-within .tip-box{visibility:visible;opacity:1}
+.tip-box{position:absolute;z-index:20;bottom:calc(100% + 6px);left:0;right:0;max-width:100%;box-sizing:border-box;display:none;padding:var(--s2) var(--s3);border-radius:var(--r-s);background:var(--card-2);border:1px solid var(--line-2);color:var(--text);font:400 var(--t-xs)/1.4 var(--font-body);visibility:hidden;opacity:0;transition:opacity .15s}
+.tip:hover .tip-box,.tip:focus-within .tip-box{display:block;visibility:visible;opacity:1}
 @media (prefers-reduced-motion:reduce){.cmp-bar span{animation:none}}
 @media print{.fbar{display:none}.xsum{break-inside:avoid}}

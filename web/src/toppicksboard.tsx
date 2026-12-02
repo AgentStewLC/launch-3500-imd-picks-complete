@@ -7,9 +7,8 @@ import { useState, type CSSProperties } from "react";
 import { useT } from "./i18n";
 import { timeFmt } from "./games";
 import { colorOf } from "./reportdash";
-import { familyOf } from "./engine/report";
 import type { SwarmMeta } from "./reportdoc";
-import { CANON_RULE, RANK_RULE, signed, calcText, confNote, confText, label, oddsText, pctText, pickPct, rankTitle, reasonText, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
+import { CANON_RULE, RANK_RULE, MARKET_GROUPS, MARKET_GROUP_LABEL, evText, marketGroup, signed, calcText, confNote, confText, label, oddsText, pctText, pickPct, rankTitle, reasonText, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
 
 const when = (s?: string) => (!s ? "" : Number.isNaN(Date.parse(s)) ? s : timeFmt(s));
 const confCls = (c: Conf) => `conf-${c.toLowerCase()}`;
@@ -77,20 +76,36 @@ export function EventPicksCard({ x, onGo, heading = true }: { x: EventPicks; onG
         <span className="bb-rank num" aria-label={x.rank ? t("Rank {n}", { n: x.rank }) : undefined}>{x.rank ?? "–"}</span>
         <div className="bb-ev"><h3 className="bb-title">{x.e.label}</h3><p className="fine">{(x.e.sport ?? x.e.league ?? t("Event")).toUpperCase()}{x.e.start ? ` · ${when(x.e.start)}` : ""} · {t("{n} markets analysed", { n: x.markets })}</p></div>
       </div>}
-      {best ? <>
+      {x.noBet ? <>
+        <NoBetNote x={x} />
+        {x.picks.length > 0 && <ol className="pk-alts" aria-label={t("Ranked alternatives")}>{x.picks.map((a) => <Alt key={a.key} x={a} ev={x} color={color} />)}</ol>}
+      </> : best ? <>
         <Hero x={best} ev={x} />
         {alts.length > 0 ? <ol className="pk-alts" aria-label={t("Ranked alternatives")}>{alts.map((a) => <Alt key={a.key} x={a} ev={x} color={color} />)}</ol>
           : <p className="fine">{t(best.canonical ? "The Swarm named no supported alternative for this event." : "No other market reached the 40% Swarm probability needed for a supported alternative.")}</p>}
-      </> : <UnavailableNote missing={!!x.e.missing} />}
+      </> : <UnavailableNote missing={!!x.e.missing} gap={x.gap} />}
       {onGo && <button type="button" className="btn ghost small no-print" onClick={() => onGo(x.e.n)}>{t("View full analysis")}</button>}
     </li>
   );
 }
 
 /** V19.1: an event without a delivered Swarm probability: no pick and no betting verdict, only the delivery gap. */
-export function UnavailableNote({ missing }: { missing: boolean }) {
+export function UnavailableNote({ missing, gap }: { missing: boolean; gap?: string }) {
   const t = useT();
+  if (gap) return <p className="note warn"><span className="strong">{t("Original forecast could not be recovered")}</span> · {t("The Swarm declared a forecast for this event that could not be read from the verified report, so nothing is shown in its place. Download the original report to read it.")}</p>;
   return <p className="note"><span className="strong">{t("Analysis unavailable")}</span> · {missing ? t("No analysis was delivered for this purchased event.") : t("The delivered report has no Swarm probability for this event, so no pick is shown rather than an invented one.")}</p>;
+}
+
+/** V21.1: the Swarm's explicit NO BET (insufficient evidence) with its stated reason; no primary is made up. */
+export function NoBetNote({ x }: { x: EventPicks }) {
+  const t = useT();
+  return (
+    <div className="pk-nobet">
+      <p><span className="vchip vchip-no">{t("Swarm verdict")}: {t("NO BET")}</span></p>
+      <p className="strong">{t("The Swarm found insufficient evidence for a primary forecast on this event.")}</p>
+      {x.noBet?.reason && <p className="fine">{t("Reason given by the Swarm: {r}", { r: x.noBet.reason })}</p>}
+    </div>
+  );
 }
 
 /** V21: the Swarm's stated event verdict (BET / NO BET) as delivered; never rewritten. */
@@ -117,17 +132,23 @@ export function Compare({ x }: { x: TopPick }) {
 /** V21: executive summary of the Swarm's original primary forecasts, in the Swarm's order, with its stated limitations. */
 function Summary({ s, warning }: { s: PicksSummary; warning?: string }) {
   const t = useT();
-  const rows = s.events.filter((x) => x.picks[0]);
+  const rows = s.events.filter((x) => x.status !== "undelivered");
   if (!rows.length) return null;
   return (
     <section className="xsum" aria-labelledby="xsum-h">
       <h2 id="xsum-h">{t("Your forecasts at a glance")}</h2>
       <ol className="xsum-list">
-        {rows.map((x) => { const p = x.picks[0]; return (
+        {rows.map((x) => { const p = x.picks[0]; if (x.noBet || !p) return (
+          <li key={x.e.n}>
+            <span className="bb-rank num" aria-hidden="true">{x.rank ?? "–"}</span>
+            <div className="xsum-t"><p className="strong">{t("NO BET")}</p><p className="fine">{x.e.label}{x.e.start ? ` · ${when(x.e.start)}` : ""}</p></div>
+            <div className="xsum-f num"><span className="fine">{x.noBet?.reason ?? t("The Swarm found insufficient evidence for a primary forecast on this event.")}</span><span className="xsum-b"><VerdictChip e={x.e} /></span></div>
+          </li>);
+          return (
           <li key={x.e.n}>
             <span className="bb-rank num" aria-hidden="true">{x.rank ?? "–"}</span>
             <div className="xsum-t"><p className="strong">{label(p)}</p><p className="fine">{x.e.label}{x.e.start ? ` · ${when(x.e.start)}` : ""}</p></div>
-            <div className="xsum-f num"><span className="xsum-p">{pickPct(t, p)}</span><span className="fine">{p.odds ? oddsText(t, p) : t("Odds not recorded")}{p.ev !== undefined ? ` · EV ${signed(p.ev)}` : ""}</span><span className="xsum-b"><ConfBadge c={p.confidence} /><VerdictChip e={x.e} /></span></div>
+            <div className="xsum-f num"><span className="xsum-p">{pickPct(t, p)}</span><span className="fine">{p.odds ? oddsText(t, p) : t("Odds not recorded")}{p.ev !== undefined ? ` · EV ${evText(p)}` : ""}</span><span className="xsum-b"><ConfBadge c={p.confidence} /><VerdictChip e={x.e} /></span></div>
           </li>); })}
       </ol>
       <p className="fine xsum-lim">{warning ? <><span className="strong">{t("Swarm warning")}:</span> {warning} </> : null}{t("Probabilities are the Swarm's estimates, not certainties. No pick is guaranteed and losses are possible.")}</p>
@@ -161,18 +182,24 @@ function Parlay({ p }: { p?: Record<string, unknown> }) {
 
 type Fv = { sport: string; conf: string; risk: string; market: string };
 const sportOf = (x: EventPicks) => (x.e.sport ?? x.e.league ?? "").toLowerCase();
-const familyKey = (x: EventPicks) => (x.picks[0] ? familyOf(`${x.picks[0].market} ${x.picks[0].period ?? ""}`) : "");
-export function PicksBoard({ s, onGo, swarm }: { s: PicksSummary; onGo?: (n: number) => void; swarm?: SwarmMeta }) {
+/** V21.1: the Market filter reads the primary's validated market kind (structured kind first, then the plain label). */
+const familyKey = (x: EventPicks) => (x.picks[0] && !x.noBet ? marketGroup(x.picks[0]) : "");
+/** V21.1: the events a set of filters shows (by event number), applied before any grouping, keeping the Swarm's order. */
+export function filterEvents(s: PicksSummary, f: { sport: string; conf: string; risk: string; market: string }) {
+  return s.events.filter((x) => (!f.sport || sportOf(x) === f.sport) && (!f.conf || x.picks[0]?.confidence === f.conf) && (!f.risk || x.picks[0]?.risk === f.risk) && (!f.market || familyKey(x) === f.market));
+}
+export function PicksBoard({ s, onGo, swarm, onFilter }: { s: PicksSummary; onGo?: (n: number) => void; swarm?: SwarmMeta; onFilter?: (visible: number[] | null) => void }) {
   const t = useT();
   const [f, setF] = useState<Fv>({ sport: "", conf: "", risk: "", market: "" });
   const n = s.events.length;
   // V21: filters only hide events; every event keeps the Swarm's rank number and order.
   const opts = (k: (x: EventPicks) => string) => [...new Set(s.events.map(k).filter(Boolean))];
-  const sports = opts(sportOf), fams = opts(familyKey);
-  const list = s.events.filter((x) => (!f.sport || sportOf(x) === f.sport) && (!f.conf || x.picks[0]?.confidence === f.conf) && (!f.risk || x.picks[0]?.risk === f.risk) && (!f.market || familyKey(x) === f.market));
+  const sports = opts(sportOf), fams = MARKET_GROUPS.filter((g) => s.events.some((x) => familyKey(x) === g));
+  const list = filterEvents(s, f);
+  const setFilter = (nf: Fv) => { setF(nf); const any = nf.sport || nf.conf || nf.risk || nf.market; onFilter?.(any ? filterEvents(s, nf).map((x) => x.e.n) : null); };
   const sel = (k: keyof Fv, name: string, values: [string, string][]) => values.length > 1 && (
     <label className="fsel"><span className="fine">{name}</span>
-      <select value={f[k]} onChange={(ev) => setF({ ...f, [k]: ev.target.value })}><option value="">{t("All")}</option>{values.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+      <select value={f[k]} onChange={(ev) => setFilter({ ...f, [k]: ev.target.value })}><option value="">{t("All")}</option>{values.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
     </label>);
   const canonical = s.events.some((x) => x.picks[0]?.canonical);
   return (
@@ -183,7 +210,7 @@ export function PicksBoard({ s, onGo, swarm }: { s: PicksSummary; onGo?: (n: num
         {sel("sport", t("Sport"), sports.map((v) => [v, v.toUpperCase()]))}
         {sel("conf", t("Confidence"), (["HIGH", "MODERATE", "LOW"] as const).filter((c) => s.events.some((x) => x.picks[0]?.confidence === c)).map((c) => [c, confText(t, c)]))}
         {sel("risk", t("Risk"), (["low", "moderate", "high"] as const).filter((r) => s.events.some((x) => x.picks[0]?.risk === r)).map((r) => [r, riskWord(t, r)]))}
-        {sel("market", t("Market"), fams.map((v) => [v, t(v.charAt(0).toUpperCase() + v.slice(1))]))}
+        {sel("market", t("Market"), fams.map((v) => [v, t(MARKET_GROUP_LABEL[v])]))}
         <p className="fine num fcount" aria-live="polite">{t("{a} of {n} events shown", { a: list.length, n })}</p>
       </div>}
       {list.length ? <ol className="pk-list">{list.map((x) => <EventPicksCard key={x.e.n} x={x} onGo={onGo} />)}</ol> : <p className="muted">{t("No events match these filters.")}</p>}

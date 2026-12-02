@@ -19,6 +19,7 @@ import { fmt, useAnnounced, useWallet } from "./wallet";
 import { sessionOf, signIn } from "./session";
 import { ARCHIVE_URL } from "./config";
 import { CoveragePanel } from "./coveragepanel";
+import { reportPicks } from "./toppicks";
 import { tr, useLang, useT } from "./i18n";
 import { enableNotifications, markSeen, notifyOnce, notifyState, optedIn, setOptIn, useOptIn } from "./prefs";
 import { useSchedule, tooSoon } from "./games";
@@ -592,7 +593,8 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   // V20.1: one export for the whole page: the header button and the one below share progress, file and retry.
   const pdfx = usePdfExport(visual ? onPdf : md ? onTextPdf : undefined);
   // V21: the Full Research PDF: the complete verified research text (methodology, statistics, sources) next to the premium PDF.
-  const onFullPdf = () => downloadTextPdf(f.text!.slice(0, 200_000), { fileName: `${pdfName}-full-research.pdf`, requestId, title, verify: t(verifyNote(f)), langNote, followUp: json?.followUp });
+  // V21.1: it opens with the same canonical forecast summary (verdicts, odds, EV) as the web report and Premium PDF.
+  const onFullPdf = () => downloadTextPdf(f.text!.slice(0, 200_000), { fileName: `${pdfName}-full-research.pdf`, requestId, title, verify: t(verifyNote(f)), langNote, followUp: json?.followUp, summary: reportPicks(doc) });
   const fullx = usePdfExport(visual && textOk ? onFullPdf : undefined);
   return (
     <>

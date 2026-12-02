@@ -205,7 +205,14 @@ export const BRIEF_TEMPLATE_COMPACT = BRIEF_TEMPLATE.split("\n").filter((l) => !
  * V19.4: the level-3 template. The ranking/parlay line moves into the stage-3 Summary/Parlay instruction (it was said in
  * both places); every other duty is word for word the level-2 template.
  */
-export const BRIEF_TEMPLATE_MIN = BRIEF_TEMPLATE_COMPACT.replace("Rank events strongest first with overall risk and warnings. Explain parlay correlation and risk. ", "")
+export const BRIEF_TEMPLATE_MIN = BRIEF_TEMPLATE_COMPACT
+  // V21.1: duties stage 3 states once (ranking, parlay disclosure, 20% validation time, native submission) are not
+  // repeated here, and the market priority list uses short sport names; every rule and market is kept.
+  .replace("Rank events strongest first with overall risk and warnings. Explain parlay correlation and uncertainty; never force parlays or present cross-book odds as executable. Never guarantee outcomes or profits.", "Never guarantee outcomes or profits.")
+  .replace("No git commits: native artifact submission at unique paths, supported checkpoints, bounded retries; reserve 20% of time for validation and submission.", "No git commits; unique paths, checkpoints, bounded retries.")
+  .replace("Prioritize widely available markets per sport: NHL moneyline,", "Widely available markets: NHL moneyline,")
+  .replace("Avoid obscure markets (e.g. NHL BTTS) unless requested and verified.", "No obscure markets (NHL BTTS) unless requested and verified.")
+  .replace("Probability, confidence, risk and value differ; high p is not value.", "p, confidence, risk and value differ.")
   // The settle split is defined once, by report.json's settle{win,push,halfWin,halfLoss,loss}; stage 1 asks for a URL per fact.
   .replace("split win/halfWin/push/halfLoss/loss, ", "").replace("Use reliable current sources. ", "").replace(" (artifacts/ may be git-ignored)", "")
   .split("\n").join(" ");
@@ -216,6 +223,8 @@ export const BRIEF_TEMPLATE_MIN = BRIEF_TEMPLATE_COMPACT.replace("Rank events st
  * ranking/parlay duty dropped from the brief is stated here once.
  */
 const minStage = (l: string) => l
+  .replace("Research <=60% of your time, keep 20% for validation and submission; create artifacts/report.md first and fill it per event.", "Research <=60% of time; reserve 20% for validation and submission; write artifacts/report.md first.")
+  .replace("Then '## Summary' (ranked, risks, warnings) and '## Parlay'.", "Then '## Summary' (events ranked strongest first, overall risk, warnings) and '## Parlay' (correlation, uncertainty; never forced; cross-book odds not executable).")
   .replace("estimate p, select per event. Research <=60% of your time; create artifacts/report.md first and fill it per event.", "estimate p, select. Research <=60% of your time; create artifacts/report.md first.")
   .replace("Then '## Summary' (ranked, risks, warnings) and '## Parlay'.", "Then '## Summary' (events ranked strongest first, overall risk, warnings) and '## Parlay' (correlation, risk).")
   .replace(/:"([a-z][a-z-]*(?:"\|"[a-z][a-z-]*)+)"/g, (_m, v: string) => `:${v.replace(/"\|"/g, "|")}`)
@@ -242,7 +251,7 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
   const n = sorted.length;
   const t = tierFor(Math.min(Math.max(n, 1), 14));
   const objective = [
-    `IMD PICKS research request: ${n} event${n > 1 ? "s" : ""}, times UTC. ${level < 2 ? "The Swarm researches and predicts only; IMD PICKS presents, translates and builds PDFs." : "Swarm researches/predicts only; IMD PICKS presents, translates, builds PDFs."}`,
+    `IMD PICKS research request: ${n} event${n > 1 ? "s" : ""}, times UTC. ${level < 2 ? "The Swarm researches and predicts only; IMD PICKS presents, translates and builds PDFs." : min ? "Swarm researches/predicts; IMD PICKS presents." : "Swarm researches/predicts only; IMD PICKS presents, translates, builds PDFs."}`,
     level < 2 ? BRIEF_TEMPLATE : min ? BRIEF_TEMPLATE_MIN : BRIEF_TEMPLATE_COMPACT,
     // V18: level 2 (very long event names) drops the per-sport checklists; the market list above still applies.
     ...(level < 2 ? protocolLines(sorted.map((g) => g.league.sport), 6) : []),

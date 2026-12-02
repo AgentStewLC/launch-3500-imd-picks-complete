@@ -9,7 +9,8 @@ import { pct, timeFmt } from "./games";
 import { alternatives, american, customerNote, decText, marketLabel, methodText, analysisBlocks, type DocEvent, type Link, type Price, type ReportDoc } from "./reportdoc";
 import { combine, condText, jointBounds, winningCondition } from "./conditions";
 import { colorOf, eventMeta, evText, lineCell, marketText, specRest, sportOf } from "./reportdash";
-import { RANK_RULE, HISTORICAL_NOTE, primaryQuote, utcText, isStamp, calcText, confNote, confText, label as pickText, oddsText, pctText, pickPct, rankTitle, reasonText, reportPicks, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
+import { V38_KEYS } from "./i18n-ui/v38";
+import { CANON_RULE, evText as pickEv, RANK_RULE, HISTORICAL_NOTE, primaryQuote, utcText, isStamp, calcText, confNote, confText, label as pickText, oddsText, pctText, pickPct, rankTitle, reasonText, reportPicks, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
 import type { Risk } from "./bestbet";
 import { V32_KEYS } from "./i18n-ui/v32";
 import { V33_KEYS } from "./i18n-ui/v33";
@@ -202,6 +203,24 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
   pg.y = top + hh + 22;
   // V19: BEST PICK #1 and the ranked alternatives first, drawn from the same reportPicks result as the web report.
   if (picks) drawPicks(pg, picks, color);
+  // V21.1: the Premium PDF is concise whenever the Swarm's forecasts are drawn above: verdict, decision factors, risks
+  // and key sources only. Full research blocks, market tables, coverage and methodology belong to the Full Research PDF.
+  if (picks && (picks.picks.length || picks.noBet)) {
+    drawVerdict(pg, verdictOf(tr, picks, { preliminary }), color);
+    const top = (xs: string[], n: number) => [...new Set(xs.map((s) => s.trim()).filter(Boolean))].slice(0, n);
+    const sup = top(e.topics.support, 4), ag = top(e.topics.against, 3), rk = top(e.topics.risks, 4);
+    if (sup.length) { pg.heading(tr("Supporting evidence"), "#0B8A5E"); pg.bullets(sup, "#12B886", true); }
+    if (ag.length) { pg.heading(tr("Counter-evidence"), "#B26A00"); pg.bullets(ag, "#F59F00", true); }
+    if (rk.length) { pg.heading(tr("Risks and uncertainty"), "#C92A2A"); pg.bullets(rk, "#E03131", true); }
+    const src = e.sources.slice(0, 5);
+    if (src.length) {
+      pg.heading(tr("Sources"));
+      for (const s of src) { pg.need(30); const y0 = pg.y, p0 = pg.page; pg.text(`${s.label}${s.at ? ` · ${utcText(s.at)}` : ""}`, { size: 16, color: LINK, gap: 4 }); if (pg.page === p0) pg.links.push({ page: p0, x: M, y: y0, w: W - 2 * M, h: pg.y - y0, url: s.url }); }
+    }
+    pg.text(tr("Complete research, statistics, market tables, methodology and every source are in the Full Research PDF."), { size: 15, color: MUTED, gap: 10 });
+    pg.y += 16;
+    return;
+  }
   const sport = sportOf(league);
   pg.heading(`${tr("Primary Swarm prediction")}${sport ? ` · ${tr(sport)}` : ""}`, MUTED);
   if (e.primary) {
@@ -284,9 +303,11 @@ const enc = new TextEncoder();
 const pdfText = (s: string) => { let h = "FEFF"; for (const ch of s) { const c = ch.codePointAt(0)!; if (c > 0xffff) { const v = c - 0x10000; h += ((0xd800 + (v >> 10)).toString(16) + (0xdc00 + (v & 0x3ff)).toString(16)).toUpperCase().padStart(8, "0"); } else h += c.toString(16).toUpperCase().padStart(4, "0"); } return `<${h}>`; };
 /** WinAnsi bytes as an ASCII-only PDF string (Helvetica text layer). Runs with characters outside WinAnsi use `pdfUnicode`. */
 const WIN: Record<string, number> = { "€": 0x80, "‚": 0x82, "„": 0x84, "…": 0x85, "‘": 0x91, "’": 0x92, "“": 0x93, "”": 0x94, "•": 0x95, "–": 0x96, "—": 0x97, "™": 0x99 };
-const pdfLatin = (s: string) => `(${[...s].map((ch) => { const c = ch === "−" ? 45 : WIN[ch] ?? ch.codePointAt(0)!; return c === 40 || c === 41 || c === 92 ? `\\${ch}` : c >= 32 && c < 127 ? ch : (c >= 160 && c < 256) || WIN[ch] ? `\\${c.toString(8).padStart(3, "0")}` : "?"; }).join("")})`;
+// V21.1: every byte written is ASCII (printable characters or octal escapes), so the declared /Length always equals the
+// stream's bytes. Characters outside WinAnsi (the true minus U+2212 among them) never enter this path: see winAnsi.
+const pdfLatin = (s: string) => `(${[...s].map((ch) => { const c = WIN[ch] ?? ch.codePointAt(0)!; return c === 40 || c === 41 || c === 92 ? `\\${String.fromCharCode(c)}` : c >= 32 && c < 127 ? String.fromCharCode(c) : (c >= 160 && c < 256) || WIN[ch] ? `\\${c.toString(8).padStart(3, "0")}` : "?"; }).join("")})`;
 /** V20.2: whether every character of a run has a WinAnsi code (else the run is written with the Unicode text font). */
-const winAnsi = (s: string) => [...s].every((ch) => { const c = ch.codePointAt(0)!; return ch === "−" || WIN[ch] !== undefined || (c >= 32 && c < 127) || (c >= 160 && c < 256); });
+const winAnsi = (s: string) => [...s].every((ch) => { const c = ch.codePointAt(0)!; return WIN[ch] !== undefined || (c >= 32 && c < 127) || (c >= 160 && c < 256); });
 /** V20.2: a run as UTF-16BE code units (Identity-H codes); the font's ToUnicode CMap maps each code to itself. */
 const pdfUnicode = (s: string) => `<${[...s].map((ch) => { const c = ch.codePointAt(0)!; if (c <= 0xffff) return c.toString(16).padStart(4, "0"); const v = c - 0x10000; return (0xd800 + (v >> 10)).toString(16) + (0xdc00 + (v & 0x3ff)).toString(16); }).join("").toUpperCase()}>`;
 /** V20.2: ToUnicode CMap for the text font: every two-byte code is the UTF-16BE unit of the same value. */
@@ -317,7 +338,9 @@ export function pdfFrom(jpegs: Uint8Array[], links: LinkBox[], title: string, w 
       return `/${latin ? "F1" : "F2"} ${size.toFixed(2)} Tf ${tz.toFixed(1)} Tz 1 0 0 1 ${(r.x * sx).toFixed(2)} ${(PH - r.y * sy).toFixed(2)} Tm ${latin ? pdfLatin(r.s) : pdfUnicode(r.s)} Tj`;
     }).join("\n");
     const content = `q ${PW} 0 0 ${PH} 0 0 cm /Im0 Do Q${text ? `\nBT 3 Tr\n${text}\nET` : ""}`;
-    obj(cn, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+    // V21.1: /Length is the encoded byte count of the stream, never the JavaScript string length.
+    const bytes = enc.encode(content);
+    obj(cn, `<< /Length ${bytes.length} >>\nstream\n`, bytes, "\nendstream");
     obj(im, `<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${j.length} >>\nstream\n`, j, "\nendstream");
   });
   obj(info, `<< /Title ${pdfText(title)} /Producer (IMD PICKS) /Creator (IMD PICKS report) >>`);
@@ -396,8 +419,7 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   // Overview of every match on the cover.
   pg.heading(tr("Swarm picks"), INK);
   pg.text(`${tr("{b} of {n} events have a BEST PICK #1.", { b: pk.withPick, n: pk.events.length })} ${tr("{n} markets analysed", { n: pk.marketsAnalysed })} · ${tr("Average BEST PICK #1 probability")}: ${pk.averageP !== null ? pctText(pk.averageP) : "–"}`, { size: 17, color: MUTED });
-  const ov = picksRows(pk);
-  pg.table(ov.head, ov.rows, [0.4, 2.6, 3, 1.1, 1.8, 1.3, 1.1], MINT);
+  forecastTable(pg, pk);
   probabilityChart(pg, pk);
   // V16: combined odds and supported bounds, same rules as the web overview.
   if (doc.events.length > 1) {
@@ -410,8 +432,8 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   warnings(pg, pk);
   doc.events.forEach((e, i) => { if (i === 0) pg.y += 10; eventBlock(pg, e, e.league ?? o.leagues[i], e.start ?? o.starts[i], doc.uncalibrated, doc.gaps, doc.sources, picksOf(e), doc.cutoff, o.preliminary); });
   // V19.1: the report-wide research method and closing analysis, the same text as the web panel (methodText).
-  const method = methodText(doc);
-  if (method) { pg.need(160); pg.heading(tr("How the Swarm researched this report"), INK); markdownBlocks(pg, method); }
+  const method = methodText(doc), concise = pk.events.some((x) => !!x.e.canon);
+  if (method && !concise) { pg.need(160); pg.heading(tr("How the Swarm researched this report"), INK); markdownBlocks(pg, method); }
   if (doc.disclaimer) pg.text(doc.disclaimer, { size: 16, color: MUTED });
   return finishPdf(pg, title, o.fileName);
 }
@@ -425,8 +447,9 @@ function followUp(pg: Pager, text?: string) {
  * V20.1: a verified report the visual parser cannot split into events: the original research, in order (headings,
  * paragraphs, lists and real tables), under the same cover, verification note and follow-up answer as the page.
  */
-export async function downloadTextPdf(md: string, o: { fileName: string; requestId: string; title: string; verify: string; langNote?: string; followUp?: string }) {
-  await loadPdfFonts([md, o.title, o.verify, o.langNote ?? "", o.followUp ?? "", ...["Research, not advice. No result is guaranteed. 18+ only.", "Page {n}", "Original report (verified text)", "Answer to the follow-up question", "Swarm report"].map((k) => tr(k, { n: 1 }))].join(" "));
+export async function downloadTextPdf(md: string, o: { fileName: string; requestId: string; title: string; verify: string; langNote?: string; followUp?: string;
+  /** V21.1: the canonical forecasts (the same reportPicks result as the web report and Premium PDF), printed before the research. */ summary?: PicksSummary }) {
+  await loadPdfFonts([md, o.title, o.verify, o.langNote ?? "", o.followUp ?? "", JSON.stringify(o.summary?.events.map((x) => [x.e.label, x.noBet, x.picks.map((p) => [p.market, p.selection, p.why])]) ?? ""), ...V38_KEYS.map((k) => tr(k, { n: 1, m: 2, a: 1, p: 1 })), ...["Research, not advice. No result is guaranteed. 18+ only.", "Page {n}", "Original report (verified text)", "Answer to the follow-up question", "Swarm report"].map((k) => tr(k, { n: 1 }))].join(" "));
   const pg = new Pager(o.title, `${tr("Research, not advice. No result is guaranteed. 18+ only.")} · ${o.requestId.slice(0, 14)}…`), x = pg.x;
   x.font = font(700, 40); const tls = wrap(x, o.title, W - 2 * M);
   const band = 168 + (tls.length - 1) * 50 + 30 + 28 + 22;
@@ -439,6 +462,13 @@ export async function downloadTextPdf(md: string, o: { fileName: string; request
   pg.text(o.verify, { size: 17, color: MUTED, gap: 18 });
   if (o.langNote) pg.text(o.langNote, { size: 17, weight: 600, color: INK, gap: 18 });
   followUp(pg, o.followUp);
+  if (o.summary?.events.length) {
+    pg.heading(tr("Your forecasts at a glance"), INK);
+    forecastTable(pg, o.summary);
+    for (const x of o.summary.events) { const v = verdictOf(tr, x); if (v) { pg.text(`${x.e.label}: ${v.pick}`, { size: 17, weight: 700, gap: 0 }); pg.text(v.figures, { size: 16, color: MUTED, gap: 8 }); for (const n of v.notes.slice(0, -1)) pg.text(n, { size: 15, color: AMBER, gap: 4 }); } }
+    pg.text(tr(CANON_RULE), { size: 15, color: MUTED, gap: 14 });
+    pg.heading(tr("Full Research PDF"), INK);
+  }
   markdownBlocks(pg, md);
   return finishPdf(pg, o.title, o.fileName);
 }
@@ -453,11 +483,21 @@ function finishPdf(pg: Pager, title: string, name: string): PdfFile {
   return { url: URL.createObjectURL(blob), name, pages: pages.length, bytes: bytes.length, blob };
 }
 
+/** V21.1: the Swarm's stated event verdict as printed (BET / NO BET / as written), or a dash when none is stated. */
+const verdictWord = (x: EventPicks) => { const v = x.e.canon?.eventVerdict ?? (x.e.tier === "no-bet" ? "NO BET" : undefined); return !v ? "–" : /no[ -_]?bet|no[ -_]?pick/i.test(v) ? tr("NO BET") : /^bet$/i.test(v.trim()) ? tr("BET") : v; };
+/** V21.1: the canonical forecast summary both PDFs print first (same rows, same words). */
+function forecastTable(pg: Pager, s: PicksSummary) {
+  const ov = picksRows(s);
+  pg.table(ov.head, ov.rows, [0.4, 2.4, 2.8, 1.1, 1.8, 1.1, 1.2, 1.1], MINT);
+}
 /** V19: the cover overview, one row per event in the board's order (rank, event, BEST PICK #1 and its figures). */
 export function picksRows(s: PicksSummary) {
   return {
-    head: ["#", tr("Event"), tr("BEST PICK #1"), tr("Winning probability"), tr("Odds"), tr("Confidence"), tr("Risk")],
-    rows: s.events.map((x) => { const b = x.picks[0]; return [x.rank ? String(x.rank) : "–", `${x.e.label}${x.e.league ? `\n${x.e.league}` : ""}`, b ? pickText(b) : tr("Analysis unavailable"), b ? pickPct(tr, b) : "–", b ? oddsText(tr, b) : "–", b ? confText(tr, b.confidence) : "–", b ? riskWord(tr, b.risk) : "–"]; }),
+    head: ["#", tr("Event"), tr("BEST PICK #1"), tr("Winning probability"), tr("Odds"), tr("Expected value"), tr("Confidence"), tr("Swarm verdict")],
+    // V21.1: one canonical row per event for both PDFs: the original primary, its odds, EV at the report's precision,
+    // confidence and the Swarm's own event verdict (NO BET shown as the decision, with the original forecast underneath).
+    rows: s.events.map((x) => { const b = x.noBet ? undefined : x.picks[0]; const v = x.noBet ? tr("NO BET") : verdictWord(x);
+      return [x.rank ? String(x.rank) : "–", `${x.e.label}${x.e.league ? `\n${x.e.league}` : ""}`, x.noBet ? `${tr("NO BET")}${x.noBet.reason ? `\n${x.noBet.reason}` : ""}` : b ? pickText(b) : x.gap ? tr("Original forecast could not be recovered") : tr("Analysis unavailable"), b ? pickPct(tr, b) : "–", b ? oddsText(tr, b) : "–", b?.ev !== undefined ? pickEv(b) : "–", b ? confText(tr, b.confidence) : "–", v]; }),
   };
 }
 /** V19: a bar chart of every event's three picks (BEST PICK #1 thick, alternatives thin), in the sport colour. */
@@ -571,9 +611,17 @@ function markdownBlocks(pg: Pager, md: string) {
   flush();
 }
 function drawPicks(pg: Pager, ev: EventPicks, color: string) {
+  if (ev.noBet) {
+    pg.text(`${tr("Swarm verdict")}: ${tr("NO BET")}`, { size: 24, weight: 700, color: "#C92A2A", gap: 2 });
+    pg.text(tr("The Swarm found insufficient evidence for a primary forecast on this event."), { size: 18, weight: 600, color: INK, gap: 2 });
+    if (ev.noBet.reason) pg.text(tr("Reason given by the Swarm: {r}", { r: ev.noBet.reason }), { size: 17, color: MUTED, gap: 10 });
+    for (const p of ev.picks) drawPick(pg, p, ev, color);
+    return;
+  }
+  if (!ev.picks.length && ev.gap) { pg.text(`${tr("Original forecast could not be recovered")} · ${tr("The Swarm declared a forecast for this event that could not be read from the verified report, so nothing is shown in its place. Download the original report to read it.")}`, { size: 19, weight: 600, color: INK }); return; }
   if (!ev.picks.length) { pg.text(`${tr("Analysis unavailable")} · ${ev.e.missing ? tr("No analysis was delivered for this purchased event.") : tr("The delivered report has no Swarm probability for this event, so no pick is shown rather than an invented one.")}`, { size: 19, weight: 600, color: INK, gap: 14 }); return; }
   for (const p of ev.picks) drawPick(pg, p, ev, color);
-  if (ev.picks.length === 1) pg.text(tr("No other market reached the 40% Swarm probability needed for a supported alternative."), { size: 16, color: MUTED, gap: 12 });
+  if (ev.picks.length === 1) pg.text(tr(ev.picks[0].canonical ? "The Swarm named no supported alternative for this event." : "No other market reached the 40% Swarm probability needed for a supported alternative."), { size: 16, color: MUTED, gap: 12 });
 }
 /** V19: the ranking rule and the warnings, after the cover overview (same words as the web report). */
 function warnings(pg: Pager, s: PicksSummary) {

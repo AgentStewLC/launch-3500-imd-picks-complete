@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ARCHIVE_URL, MAX_GAMES } from "./config";
 import { usePaidGate } from "./gate";
-import { TIERS, countdownParts, deadlineState, leadFor, recheck, recheckAgainstFeed, type LatencyStats } from "./engine/deadline";
+import { MIN_SAMPLES, TIERS, countdownParts, deadlineState, leadFor, recheck, recheckAgainstFeed, type LatencyStats } from "./engine/deadline";
 import { LOCALES, getLang, useT } from "./i18n";
 import { formScore, lineLabels, summaryOf, type Summary } from "./insight";
 import { QUESTION_MAX, setQuestion, toggleFavorite, useFavorites, useQuestion } from "./prefs";
@@ -94,9 +94,14 @@ const ESPN = "https://site.api.espn.com/apis/site/v2/sports";
 async function loadLeague(lg: League, signal: AbortSignal): Promise<{ games: Game[]; gaps: DayGap[] }> {
   const days = lg.teams ? 7 : 30;
   const now = new Date();
-  const r = await fetch(`${ESPN}/${lg.path}/scoreboard?dates=${ymd(now)}-${ymd(new Date(now.getTime() + days * 864e5))}&limit=300`, { signal });
-  if (r.ok) return { games: parse(await r.json(), lg, new Date().toISOString()), gaps: [] };
-  if (r.status !== 400 && !(lg.optional && r.status === 404)) throw new Error(`${lg.name} ${r.status}`);
+  // V21.1: a range request that loses its connection (rejected fetch, unreadable body) falls back to the bounded daily
+  // reads exactly like a rejected range (HTTP 400); only the caller's own abort stops the read.
+  let r: Response | undefined;
+  try {
+    r = await fetch(`${ESPN}/${lg.path}/scoreboard?dates=${ymd(now)}-${ymd(new Date(now.getTime() + days * 864e5))}&limit=300`, { signal });
+    if (r.ok) return { games: parse(await r.json(), lg, new Date().toISOString()), gaps: [] };
+  } catch (e) { if (signal.aborted) throw e; r = undefined; }
+  if (r && r.status !== 400 && !(lg.optional && r.status === 404)) throw new Error(`${lg.name} ${r.status}`);
   // Some leagues reject a date range (400; ESPN cricket answers 404): read the week day by day instead.
   // V16.1.2: every day keeps its own status. A failed day is a dated coverage gap, never an empty day; when every
   // day fails the league is unreadable (the caller lists it as "Schedule unavailable" with a retry).
@@ -343,8 +348,11 @@ export function DeadlineBasis() {
   const lat = useLatency();
   const l = leadFor(1, lat);
   const n = lat?.samples.length ?? 0;
-  // V21: a measured delivery estimate in plain words; the cutoff rules sit in a tooltip next to it.
-  return <p className="fine">{t("Measured delivery: about {m} min for 1–4 events.", { m: leadFor(1, lat).estimatedDeliveryMin })} <span className="tip"><button type="button" className="tip-btn" aria-label={t("Research cutoff details")}>i</button><span className="tip-box" role="tooltip">{t("Research locks 30 minutes before the start, or earlier when the estimated delivery would finish after it: 1–3 events {a} min, 4–7 events {b} min, 8–14 events {c} min before the start. Rechecked before you pay.", { a: leadFor(1, lat).leadMin, b: leadFor(TIERS[1].maxEvents, lat).leadMin, c: leadFor(14, lat).leadMin })} {l.basis === "unvalidated-fallback" && n < 20 ? t("Delivery estimates use the current targets until enough Swarm deliveries are measured.") : t("Deadlines are set from {n} measured Swarm deliveries.", { n })}</span></span></p>;
+  // V21.1: the brief's delivery targets for the three price tiers; a tier is called "measured" only when the latency
+  // feed holds enough qualifying deliveries for it (leadFor basis other than the unvalidated fallback). The cutoff
+  // buckets the deadline engine actually uses (1–3, 4–7, 8–14 events) are disclosed in the tooltip, unchanged.
+  const measured = TIERS.map((tr, i) => ({ lo: i === 0 ? 1 : TIERS[i - 1].maxEvents + 1, hi: tr.maxEvents, l: leadFor(tr.maxEvents, lat) })).filter((x) => x.l.basis !== "unvalidated-fallback" && x.l.samples >= MIN_SAMPLES);
+  return <p className="fine dbasis">{t("Target delivery: 10–20 min for 1–4 events, 15–30 min for 5–9, 25–40 min for 10–14.")}{measured.map((x) => <span key={x.hi}> {t("Measured delivery: about {m} min for {r} events, from {n} recent deliveries.", { m: x.l.estimatedDeliveryMin, r: `${x.lo}–${x.hi}`, n: x.l.samples })}</span>)} <span className="tip"><button type="button" className="tip-btn" aria-label={t("Research cutoff details")}>i</button><span className="tip-box" role="tooltip">{t("Research locks 30 minutes before the start, or earlier when the estimated delivery would finish after it: 1–3 events {a} min, 4–7 events {b} min, 8–14 events {c} min before the start. Rechecked before you pay.", { a: leadFor(1, lat).leadMin, b: leadFor(TIERS[1].maxEvents, lat).leadMin, c: leadFor(14, lat).leadMin })} {l.basis === "unvalidated-fallback" && n < 20 ? t("Delivery estimates use the current targets until enough Swarm deliveries are measured.") : t("Deadlines are set from {n} measured Swarm deliveries.", { n })}</span></span></p>;
 }
 const sideProb = (g: Game, c: Competitor) => { const nv = noVig(g.odds); return nv && c.side ? (c.side === "home" ? nv.home : nv.away) : undefined; };
 

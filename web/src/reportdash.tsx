@@ -319,6 +319,9 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
   const foreign = reportLang !== lang && !(reportLang === "en" && lang === "en-NG");
   const [active, setActive] = useState(1);
   const [allOpen, setAllOpen] = useState(false);
+  // V21.1: the event numbers the board's filters show (null = no filter); navigation and detail cards follow it.
+  const [visible, setVisible] = useState<number[] | null>(null);
+  const shown = (e: DocEvent) => !visible || visible.includes(e.n);
   // V20: the finished file stays available (Save / Open / Share) until a new one replaces it or the page closes.
   const ownPdf = usePdfExport(pdfx ? undefined : onPdf), px = pdfx ?? ownPdf;
   const root = useRef<HTMLDivElement>(null);
@@ -365,12 +368,13 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
         {partial && <details className="note warn rproblems rmissing" role="status"><summary className="strong">{t("Analysis delivered for {d} of {p} purchased events.", { d: doc.delivered!, p: doc.purchased! })}</summary><p className="fine">{t("Still missing:")}</p><ul>{ev.filter((e) => e.missing).map((e) => <li key={e.n}>{e.label}</li>)}</ul></details>}
         {!!problems.length && <details className="note err rproblems" role="note"><summary className="strong">{t("The report could not be read completely:")} <span className="num">{problems.length}</span></summary><ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul><p className="fine">{t("Nothing missing is filled in. The original research stays available below, and recovery is free.")}</p></details>}
       </header>
-      <PicksBoard s={pk} onGo={go} swarm={doc.swarm} />
+      <PicksBoard s={pk} onGo={go} swarm={doc.swarm} onFilter={setVisible} />
       <div className="row-actions wrap-row no-print rutil">
         {share}
         <button className="btn ghost small" onClick={toggleAll} aria-pressed={allOpen}>{t(allOpen ? "Collapse all" : "Expand all")}</button>
       </div>
       {ev.length > 1 && <nav className="mnavr no-print" aria-label={t("Matches in this report")}><ol>{ev.map((e, i) => {
+        if (!shown(e)) return null;
         const c = colorOf(e.league ?? sentOf(e, i)?.league);
         return <li key={e.n}><button className={`mchip${active === e.n ? " on" : ""}`} style={{ "--c": c } as CSSProperties} aria-current={active === e.n ? "true" : undefined} onClick={() => go(e.n)}>
           <span className="mchip-n num">{e.n}</span><span className="mchip-l">{e.sides.length === 2 ? `${e.sides[0].split(" ").slice(-1)[0]} · ${e.sides[1].split(" ").slice(-1)[0]}` : e.label}</span>{best(e) && <span className="num fine">{pickPct(t, best(e)!)}</span>}{best(e) && <span className={`vdot conf-${best(e)!.confidence.toLowerCase()}`} aria-label={t(best(e)!.confidence === "HIGH" ? "HIGH confidence" : best(e)!.confidence === "MODERATE" ? "MODERATE confidence" : "LOW confidence")} />}
@@ -394,9 +398,9 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
           <p className="fine">{t("Probabilities are uncalibrated estimates unless the report cites a settled track record.")}</p>
         </div>
       </details>}
-      <ol className="mcards">{ev.map((e, i) => <MatchCard key={e.n} e={e} doc={doc} sent={sentOf(e, i)} lang={reportLang} foreign={foreign} active={active === e.n} picks={picksOf(e.n)} preliminary={preliminary} />)}</ol>
+      <ol className="mcards">{ev.map((e, i) => !shown(e) ? null : <MatchCard key={e.n} e={e} doc={doc} sent={sentOf(e, i)} lang={reportLang} foreign={foreign} active={active === e.n} picks={picksOf(e.n)} preliminary={preliminary} />)}</ol>
       {(pk.strongest || foreign) && <section className="rhigh" aria-label={t("Highlights")}>
-        {pk.strongest && <dl className="rstats">
+        {pk.strongest && <dl className="rstats" aria-label={t("Across all events in this report")}>
           <div><dt>{t("Strongest pick")}</dt><dd><span className="strong">{pk.strongest.picks[0].selection}</span> <span className="num">{pickPct(t, pk.strongest.picks[0])}</span> <span className="fine">· {pk.strongest.e.label}</span></dd></div>
           {pk.weakest && <div><dt>{t("Least certain pick")}</dt><dd><span className="strong">{pk.weakest.picks[0].selection}</span> <span className="num">{pickPct(t, pk.weakest.picks[0])}</span> <span className="fine">· {pk.weakest.e.label}</span></dd></div>}
         </dl>}
