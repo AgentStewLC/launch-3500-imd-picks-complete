@@ -9,6 +9,7 @@ import { pct, timeFmt } from "./games";
 import { alternatives, american, decText, marketLabel, primaryPrice, type DocEvent, type Link, type Price, type ReportDoc } from "./reportdoc";
 import { combine, condText, jointBounds, winningCondition } from "./conditions";
 import { VERDICT, colorOf, evText, lineCell, marketText, specRest } from "./reportdash";
+import { RULES, board, type Risk, type Tier } from "./bestbet";
 
 const W = 1190, H = 1684, M = 64, PW = 595.28, PH = 841.89, FOOT = 70;
 const INK = "#0B1220", MUTED = "#4A5970", LINE = "#D5DEEA", NAVY = "#080E19", MINT = "#40E5AC";
@@ -188,7 +189,7 @@ export async function loadPdfFonts(text: string) {
 
 export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; requestId: string; title: string; verify: string; leagues: (string | undefined)[]; starts: (string | undefined)[]; langNote?: string }) {
   await loadPdfFonts([JSON.stringify(doc), o.title, o.verify, o.langNote ?? "", ...o.starts.map((s) => (s && !Number.isNaN(Date.parse(s)) ? timeFmt(s) : "")),
-    ...["Research, not advice. No result is guaranteed. 18+ only.", "In English", "In English: the report has no translation of this text", "Wager supported", "Lean only", "No wager", "Primary Swarm prediction", "Market", "Selection", "Line", "Period", "Rule", "How it wins", "Alternative predictions", "Game markets", "Sources", "Page {n} of {m}", "not stated", "No line", "Outcome", "Swarm", "Verdict", "Event", "Bookmaker", "Implied", "Value", "Confidence", "Why the Swarm chose this", "Risks and uncertainty", "Bookmaker odds unavailable", "Uncalibrated estimate", "Download PDF"].map((k) => tr(k, { n: 1, m: 2 }))].join(" "));
+    ...["Research, not advice. No result is guaranteed. 18+ only.", "In English", "In English: the report has no translation of this text", "Wager supported", "Lean only", "No wager", "Primary Swarm prediction", "Market", "Selection", "Line", "Period", "Rule", "How it wins", "Alternative predictions", "Game markets", "Sources", "Page {n} of {m}", "not stated", "No line", "Outcome", "Swarm", "Verdict", "Event", "Bookmaker", "Implied", "Value", "Confidence", "Why the Swarm chose this", "Risks and uncertainty", "Bookmaker odds unavailable", "Uncalibrated estimate", "Download PDF", "Best bets ranked", "Best bet", "Odds", "Expected value", "Risk", "HIGH PROBABILITY", "BEST VALUE", "NO BET", "Low risk", "Moderate risk", "High risk", "Important warnings", "Risk mix", "{b} of {n} events have a qualifying bet.", "{n} markets analysed"].map((k) => tr(k, { n: 1, m: 2 }))].join(" "));
   const title = doc.title ?? o.title;
   const pg = new Pager(title, `${tr("Research, not advice. No result is guaranteed. 18+ only.")} · ${o.requestId.slice(0, 14)}…`);
   const x = pg.x;
@@ -218,6 +219,8 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
     pg.text(`${tr("Approximate combined odds")}: ${c.decimal !== null ? `${c.decimal.toFixed(2)} (${c.american})` : "–"} · ${tr("Chance all forecasts win")}: ${j ? `${pct(j.lower, 1)}–${pct(j.upper, 1)}` : "–"}`, { size: 18, weight: 600, color: INK });
     pg.text([c.missing > 0 ? tr("{n} of {m} selections have no verified price, so the combined total is incomplete.", { n: c.missing, m: legs.length }) : "", c.crossBook ? tr("Cross-book product: theoretical, not an executable offer.") : "", j && j.independent !== null ? tr("If the events were independent (an assumption, not a forecast): {p}.", { p: pct(j.independent, 1) }) : "", tr("Probabilities are uncalibrated estimates unless the report cites a settled track record.")].filter(Boolean).join(" "), { size: 16, color: MUTED });
   }
+  // V18: best bets ranked strongest first, HIGH PROBABILITY / BEST VALUE / NO BET, with the warnings (same rules as the page).
+  bestBetsSection(pg, doc);
   doc.events.forEach((e, i) => { if (i === 0) pg.y += 10; eventBlock(pg, e, e.league ?? o.leagues[i], e.start ?? o.starts[i], doc.uncalibrated, doc.gaps, doc.sources); });
   if (doc.disclaimer) pg.text(doc.disclaimer, { size: 16, color: MUTED });
   const bytes = pdfFrom(pg.done(), pg.links, title);
@@ -225,4 +228,27 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   const a = document.createElement("a"); a.href = url; a.download = o.fileName; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
   return bytes.length;
+}
+
+const sgn = (x: number) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(1)}%`;
+/** V18: the best-bet ranking, the overall summary and the warnings, drawn after the cover overview. */
+function bestBetsSection(pg: Pager, doc: ReportDoc) {
+  const s = board(doc);
+  const tierTr = (k: Tier) => tr(k === "high-probability" ? "HIGH PROBABILITY" : k === "best-value" ? "BEST VALUE" : "NO BET");
+  const riskTr = (r: Risk) => tr(r === "low" ? "Low risk" : r === "moderate" ? "Moderate risk" : "High risk");
+  pg.heading(tr("Best bets ranked"), INK);
+  pg.text(`${tr("{b} of {n} events have a qualifying bet.", { b: s.bets.length, n: s.all.length })} ${tr("{n} markets analysed", { n: s.marketsAnalysed })} · ${tierTr("high-probability")} ${s.high} · ${tierTr("best-value")} ${s.value} · ${tierTr("no-bet")} ${s.none}`, { size: 17, color: MUTED });
+  pg.table(["#", tr("Event"), tr("Best bet"), tr("Odds"), tr("Swarm"), tr("Implied"), tr("Risk"), tr("Expected value")], s.all.map((b) => {
+    const c = b.best;
+    return [b.rank ? String(b.rank) : "–", `${b.e.label} · ${tierTr(b.tier)}`, c ? `${c.selection} · ${c.market}${c.line !== undefined && !c.market.includes(String(c.line)) ? ` ${c.line}` : ""}` : tr(b.reason, b.reasonVars), c ? `${decText(c.decimal)} ${c.book} · ${Number.isNaN(Date.parse(c.at)) ? c.at : timeFmt(c.at)}` : "–", c ? pct(c.p, 1) : "–", c ? pct(c.implied, 1) : "–", c ? riskTr(c.risk) : "–", c ? sgn(c.ev) : "–"];
+  }), [0.4, 2.4, 2.8, 1.7, 0.9, 0.9, 1.1, 1.1], MINT);
+  if (s.all.length > 1) pg.text(`${tr("Average estimated probability of the bets")}: ${s.averageP !== null ? pct(s.averageP, 1) : "–"} · ${tr("Average expected value of the bets")}: ${s.averageEv !== null ? sgn(s.averageEv) : "–"} · ${tr("Risk mix")}: ${(["low", "moderate", "high"] as const).map((r) => `${riskTr(r)} ${s.riskMix[r]}`).join(" · ")}`, { size: 17, weight: 600 });
+  pg.heading(tr("Important warnings"), INK);
+  pg.bullets([
+    tr("Probabilities are the Swarm's estimates, not certainties. No pick is guaranteed and losses are possible."),
+    tr("Odds are recorded snapshots from the report. Check the live price before betting: expected value changes with the price."),
+    ...(s.bets.length > 1 ? [tr("Selections on the same day or league can be correlated; combining them raises risk.")] : []),
+    tr("Bet only what you can afford to lose. 18+ only."),
+  ], "#F59F00");
+  pg.text(tr("Rules: HIGH PROBABILITY needs at least {hp} and EV of {he} or more; BEST VALUE needs EV of {ve} or more and at least {vp}; high risk is never a bet. The site recomputes implied probability and EV from the Swarm's figures; it does not make its own predictions.", { hp: pct(RULES.highProbability), he: sgn(RULES.highProbabilityMinEv).replace(".0", ""), ve: sgn(RULES.valueMinEv).replace(".0", ""), vp: pct(RULES.valueMinProbability) }), { size: 16, color: MUTED, gap: 14 });
 }

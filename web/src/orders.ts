@@ -154,27 +154,30 @@ export const LEGACY_JOB_OUTPUTS = [...JOB_OUTPUTS, { name: "research", path: "ar
  * artifacts/report.json. The objective carries the owner's concise template; the stage objective carries only what the
  * native workflow needs: time budget, progressive saving, the force-add that a git-ignored artifacts/ requires, the
  * report format the site parses and the delivery check. Two levels: level 0 includes the provider odds hint per event,
- * level 1 drops it (14-event mixed slips). `fits` is false only when even level 1 breaks a limit.
+ * level 1 drops it (14-event mixed slips), level 2 also drops the per-sport checklists (very long names). `fits` is
+ * false only when even level 2 breaks a limit.
  */
 export function jobBody(games: Game[], question = "", feedback = "", lang = "en", attempt = 1) {
-  const all = ([0, 1] as const).map((l) => jobBodyAt(games, question, feedback, lang, l, attempt));
-  const out = all.find((x) => x.ok && x.limits.chars <= TOTAL_TARGET) ?? all.find((x) => x.ok) ?? all[all.length - 1];
+  const all = ([0, 1, 2] as const).map((l) => jobBodyAt(games, question, feedback, lang, l, attempt));
+  // Levels 0-1 as before (within the 6,500 target if possible, else the hard cap); level 2 only when neither fits the cap.
+  const keep = all.slice(0, 2);
+  const out = keep.find((x) => x.ok && x.limits.chars <= TOTAL_TARGET) ?? keep.find((x) => x.ok) ?? all[2];
   const { ok, ...rest } = out;
   return { ...rest, fits: ok, attempt };
 }
 
 /** The owner's template, adapted to native IMD conventions (customer-selected events, report files, BET / NO BET). */
 export const BRIEF_TEMPLATE = [
-  "Research the customer-selected events below (1-14) in the customer's timeframe. Quality over quantity: rank them by strength of evidence and finish the strongest first.",
-  "Verify schedules, statistics, recent form, injuries, lineups, opponent strength, home advantage, fatigue and relevant sport-specific factors.",
-  "Use reliable current sources and appropriate statistical methods. Compare supporting and opposing evidence. Never fabricate information.",
-  "Evaluate promising markets: winners, spreads, handicaps, totals, player props, scorers, tennis sets and UFC methods/rounds.",
-  "For each event provide: sport, participants and start time; primary prediction and probability; best market and up to two alternatives; confidence, risk and reasoning; supporting and opposing factors; verified odds, fair odds and expected value when available; source URLs and timestamps; BET or NO BET verdict.",
-  "Always provide meaningful forecasts even when NO BET is recommended. Never invent odds or force selections.",
-  "Rank predictions by evidence, uncertainty and value. Explain parlay correlation and risk. Never guarantee outcomes.",
+  "Goal: the BEST BET per customer-selected event (1-14), not the likely winner; a likely outcome is not a profitable bet. Quality over quantity: strongest evidence first.",
+  "Specialist passes, each with its own findings: stats/history (form, H2H, matchups); news (injuries, lineups); market (odds, movement); probability/EV; a risk reviewer who challenges and verifies the rest. Report which ran, model, findings, disagreements; if one model played several roles, say so.",
+  "Use reliable current sources. Never fabricate information, odds, stats or agent activity.",
+  "Analyse every market with reliable data and an observed price: winner, double chance, draw no bet, handicap/spread, totals, team totals, BTTS, periods/halves, sets/games, rounds/duration, player props.",
+  "Per outcome: p (interval), decimal odds, book, UTC time, implied 1/odds, EV=p*odds-1. Select the strongest opportunity (high p, +EV, controlled risk); never default to the winner.",
+  "Tier: HIGH PROBABILITY (p>=0.65, EV>=+1%), BEST VALUE (EV>=+3%, p>=0.40), else NO BET (also high risk, no price, weak evidence). Always provide meaningful forecasts even when NO BET is recommended.",
+  "Rank events strongest first with overall risk and warnings. Explain parlay correlation and risk. Never guarantee outcomes or profits.",
 ].join("\n");
 
-function jobBodyAt(games: Game[], question: string, feedback: string, lang: string, level: 0 | 1, attempt = 1) {
+function jobBodyAt(games: Game[], question: string, feedback: string, lang: string, level: 0 | 1 | 2, attempt = 1) {
   const q = cleanQuestion(question);
   const sorted = [...games].sort((a, b) => (a.key < b.key ? -1 : 1));
   const lines = sorted.map((g, i) => {
@@ -187,7 +190,8 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
   const objective = [
     `IMD PICKS research request: ${n} event${n > 1 ? "s" : ""}, times UTC. The Swarm researches and predicts only; IMD PICKS presents, translates and builds PDFs.`,
     BRIEF_TEMPLATE,
-    ...protocolLines(sorted.map((g) => g.league.sport), 6),
+    // V18: level 2 (very long event names) drops the per-sport checklists; the market list above still applies.
+    ...(level < 2 ? protocolLines(sorted.map((g) => g.league.sport), 6) : []),
     ...(attempt > 1 ? [`Fresh research request #${attempt}: a new, separately paid order by the same customer; research anew.`] : []),
     `Tier ${t.tier}: customer paid ${imd(t.price)} IMD for up to 14 events.`,
     ...(feedback ? [`Verified settled record (settled before this request; use only to correct calibration bias, never as evidence about these events): ${feedback.slice(0, level === 0 ? 240 : 160)}`] : []),
@@ -196,11 +200,11 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
     "Events:", ...lines,
   ].join("\n");
   const stage = [
-    "One stage, one seat. Spend at most ~70% of your time researching; reserve at least 20% for writing, checking and committing. A smaller complete report beats exhaustive research that is never submitted.",
-    "Reuse facts shared by several events (league tables, injury reports, schedules) and fetch independent sources in parallel where your tools allow. Verify each key fact once; do not repeat verification. Never bypass geo, login or paywalls; an unobserved price is \"not observed\".",
-    "Save progressively: first create artifacts/report.md with one '## N. <Away> vs <Home>' section per event in listed order (marked pending), fill each section as soon as that event is done, and commit after each event. artifacts/ may be git-ignored on your machine: always `git add -f artifacts/report.md artifacts/report.json` before committing, or the task has no changes.",
-    "report.md per event, bold labels: **Primary prediction** (market, selection, line, period), **Probability** (0-1, interval), **Confidence**, **Risks**, **Why** (2-3 sentences), **Facts** (supporting), **Counter-evidence** (opposing), **Alternatives** (up to two, with probability), **Odds** (book, decimal, UTC time, or not observed), **Fair odds and EV**, **Sources** (URL and UTC time), **Verdict** (BET or NO BET). Then '## Summary' ranking all events by evidence, uncertainty and value, and '## Parlay' on correlation and risk (combined probability only from a defensible joint model).",
-    `artifacts/report.json: {schema:"${REPORT_SCHEMA}",briefVersion:"${BRIEF_VERSION}",reports:[per event {schema,reportId,modelVersion,createdAt,event:{id:"<sport>:espn:<id>",sport,name,start,participants:[{id,name}]},markets:[{id,kind,label,line,settlement,outcomes:[{id,label,p,interval,price:{decimal,book,observedAt}}],mostLikely,bestValue,confidence,evidenceQuality,verdict:"pick"|"no-pick"|"probability-only",supporting[],opposing[],risks[]}],primary:{marketId,outcomeId,why},sources:[{url,fetchedAt,kind}],agents:[{role,model,participated}],timing:"pre-event",disclaimer}]}. p sums to 1 per market; price only if observed; pick (BET) needs a priced outcome with positive EV.`,
+    "One stage. Research at most ~70% of your time; reserve at least 20% for writing, checking and committing. A smaller complete report beats research never submitted.",
+    "Reuse facts shared across events; fetch sources in parallel where possible; verify each key fact once. Never bypass geo, login or paywalls; an unobserved price is \"not observed\".",
+    "Save progressively: first create artifacts/report.md with one '## N. <Away> vs <Home>' section per event in listed order (marked pending), fill each when done, and commit after each event. artifacts/ may be git-ignored on your machine: always `git add -f artifacts/report.md artifacts/report.json` before committing, or the task has no changes.",
+    "report.md per event, bold labels: **Primary prediction** (best bet: market, selection, line, period), **Tier**, **Probability** (0-1, interval), **Odds** (book, decimal, UTC time or not observed), **Confidence**, **Risks** (level, why), **Why** (why it beats other markets), **Counter-evidence**, a table Market | Selection | Swarm % | Book | Decimal | Observed UTC | Implied | EV of every market analysed, **Sources** (URL, UTC time), **Verdict** (BET or NO BET). Then '## Summary' (events ranked strongest first, risks, warnings) and '## Parlay' (combined probability only from a defensible joint model).",
+    `artifacts/report.json: {schema:"${REPORT_SCHEMA}",briefVersion:"${BRIEF_VERSION}",reports:[per event {schema,reportId,modelVersion,createdAt,event:{id:"<sport>:espn:<id>",sport,name,start,participants:[{id,name}]},markets:[{id,kind,label,line,settlement,outcomes:[{id,label,p,interval,price:{decimal,book,observedAt}}],mostLikely,bestValue,confidence,evidenceQuality,verdict:"pick"|"no-pick"|"probability-only",supporting[],opposing[],risks[]}],primary:{marketId,outcomeId,tier:"high-probability"|"best-value"|"no-bet",why},sources:[{url,fetchedAt,kind}],agents:[{role,model,participated,summary}],timing:"pre-event",disclaimer}]}. p sums to 1 per market; price only if observed; a BET needs a priced outcome with positive EV.`,
     "Before finishing: parse report.json, confirm every listed event has a section, commit both files and confirm `git status` is clean. If time runs out, commit the verified events and mark the rest 'not researched' rather than submitting nothing.",
   ].join("\n");
   const body = JSON.stringify({ objective, shape: "chain", steps: [{ skill: "research-report", objective: stage }], outputs: JOB_OUTPUTS });

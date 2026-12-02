@@ -13,11 +13,16 @@ export type Price = { market: string; line?: number; /** V16.1.1 market specific
 export type Link = { label: string; url: string; at?: string; /** V16.1: "report" when the report lists the source once for all events. */ scope?: "event" | "report" };
 export type Verdict = "pick" | "lean" | "no-pick" | "insufficient" | "unknown";
 export type Primary = { selection: string; market?: string; line?: number; /** V16.1.1 */ unit?: string; key?: string; probability?: number; range?: [number, number]; confidence?: string; kind?: string; settlement?: string; /** V16.1 */ period?: string; lineText?: string; evidence?: string };
+export type BetTier = "high-probability" | "best-value" | "no-bet";
+/** V18: the Swarm's words for a best-bet class ("HIGH PROBABILITY", "best-value", "NO BET"); undefined when unrecognised. */
+export const tierWord = (s?: unknown): BetTier | undefined => { const x = String(s ?? ""); return /no[ -_]?bet|no[ -_]?pick/i.test(x) ? "no-bet" : /high[ -_]?prob/i.test(x) ? "high-probability" : /best[ -_]?value|^\s*value\b/i.test(x) ? "best-value" : undefined; };
 export type DocEvent = {
   n: number; label: string; sides: string[]; league?: string; start?: string; espnId?: string;
   /** V16.1: the report's stable event id ("tennis:espn:186853") and sport prefix, when stated. */
   eventId?: string; sport?: string;
   primary?: Primary;
+  /** V18: the best-bet class the Swarm stated (report.json primary.tier or a "Tier" line in report.md). */
+  tier?: BetTier;
   verdict: Verdict; verdictText?: string; explanation?: string;
   /** V16.4 revision: text fields taken from the English report.json because the (localized) Markdown had none. */
   enFields?: ("explanation" | "support" | "against" | "risks")[];
@@ -110,13 +115,13 @@ function tableAt(lines: string[], i: number) {
 }
 function pricesOf(t: { head: string[]; rows: string[][] }, prop: boolean): Price[] {
   const c = (re: RegExp) => t.head.findIndex((x) => re.test(x));
-  const cm = c(/^market|^marché|^mercado|^mercato|^рынок|^市場|^市场|^ตลาด|^बाज़ार/), co = c(/outcome|selection|side|résultat|sélection|resultado|selección|esito|исход|結果|结果|ผล|परिणाम/), cp = c(/model|swarm|probab|estimate|modèle|modelo|modello|модель|モデル|模型|โมเดล|मॉडल/), cb = c(/book/), cd = c(/decimal|odds|price|cote|cuota|quota|odd|коэф|オッズ|赔率|ราคา|ऑड्स/), ci = c(/implied|impl/), ce = c(/^ev|value|edge|valeur|valor|valore|ценность|期待値|价值|มูลค่า|मूल्य/);
+  const cm = c(/^market|^marché|^mercado|^mercato|^рынок|^市場|^市场|^ตลาด|^बाज़ार/), co = c(/outcome|selection|side|résultat|sélection|resultado|selección|esito|исход|結果|结果|ผล|परिणाम/), cp = c(/model|swarm|probab|estimate|modèle|modelo|modello|модель|モデル|模型|โมเดล|मॉडल/), cb = c(/book/), cd = c(/decimal|odds|price|cote|cuota|quota|odd|коэф|オッズ|赔率|ราคา|ऑड्स/), ci = c(/implied|impl/), ce = c(/^ev|value|edge|valeur|valor|valore|ценность|期待値|价值|มูลค่า|मूल्य/), ct = c(/observ|utc|time|heure|hora|время|時刻|时间|เวลา|समय/);
   if (co < 0 || cp < 0) return [];
   return t.rows.map((r) => {
     const range = new RegExp(`\\(${NUM}\\s*[–-]\\s*${NUM}\\)`).exec(r[cp] ?? "");
     const dash = (s?: string) => (!s || /^[—–-]$/.test(s) ? undefined : s);
     return { market: r[cm] ?? "", outcome: r[co] ?? "", probability: pctOf(r[cp]), range: range ? [p100(range[1]), p100(range[2])] as [number, number] : undefined,
-      book: dash(r[cb]), decimal: numOf(dash(r[cd])), implied: pctOf(dash(r[ci])), ev: pctOf(dash(r[ce])), prop };
+      book: dash(r[cb]), decimal: numOf(dash(r[cd])), implied: pctOf(dash(r[ci])), ev: pctOf(dash(r[ce])), ...(ct >= 0 && ct !== cd && dash(r[ct]) ? { at: dash(r[ct]) } : {}), prop };
   }).filter((p) => p.outcome);
 }
 const linkRe = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)(?:\s*\(([^)]+)\))?/g;
@@ -337,6 +342,7 @@ function parseSection(sec: string[], n: number): DocEvent {
       }
       if (new RegExp(`^${CONF_WORD}`, "i").test(name)) { const c = plain(val).split(/[.;]/)[0]; const ev = /evidence(?: quality)?:\s*([\w-]+)/i.exec(val)?.[1]; if (e.primary) { e.primary.confidence = confLevel(c); if (ev) e.primary.evidence = ev; } else e.notes.push({ label: name, text: plain(val) }); continue; }
       if (WHY_LABEL.test(name)) { e.explanation = plain(val); continue; }
+      if (/^(best[ -]?bet\s+)?(tier|class)$/i.test(name)) { e.tier = tierWord(plain(val)); e.notes.push({ label: name, text: plain(val) }); continue; }
       if (/^(wagering )?verdict|^verdict|^veredicto|^verdetto|^вердикт|^判定|^结论|^คำตัดสิน|^निर्णय/i.test(name)) { e.verdictText = plain(val).replace(/\.$/, ""); e.verdict = verdictOf(e.verdictText); continue; }
       e.findings.push(plain(tl.replace(/^[-*]\s+/, ""))); continue;
     }
@@ -516,7 +522,7 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     return {
       ...base, n: i + 1, label: base.label || label, sides: r.event.participants?.length === 2 ? r.event.participants.map((p) => p.name) : base.sides.length ? base.sides : splitSides(label),
       league: base.league ?? r.event.sport, start: r.event.start ?? base.start, espnId: espnIdOf(r.event.id) ?? base.espnId ?? String(r.event.id).split(":").pop(), eventId: r.event.id, sport: String(r.event.id).split(":")[0] || base.sport,
-      primary: declared && !o ? undefined : primary, explanation, enFields: enFields.length ? [...enFields] : undefined,
+      primary: declared && !o ? undefined : primary, explanation, tier: tierWord(decl?.tier) ?? base.tier, enFields: enFields.length ? [...enFields] : undefined,
       verdict, verdictText: designated?.verdict === "probability-only" ? "Probability only" : base.verdictText,
       winner: winO ? { name: winO.label, probability: winO.p, text: base.winner?.text ?? "" } : base.winner,
       prices,

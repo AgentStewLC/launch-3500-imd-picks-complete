@@ -26,7 +26,7 @@ export const FACTOR_IDS = ["playing-style", "momentum", "recent-form", "injuries
 export const ATTEMPT_KINDS = ["odds", "news", "injuries-lineups", "sport-stats"] as const;
 export type Attempt = { kind: string; source: string; url?: string; at: string; result: "found" | "partial" | "not-found" | "blocked" | "failed"; reason?: string };
 export type Factor = { id: string; status: "checked" | "not-applicable" | "not-checked"; finding?: string; reason?: string };
-export type PrimaryDecl = { marketId?: string; outcomeId?: string; why?: string; decision?: "insufficient-evidence" };
+export type PrimaryDecl = { marketId?: string; outcomeId?: string; why?: string; decision?: "insufficient-evidence"; /** V18: "high-probability" | "best-value" | "no-bet", as the Swarm classed its best bet. */ tier?: string };
 export type Price = { decimal: number; book: string; observedAt: string };
 /** `prices`: further comparable observations of the identical market, line, period and settlement (optional). */
 export type Outcome = { id: string; label: string; p: number; interval: [number, number]; price?: Price; prices?: Price[]; noVig?: number; breakEven?: number; ev?: number; edge?: number };

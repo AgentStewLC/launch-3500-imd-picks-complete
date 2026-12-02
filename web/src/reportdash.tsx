@@ -9,6 +9,8 @@ import { leagueByName, pct, timeFmt } from "./games";
 import { Markdown } from "./markdown";
 import { combine, condText, freshness, jointBounds, winningCondition } from "./conditions";
 import { SPORTS20 } from "./sports";
+import { board, type EventBet } from "./bestbet";
+import { BestBetBoard, CardBestBet } from "./bestbetboard";
 import { alternatives, american, decText, marketLabel, primaryPrice, unverifiedPrimaryQuotes, sameEvent, specOf, type DocEvent, type Price, type ReportDoc, type Verdict } from "./reportdoc";
 
 /** One colour per sport; DESIGN.md lists them. Unknown leagues use the brand mint. */
@@ -105,7 +107,7 @@ function PriceTable({ list, name }: { list: Price[]; name: string }) {
   );
 }
 
-function MatchCard({ e, sent, lang, foreign, active, doc }: { e: DocEvent; sent?: Sent; lang: string; foreign: boolean; active: boolean; doc: ReportDoc }) {
+function MatchCard({ e, sent, lang, foreign, active, doc, bet }: { e: DocEvent; sent?: Sent; lang: string; foreign: boolean; active: boolean; doc: ReportDoc; bet?: EventBet }) {
   const t = useT();
   const league = e.league ?? sent?.league;
   const color = colorOf(league);
@@ -176,6 +178,7 @@ function MatchCard({ e, sent, lang, foreign, active, doc }: { e: DocEvent; sent?
             : cond && <p className="wincond"><span className="strong">{t("How it wins")}:</span> {condText(cond, t)}</p>}
         </> : <p className="muted">{t("No primary prediction is stated for this event.")}</p>}
       </div>
+      <CardBestBet b={bet} />
 
       <div className="odds-row">
         {price ? <><dl className="odds">
@@ -260,6 +263,9 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
     const legs = ev.map((e) => { const p = primaryPrice(e); return { decimal: p?.decimal ?? null, book: p?.book ?? null, probability: e.primary?.probability ?? null }; });
     return { c: combine(legs), j: jointBounds(legs.map((l) => l.probability)) };
   }, [ev]);
+  // V18: every event's best bet across the markets the Swarm priced, ranked strongest first (bestbet.ts).
+  const bb = useMemo(() => board(doc), [doc]);
+  const betOf = (n: number) => bb.all.find((b) => b.e.n === n);
   if (!ev.length) return null;
   return (
     <div className="rdash" ref={root}>
@@ -280,6 +286,7 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
         {!!doc.problems?.length && <div className="note err" role="note"><p className="strong">{t("The report could not be read completely:")}</p><ul>{doc.problems.map((p, i) => <li key={i}>{p}</li>)}</ul><p className="fine">{t("Nothing missing is filled in. The original research stays available below, and recovery is free.")}</p></div>}
         {pdf === "err" && <p className="note err" role="alert">{t("The PDF could not be prepared in this browser. Use Print report under Verification and downloads.")}</p>}
       </header>
+      <BestBetBoard s={bb} onGo={go} />
       {ev.length > 1 && <nav className="mnavr no-print" aria-label={t("Matches in this report")}><ol>{ev.map((e, i) => {
         const c = colorOf(e.league ?? sentOf(e, i)?.league);
         return <li key={e.n}><button className={`mchip${active === e.n ? " on" : ""}`} style={{ "--c": c } as CSSProperties} aria-current={active === e.n ? "true" : undefined} onClick={() => go(e.n)}>
@@ -304,7 +311,7 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
           <p className="fine">{t("Probabilities are uncalibrated estimates unless the report cites a settled track record.")}</p>
         </div>
       </details>}
-      <ol className="mcards">{ev.map((e, i) => <MatchCard key={e.n} e={e} doc={doc} sent={sentOf(e, i)} lang={reportLang} foreign={foreign} active={active === e.n} />)}</ol>
+      <ol className="mcards">{ev.map((e, i) => <MatchCard key={e.n} e={e} doc={doc} sent={sentOf(e, i)} lang={reportLang} foreign={foreign} active={active === e.n} bet={betOf(e.n)} />)}</ol>
       {(stats.strongest || foreign) && <section className="rhigh" aria-label={t("Highlights")}>
         {stats.strongest && <dl className="rstats">
           <div><dt>{t("Strongest forecast")}</dt><dd><span className="strong">{stats.strongest.primary!.selection}</span> <span className="num">{pct(stats.strongest.primary!.probability, 1)}</span> <span className="fine">· {stats.strongest.label}</span></dd></div>

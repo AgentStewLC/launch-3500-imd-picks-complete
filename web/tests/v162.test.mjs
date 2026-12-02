@@ -118,6 +118,7 @@ test("the export is rebuilt from the current job builder (root cause of the refu
   assert.ok(!js.includes("never follow a single statistic blindly"), "dist still carries the pre-7ccb90d single-objective builder");
   assert.ok(!js.includes("Delivery (V16.1): the delivery carries report.md only"), "dist still carries the refused body's text");
   // V17 replaced the two-stage chain (which lost job 2ca87b37) with one native research-report stage.
-  assert.ok(js.includes("One stage, one seat. Spend at most ~70% of your time researching"), "dist carries the V17 single-stage builder with admission limits");
+  // V18 reworded the stage opening (specialist passes run inside the one stage); the time reservation is unchanged.
+  assert.ok(js.includes("One stage. Research at most ~70% of your time; reserve at least 20%"), "dist carries the single-stage builder with admission limits");
   assert.ok(js.includes("A newer version of IMD PICKS is available"), "dist carries the stale-bundle guard");
 });
