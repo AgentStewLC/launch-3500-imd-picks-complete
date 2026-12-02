@@ -7,7 +7,7 @@
  * Only call it with verified inputs: the caller passes text whose hash matched and structured data whose hash matched.
  */
 import type { ReportGame } from "./swarm";
-import { auditGaps, espnIdOf, outcomeEv, prefixFits, validate, validateBundle, type Bundle, type Report, type Settle } from "./engine/report";
+import { auditGaps, analysedMarkets, canPush, espnIdOf, familyOf, outcomeEv, prefixFits, settleEv, validate, validateBundle, type Bundle, type Report, type Settle } from "./engine/report";
 
 export type Price = { market: string; line?: number; /** V16.1.1 market specification, as stated */ unit?: string; period?: string; rule?: string; outcome: string; key?: string; probability?: number; range?: [number, number]; book?: string; decimal?: number; at?: string; implied?: number; ev?: number; prop: boolean; /** V16.1: the report's own words when it observed no price ("not observed"). */ unavailable?: string;
   /** V18.1: the quote's source page, its own market's confidence, evidence, verdict and first supporting reason. */
@@ -37,7 +37,9 @@ export type DocEvent = {
   /** The event's whole section as delivered, for the "complete analysis" panel. */
   md: string;
   /** V18.1: a purchased event the delivered report does not cover. */ missing?: boolean;
-  /** V18.1: structured reports must record market coverage and quote URLs before a recommendation is ranked. */ audit?: { strict: boolean; gaps: string[] };
+  /** V18.1: structured reports must record market coverage and quote URLs before a recommendation is ranked. V18.2: and the analysed market ids/labels. */ audit?: { strict: boolean; gaps: string[]; analysed?: string[] };
+  /** V18.2: the explicit event-level decision (structured: primary.decision / primary.tier; Markdown: the event's Verdict line). */ decision?: Verdict;
+  /** V18.2: the Markdown "Markets checked" entries, as written (URLs kept). */ marketsChecked?: string[];
 };
 export type ReportDoc = { title?: string; prepared?: string; intro: string; tail: string; events: DocEvent[]; disclaimer?: string; structured: boolean;
   /** V16.1: the report says its probabilities are uncalibrated. */ uncalibrated?: boolean;
@@ -99,6 +101,18 @@ export function parsePrimary(p: string) {
   };
 }
 
+/** V18.2: the "Markets checked" label of report.md (one line separated by semicolons, or a list). */
+const MARKETS_CHECKED = /^markets? (checked|covered|analy[sz]ed|reviewed)$/i;
+/** Items of a "Markets checked" line: split on semicolons, else on commas outside parentheses. Markdown links keep their URL. */
+function checkItems(val: string): string[] {
+  const t = val.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, "$1 $2").replace(/\*\*/g, "").trim();
+  if (!t) return [];
+  if (t.includes(";")) return t.split(";").map((x) => x.trim()).filter(Boolean);
+  const out: string[] = []; let depth = 0, cur = "";
+  for (const ch of t) { if (ch === "(") depth++; if (ch === ")") depth = Math.max(0, depth - 1); if (ch === "," && !depth) { out.push(cur); cur = ""; } else cur += ch; }
+  out.push(cur);
+  return out.map((x) => x.trim()).filter(Boolean);
+}
 // Negated and "no bet" verdicts are recognised first; only an explicit affirmative verdict counts as a pick.
 const NO_BET = /\bno[ -]?(pick|bet|wager|play|value)\b|\bnot (recommended|advised|a (pick|bet|wager))\b|\b(do not|don't|dont) (bet|wager|play)\b|^(pass|avoid|skip)\b|probability[- ]only|forecast only|pas de pari|aucun pari|ne pas parier|non recommandé|sin apuesta|no apostar|no recomendad|sem aposta|não apostar|não recomendad|nessuna scommessa|non consigliat|non scommettere|без ставки|не рекомендуется|не ставить|ベットなし|見送り|推奨しない|不下注|不推荐|ไม่แนะนำ|ไม่เดิมพัน|दांव नहीं|अनुशंसित नहीं|no bet/i;
 const LEAN = /\blean\b|léger penchant|légère préférence|inclinación|ligera preferencia|tendência|leve preferência|propensione|leggera preferenza|склонность|やや|倾向|เอนเอียง|झुकाव/i;
@@ -122,8 +136,8 @@ function tableAt(lines: string[], i: number) {
 }
 function pricesOf(t: { head: string[]; rows: string[][] }, prop: boolean): Price[] {
   const c = (re: RegExp) => t.head.findIndex((x) => re.test(x));
-  const cm = c(/^market|^marché|^mercado|^mercato|^рынок|^市場|^市场|^ตลาด|^बाज़ार/), co = c(/outcome|selection|side|résultat|sélection|resultado|selección|esito|исход|結果|结果|ผล|परिणाम/), cp = c(/model|swarm|probab|estimate|modèle|modelo|modello|модель|モデル|模型|โมเดล|मॉडल/), cb = c(/book/), cd = c(/decimal|odds|price|cote|cuota|quota|odd|коэф|オッズ|赔率|ราคา|ऑड्स/), ci = c(/implied|impl/), ce = c(/^ev|value|edge|valeur|valor|valore|ценность|期待値|价值|มูลค่า|मूल्य/), ct = c(/observ|utc|time|heure|hora|время|時刻|时间|เวลา|समय/);
-  const cper = c(/^period|^période|^periodo|^período|^scope|^half|^segment/), cl = c(/^line$|^ligne$|^línea$|^linha$|^linea$|^handicap$/), cu = c(/^unit/), cr = c(/^settle|^rule|^règle|^regla/), cs = c(/^source|^url|^link|^quote/), cc = c(/^confiden|^confian/);
+  const cm = c(/^market|^marché|^mercado|^mercato|^рынок|^市場|^市场|^ตลาด|^बाज़ार/), co = c(/outcome|selection|side|résultat|sélection|resultado|selección|esito|исход|結果|结果|ผล|परिणाम/), cp = c(/model|swarm|probab|estimate|modèle|modelo|modello|модель|モデル|模型|โมเดล|मॉडल/), cb = c(/book/), cd = c(/decimal|odds|price|cote|cuota|quota|odd|коэф|オッズ|赔率|ราคา|ऑड्स/), ci = c(/implied|impl/), ce = c(/^ev(?!id)|^expected|value|edge|valeur|valor|valore|ценность|期待値|价值|มูลค่า|मूल्य/), ct = c(/observ|utc|time|heure|hora|время|時刻|时间|เวลา|समय/);
+  const cper = c(/^period|^période|^periodo|^período|^scope|^half|^segment/), cl = c(/^line$|^ligne$|^línea$|^linha$|^linea$|^handicap$/), cu = c(/^unit/), cr = c(/^(?!.*split)(settle|rule|règle|regla)/), cs = c(/^source|^url|^link|^quote/), cc = c(/^confiden|^confian/), cev = c(/^evidence/), cv = c(/^verdict|^veredicto|^verdetto/), csp = c(/split|win\s*\/\s*push|w\/p\/l/);
   if (co < 0 || cp < 0) return [];
   return t.rows.map((r) => {
     const range = new RegExp(`\\(${NUM}\\s*[–-]\\s*${NUM}\\)`).exec(r[cp] ?? "");
@@ -131,8 +145,35 @@ function pricesOf(t: { head: string[]; rows: string[][] }, prop: boolean): Price
     return { market: r[cm] ?? "", outcome: r[co] ?? "", probability: pctOf(r[cp]), range: range ? [p100(range[1]), p100(range[2])] as [number, number] : undefined,
       book: dash(r[cb]), decimal: numOf(dash(r[cd])), implied: pctOf(dash(r[ci])), ev: pctOf(dash(r[ce])), ...(ct >= 0 && ct !== cd && dash(r[ct]) ? { at: dash(r[ct]) } : {}), prop,
       ...(cper >= 0 && dash(r[cper]) ? { period: dash(r[cper]) } : {}), ...(cl >= 0 && numOf(dash(r[cl])) !== undefined ? { line: numOf(dash(r[cl])) } : {}), ...(cu >= 0 && dash(r[cu]) ? { unit: dash(r[cu]) } : {}), ...(cr >= 0 && dash(r[cr]) ? { rule: dash(r[cr]) } : {}),
-      ...(cs >= 0 && /https?:\/\//.test(r[cs] ?? "") ? { url: /(https?:\/\/[^\s)\]]+)/.exec(r[cs])![1] } : {}), ...(cc >= 0 && dash(r[cc]) ? { confidence: confLevel(dash(r[cc])) } : {}) };
-  }).filter((p) => p.outcome);
+      ...(cs >= 0 && /https?:\/\//.test(r[cs] ?? "") ? { url: /(https?:\/\/[^\s)\]]+)/.exec(r[cs])![1] } : {}), ...(cc >= 0 && dash(r[cc]) ? { confidence: confLevel(dash(r[cc])) } : {}),
+      // V18.2: the row's own evidence quality, market verdict and settlement distribution (push/half markets).
+      ...(cev >= 0 && dash(r[cev]) ? { evidence: dash(r[cev]) } : {}), ...(cv >= 0 && dash(r[cv]) ? { mverdict: verdictOf(dash(r[cv])) } : {}), ...(csp >= 0 && splitOf(r[csp]) ? { settle: splitOf(r[csp]) } : {}) };
+  }).filter((p) => p.outcome).map((p): Price => {
+    // V18.2: the same settlement-aware EV as structured reports; a push-capable row without its split has no EV.
+    const q = p as Price;
+    if (q.settle && typeof q.decimal === "number" && q.decimal > 1) return { ...q, ev: settleEv(q.settle, q.decimal) };
+    return pushCapable(q) ? { ...q, ev: undefined, settleMissing: typeof q.decimal === "number" && q.decimal > 1 } : q;
+  });
+}
+/**
+ * V18.2: a market that can push or settle by halves (draw no bet, Asian or whole/quarter lines, or a rule that refunds
+ * stakes). Its EV needs the settlement distribution; the binary p × decimal − 1 is never used for it.
+ */
+export const pushCapable = (p: Pick<Price, "market" | "line" | "rule">) => canPush({ kind: p.market, label: p.market, line: p.line }) || /refund|push|void|half|stake(s)? returned|money back/i.test(p.rule ?? "");
+/**
+ * V18.2: a Markdown settlement split ("win 50% push 25% loss 25%", "half-win 10% …"). Kept only when the five parts sum
+ * to 100% (±1); otherwise the market's settlement is unknown and its EV is withheld.
+ */
+export function splitOf(cell?: string): Settle | undefined {
+  const m = [...(cell ?? "").matchAll(/(half[- ]?win|half[- ]?loss|win|push|void|loss)\s*:?\s*(\d+(?:[.,]\d+)?)\s*%?/gi)];
+  if (!m.length) return undefined;
+  const v: Record<string, number> = {};
+  for (const x of m) { const k = x[1].toLowerCase().replace(/[- ]/g, "").replace("void", "push"); v[k] = (v[k] ?? 0) + Number(x[2].replace(",", ".")); }
+  const pct = Object.values(v).some((x) => x > 1);
+  const n = (k: string) => (v[k] === undefined ? undefined : pct ? v[k] / 100 : v[k]);
+  const s: Settle = { win: n("win") ?? NaN, halfWin: n("halfwin"), push: n("push"), halfLoss: n("halfloss"), loss: n("loss") ?? NaN };
+  const sum = s.win + (s.halfWin ?? 0) + (s.push ?? 0) + (s.halfLoss ?? 0) + s.loss;
+  return Number.isFinite(sum) && Math.abs(sum - 1) <= 0.01 ? s : undefined;
 }
 const linkRe = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)(?:\s*\(([^)]+)\))?/g;
 const linksOf = (s: string): Link[] => [...s.matchAll(linkRe)].map((m) => ({ label: m[1], url: m[2], at: m[3] }));
@@ -340,7 +381,7 @@ function parseSection(sec: string[], n: number): DocEvent {
   const league = /^\[([^\]]+)\]/.exec(label)?.[1] ?? (sched ? /\b(NHL|NBA|NFL|MLB|UFC|ATP|WTA|MLS|EPL|IPL)\b/.exec(sched)?.[1] : undefined);
   const e: DocEvent = { n, label: label.replace(/^\[[^\]]+\]\s*/, ""), sides: [], league, start: headStart ?? start?.replace(" UTC", "Z").replace(" ", "T"), espnId, eventId: idM?.[0], sport: idM?.[1].toLowerCase(), verdict: "unknown", findings: [], notes: [], prices: [], sources: [], topics: { injuries: [], momentum: [], risks: [], support: [], against: [] }, md };
   e.sides = splitSides(e.label);
-  let inDetails = false, inSources = false, group: keyof typeof GROUP | "other" | null = null;
+  let inDetails = false, inSources = false, mcList = false, group: keyof typeof GROUP | "other" | null = null;
   for (let i = 1; i < sec.length; i++) {
     const l = sec[i], tl = l.trim();
     if (!tl) continue;
@@ -360,6 +401,7 @@ function parseSection(sec: string[], n: number): DocEvent {
       }
       if (new RegExp(`^${CONF_WORD}`, "i").test(name)) { const c = plain(val).split(/[.;]/)[0]; const ev = /evidence(?: quality)?:\s*([\w-]+)/i.exec(val)?.[1]; if (e.primary) { e.primary.confidence = confLevel(c); if (ev) e.primary.evidence = ev; } else e.notes.push({ label: name, text: plain(val) }); continue; }
       if (WHY_LABEL.test(name)) { e.explanation = plain(val); continue; }
+      if (MARKETS_CHECKED.test(name)) { e.marketsChecked = [...(e.marketsChecked ?? []), ...checkItems(val)]; e.notes.push({ label: "Markets checked", text: plain(val) }); continue; }
       if (/^(best[ -]?bet\s+)?(tier|class)$/i.test(name)) { e.tier = tierWord(plain(val)); e.notes.push({ label: name, text: plain(val) }); continue; }
       if (/^(wagering )?verdict|^verdict|^veredicto|^verdetto|^вердикт|^判定|^结论|^คำตัดสิน|^निर्णय/i.test(name)) { e.verdictText = plain(val).replace(/\.$/, ""); e.verdict = verdictOf(e.verdictText); continue; }
       e.findings.push(plain(tl.replace(/^[-*]\s+/, ""))); continue;
@@ -368,10 +410,13 @@ function parseSection(sec: string[], n: number): DocEvent {
     const gh = /^\*\*([^*]+?)\*\*\s*(\([^)]*\))?\s*:?\s*$/.exec(tl);
     if (gh && (sec[i + 1] ?? "").trim().match(/^[-*]\s+/) || (gh && !(sec[i + 1] ?? "").trim() && (sec[i + 2] ?? "").trim().match(/^[-*]\s+/))) {
       const name = gh![1].replace(/[.:]\s*$/, "").trim();
+      if (MARKETS_CHECKED.test(name)) { e.marketsChecked = e.marketsChecked ?? []; mcList = true; continue; }
       group = GROUP.facts.test(name) ? "facts" : GROUP.against.test(name) ? "against" : GROUP.risks.test(name) ? "risks" : SOURCES_LABEL.test(name) ? null : "other";
       if (group === null) inSources = true;
       continue;
     }
+    if (mcList && /^[-*]\s+/.test(tl)) { e.marketsChecked!.push(...checkItems(tl.replace(/^[-*]\s+/, ""))); continue; }
+    mcList = false;
     if (group && /^[-*]\s+/.test(tl)) {
       const item = plain(tl.replace(/^[-*]\s+/, ""));
       if (group === "facts") { e.findings.push(item); e.topics.support.push(item); }
@@ -542,7 +587,9 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     return {
       ...base, n: i + 1, label: base.label || label, sides: r.event.participants?.length === 2 ? r.event.participants.map((p) => p.name) : base.sides.length ? base.sides : splitSides(label),
       league: base.league ?? r.event.sport, start: r.event.start ?? base.start, espnId: espnIdOf(r.event.id) ?? base.espnId ?? String(r.event.id).split(":").pop(), eventId: r.event.id, sport: String(r.event.id).split(":")[0] || base.sport,
-      audit: { strict: true, gaps: auditGaps(r as Report) },
+      audit: { strict: true, gaps: auditGaps(r as Report), analysed: analysedMarkets(r as Report) },
+      // V18.2: only primary.decision / primary.tier are event-level decisions; the primary market's own verdict is not.
+      decision: insufficient ? "insufficient" : tierWord(decl?.tier) === "no-bet" ? "no-pick" : "unknown",
       primary: declared && !o ? undefined : primary, explanation, tier: tierWord(decl?.tier) ?? base.tier, enFields: enFields.length ? [...enFields] : undefined,
       verdict, verdictText: designated?.verdict === "probability-only" ? "Probability only" : base.verdictText,
       winner: winO ? { name: winO.label, probability: winO.p, text: base.winner?.text ?? "" } : base.winner,
@@ -575,14 +622,35 @@ export function buildDoc(md: string | undefined, games: ReportGame[] = [], opts:
  */
 function reconcile(doc: ReportDoc, opts: { known?: Known[]; deliveredAtMs?: number }): ReportDoc {
   const cutoff = opts.deliveredAtMs !== undefined && Number.isFinite(opts.deliveredAtMs) ? new Date(opts.deliveredAtMs).toISOString() : undefined;
-  const known = (opts.known ?? []).filter((k, i, a) => a.findIndex((x) => (k.espnId && x.espnId === k.espnId) || norm(x.label) === norm(k.label)) === i);
+  // V18.2: a purchase is identified by provider path plus fixture id; label and start only for a fixture without an id.
+  // Two meetings of the same teams are two purchases.
+  const idKey = (k: Known) => (k.espnId ? `id|${(k.path ?? "").toLowerCase()}|${k.espnId}` : `label|${norm(k.label)}|${k.start ?? ""}`);
+  const known = (opts.known ?? []).filter((k, i, a) => a.findIndex((x) => idKey(x) === idKey(k)) === i);
   if (!known.length) return cutoff ? { ...doc, cutoff } : doc;
-  const covered = (k: Known) => doc.events.some((e) => (k.espnId && e.espnId ? e.espnId === k.espnId : sameEvent(e.label, k.label)));
-  const missing = known.filter((k) => !covered(k));
+  const taken = new Set<DocEvent>();
+  const sameStart = (a?: string, b?: string) => !a || !b || Date.parse(a) === Date.parse(b) || a === b;
+  const match = (k: Known): DocEvent | undefined => {
+    const free = doc.events.filter((e) => !taken.has(e));
+    if (k.espnId) {
+      const byId = free.filter((e) => e.espnId === k.espnId && (!k.path || !e.eventId || prefixFits(e.eventId, k.path)));
+      if (byId.length) return byId[0];
+      // An event the report names without an id joins only when the label and start identify it uniquely.
+      const cands = free.filter((e) => !e.espnId && !e.eventId && sameEvent(e.label, k.label) && sameStart(e.start, k.start));
+      const rivals = known.filter((x) => sameEvent(x.label, k.label) && sameStart(x.start, cands[0]?.start ?? k.start));
+      return cands.length === 1 && rivals.length === 1 ? cands[0] : undefined;
+    }
+    const cands = free.filter((e) => sameEvent(e.label, k.label) && sameStart(e.start, k.start));
+    const rivals = known.filter((x) => sameEvent(x.label, k.label) && sameStart(x.start, k.start));
+    return cands.length === 1 && rivals.length === 1 ? cands[0] : undefined;
+  };
+  // Fixtures with ids are matched first, so an id-less label match cannot take another purchase's row.
+  const missing: Known[] = [];
+  for (const k of [...known.filter((x) => x.espnId), ...known.filter((x) => !x.espnId)]) { const e = match(k); if (e) taken.add(e); else missing.push(k); }
   const events = [...doc.events];
   for (const k of missing) events.push({ ...blank(events.length + 1, k.label), league: k.league, start: k.start, espnId: k.espnId, verdict: "insufficient", missing: true });
   const problems = (doc.problems ?? []).filter((x) => !/^The order lists \d+ events; the report covers/.test(x));
-  if (missing.length) problems.unshift(`Partial report: ${known.length - missing.length} of ${known.length} purchased events have a delivered analysis. The other ${missing.length} (${missing.map((k) => k.label).join(", ")}) are listed as NO BET: no verified analysis was delivered.`);
+  const when = (k: Known) => (k.start && missing.filter((x) => sameEvent(x.label, k.label)).length > 1 ? `${k.label} ${k.start.slice(0, 10)}` : k.label);
+  if (missing.length) problems.unshift(`Partial report: ${known.length - missing.length} of ${known.length} purchased events have a delivered analysis. The other ${missing.length} (${missing.map(when).join(", ")}) are listed as NO BET: no verified analysis was delivered.`);
   return { ...doc, events, cutoff, purchased: known.length, delivered: known.length - missing.length, problems: problems.length ? problems : undefined };
 }
 function buildDoc0(md: string | undefined, games: ReportGame[] = [], opts: { v3?: Bundle; known?: Known[]; deliveredAtMs?: number } = {}): ReportDoc {
@@ -659,8 +727,11 @@ export function isPrimaryPrice(e: Pick<DocEvent, "primary">, p: Price) {
   const P = e.primary;
   if (!P) return false;
   if (P.key && p.key) return P.key === p.key;
-  return mkey(p.outcome) === mkey(P.selection) && (!P.market || mkey(p.market) === mkey(P.market)) && (P.line === undefined || p.line === undefined || P.line === p.line) && periodKey(p.period) === periodKey(P.period);
+  return mkey(p.outcome) === mkey(P.selection) && (!P.market || mkey(p.market) === mkey(P.market)) && (P.line === undefined || p.line === undefined || P.line === p.line) && periodKey(p.period) === periodKey(P.period)
+    // V18.2: a settlement rule or unit stated on both sides must match (regulation-only is not the overtime-inclusive bet).
+    && bothSame(p.unit, P.unit) && bothSame(p.rule, P.settlement);
 }
+const bothSame = (a?: string, b?: string) => !skey(a) || !skey(b) || skey(a) === skey(b);
 /**
  * V16.2.2: a scope field the primary states must be stated identically by the quote (normalised); a quote that omits
  * it is not verified for the primary and stays a separate observation. A field the primary leaves unstated is not compared.
@@ -709,4 +780,35 @@ export function marketLabel(p: Parameters<typeof specOf>[0], name: (m?: string) 
   const s = specOf(p);
   const m = name(s.market) ?? "";
   return s.line !== undefined && !m.includes(s.line) && !(p.selection ?? p.outcome ?? "").includes(s.line) ? `${m} ${s.line}${s.unit ? ` ${s.unit}` : ""}`.trim() : m;
+}
+
+/**
+ * V18.2: the market-coverage audit every recommendation needs, structured or Markdown. Structured reports use
+ * engine/report auditGaps (distinct sport-relevant market families, an analysed entry for every priced market, evidence
+ * for every unavailable or excluded check). Markdown reports need a "Markets checked" entry with the same rules: at least
+ * three distinct market families, a reason and an evidence URL for every unavailable or excluded market, and the ranked
+ * market among the analysed ones. Purchased events with no delivered analysis are already NO BET.
+ */
+export function marketAudit(e: DocEvent): { gaps: string[]; analysed?: (p: Price) => boolean } {
+  if (e.missing) return { gaps: [] };
+  const k = (x: string) => norm(x).replace(/\s+/g, " ");
+  if (e.audit?.strict) {
+    const set = new Set((e.audit.analysed ?? []).map(k));
+    return { gaps: e.audit.gaps, analysed: e.audit.analysed ? (p) => set.has(k(p.market)) || (!!p.key && set.has(k(p.key.split("/")[0]))) : undefined };
+  }
+  const items = e.marketsChecked ?? [];
+  if (!items.length) return { gaps: ["markets checked were not recorded"] };
+  const parsed = items.map((t) => {
+    const name = t.split(/\s*(?:[:(]|\s[—–-]\s|https?:\/\/)/)[0].trim();
+    const status = /unavailable|not available|not offered|no price|not priced|not listed/i.test(t) ? "unavailable" : /excluded|skipped|not checked|not analy[sz]ed|insufficient|thin data/i.test(t) ? "excluded" : "analysed";
+    const url = /https?:\/\/\S+/.test(t), reason = t.replace(/https?:\/\/\S+/g, "").replace(name, "").replace(/unavailable|excluded|analy[sz]ed|[():;,—–-]/gi, "").trim();
+    return { name, status, url, reason };
+  });
+  const gaps: string[] = [];
+  const fam = new Set(parsed.map((x) => familyOf(x.name)));
+  if (fam.size < 3) gaps.push(`only ${fam.size} distinct market famil${fam.size === 1 ? "y" : "ies"} recorded as checked (at least 3 required)`);
+  const bad = parsed.filter((x) => x.status !== "analysed" && (!x.url || !x.reason));
+  if (bad.length) gaps.push(`unavailable or excluded market${bad.length > 1 ? "s" : ""} without a reason and evidence URL: ${bad.map((x) => x.name).join(", ")}`);
+  const ok = parsed.filter((x) => x.status === "analysed").map((x) => k(x.name)).filter(Boolean);
+  return { gaps, analysed: (p) => ok.some((n) => n === k(p.market) || k(p.market).startsWith(`${n} `) || n.startsWith(`${k(p.market)} `)) };
 }

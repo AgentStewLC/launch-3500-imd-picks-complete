@@ -46,7 +46,8 @@ class Pager {
   heading(s: string, color = INK) { this.need(60); this.y += 10; this.text(s, { size: 23, weight: 700, color, gap: 4 }); }
   bullets(list: string[], color: string) { for (const s of [...new Set(list)]) { this.need(30); this.x.fillStyle = color; this.x.beginPath(); this.x.arc(M + 6, this.y + 14, 4, 0, 7); this.x.fill(); this.text(s, { x: M + 22, size: 19, color: INK, gap: 4 }); } }
   /** Table with wrapped cells: each row is as tall as its tallest wrapped cell; the header repeats after a page break. */
-  table(head: string[], rows: string[][], widths: number[], color: string) {
+  /** V18.2: `links.urls[k]` (optional) makes column `links.col` of row k a clickable PDF link annotation. */
+  table(head: string[], rows: string[][], widths: number[], color: string, links?: { col: number; urls: (string | undefined)[] }) {
     const x = this.x, lh = 21, pad = 9, tw = W - 2 * M, sum = widths.reduce((a, b) => a + b, 0), cw = widths.map((v) => (v / sum) * tw);
     const cells = (r: string[], weight: number) => { x.font = font(weight, 16); return r.map((v, i) => wrap(x, v, cw[i] - 12)); };
     const hc = cells(head, 600), hh = Math.max(...hc.map((c) => c.length || 1)) * lh + pad;
@@ -59,6 +60,8 @@ class Pager {
       if (k % 2) { x.fillStyle = "#F3F6FA"; x.fillRect(M, this.y, tw, rh); }
       x.font = font(400, 16); let cx = M + 8;
       rc.forEach((c, i) => { const v = r[i]; x.fillStyle = /^\+/.test(v) && i === r.length - 1 ? "#0B8A5E" : /^[-−]/.test(v) && i === r.length - 1 ? "#C92A2A" : INK; c.forEach((l, q) => x.fillText(l, cx, this.y + 17 + q * lh)); cx += cw[i]; });
+      const url = links?.urls[k];
+      if (links && url) this.links.push({ page: this.page, x: M + cw.slice(0, links.col).reduce((a, b) => a + b, 0), y: this.y, w: cw[links.col], h: rh, url });
       this.y += rh;
     });
     this.y += 10;
@@ -116,6 +119,8 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
   // Verdict pill.
   pg.need(56); x.font = font(700, 20); const lab = tr(v.label) + (bet?.best ? ` · ${pickLabel(bet.best)}` : "") + (e.verdictText && finalVerdict(bet) !== (e.verdict === "pick" ? "pick" : "no-pick") ? ` · ${tr("Swarm's stated verdict")}: ${e.verdictText}` : ""); const lw = Math.min(W - 2 * M, x.measureText(lab).width + 32);
   x.fillStyle = VC[v.cls] + "33"; x.fillRect(M, pg.y, lw, 40); x.fillStyle = VC[v.cls]; x.fillRect(M, pg.y, 6, 40); x.fillStyle = INK; x.fillText(clip(x, lab, lw - 28), M + 18, pg.y + 27); pg.y += 52;
+  // V18.2: the recommended quote's source, clickable, in the event detail too.
+  if (bet?.best?.url) { const p0 = pg.page, y0 = pg.y; pg.text(`${tr("Odds source")}: ${bet.best.book} ${decText(bet.best.decimal)} · ${bet.best.url}`, { size: 17, color: "#1C64D8", gap: 8 }); if (pg.page === p0) pg.links.push({ page: p0, x: M, y: y0, w: W - 2 * M, h: pg.y - y0, url: bet.best.url }); }
   // V16.4 revision: text taken from the English report.json because the localized report had none is labelled in the
   // export too ("En anglais" in French), next to the text it covers. Picks, probabilities, lines and rules are unchanged.
   const en = (f: NonNullable<DocEvent["enFields"]>[number]) => !!e.enFields?.includes(f);
@@ -232,6 +237,17 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   return bytes.length;
 }
 
+const hostOf = (u: string) => { try { return new URL(u).host.replace(/^www\./, ""); } catch { return u; } };
+/** V18.2: the ranked table rows and, per row, the recommended quote's source URL (a link annotation on the Odds cell). */
+export function rankedRows(s: ReturnType<typeof board>) {
+  const tierTr = (k: Tier) => tr(k === "high-probability" ? "HIGH PROBABILITY" : k === "best-value" ? "BEST VALUE" : "NO BET");
+  const riskTr = (r: Risk) => tr(r === "low" ? "Low risk" : r === "moderate" ? "Moderate risk" : "High risk");
+  return {
+    head: ["#", tr("Event"), tr("Best bet"), tr("Odds"), tr("Swarm"), tr("Implied"), tr("Risk"), tr("Expected value")],
+    rows: s.all.map((b) => { const c = b.best; return [b.rank ? String(b.rank) : "–", `${b.e.label} · ${tierTr(b.tier)}`, c ? `${pickLabel(c)}${c.confidence ? ` · ${tr("Confidence")} ${tr(c.confidence)}` : ""}${b.swarmPrimary ? `\n${tr("Swarm primary forecast (not the recommendation)")}: ${pickLabel(b.swarmPrimary)} ${sgn(b.swarmPrimary.ev)}` : ""}` : tr(b.reason, b.reasonVars), c ? `${decText(c.decimal)} ${c.book} · ${Number.isNaN(Date.parse(c.at)) ? c.at : timeFmt(c.at)}${c.url ? `\n${tr("Odds source")}: ${hostOf(c.url)}` : ""}` : "–", c ? pct(c.p, 1) : "–", c ? pct(c.implied, 1) : "–", c ? riskTr(c.risk) : "–", c ? sgn(c.ev) : "–"]; }),
+    urls: s.all.map((b) => b.best?.url),
+  };
+}
 const sgn = (x: number) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(1)}%`;
 /** V18: the best-bet ranking, the overall summary and the warnings, drawn after the cover overview. */
 function bestBetsSection(pg: Pager, doc: ReportDoc) {
@@ -241,10 +257,10 @@ function bestBetsSection(pg: Pager, doc: ReportDoc) {
   pg.heading(tr("Best bets ranked"), INK);
   if (s.purchased !== undefined && s.delivered !== undefined && s.delivered < s.purchased) pg.text(tr("Partial report: {d} of {p} purchased events have a delivered analysis; the rest are listed as NO BET.", { d: s.delivered, p: s.purchased }), { size: 17, weight: 600, color: INK });
   pg.text(`${tr("{b} of {n} events have a qualifying bet.", { b: s.bets.length, n: s.all.length })} ${tr("{n} markets analysed", { n: s.marketsAnalysed })} · ${tierTr("high-probability")} ${s.high} · ${tierTr("best-value")} ${s.value} · ${tierTr("no-bet")} ${s.none}`, { size: 17, color: MUTED });
-  pg.table(["#", tr("Event"), tr("Best bet"), tr("Odds"), tr("Swarm"), tr("Implied"), tr("Risk"), tr("Expected value")], s.all.map((b) => {
-    const c = b.best;
-    return [b.rank ? String(b.rank) : "–", `${b.e.label} · ${tierTr(b.tier)}`, c ? `${pickLabel(c)}${c.confidence ? ` · ${tr("Confidence")} ${tr(c.confidence)}` : ""}${b.swarmPrimary ? `\n${tr("Swarm primary forecast (not the recommendation)")}: ${pickLabel(b.swarmPrimary)} ${sgn(b.swarmPrimary.ev)}` : ""}` : tr(b.reason, b.reasonVars), c ? `${decText(c.decimal)} ${c.book} · ${Number.isNaN(Date.parse(c.at)) ? c.at : timeFmt(c.at)}` : "–", c ? pct(c.p, 1) : "–", c ? pct(c.implied, 1) : "–", c ? riskTr(c.risk) : "–", c ? sgn(c.ev) : "–"];
-  }), [0.4, 2.4, 2.8, 1.7, 0.9, 0.9, 1.1, 1.1], MINT);
+  const r = rankedRows(s);
+  pg.table(r.head, r.rows, [0.4, 2.4, 2.8, 1.7, 0.9, 0.9, 1.1, 1.1], MINT, { col: 3, urls: r.urls });
+  // V18.2: each ranked quote's source in full, clickable, identified as the odds source.
+  for (const b of s.bets.filter((x) => x.best?.url)) { pg.need(50); const p0 = pg.page, y0 = pg.y; pg.text(`${tr("Odds source")} #${b.rank} · ${b.e.label} · ${b.best!.book}: ${b.best!.url}`, { size: 16, color: "#1C64D8", gap: 4 }); if (pg.page === p0) pg.links.push({ page: p0, x: M, y: y0, w: W - 2 * M, h: pg.y - y0, url: b.best!.url! }); }
   if (s.all.length > 1) pg.text(`${tr("Average estimated probability of the bets")}: ${s.averageP !== null ? pct(s.averageP, 1) : "–"} · ${tr("Average expected value of the bets")}: ${s.averageEv !== null ? sgn(s.averageEv) : "–"} · ${tr("Risk mix")}: ${(["low", "moderate", "high"] as const).map((r) => `${riskTr(r)} ${s.riskMix[r]}`).join(" · ")}`, { size: 17, weight: 600 });
   pg.heading(tr("Important warnings"), INK);
   pg.bullets([

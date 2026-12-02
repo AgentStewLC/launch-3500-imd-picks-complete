@@ -193,7 +193,7 @@ function MatchCard({ e, sent, lang, foreign, active, doc, bet }: { e: DocEvent; 
       <div className={`verdict ${v.cls}`}>
         <p className="strong"><span className="fine">{t("Wagering verdict")}: </span>{t(v.label)}</p>
         {(e.verdictText || e.verdict !== "unknown") && finalVerdict(bet) !== (e.verdict === "pick" ? "pick" : "no-pick") && <p className="fine">{t("Swarm's stated verdict")}: <span lang={lang}>{e.verdictText ?? t(VERDICT[e.verdict].label)}</span> · {t("not used: the recomputed figures decide")}</p>}
-        {!short && <p className="fine">{t(v.hint)}</p>}
+        {!short && <p className="fine">{t(finalVerdict(bet) === "no-pick" && (e.decision ?? e.verdict) !== "no-pick" && e.verdict !== "insufficient" ? "The recorded markets did not qualify for a wager." : v.hint)}</p>}
       </div>
       {short && <div className="why-box"><h4>{t("Why the Swarm chose this")}</h4><p className="why" lang={enWhy ? "en" : lang}>{short}{enWhy ? <span className="untranslated fine"> {t("In English: the report has no translation of this text")}</span> : foreign && <span className="untranslated fine"> {t("Not translated")}</span>}</p>
         {fact && fact !== short && <p className="why-line" lang={enFact ? "en" : lang}><span className="strong good-t">{t("Key fact")}:</span> {fact}{enFact && <span className="untranslated fine"> {t("In English")}</span>}</p>}

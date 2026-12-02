@@ -31,8 +31,8 @@ const f = join(dir, "r.mjs"); writeFileSync(f, out.outputFiles[0].text);
 const { B, D, O, R, boardHtml, dashHtml } = await import(pathToFileURL(f).href);
 
 const AT = "2026-12-02T09:00:00Z";
-const price = (market, outcome, p, decimal, extra = {}) => ({ market, outcome, probability: p, decimal, book: "Pinnacle", at: AT, prop: false, ...extra });
-const ev = (n, label, prices, o = {}) => ({ n, label, sides: label.split(" vs "), league: o.league ?? "Premier League", verdict: o.verdict ?? "pick", findings: [], notes: o.notes ?? [], prices, sources: [], topics: { injuries: [], momentum: [], risks: [], support: [], against: [] }, md: "", primary: o.primary, explanation: o.explanation, tier: o.tier });
+const price = (market, outcome, p, decimal, extra = {}) => ({ market, outcome, probability: p, decimal, book: "Pinnacle", at: AT, url: "https://www.pinnacle.com/en/odds", prop: false, ...extra });
+const ev = (n, label, prices, o = {}) => ({ audit: { strict: true, gaps: [] }, n, label, sides: label.split(" vs "), league: o.league ?? "Premier League", verdict: o.verdict ?? "pick", findings: [], notes: o.notes ?? [], prices, sources: [], topics: { injuries: [], momentum: [], risks: [], support: [], against: [] }, md: "", primary: o.primary, explanation: o.explanation, tier: o.tier });
 const near = (a, b, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} ≈ ${b}`);
 
 test("implied probability, EV and edge are recomputed from the Swarm's p and the observed decimal price", () => {
@@ -116,7 +116,7 @@ test("structured report.json (schema 5) flows into candidates, with the Swarm-st
   };
   const pr = (decimal) => ({ decimal, book: "bet365", observedAt: AT, url: "https://www.bet365.com/fulham-arsenal" });
   const rep = {
-    coverage: [{ market: "ml", status: "analysed" }, { market: "o15", status: "analysed" }, { market: "Both teams to score", status: "unavailable", reason: "no observed price" }],
+    coverage: [{ market: "ml", status: "analysed" }, { market: "o15", status: "analysed" }, { market: "Both teams to score", status: "unavailable", reason: "no observed price", url: "https://www.pinnacle.com/en/soccer/btts" }],
     schema: "imd-picks.report/5", reportId: "r1", modelVersion: "m", createdAt: AT, deliveredAt: AT,
     event: { id: "soccer:espn:740001", sport: "soccer", name: "Fulham at Arsenal", start: "2026-12-05T15:00:00Z", participants: [{ id: "soccer:espn:t1", name: "Fulham" }, { id: "soccer:espn:t2", name: "Arsenal" }] },
     markets: [
@@ -140,7 +140,7 @@ test("structured report.json (schema 5) flows into candidates, with the Swarm-st
 });
 
 test("Markdown-only report: the Tier line and the market table with an Observed column are read", () => {
-  const md = `# Report\n\n## 1. Bruins at Rangers\n\n- **Primary prediction:** market *Total goals*, selection **Over 4.5**, line 4.5, period full game incl. OT.\n- **Tier:** BEST VALUE\n- **Probability:** Over 4.5 0.62 (interval 0.55 to 0.69).\n- **Confidence:** medium.\n- **Verdict:** BET\n\n| Market | Selection | Swarm % | Book | Decimal | Observed UTC | Implied | EV |\n|---|---|---|---|---|---|---|---|\n| Total goals | Over 4.5 | 62% | DraftKings | 1.80 | 2026-12-02T08:00Z | 55.6% | +11.6% |\n| Moneyline | Rangers | 58% | DraftKings | 1.66 | 2026-12-02T08:00Z | 60.2% | -3.7% |\n`;
+  const md = `# Report\n\n## 1. Bruins at Rangers\n\n- **Primary prediction:** market *Total goals*, selection **Over 4.5**, line 4.5, period full game incl. OT.\n- **Tier:** BEST VALUE\n- **Probability:** Over 4.5 0.62 (interval 0.55 to 0.69).\n- **Confidence:** medium.\n- **Verdict:** BET\n- **Markets checked:** Total goals (analysed); Moneyline (analysed); Puck line (unavailable: not offered, https://sportsbook.draftkings.com/nhl)\n\n| Market | Selection | Swarm % | Book | Decimal | Observed UTC | Source | Implied | EV |\n|---|---|---|---|---|---|---|---|---|\n| Total goals | Over 4.5 | 62% | DraftKings | 1.80 | 2026-12-02T08:00Z | https://sportsbook.draftkings.com/a | 55.6% | +11.6% |\n| Moneyline | Rangers | 58% | DraftKings | 1.66 | 2026-12-02T08:00Z | https://sportsbook.draftkings.com/b | 60.2% | -3.7% |\n`;
   const doc = D.buildDoc(md, []);
   const e = doc.events[0];
   assert.equal(e.tier, "best-value");
@@ -150,14 +150,14 @@ test("Markdown-only report: the Tier line and the market table with an Observed 
   near(j.best.ev, 0.62 * 1.8 - 1);
 });
 
-test("brief 7.1.0 asks for the best bet across all markets, tiers, EV and honest agent reporting, within limits", () => {
+test("brief 7.2.0 asks for the best bet across all markets, tiers, EV and honest agent reporting, within limits", () => {
   const SP = [["Hockey", "hockey/nhl", "NHL"], ["Football", "soccer/eng.1", "Premier League"], ["Tennis", "tennis/atp", "ATP"], ["MMA", "mma/ufc", "UFC"], ["Basketball", "basketball/nba", "NBA"], ["Volleyball", "volleyball/fivb", "Volleyball"], ["Baseball", "baseball/mlb", "MLB"]];
   const slip = (n, long = false) => Array.from({ length: n }, (_, i) => { const [sport, path, name] = SP[i % SP.length]; return { key: `k${String(i).padStart(2, "0")}`, label: long ? `Wolverhampton Wanderers Football Club ${i} at Brighton and Hove Albion Football Club ${i}` : `Team Alpha ${i} at Team Bravo ${i}`, start: "2026-12-04T00:00:00Z", espnId: String(401892800 + i), league: { name, path, sport } }; });
   for (const n of [1, 14]) for (const lang of ["en", "hi"]) {
     const j = O.jobBody(slip(n), "", "", lang);
     assert.equal(j.fits, true); assert.ok(j.limits.chars <= O.PAYLOAD_MAX);
     const b = JSON.parse(j.body); const all = b.objective + "\n" + b.steps.map((x) => x.objective).join("\n");
-    for (const s of ["BEST BET", "not the likely winner", "never default to the winner", "double chance", "draw no bet", "handicap", "BTTS", "sets/games", "rounds/duration", "player props", "implied 1/odds", "EV=p*odds-1", "HIGH PROBABILITY", "BEST VALUE", "NO BET", "risk reviewer", "never claim an agent that did not run", "Never fabricate information", "Never guarantee outcomes or profits", "**Tier**", "Observed UTC", "tier:\"high-probability\"|\"best-value\"|\"no-bet\"", "imd-picks-brief/7.1.0"])
+    for (const s of ["BEST BET", "not the likely winner", "never default to the winner", "double chance", "draw no bet", "handicap", "BTTS", "sets/games", "rounds/duration", "player props", "implied 1/odds", "EV=p*odds-1", "HIGH PROBABILITY", "BEST VALUE", "NO BET", "risk reviewer", "never claim an agent that did not run", "Never fabricate information", "Never guarantee outcomes or profits", "**Tier**", "Observed UTC", "tier:\"high-probability\"|\"best-value\"|\"no-bet\"", "imd-picks-brief/7.2.0"])
       assert.ok(all.includes(s), `${n}/${lang}: ${s}`);
     assert.ok(!all.includes("one seat"));
   }
@@ -167,6 +167,6 @@ test("brief 7.1.0 asks for the best bet across all markets, tiers, EV and honest
 
 test("dist/ is built from the V18 source", { skip: !existsSync(join(here, "../../dist/assets")) }, () => {
   const js = readdirSync(join(here, "../../dist/assets")).filter((x) => x.endsWith(".js")).map((x) => readFileSync(join(here, "../../dist/assets", x), "utf8")).join("\n");
-  assert.deepEqual([...new Set(js.match(/imd-picks-brief\/[0-9.]+/g))], ["imd-picks-brief/7.1.0"]);
+  assert.deepEqual([...new Set(js.match(/imd-picks-brief\/[0-9.]+/g))], ["imd-picks-brief/7.2.0"]);
   for (const s of ["Best bets ranked", "HIGH PROBABILITY", "BEST VALUE", "Why this is the best opportunity"]) assert.ok(js.includes(s), s);
 });

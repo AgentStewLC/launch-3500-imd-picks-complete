@@ -13,11 +13,15 @@
  * qualifying outcome across every market; when the Swarm's own primary differs it stays visible as a separately
  * attributed forecast with the difference in probability, EV and risk. Each outcome is judged with its own market's
  * confidence, evidence and verdict (a market the Swarm marked no-pick is never recommended). Only the newest observation
- * per bookmaker and outcome counts, and only inside the freshness window before the event and the delivery cutoff.
- * Push/half-settling markets need settlement probabilities. Structured reports also need recorded market coverage and
- * a quote URL. Nothing missing is filled in.
+ * per bookmaker and exact outcome (market, line, period, settlement rule, unit) counts, and only inside the freshness
+ * window and not after the confirmed delivery. V18.2: the best price across books is taken among sourced quotes only;
+ * push/half-settling markets need settlement probabilities in every format (EV = Σ settlement probability × net return);
+ * every recommendation needs a quote URL and a complete market-coverage audit (structured or Markdown); and only an
+ * explicit event-level decision vetoes every market. Nothing missing is filled in.
  */
-import { isPrimaryPrice, periodKey, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
+import { isPrimaryPrice, periodKey, marketAudit, pushCapable, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
+import { settleEv } from "./engine/report";
+export { pushCapable };
 
 export type Tier = "high-probability" | "best-value" | "no-bet";
 export type Risk = "low" | "moderate" | "high";
@@ -40,6 +44,8 @@ export const RULES = {
 
 export type Candidate = {
   key: string; market: string; selection: string; line?: number; period?: string;
+  /** V18.2: the stated settlement rule and unit, part of the exact outcome (regulation vs overtime bets are distinct). */
+  rule?: string; unit?: string;
   p: number; range?: [number, number]; decimal: number; book: string; at: string; url?: string;
   implied: number; ev: number; edge: number;
   risk: Risk; riskWhy: string[]; tier: Tier; strength: number;
@@ -77,7 +83,9 @@ const WINNER = /\b(money ?line|moneyline|match winner|game winner|fight winner|b
 const NOT_WINNER = /double chance|draw no bet|handicap|spread|total|over|under|both teams|method|round|distance|player|prop|points|games|sets/i;
 export const isWinnerMarket = (m: string) => WINNER.test(m) && !NOT_WINNER.test(m);
 const confRank = (c?: string) => (!c ? 0 : /very high|high/i.test(c) ? 3 : /medium|moderate/i.test(c) ? 2 : /low/i.test(c) ? 1 : 0);
-const marketKey = (p: Pick<Price, "market" | "line" | "period">) => `${p.market.toLowerCase().replace(/\s+/g, " ").trim()}|${p.line ?? ""}|${periodKey(p.period)}`;
+const nkey = (s?: string) => (s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9.+-]+/g, " ").trim();
+/** V18.2: the exact market: name, line, period, settlement rule and unit (normalised). */
+const marketKey = (p: Pick<Price, "market" | "line" | "period" | "rule" | "unit">) => `${p.market.toLowerCase().replace(/\s+/g, " ").trim()}|${p.line ?? ""}|${periodKey(p.period)}|${nkey(p.rule)}|${nkey(p.unit)}`;
 const outcomeKey = (p: Price) => p.key ?? `${marketKey(p)}|${p.outcome.toLowerCase().trim()}`;
 const usable = (p: Price) => p.probability !== undefined && p.probability > 0 && p.probability < 1 && typeof p.decimal === "number" && p.decimal > 1 && !!p.book && !!p.at && !Number.isNaN(Date.parse(p.at));
 
@@ -118,15 +126,22 @@ export function currentQuotes(e: DocEvent, opts: JudgeOpts = {}): { prices: Pric
   const newest = new Map<string, Price>();
   for (const p of e.prices.filter(usable)) {
     const t = Date.parse(p.at!);
-    if ((Number.isFinite(start) && t >= start) || (Number.isFinite(cut) && t > cut + 5 * 60e3)) { note.late++; continue; }
+    // V18.2: nothing after the confirmed cutoff (no grace period) and nothing at or after the start.
+    if ((Number.isFinite(start) && t >= start) || (Number.isFinite(cut) && t > cut)) { note.late++; continue; }
     if (Number.isFinite(ref) && t < ref - RULES.maxQuoteAgeHours * 3600e3) { note.stale++; continue; }
     const k = `${outcomeKey(p)}|${p.book!.trim().toLowerCase()}`; const o = newest.get(k);
     if (!o) newest.set(k, p);
     else { note.superseded++; if (t > Date.parse(o.at!)) newest.set(k, p); }
   }
-  // Across books, the best (highest) current price for an outcome is the one a bettor can take.
-  const best = new Map<string, Price>();
-  for (const p of newest.values()) { const k = outcomeKey(p); const o = best.get(k); if (!o || p.decimal! > o.decimal!) best.set(k, p); }
+  // V18.2: the best current price across books is chosen among sourced quotes only. An unsourced quote is kept (as an
+  // ineligible observation) only when the outcome has no sourced quote at all, so it can never displace one.
+  const best = new Map<string, Price>(), loose = new Map<string, Price>();
+  for (const p of newest.values()) {
+    const k = outcomeKey(p);
+    if (!p.url) { note.unsourced++; const o = loose.get(k); if (!o || p.decimal! > o.decimal!) loose.set(k, p); continue; }
+    const o = best.get(k); if (!o || p.decimal! > o.decimal!) best.set(k, p);
+  }
+  for (const [k, p] of loose) if (!best.has(k)) best.set(k, p);
   return { prices: [...best.values()], note };
 }
 
@@ -134,11 +149,13 @@ export function currentQuotes(e: DocEvent, opts: JudgeOpts = {}): { prices: Pric
 export function candidatesOf(e: DocEvent, opts: JudgeOpts = {}, note?: QuoteNote): Candidate[] {
   const q = currentQuotes(e, opts);
   if (note) Object.assign(note, q.note);
+  const audit = marketAudit(e);
   const out: Candidate[] = [];
   for (const p of q.prices) {
-    if (p.settleMissing) { if (note) note.unsettled++; continue; }
+    // V18.2: one settlement-aware formula for every normalised price (structured or Markdown).
+    if (p.settleMissing || (!p.settle && pushCapable(p))) { if (note) note.unsettled++; continue; }
     const prob = p.probability!, d = p.decimal!;
-    const implied = 1 / d, ev = p.settle ? (p.ev as number) : prob * d - 1;
+    const implied = 1 / d, ev = p.settle ? settleEv(p.settle, d) : prob * d - 1;
     if (typeof ev !== "number" || !Number.isFinite(ev)) continue;
     const primary = isPrimaryPrice(e, p);
     // A market's own confidence and evidence; a Markdown row without them borrows only when it IS the primary.
@@ -147,9 +164,10 @@ export function candidatesOf(e: DocEvent, opts: JudgeOpts = {}, note?: QuoteNote
     const { risk, why } = riskOf(prob, p.range, confidence, evidence, p.prop);
     const blocked = p.mverdict === "no-pick" || p.mverdict === "probability-only" ? "the Swarm marked this market no-pick"
       : p.mverdict === "lean" ? "the Swarm rated this market a lean only"
-      : e.audit?.strict && !p.url ? "no quote source URL" : undefined;
-    if (blocked === "no quote source URL" && note) note.unsourced++;
-    out.push({ key: outcomeKey(p), market: p.market, selection: p.outcome, line: p.line, period: p.period, p: prob, range: p.range, decimal: d, book: p.book!, at: p.at!, url: p.url, implied, ev, edge: prob - implied, risk, riskWhy: why, tier: blocked ? "no-bet" : tierOf(prob, ev, risk), strength: strengthOf(prob, ev, risk), primary, winnerMarket: isWinnerMarket(p.market), prop: p.prop, confidence, evidence, support: p.support, push: p.settle?.push, blocked });
+      : p.mverdict === "insufficient" ? "the Swarm found insufficient evidence for this market"
+      : !p.url ? "no quote source URL"
+      : audit.analysed && !audit.analysed(p) ? "this market is not recorded as analysed in the market coverage" : undefined;
+    out.push({ key: outcomeKey(p), market: p.market, selection: p.outcome, line: p.line, period: p.period, rule: p.rule, unit: p.unit, p: prob, range: p.range, decimal: d, book: p.book!, at: p.at!, url: p.url, implied, ev, edge: prob - implied, risk, riskWhy: why, tier: blocked ? "no-bet" : tierOf(prob, ev, risk), strength: strengthOf(prob, ev, risk), primary, winnerMarket: isWinnerMarket(p.market), prop: p.prop, confidence, evidence, support: p.support, push: p.settle?.push, blocked });
   }
   return out.sort((a, b) => b.strength - a.strength);
 }
@@ -174,14 +192,17 @@ export function judgeEvent(e: DocEvent, opts: JudgeOpts = {}): EventBet {
   const closest = candidates[0];
   const no = (reason: string, reasonVars?: Record<string, string | number>): EventBet => ({ ...base, tier: "no-bet", closest, source: null, reason, reasonVars });
   if (e.missing) return { ...no("No verified analysis was delivered for this purchased event."), closest: undefined };
-  if (e.verdict === "insufficient") return no("The Swarm found insufficient evidence for this event.");
-  if (e.verdict === "no-pick" || swarmTier === "no-bet") return no("The Swarm's verdict is NO BET for this event.");
-  if (e.verdict === "lean") return no("The Swarm rated this event a lean only, not a bet.");
-  if (e.audit?.strict && e.audit.gaps.length) return no("Market coverage is incomplete ({g}), so no betting recommendation is verified.", { g: e.audit.gaps.join("; ") });
+  // V18.2: only an explicit event-level decision vetoes every market; a market's own verdict applies to that market alone.
+  const decision = e.decision ?? e.verdict;
+  if (decision === "insufficient") return no("The Swarm found insufficient evidence for this event.");
+  if (decision === "no-pick" || swarmTier === "no-bet") return no("The Swarm's verdict is NO BET for this event.");
+  if (decision === "lean") return no("The Swarm rated this event a lean only, not a bet.");
+  const gaps = marketAudit(e).gaps;
+  if (gaps.length) return no("Market coverage is incomplete ({g}), so no betting recommendation is verified.", { g: gaps.join("; ") });
   const ok = candidates.filter((c) => c.tier !== "no-bet");
   if (!ok.length) {
     if (!candidates.length) {
-      const set = quotes.superseded + quotes.stale + quotes.late + quotes.unsettled;
+      const set = quotes.stale + quotes.late + quotes.unsettled;
       return no(set ? "No current, complete price: {n} observations were outside the freshness window, after the start, or missing settlement probabilities." : "No market in the report has both a Swarm probability and an observed price with bookmaker and time.", set ? { n: set } : undefined);
     }
     if (candidates.every((c) => c.ev <= 0)) return no("Every priced market has zero or negative expected value at the current recorded price.");
@@ -223,7 +244,7 @@ export function board(doc: Pick<ReportDoc, "events"> & { cutoff?: string; purcha
 }
 
 /** The exact bet as one label (selection, market, line, period), used by the board, the match cards and the PDF. */
-export const pickLabel = (c: Pick<Candidate, "selection" | "market" | "line" | "period">) => `${c.selection} · ${c.market}${c.line !== undefined && !c.market.includes(String(c.line)) && !c.selection.includes(String(Math.abs(c.line))) ? ` ${c.line > 0 && !/total|over|under/i.test(c.market) ? "+" : ""}${c.line}` : ""}${c.period && periodKey(c.period) !== "full" ? ` · ${c.period}` : ""}`;
+export const pickLabel = (c: Pick<Candidate, "selection" | "market" | "line" | "period"> & { rule?: string; unit?: string }) => `${c.selection} · ${c.market}${c.line !== undefined && !c.market.includes(String(c.line)) && !c.selection.includes(String(Math.abs(c.line))) ? ` ${c.line > 0 && !/total|over|under/i.test(c.market) ? "+" : ""}${c.line}` : ""}${c.period && periodKey(c.period) !== "full" ? ` · ${c.period}` : ""}${c.unit ? ` · ${c.unit}` : ""}${c.rule ? ` · ${c.rule}` : ""}`;
 /** V18.1: the one wagering decision every surface shows: a bet only when the board ranks one, otherwise NO BET. */
 export const finalVerdict = (b?: EventBet): "pick" | "no-pick" => (b?.best ? "pick" : "no-pick");
 export const TIER_LABEL: Record<Tier, string> = { "high-probability": "HIGH PROBABILITY", "best-value": "BEST VALUE", "no-bet": "NO BET" };

@@ -82,8 +82,8 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
       <section className="hero" aria-labelledby="hero-h">
         <img className="hero-img" src="./img/hero.webp" alt="" width={1600} height={900} fetchPriority="high" />
         <div className="hero-copy">
-          <h1 id="hero-h">{t("Get Swarm sports forecasts")}</h1>
-          <p className="lede">{t("Choose 1–14 events for an IMD Swarm report, starting at 1 IMD plus gas.")}</p>
+          <h1 id="hero-h">{t("Get a Swarm best-bet report")}</h1>
+          <p className="lede">{t("Choose 1–14 events for a report that compares priced markets and flags when to pass, from 1 IMD plus gas.")}</p>
           <div className="cta"><a className="btn primary" href="#/sports">{t("Select events")}</a>{slip.length > 0 && <button className="btn ghost" onClick={onCheckout}>{gate ? t("Research {n} for {p} IMD", { n: liveSlip(slip).length, p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>}</div>
           {!gate && <p className="fine pause-note" role="status">{t("Paid research is paused. You can browse events and save selections.")}</p>}
         </div>

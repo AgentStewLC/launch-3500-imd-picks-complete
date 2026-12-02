@@ -13,7 +13,9 @@ import { V27 } from "./i18n-ui/v27";
 import { V28 } from "./i18n-ui/v28";
 import { V29 } from "./i18n-ui/v29";
 import { V30 } from "./i18n-ui/v30";
+import { V31 } from "./i18n-ui/v31";
 export const HI_ALL: Record<string, string> = {
+  ...V31.hi,
   ...V30.hi,
   ...V29.hi,
   ...V28.hi,

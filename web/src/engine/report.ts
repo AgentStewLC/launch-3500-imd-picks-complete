@@ -77,18 +77,49 @@ const settleSum = (s: Settle) => s.win + (s.halfWin ?? 0) + (s.push ?? 0) + (s.h
 /** The market total that must be 1: Σ p, or for settled outcomes Σ (win + half win) plus the shared push probability. */
 export const marketTotal = (m: Market) => (m.outcomes.some((o) => o.settle) ? m.outcomes.reduce((a, o) => a + o.p + (o.settle?.halfWin ?? 0), 0) + (m.outcomes.find((o) => o.settle)?.settle?.push ?? 0) : m.outcomes.reduce((a, o) => a + o.p, 0));
 /**
- * V18.1 audit for a ranked recommendation: market coverage recorded (at least three markets checked, every analysed
- * market listed), so a winner-only report cannot pass as a best-bet analysis. Empty = complete.
+ * V18.2: the market family a coverage entry or market belongs to, so "Total goals 1.5" and "Total goals 2.5" (or three
+ * copies of one entry) count once. Unrecognised names fall back to their words without numbers.
+ */
+const FAMILIES: [RegExp, string][] = [
+  [/double.?chance/i, "double-chance"], [/draw.?no.?bet|\bdnb\b/i, "draw-no-bet"], [/both.?teams|\bbtts\b/i, "btts"],
+  [/team.?total/i, "team-total"], [/player|prop|scorer|assists|rebounds|strikeouts|shots on/i, "player-prop"],
+  [/asian|handicap|spread|puck.?line|run.?line|\bats\b/i, "handicap"], [/method|round|distance|duration|ko\b|submission|decision/i, "fight-result"],
+  [/set|games? (total|handicap)|tie.?break/i, "sets-games"], [/correct.?score/i, "correct-score"],
+  [/total|over|under|\bo\/u\b/i, "total"], [/money.?line|1x2|match.?result|winner|\bh2h\b|head.?to.?head|three.?way|to win|full.?time result/i, "winner"],
+];
+const PERIOD_FAM = /(1st|2nd|3rd|first|second|third|half|period|quarter|inning|innings|map|frame)\b/i;
+export function familyOf(name: string): string {
+  const n = String(name ?? "");
+  const f = FAMILIES.find(([re]) => re.test(n))?.[1] ?? (n.toLowerCase().replace(/[^a-z]+/g, " ").trim() || "unnamed");
+  return PERIOD_FAM.test(n) ? `${f}:period` : f;
+}
+const ckey = (x: string) => String(x ?? "").toLowerCase().replace(/[^a-z0-9.+-]+/g, "");
+/** V18.2: ids and labels of the markets the coverage records as analysed (and that the report delivered). */
+export function analysedMarkets(r: Pick<Report, "coverage" | "markets">): string[] {
+  const c = Array.isArray(r.coverage) ? r.coverage : [];
+  const ok = new Set(c.filter((x) => x?.status === "analysed").map((x) => ckey(String(x.market ?? ""))));
+  return (r.markets ?? []).filter((m) => ok.has(ckey(m.id)) || ok.has(ckey(m.label))).flatMap((m) => [m.id, m.label]);
+}
+/**
+ * V18.1 audit for a ranked recommendation, V18.2 stricter: market coverage recorded with at least three DISTINCT
+ * market families (repeated entries count once), every delivered market listed, every priced market listed as
+ * analysed, and every unavailable or excluded check linked to its evidence (a reason and an http(s) URL). Empty = complete.
  */
 export function auditGaps(r: Pick<Report, "coverage" | "markets">): string[] {
-  const c = Array.isArray(r.coverage) ? r.coverage : [];
+  const c = (Array.isArray(r.coverage) ? r.coverage : []).filter((x) => x && typeof x === "object" && String(x.market ?? "").trim());
   if (!c.length) return ["market coverage (markets checked and their status) was not recorded"];
   const g: string[] = [];
-  if (c.length < 3) g.push(`only ${c.length} market${c.length > 1 ? "s" : ""} recorded as checked (at least 3 required)`);
-  const k = (x: string) => x.toLowerCase().replace(/[^a-z0-9.+-]+/g, "");
-  const listed = new Set(c.map((x) => k(String(x?.market ?? ""))));
-  const miss = (r.markets ?? []).filter((m) => !listed.has(k(m.id)) && !listed.has(k(m.label)));
+  const byKey = (x: string) => (r.markets ?? []).find((m) => ckey(m.id) === ckey(x) || ckey(m.label) === ckey(x));
+  const fams = new Set(c.map((x) => { const m = byKey(String(x.market)); return m ? familyOf(`${m.kind} ${m.label} ${(m as { period?: string }).period ?? ""}`) : familyOf(String(x.market)); }));
+  if (fams.size < 3) g.push(`only ${fams.size} distinct market famil${fams.size === 1 ? "y" : "ies"} recorded as checked (at least 3 required)`);
+  const listed = new Set(c.map((x) => ckey(String(x.market))));
+  const miss = (r.markets ?? []).filter((m) => !listed.has(ckey(m.id)) && !listed.has(ckey(m.label)));
   if (miss.length) g.push(`analysed market${miss.length > 1 ? "s" : ""} missing from coverage: ${miss.map((m) => m.label).join(", ")}`);
+  const analysed = new Set(analysedMarkets(r).map(ckey));
+  const notAnalysed = (r.markets ?? []).filter((m) => listed.has(ckey(m.id)) || listed.has(ckey(m.label))).filter((m) => m.outcomes?.some((o) => o.price) && !analysed.has(ckey(m.id)));
+  if (notAnalysed.length) g.push(`priced market${notAnalysed.length > 1 ? "s" : ""} not recorded as analysed: ${notAnalysed.map((m) => m.label).join(", ")}`);
+  const bare = c.filter((x) => x.status !== "analysed" && (!String(x.reason ?? "").trim() || !/^https?:\/\/\S+$/.test(String(x.url ?? ""))));
+  if (bare.length) g.push(`unavailable or excluded market${bare.length > 1 ? "s" : ""} without a reason and evidence URL: ${[...new Set(bare.map((x) => String(x.market)))].join(", ")}`);
   return g;
 }
 /** Proportional no-vig from one market's full set of prices; null unless every outcome is priced at the same book and time. */
