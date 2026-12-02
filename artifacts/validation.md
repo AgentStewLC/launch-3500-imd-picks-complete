@@ -1,3 +1,28 @@
+# V17.1 validation (2026-12-02): review fixes for V17
+
+**Scope.**
+- The rebuilt export, the How It Works payment terms, the failed-job Delivery problem row, the recovered report title and translations for the V17 strings.
+- Everything else is unchanged.
+
+**Better Interface review (changed surfaces).**
+- **Accessibility: checked from source and in Chromium.**
+  - The failure note keeps `role="alert"` and the recovered status keeps `role="status"`.
+  - The Hindi page sets `lang` through the language selector.
+  - Unperformed: screen-reader session.
+- **Layout: checked in Chromium.** 0 px overflow at 390 and 1440 on `#/recovered/2ca87b37…`. The long job id and the reason wrap (`.wrap`).
+- **Writing: fixed.**
+  - `web/src/pages.tsx:391`: the copy promised a free re-open that the site cannot perform. It now names the real path: contact IdentityMD with the full job id and the transaction hash.
+  - `web/src/pages.tsx:1361`: the internal payment split was shown publicly. It is removed.
+  - `web/src/recoveredpage.tsx:46`: the fallback title said "NHL games" for every recovered job. It now uses the events' leagues.
+- **Typography: unchanged.** The probe found no type-size, face or tracking failures.
+- **Colors: unchanged.** The probe's contrast check passes.
+- **UI: unchanged components.** Existing `.note`, `dl.facts`, `.btn` and `.row-actions` are reused.
+- **Multilingual:** the 23 V17 strings had no entries in any language (`i18n-check --list`: 22 per language before the fix). `web/src/i18n-ui/v29.ts` now provides them, and the check passes with 949 × 10.
+
+**Design probe:** 16/16 pass at 320/390/1440 (Playwright Chromium, run outside the repository).
+
+**Commands and results:** see README "V17.1".
+
 # V16.8 validation (2026-12-01): MLB from the MLB Stats API
 
 **Scope and assumptions.** MLB only, on the existing Sports view: the Baseball tab, MLB game cards, the MLB Compare panel and the MLB schedule loader. The other sports, navigation, predictions, reports/PDFs, checkout, contracts, treasury, the Worker and settlement are out of scope and unchanged. The export is `dist/`, built from `web/` with `base: "./"`.

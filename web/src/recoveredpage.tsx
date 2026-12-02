@@ -43,7 +43,8 @@ export function RecoveredResearch({ jobId }: { jobId: string }) {
   if (s.st === "missing") return <section className="card"><h1>{t("No recovered research")}</h1><p>{t("This build holds no recovered research for job {x}.", { x: id.slice(0, 8) })}</p><a className="btn small" href="#/mine">{t("My Research")}</a></section>;
   if (s.st === "error") return <section className="card"><h1>{t("Recovered research unavailable")}</h1><p className="note err" role="alert">{s.why}</p></section>;
   const { man } = s;
-  const title = t("Recovered research · {n} NHL games", { n: doc!.events.length });
+  const leagues = [...new Set(doc!.events.map((e) => e.league).filter(Boolean))].join(", ");
+  const title = leagues ? t("Recovered research · {n} events · {l}", { n: doc!.events.length, l: leagues }) : t("Recovered research · {n} events", { n: doc!.events.length });
   const onPdf = () => downloadReportPdf(doc!, { fileName: `IMD-PICKS-recovered-${id.slice(0, 8)}.pdf`, requestId: `job ${id}`, title, verify: t("Partial: stage-1 research recovered from IMD job {x}; bundle SHA-256 {h}. Not verified by a second stage.", { x: id.slice(0, 8), h: man.bundle.sha256.slice(0, 16) }),
     leagues: doc!.events.map((e) => e.league), starts: doc!.events.map((e) => e.start) }).then(() => undefined);
   return (

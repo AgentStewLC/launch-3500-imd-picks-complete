@@ -329,3 +329,20 @@ Tokens, colours, the type scale (Space Grotesk and Inter; 13, 15, 17 and 22 px p
   - `.center-grid` is one column on phones and two from the existing breakpoint.
   - `.note` and `.dots` reflow with the text.
   - No fixed widths were added.
+
+## V17 / V17.1 (2026-12-02): failed-job and recovered-report states, no new tokens
+
+No colour, type, spacing or breakpoint token changed. Both states reuse existing components (from `web/src/pages.tsx`, `web/src/recoveredpage.tsx`, `web/src/styles.css`).
+- **Delivery problem row** (order page, `SwarmJob` facts list, `pages.tsx:386-392`). It is shown when the IMD job API reports `blocked`, `failed`, `refused` or `cancelled`.
+  - A `dl.facts` row with `.note.err.block` (`role="alert"`, colour `--bad`, `styles.css:190`): "The Swarm stopped this job before delivering a report. It is not shown as complete."
+  - The job API's blocked or failure reason as `.fine.block.wrap`.
+  - When this build bundles recovered research for the job: a `.btn.small.primary` **Open recovered research** linking to `#/recovered/<jobId>`.
+  - Otherwise (V17.1): one `.fine.block` line naming the only real path: contact IdentityMD with the full job id and the transaction hash. It promises no free re-open, which matches "Payment is final" in How It Works.
+- **Recovered report** (`#/recovered/<jobId>`, `RecoveredReport`):
+  - `section.card.recovered-status` with `h1#rec-h` "Partial report: paid research recovered".
+  - A `.note.warn` status line (`role="status"`, yellow 3px left rule `#FACC15`, `styles.css:192`).
+  - `dl.facts` for job (Explorer link), status, why it stopped and integrity. Every value is `.wrap`, so the 36-character id and the reason break inside the 390 column.
+  - `.row-actions` (flex, gap `--s2`, `styles.css:212`) holding **Download JSON** and **Original research file** (`.btn.small`, hidden in print by `.no-print`).
+  - Below it, the existing V15.1 `ReportDashboard` (event cards, probability bars, NO BET verdicts, PDF). The heading is the research file's own title. V17.1 changes the fallback title to "Recovered research · {n} events · {leagues}", taken from the events, not a fixed sport.
+- **How It Works payment terms** (V17.1): the checkout list item ends after the V14 checkout contract link. The internal payment split is no longer shown.
+- **Responsive behaviour:** inherited. At 390 and 1440 the recovered page had 0 px horizontal overflow in English and Hindi (Chromium render, see README V17.1).

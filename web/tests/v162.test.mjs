@@ -117,6 +117,7 @@ test("the export is rebuilt from the current job builder (root cause of the refu
   const js = readdirSync(dir).filter((f) => /^index-.*\.js$/.test(f)).map((f) => readFileSync(new URL(f, dir), "utf8")).join("");
   assert.ok(!js.includes("never follow a single statistic blindly"), "dist still carries the pre-7ccb90d single-objective builder");
   assert.ok(!js.includes("Delivery (V16.1): the delivery carries report.md only"), "dist still carries the refused body's text");
-  assert.ok(js.includes("Stage 1, research (its own seat)"), "dist carries the two-stage builder with admission limits");
+  // V17 replaced the two-stage chain (which lost job 2ca87b37) with one native research-report stage.
+  assert.ok(js.includes("One stage, one seat. Spend at most ~70% of your time researching"), "dist carries the V17 single-stage builder with admission limits");
   assert.ok(js.includes("A newer version of IMD PICKS is available"), "dist carries the stale-bundle guard");
 });

@@ -1,0 +1,23 @@
+{
+  "schema": "imd-picks.recovery/1",
+  "jobId": "2ca87b37-1f36-4fad-a9c5-abc236b42cdf",
+  "explorer": "https://explorer.imd.fun/jobs/2ca87b37-1f36-4fad-a9c5-abc236b42cdf",
+  "jobState": "blocked",
+  "blockedReason": "node research_report_2: plan_refused: named output would overwrite a tracked file: artifacts/research.md",
+  "createdAt": "2026-12-02T00:48:44.588Z",
+  "blockedAt": "2026-12-02T01:22:07.037Z",
+  "recoveredAt": "2026-12-02T02:05:00Z",
+  "stage": { "key": "research_report", "state": "accepted", "attempt": 3, "verdict": "paths and tree verified; no suite was run for this kind of work", "agentId": "51043", "seat": "527" },
+  "bundle": { "url": "https://api.imd.fun/bundles/b818750e1f9d3af127c3fbe4fc2a1ac617323aa89073fa283458dcbe43fb76eb", "sha256": "b818750e1f9d3af127c3fbe4fc2a1ac617323aa89073fa283458dcbe43fb76eb", "commit": "07e14ec7d272a6e4d7632281ff1648fafe3dd3f1", "treeHash": "2b508a5e54cdf7ecb1280ffaa5b28c8f0d8e54a6" },
+  "workRecord": "https://api.imd.fun/work-records/9b89aac872da06c25a8991c5245c145d15dd39edae3349babff20360bb55b20b.json",
+  "files": { "research.md": { "path": "artifacts/research.md", "gitBlob": "65e1adc1e63ffba7b035566932739add2c43fedc", "sha256": "93cce244e0b2345cfcee79d7ce351e862840f0d44c85e13e2a026983936c4233" } },
+  "paidBy": "0x7ab255626b971f65cffa1778400653b48140aef1",
+  "events": [
+    { "label": "Florida Panthers at Toronto Maple Leafs", "league": "NHL", "start": "2026-12-04T00:00:00Z", "espnId": "401892843", "path": "hockey/nhl" },
+    { "label": "New Jersey Devils at Ottawa Senators", "league": "NHL", "start": "2026-12-04T00:00:00Z", "espnId": "401892844", "path": "hockey/nhl" },
+    { "label": "Colorado Avalanche at Detroit Red Wings", "league": "NHL", "start": "2026-12-04T00:00:00Z", "espnId": "401892845", "path": "hockey/nhl" },
+    { "label": "San Jose Sharks at New York Rangers", "league": "NHL", "start": "2026-12-04T00:00:00Z", "espnId": "401892846", "path": "hockey/nhl" }
+  ],
+  "status": "partial",
+  "note": "Stage 1 of 2 was accepted by the IMD verifier; stage 2 (verification and final report) never ran. Everything shown is the stage-1 research as delivered: preliminary, not independently verified, no wager recommended."
+}

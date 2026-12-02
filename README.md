@@ -1,5 +1,35 @@
 # IMD PICKS
 
+## V17.1 (2026-12-02, this round): review fixes for V17
+
+This revision answers the five review findings on V17 (commit c4dc3cc). V17 itself (single-stage native research brief `imd-picks-brief/6.0.0`, report schema 5, recovered job 2ca87b37 at `#/recovered/2ca87b37-1f36-4fad-a9c5-abc236b42cdf`, Delivery problem panel) is unchanged in behaviour. Payment, wallets, swap, contracts, the Worker and the report design are untouched.
+
+**What changed**
+- **The export is rebuilt from the V17 source.** In V17, `dist/` was stale: it was last written in 231429d and still sent the two-stage `imd-picks-brief/5.1.0` body that lost job 2ca87b37. `npm run build` now regenerates it. `dist/assets/index-DcSkXwZ0.js` carries `imd-picks-brief/6.0.0`, `imd-picks.report/5` and the `#/recovered` route. `dist/recovered/2ca87b37-…/manifest.json` and `research.md` ship with it, and the research file's SHA-256 matches its manifest.
+- **The internal payment split is hidden.** The How It Works sentence "0.5 IMD funds Swarm research; the remaining amount is distributed to the burn address and developer wallets…" is removed (`web/src/pages.tsx:1361`). Its entries are also deleted from `web/src/i18n-v161.ts` (key plus 10 rows) and `web/src/i18n-hi.ts`. The contract link, the tier prices and the checkout code are unchanged.
+- **The failed-job panel states only a real path** (`web/src/pages.tsx:391`). It now reads: "This job stopped before delivering a report and is not shown as complete. Contact IdentityMD with job {full job id} and your transaction hash to ask for a retry of the unfinished stage." The promise of a free operator re-open is gone, because no code backs it and it contradicted "Payment is final".
+- **Recovered report fallback title** (`web/src/recoveredpage.tsx:46`) now says "Recovered research · {n} events · {leagues}", with the leagues taken from the events instead of a fixed "NHL games".
+- **Translations:** the 23 V17 strings now have entries in all 10 non-English languages (`web/src/i18n-ui/v29.ts`, merged in `i18n-ui/index.ts` and `i18n-hi.ts`). These are the worker's own translations and have not been reviewed by native speakers.
+- **Tests:** `web/tests/v162.test.mjs` asserted that `dist/` still carried the pre-V17 two-stage builder. It had passed only because `dist/` was stale. It now asserts the V17 single-stage builder. New `web/tests/v171-revision.test.mjs` (5 tests) covers the five findings against the built export.
+
+**Checks run this round (after the last source change)**
+
+| Command | Result |
+|---|---|
+| `cd web && npm ci && npm run build` (`tsc --noEmit && vite build` into `../dist`) | built, with only the existing chunk-size warning |
+| `cd web && npx tsc --noEmit` | exit 0 |
+| `cd web && node scripts/i18n-check.mjs` | PASS, 949 strings × 10 languages (before the fix, `--list` reported 22 missing keys per language) |
+| `cd web && node --test --experimental-strip-types --import ./tests/ts-resolve.mjs tests/*.test.mjs server/indexer.test.mjs` | 222 tests: 221 pass, 0 fail, 1 skipped (the same skip as before) |
+| `cd web && node --test tests/v17.test.mjs tests/v171-revision.test.mjs` | 10 pass |
+| `cd web && node --test --experimental-strip-types worker/test/*.test.mjs` | 35 pass (Worker untouched) |
+| `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` (Playwright Chromium; system libraries and fonts unpacked outside the repo) | 16/16 checks pass (render, layout, targets, contrast, casing, tracking, eyebrows, type-sizes, type-faces, glyphs, slogans, repetition, copy-budget, chrome, motion, share). The 390 screenshot shows the logo, the headline "Get Swarm sports forecasts", the one-line price and **Select events** on the first screen. |
+| Chromium render of `dist/` served locally: `#/how` and `#/recovered/2ca87b37…` in English at 390 and 1440, and in Hindi at 390 | `#/how` payment terms: no split text, checkout link present. The recovered page shows the Hindi heading and status note when Hindi is selected. 0 px horizontal overflow and 0 page errors at every width. |
+
+**Limitations.**
+- The Delivery problem row for a job *without* bundled recovery was not rendered, because that needs a live IMD job API answer of `blocked` or `failed` for another job. It is checked from source and by the unit test.
+- ESPN and other cross-origin feeds are blocked by CORS when served from `127.0.0.1`, so the local render shows "ESPN schedules could not be loaded". That comes from the local origin, not from this change.
+- No real Swarm job or payment was run in this round.
+
 ## V16.8.2 (2026-12-01, this round): MLB review fixes
 
 This revision answers the three review findings on V16.8.1. It changes MLB only (`web/src/mlb.ts`, one filter in `web/src/games.tsx`). Other sports, navigation, design, predictions, PDF reports, IMD Checkout, contracts, treasury addresses, the Cloudflare Worker and IMD Swarm settlement are unchanged. Nothing was deployed.

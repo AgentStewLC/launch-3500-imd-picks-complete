@@ -11,7 +11,9 @@ import { V25 } from "./i18n-ui/v25";
 import { V26 } from "./i18n-ui/v26";
 import { V27 } from "./i18n-ui/v27";
 import { V28 } from "./i18n-ui/v28";
+import { V29 } from "./i18n-ui/v29";
 export const HI_ALL: Record<string, string> = {
+  ...V29.hi,
   ...V28.hi,
   ...V27.hi,
   ...V26.hi,
@@ -576,7 +578,6 @@ export const HI_ALL: Record<string, string> = {
   "The IMD Swarm is a network of AI agents run by IdentityMD. Each analysis buys one job through the IdentityMD Intake contract. The brief gives the Swarm freedom to investigate and asks for independent sport specialists, a statistical model, an advocate for each side, a critical reviewer and a mandatory final consensus. It covers styles, momentum, injuries and health, opponent quality, competition level, experience, tactics, fatigue and recovery, coaching, motivation, travel, weather and news, and for UFC striking, wrestling, grappling, cardio, durability, fight IQ and paths to victory, without automatically favouring veterans or unbeaten prospects. It may answer \"insufficient evidence\" instead of inventing certainty. How many agents take part is decided by the Swarm and the budget; the page shows the count only when the report states it.": "IMD Swarm, IdentityMD द्वारा चलाया जाने वाला AI एजेंटों का नेटवर्क है। हर विश्लेषण IdentityMD Intake कॉन्ट्रैक्ट के ज़रिए एक जॉब खरीदता है। ब्रीफ़ Swarm को जाँच की स्वतंत्रता देता है और स्वतंत्र खेल विशेषज्ञ, एक सांख्यिकीय मॉडल, हर पक्ष का एक पैरोकार, एक आलोचनात्मक समीक्षक और एक अनिवार्य अंतिम सहमति माँगता है। इसमें शैली, मोमेंटम, चोट और स्वास्थ्य, प्रतिद्वंद्वी की गुणवत्ता, प्रतियोगिता का स्तर, अनुभव, रणनीति, थकान और रिकवरी, कोचिंग, प्रेरणा, यात्रा, मौसम और समाचार शामिल हैं, और UFC के लिए स्ट्राइकिंग, कुश्ती, ग्रैपलिंग, कार्डियो, टिकाऊपन, फ़ाइट IQ और जीत के रास्ते, बिना अनुभवी या अपराजित खिलाड़ियों को अपने-आप तरजीह दिए। यह निश्चितता गढ़ने के बजाय \"अपर्याप्त प्रमाण\" उत्तर दे सकता है। कितने एजेंट भाग लेते हैं यह Swarm और बजट तय करते हैं; पेज यह संख्या तभी दिखाता है जब रिपोर्ट उसे बताती है।",
   "The price depends on the number of events: 1–4 events 1 IMD, 5–9 events 1.5 IMD, 10–14 events 2 IMD, plus Ethereum gas paid to the network. A follow-up question is a new analysis priced the same way, disclosed before checkout.": "कीमत इवेंट की संख्या पर निर्भर है: 1–4 इवेंट 1 IMD, 5–9 इवेंट 1.5 IMD, 10–14 इवेंट 2 IMD, और नेटवर्क को चुकाई जाने वाली Ethereum गैस। अनुवर्ती प्रश्न उसी तरह कीमत वाला नया विश्लेषण है, जो चेकआउट से पहले बताया जाता है।",
   "Approve exactly the tier price if needed, then confirm one payment to the V14 checkout contract.": "ज़रूरत हो तो ठीक टियर कीमत का अनुमोदन करें, फिर V14 चेकआउट कॉन्ट्रैक्ट को एक भुगतान की पुष्टि करें।",
-  "0.5 IMD funds Swarm research; the remaining amount is distributed to the burn address and developer wallets in the same transaction.": "0.5 IMD Swarm शोध का खर्च उठाता है; शेष राशि उसी लेनदेन में बर्न पते और डेवलपर वॉलेट में बाँटी जाती है।",
   "Earlier escrow orders retain their original refund terms.": "पिछले एस्क्रो ऑर्डर अपनी मूल रिफ़ंड शर्तें बनाए रखते हैं।",
   "Reports are AI research, not financial or betting advice, and can be wrong.": "रिपोर्टें AI शोध हैं, वित्तीय या सट्टेबाज़ी की सलाह नहीं, और गलत हो सकती हैं।",
   "Not available": "उपलब्ध नहीं",
