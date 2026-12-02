@@ -117,7 +117,10 @@ test("f8ce70: the event's research tables are projected once; the PDF draws them
   assert.ok(mf.rows.some((r) => r[0] === "recent form" && r[2] === "NYR −0.11 GD/g; SJS −1.03 GD/g"));
   assert.ok(mf.rows.some((r) => r[0] === "motivation" && /9th in the East/.test(r[2])));
   const pdf = readFileSync(join(here, "../src/reportpdf.ts"), "utf8");
-  assert.match(pdf, /const tables = researchTables\(e\);/); assert.match(pdf, /pg\.table\(pad\(tb\.head\), tb\.rows\.map\(pad\), widths, color\)/);
+  // V19.3: the PDF draws the whole section as ordered blocks (tables included); the tables are the same projection.
+  assert.match(pdf, /const blocks = analysisBlocks\(e\);/); assert.match(pdf, /pg\.table\(pad\(b\.head\), b\.rows\.map\(pad\), widths, color\)/);
+  const bt = D.analysisBlocks(sj).filter((b) => b.kind === "table");
+  assert.deepEqual(bt.map((b) => [b.title, b.head, b.rows]), tabs.map((t) => [t.title, t.head, t.rows]));
 });
 
 test("b90db2: the forecast-only event caution makes no superlative claim; ranks stay distinct", () => {

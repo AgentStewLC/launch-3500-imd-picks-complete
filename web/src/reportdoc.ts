@@ -60,7 +60,12 @@ const numOf = (s?: string) => { const m = /^\s*([+-]?\d+(?:\.\d+)?)\s*$/.exec(s 
 export const americanToDecimal = (s?: string) => { const m = /^\s*([+-])?(\d{3,5})(?:\.0+)?\s*$/.exec(s ?? ""); if (!m) return undefined; const a = Number(m[2]) * (m[1] === "-" ? -1 : 1); if (Math.abs(a) < 100) return undefined; return Math.round((a > 0 ? 1 + a / 100 : 1 + 100 / -a) * 1e4) / 1e4; };
 const cells = (l: string) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim().replace(/\*\*/g, ""));
 const plain = (s: string) => s.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/`([^`]+)`/g, "$1").trim();
-export const sentences = (s: string) => plain(s).split(/(?<=[.!?。！？])\s*(?=[A-Z0-9"“(\p{Lu}\p{Lo}])/u).map((x) => x.trim()).filter(Boolean);
+/**
+ * Sentences of a report paragraph. V19.3: a full stop between two digits ("3.72", ".932") is a decimal point, never a
+ * sentence end: a split before a digit needs whitespace after the stop, so "SJS's 3.72 GA/g" stays whole. CJK stops
+ * (。！？) still split without a space; Latin stops split before a capital letter or quote with or without one.
+ */
+export const sentences = (s: string) => plain(s).split(/(?<=[。！？])\s*(?=\S)|(?<=[.!?])(?:\s+(?=[A-Z0-9"“(\p{Lu}\p{Lo}])|(?=[A-Z"“(\p{Lu}\p{Lo}]))/u).map((x) => x.trim()).filter(Boolean);
 export const splitSides = (label: string) => label.split(/\s+(?:vs\.?|v\.?|at|@|contre|contra|против|対|对|พบ|बनाम)\s+/i).map((x) => x.trim()).filter(Boolean);
 /** Lower case, accents removed, punctuation to single spaces; letters of every script are kept. */
 export const norm = (x: string) => x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -503,6 +508,48 @@ export function researchTables(e: Pick<DocEvent, "md">): { title?: string; head:
       if (rows.length) out.push({ title, head, rows });
       i = j - 1;
     }
+  }
+  return out;
+}
+/** V19.3: one block of an event's delivered section, in the order the Swarm wrote it. */
+export type AnalysisBlock =
+  | { kind: "heading"; text: string }
+  | { kind: "para"; label?: string; text: string }
+  | { kind: "list"; ordered: boolean; items: string[] }
+  | { kind: "table"; title?: string; head: string[]; rows: string[][] }
+  | { kind: "code"; text: string };
+/**
+ * V19.3: the delivered event section projected into ordered blocks (headings, paragraphs, lists, tables, code), the same
+ * content and order the online "Full section as delivered" renders with the Markdown reader. The PDF draws these blocks,
+ * so standalone paragraphs such as a note under a price table ("… were not observed at any book") appear in both formats.
+ * The section's own "## N. A vs B" heading line is skipped (the card already names the event); <details>/<summary> tags
+ * are dropped as the web view drops them; their text is kept.
+ */
+/** V19.3: report text as the web Markdown reader shows it: bold, links, code and *italic* markers removed. */
+const flat = (s: string) => plain(s).replace(/(^|[^*\p{L}\p{N}])\*([^*\s][^*]*?)\*(?![\p{L}\p{N}*])/gu, "$1$2");
+export function analysisBlocks(e: Pick<DocEvent, "md">): AnalysisBlock[] {
+  const lines = e.md.replace(/\r\n/g, "\n").replace(/<\/?(details|summary)>/gi, "").split("\n"), out: AnalysisBlock[] = [];
+  let title: string | undefined;
+  for (let i = /^#{1,6}\s/.test(lines[0] ?? "") ? 1 : 0; i < lines.length; i++) {
+    const tl = lines[i].trim();
+    if (!tl || /^(-{3,}|\*{3,}|_{3,})$/.test(tl)) continue;
+    if (/^(```|~~~)/.test(tl)) { const body: string[] = []; i++; while (i < lines.length && !/^(```|~~~)/.test(lines[i].trim())) body.push(lines[i++]); out.push({ kind: "code", text: body.join("\n") }); continue; }
+    const h = /^#{1,6}\s+(.+)$/.exec(tl) ?? /^\*\*([^*]+?)\*\*\s*:?\s*$/.exec(tl);
+    if (h) { title = flat(h[1]).replace(/:$/, ""); out.push({ kind: "heading", text: title }); continue; }
+    if (/^\|/.test(tl) && /^\|?\s*:?-{2,}/.test((lines[i + 1] ?? "").trim())) {
+      const head = cells(lines[i]).map(plain), rows: string[][] = [];
+      let j = i + 2;
+      for (; j < lines.length && /^\s*\|/.test(lines[j]); j++) rows.push(cells(lines[j]).map(plain));
+      out.push({ kind: "table", title, head, rows }); i = j - 1; continue;
+    }
+    if (/^([-*+]|\d+\.)\s+/.test(tl)) {
+      const ordered = /^\d+\./.test(tl), items: string[] = [];
+      for (; i < lines.length && /^\s*([-*+]|\d+\.)\s+/.test(lines[i]); i++) items.push(flat(lines[i].trim().replace(/^([-*+]|\d+\.)\s+/, "")));
+      i--; out.push({ kind: "list", ordered, items }); continue;
+    }
+    const q = tl.replace(/^>\s?/, ""), lab = /^\*\*([^*]+?)\*\*\s*:?\s*(.+)$/.exec(q);
+    if (lab) out.push({ kind: "para", label: flat(lab[1]).replace(/[.:]\s*$/, ""), text: flat(lab[2]) });
+    else out.push({ kind: "para", text: flat(q) });
   }
   return out;
 }

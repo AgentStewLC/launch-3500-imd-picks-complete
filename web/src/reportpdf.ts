@@ -6,7 +6,7 @@
  */
 import { tr } from "./i18n";
 import { pct, timeFmt } from "./games";
-import { alternatives, american, decText, marketLabel, methodText, primaryPrice, researchTables, type DocEvent, type Link, type Price, type ReportDoc } from "./reportdoc";
+import { alternatives, american, decText, marketLabel, methodText, primaryPrice, analysisBlocks, type DocEvent, type Link, type Price, type ReportDoc } from "./reportdoc";
 import { combine, condText, jointBounds, winningCondition } from "./conditions";
 import { colorOf, evText, lineCell, marketText, specRest } from "./reportdash";
 import { RANK_RULE, calcText, confNote, confText, label as pickText, oddsText, pctText, rankTitle, reasonText, reportPicks, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
@@ -51,7 +51,8 @@ class Pager {
     this.y += o.gap ?? 6;
   }
   heading(s: string, color = INK) { this.need(60); this.y += 10; this.text(s, { size: 23, weight: 700, color, gap: 4 }); }
-  bullets(list: string[], color: string) { for (const s of [...new Set(list)]) { this.need(30); this.x.fillStyle = color; this.x.beginPath(); this.x.arc(M + 6, this.y + 14, 4, 0, 7); this.x.fill(); this.text(s, { x: M + 22, size: 19, color: INK, gap: 4 }); } }
+  /** `all` keeps repeated items (a delivered list is drawn exactly as written); topic lists are de-duplicated. */
+  bullets(list: string[], color: string, all = false) { for (const s of all ? list : [...new Set(list)]) { this.need(30); this.x.fillStyle = color; this.x.beginPath(); this.x.arc(M + 6, this.y + 14, 4, 0, 7); this.x.fill(); this.text(s, { x: M + 22, size: 19, color: INK, gap: 4 }); } }
   /** Table with wrapped cells: each row is as tall as its tallest wrapped cell; the header repeats after a page break. */
   /** V18.2: `links.urls[k]` (optional) makes column `links.col` of row k a clickable PDF link annotation. */
   table(head: string[], rows: string[][], widths: number[], color: string, links?: { col: number; urls: (string | undefined)[] }) {
@@ -141,18 +142,25 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
   if (e.topics.momentum.length) { pg.heading(tr("Momentum and previous meetings")); pg.bullets(e.topics.momentum, color); }
   if (e.topics.injuries.length) { pg.heading(tr("Lineups, injuries and news")); pg.bullets(e.topics.injuries, color); }
   if (e.topics.risks.length) { pg.heading(tr("Risks and uncertainty") + enTag("risks"), "#C92A2A"); pg.bullets(e.topics.risks, "#E03131"); }
-  const notes = e.notes.filter((n) => n.label);
-  // V19.2: the event's research tables (Master factors, estimates, observed prices) as delivered, from the same section
-  // the online "Full section as delivered" renders.
-  const tables = researchTables(e);
-  if (notes.length || tables.length) pg.heading(tr("Complete Swarm analysis"));
-  for (const n of notes) { pg.text(n.label, { size: 19, weight: 700, gap: 0 }); pg.text(n.text, { size: 19 }); }
-  for (const tb of tables) {
-    if (tb.title) { pg.need(60); pg.text(tb.title, { size: 19, weight: 700, gap: 4 }); }
-    const n = Math.max(tb.head.length, ...tb.rows.map((r) => r.length));
-    const pad = (r: string[]) => Array.from({ length: n }, (_, k) => r[k] ?? "");
-    const widths = Array.from({ length: n }, (_, k) => Math.min(6, Math.max(1, ...[tb.head, ...tb.rows].map((r) => Math.sqrt((r[k] ?? "").length) / 2))));
-    pg.table(pad(tb.head), tb.rows.map(pad), widths, color);
+  // V19.3: the same "Complete Swarm analysis" the web card shows, in the same order: the labelled notes (web `extra`),
+  // then the whole delivered event section as ordered blocks (headings, paragraphs, lists, tables), the projection the
+  // online "Full section as delivered" renders. Standalone paragraphs are no longer dropped.
+  const notes = e.notes.filter((n) => n.label && !/^probability and price$/i.test(n.label));
+  const blocks = analysisBlocks(e);
+  if (notes.length || blocks.length) pg.heading(tr("Complete Swarm analysis"));
+  for (const n of notes) { pg.need(56); pg.text(n.label, { size: 19, weight: 700, gap: 0 }); pg.text(n.text, { size: 19 }); }
+  if (blocks.length) { pg.need(80); pg.text(tr("Full section as delivered"), { size: 20, weight: 700, color, gap: 6 }); }
+  for (const b of blocks) {
+    if (b.kind === "heading") { pg.need(90); pg.y += 4; pg.text(b.text, { size: 20, weight: 700, gap: 4 }); }
+    else if (b.kind === "para") { if (b.label) { pg.need(56); pg.text(b.label, { size: 18, weight: 700, color: MUTED, gap: 0 }); } pg.text(b.text, { size: 18 }); }
+    else if (b.kind === "list") pg.bullets(b.ordered ? b.items.map((t, k) => `${k + 1}. ${t}`) : b.items, color, true);
+    else if (b.kind === "code") pg.text(b.text, { size: 16, color: MUTED });
+    else if (b.rows.length) {
+      const n = Math.max(b.head.length, ...b.rows.map((r) => r.length));
+      const pad = (r: string[]) => Array.from({ length: n }, (_, k) => r[k] ?? "");
+      const widths = Array.from({ length: n }, (_, k) => Math.min(6, Math.max(1, ...[b.head, ...b.rows].map((r) => Math.sqrt((r[k] ?? "").length) / 2))));
+      pg.table(pad(b.head), b.rows.map(pad), widths, color);
+    }
   }
   if (gaps?.length) { pg.heading(tr("Research gaps stated by the Swarm"), "#B26A00"); pg.bullets(gaps, "#F59F00"); }
   if (e.sources.length || wide.length) {

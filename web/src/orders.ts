@@ -177,6 +177,16 @@ export const BRIEF_TEMPLATE = [
   "Rank events strongest first with overall risk and warnings. Explain parlay correlation and risk. Never guarantee outcomes or profits.",
 ].join("\n");
 
+/**
+ * V19.3: the level-2 template (every 14-event order lands here). The "Three stages…" line is dropped because each stage
+ * objective already defines its stage (stats specialist, markets specialist, risk reviewer who challenges both and
+ * estimates p/EV) and report.json requires one agents entry per stage that ran; its "never claim an agent that did not
+ * run" duty moves into the no-fabrication line (stage 3 already records disagreements and one agents entry per stage that
+ * ran). The opening line is worded tighter at this level. Every other instruction is kept word for word.
+ */
+export const BRIEF_TEMPLATE_COMPACT = BRIEF_TEMPLATE.split("\n").filter((l) => !l.startsWith("Three stages")).map((l) =>
+  l.startsWith("Use reliable current sources.") ? l.replace("agent activity;", "agent activity; never claim an agent that did not run;") : l).join("\n");
+
 function jobBodyAt(games: Game[], question: string, feedback: string, lang: string, level: 0 | 1 | 2, attempt = 1) {
   const q = cleanQuestion(question);
   const sorted = [...games].sort((a, b) => (a.key < b.key ? -1 : 1));
@@ -188,8 +198,8 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
   const n = sorted.length;
   const t = tierFor(Math.min(Math.max(n, 1), 14));
   const objective = [
-    `IMD PICKS research request: ${n} event${n > 1 ? "s" : ""}, times UTC. The Swarm researches and predicts only; IMD PICKS presents, translates and builds PDFs.`,
-    BRIEF_TEMPLATE,
+    `IMD PICKS research request: ${n} event${n > 1 ? "s" : ""}, times UTC. ${level < 2 ? "The Swarm researches and predicts only; IMD PICKS presents, translates and builds PDFs." : "Swarm researches/predicts only; IMD PICKS presents, translates, builds PDFs."}`,
+    level < 2 ? BRIEF_TEMPLATE : BRIEF_TEMPLATE_COMPACT,
     // V18: level 2 (very long event names) drops the per-sport checklists; the market list above still applies.
     ...(level < 2 ? protocolLines(sorted.map((g) => g.league.sport), 6) : []),
     ...(attempt > 1 ? [`Fresh research request #${attempt}: a new, separately paid order by the same customer; research anew.`] : []),
