@@ -7,7 +7,7 @@ import { useState, type CSSProperties } from "react";
 import { useT } from "./i18n";
 import { timeFmt } from "./games";
 import { colorOf } from "./reportdash";
-import { RANK_RULE, confNote, confText, label, oddsText, pctText, rankTitle, riskText, riskWord, valueText, whyText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
+import { RANK_RULE, calcText, confNote, confText, label, oddsText, pctText, rankTitle, reasonText, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
 
 const when = (s?: string) => (!s ? "" : Number.isNaN(Date.parse(s)) ? s : timeFmt(s));
 const confCls = (c: Conf) => `conf-${c.toLowerCase()}`;
@@ -19,7 +19,6 @@ export function ConfBadge({ c }: { c: Conf }) {
 
 function Hero({ x, ev }: { x: TopPick; ev: EventPicks }) {
   const t = useT();
-  const why = whyText(t, x, ev);
   return (
     <div className="pk-hero">
       <div className="pk-ring num" style={{ "--p": x.p } as CSSProperties} role="img" aria-label={t("Estimated winning probability {p}", { p: pctText(x.p) })}><span>{pctText(x.p)}</span></div>
@@ -36,7 +35,9 @@ function Hero({ x, ev }: { x: TopPick; ev: EventPicks }) {
       </dl>
       <div className="pk-why">
         <h4>{t("Why the Swarm selected this pick")}</h4>
-        <ul>{why.map((w, i) => <li key={i}>{w}</li>)}</ul>
+        <ul className={x.why.length ? undefined : "muted"}>{reasonText(t, x).map((w, i) => <li key={i}>{w}</li>)}</ul>
+        <h4>{t("Ranking calculation")}</h4>
+        <ul className="pk-calc">{calcText(t, x, ev).map((w, i) => <li key={i}>{w}</li>)}</ul>
         <p className="fine">{confNote(t, x)}{x.odds && <> · {t("Observed {d}", { d: when(x.odds.at) })}{x.odds.url && <> · <a href={x.odds.url} target="_blank" rel="noreferrer">{t("Odds source")}</a></>}</>}</p>
       </div>
     </div>
@@ -54,7 +55,10 @@ function Alt({ x, ev, color }: { x: TopPick; ev: EventPicks; color: string }) {
       </div>
       <div className="pbar" role="img" aria-label={t("Estimated winning probability {p}", { p: pctText(x.p) })} style={{ "--c": color, "--p": x.p } as CSSProperties}><span className="pbar-fill" /></div>
       <p className="fine num">{oddsText(t, x)} · {valueText(t, x)} · <ConfBadge c={x.confidence} /> · <span className={`risk risk-${x.risk}`}>{riskWord(t, x.risk)}</span></p>
-      <ul className="pk-alt-why">{whyText(t, x, ev).map((w, i) => <li key={i}>{w}</li>)}</ul>
+      <p className="pk-alt-h">{t("Why the Swarm selected this pick")}</p>
+      <ul className={`pk-alt-why${x.why.length ? "" : " muted"}`}>{reasonText(t, x).map((w, i) => <li key={i}>{w}</li>)}</ul>
+      <p className="pk-alt-h">{t("Ranking calculation")}</p>
+      <ul className="pk-alt-why pk-calc">{calcText(t, x, ev).map((w, i) => <li key={i}>{w}</li>)}</ul>
     </li>
   );
 }
@@ -73,10 +77,16 @@ export function EventPicksCard({ x, onGo, heading = true }: { x: EventPicks; onG
         <Hero x={best} ev={x} />
         {alts.length > 0 ? <ol className="pk-alts" aria-label={t("Ranked alternatives")}>{alts.map((a) => <Alt key={a.key} x={a} ev={x} color={color} />)}</ol>
           : <p className="fine">{t("No other market reached the 40% Swarm probability needed for a supported alternative.")}</p>}
-      </> : <p className="note">{t("The delivered report has no Swarm probability for this event, so no pick is shown rather than an invented one.")}</p>}
+      </> : <UnavailableNote missing={!!x.e.missing} />}
       {onGo && <button type="button" className="btn ghost small no-print" onClick={() => onGo(x.e.n)}>{t("View full analysis")}</button>}
     </li>
   );
+}
+
+/** V19.1: an event without a delivered Swarm probability: no pick and no betting verdict, only the delivery gap. */
+export function UnavailableNote({ missing }: { missing: boolean }) {
+  const t = useT();
+  return <p className="note"><span className="strong">{t("Analysis unavailable")}</span> · {missing ? t("No analysis was delivered for this purchased event.") : t("The delivered report has no Swarm probability for this event, so no pick is shown rather than an invented one.")}</p>;
 }
 
 type Filter = "all" | Conf;
@@ -92,15 +102,15 @@ export function PicksBoard({ s, onGo }: { s: PicksSummary; onGo?: (n: number) =>
         <h2 id="pk-h">{t("Swarm picks")}</h2>
         <p className="fine">{t("{b} of {n} events have a BEST PICK #1.", { b: s.withPick, n })} {t("{n} markets analysed", { n: s.marketsAnalysed })}</p>
       </div>
+      {n > 1 && <div className="chips bb-filter no-print" role="group" aria-label={t("Filter picks by confidence")}>
+        {counts.map(([k, c]) => <button key={k} type="button" className="chip" aria-pressed={f === k} onClick={() => setF(k)}>{k === "all" ? t("All") : confText(t, k)} <span className="count num">{c}</span></button>)}
+      </div>}
+      {list.length ? <ol className="pk-list">{list.map((x) => <EventPicksCard key={x.e.n} x={x} onGo={onGo} />)}</ol> : <p className="muted">{t("No events at this confidence.")}</p>}
       <dl className="pk-sum">
         <div><dt>{t("Average BEST PICK #1 probability")}</dt><dd className="num">{s.averageP !== null ? pctText(s.averageP) : "–"}</dd></div>
         <div><dt>{t("Confidence mix")}</dt><dd className="pk-mix">{(["HIGH", "MODERATE", "LOW"] as const).map((c) => <span key={c} className={`cbadge ${confCls(c)}`}>{c === "HIGH" ? t("HIGH") : c === "MODERATE" ? t("MODERATE") : t("LOW")} <span className="num">{s.conf[c]}</span></span>)}</dd></div>
         <div><dt>{t("Beyond the match winner")}</dt><dd className="num">{t("{n} of {b} best picks", { n: s.nonWinner, b: s.withPick })}</dd></div>
       </dl>
-      {n > 1 && <div className="chips bb-filter no-print" role="group" aria-label={t("Filter picks by confidence")}>
-        {counts.map(([k, c]) => <button key={k} type="button" className="chip" aria-pressed={f === k} onClick={() => setF(k)}>{k === "all" ? t("All") : confText(t, k)} <span className="count num">{c}</span></button>)}
-      </div>}
-      {list.length ? <ol className="pk-list">{list.map((x) => <EventPicksCard key={x.e.n} x={x} onGo={onGo} />)}</ol> : <p className="muted">{t("No events at this confidence.")}</p>}
       <details className="rpanel bb-sum">
         <summary><span>{t("How picks are ranked and important warnings")}</span></summary>
         <div className="rpanel-body">
@@ -121,7 +131,7 @@ export function PicksBoard({ s, onGo }: { s: PicksSummary; onGo?: (n: number) =>
 export function CardPicks({ x }: { x?: EventPicks }) {
   const t = useT();
   if (!x) return null;
-  if (!x.picks.length) return <p className="note">{t("The delivered report has no Swarm probability for this event, so no pick is shown rather than an invented one.")}</p>;
+  if (!x.picks.length) return <UnavailableNote missing={!!x.e.missing} />;
   return (
     <ol className="pk-card" aria-label={t("Swarm picks")}>
       {x.picks.map((p) => <li key={p.key} className={p.rank === 1 ? "is-best" : undefined}>

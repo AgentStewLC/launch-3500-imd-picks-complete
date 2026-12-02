@@ -49,21 +49,25 @@ export function RecoveredResearch({ jobId }: { jobId: string }) {
     leagues: doc!.events.map((e) => e.league), starts: doc!.events.map((e) => e.start) }).then(() => undefined);
   return (
     <>
-      <section className="card recovered-status" aria-labelledby="rec-h">
-        <h1 id="rec-h">{t("Partial report: paid research recovered")}</h1>
-        <p className="note warn" role="status">{t("The Swarm finished the research stage, then the job stopped before its verification stage. Nothing was lost and nothing is charged again. Forecasts below are the research stage's own preliminary estimates; no wager is recommended.")}</p>
+      <ReportDashboard doc={doc!} title={title} reportId={`job ${id.slice(0, 8)}`} onPdf={onPdf} printable={false}
+        status={<p className="note warn recovered-status" role="status"><span className="strong">{t("Partial report: paid research recovered")}</span> · {t("The Swarm finished the research stage, then the job stopped before its verification stage. Nothing was lost and nothing is charged again. Forecasts below are the research stage's own preliminary estimates; no wager is recommended.")}</p>} />
+      {/* V19.1: job, integrity and original files sit under "Recovery details", after the picks, so the first phone
+          screen holds the title, the preliminary status, Download PDF and BEST PICK #1. */}
+      <details className="card rpanel recovered-details">
+        <summary><span>{t("Recovery details")}</span></summary>
+        <div className="rpanel-body">
         <dl className="facts">
-          <div><dt>{t("Job")}</dt><dd><a href={man.explorer} target="_blank" rel="noreferrer">{id}</a></dd></div>
-          <div><dt>{t("Job status")}</dt><dd>{man.jobState} · {t("research stage accepted (attempt {n}); verification stage did not start", { n: man.stage.attempt })}</dd></div>
-          <div><dt>{t("Why it stopped")}</dt><dd className="wrap">{man.blockedReason}</dd></div>
-          <div><dt>{t("Integrity")}</dt><dd className="wrap">{t("Bundle SHA-256 {h} matches the IMD record; file hash re-checked in your browser.", { h: man.bundle.sha256.slice(0, 16) + "…" })}</dd></div>
-        </dl>
-        <div className="row-actions no-print">
-          <button className="btn small" onClick={() => save(`IMD-PICKS-recovered-${id.slice(0, 8)}.json`, JSON.stringify({ manifest: man, events: doc!.events.map(({ md, ...e }) => e) }, null, 2), "application/json")}>{t("Download JSON")}</button>
-          <button className="btn small" onClick={() => save(`IMD-PICKS-research-${id.slice(0, 8)}.md`, s.md, "text/markdown")}>{t("Original research file")}</button>
+            <div><dt>{t("Job")}</dt><dd><a href={man.explorer} target="_blank" rel="noreferrer">{id}</a></dd></div>
+            <div><dt>{t("Job status")}</dt><dd>{man.jobState} · {t("research stage accepted (attempt {n}); verification stage did not start", { n: man.stage.attempt })}</dd></div>
+            <div><dt>{t("Why it stopped")}</dt><dd className="wrap">{man.blockedReason}</dd></div>
+            <div><dt>{t("Integrity")}</dt><dd className="wrap">{t("Bundle SHA-256 {h} matches the IMD record; file hash re-checked in your browser.", { h: man.bundle.sha256.slice(0, 16) + "…" })}</dd></div>
+          </dl>
+          <div className="row-actions no-print">
+            <button className="btn small" onClick={() => save(`IMD-PICKS-recovered-${id.slice(0, 8)}.json`, JSON.stringify({ manifest: man, events: doc!.events.map(({ md, ...e }) => e) }, null, 2), "application/json")}>{t("Download JSON")}</button>
+            <button className="btn small" onClick={() => save(`IMD-PICKS-research-${id.slice(0, 8)}.md`, s.md, "text/markdown")}>{t("Original research file")}</button>
+          </div>
         </div>
-      </section>
-      <ReportDashboard doc={doc!} title={title} reportId={`job ${id.slice(0, 8)}`} onPdf={onPdf} />
+      </details>
     </>
   );
 }

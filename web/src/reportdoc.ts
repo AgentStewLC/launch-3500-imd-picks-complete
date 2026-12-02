@@ -11,7 +11,7 @@ import { auditGaps, analysedMarkets, canPush, espnIdOf, familyOf, outcomeEv, pre
 
 export type Price = { market: string; line?: number; /** V16.1.1 market specification, as stated */ unit?: string; period?: string; rule?: string; outcome: string; key?: string; probability?: number; range?: [number, number]; book?: string; decimal?: number; at?: string; implied?: number; ev?: number; prop: boolean; /** V16.1: the report's own words when it observed no price ("not observed"). */ unavailable?: string;
   /** V18.1: the quote's source page, its own market's confidence, evidence, verdict and first supporting reason. */
-  url?: string; confidence?: string; evidence?: string; mverdict?: string; support?: string;
+  url?: string; confidence?: string; evidence?: string; mverdict?: string; support?: string; /** V19.1: the Swarm's own reason for this exact outcome (Markdown "Why" column or structured outcome why). */ why?: string;
   /** V18.1: settlement probabilities (push/half markets); settleMissing = push-capable market without them (EV withheld). */
   settle?: Settle; settleMissing?: boolean };
 export type Link = { label: string; url: string; at?: string; /** V16.1: "report" when the report lists the source once for all events. */ scope?: "event" | "report" };
@@ -56,6 +56,8 @@ const p100 = (s: string) => Math.round(Number(s.replace(",", ".")) * 1e4) / 1e6;
 const NUM = "(-?\\d+(?:[.,]\\d+)?)\\s?%";
 const pctOf = (s?: string) => { const m = new RegExp(NUM).exec(s ?? ""); return m ? p100(m[1]) : undefined; };
 const numOf = (s?: string) => { const m = /^\s*([+-]?\d+(?:\.\d+)?)\s*$/.exec(s ?? ""); return m ? Number(m[1]) : undefined; };
+/** V19.1: signed American odds ("+120", "-150") as the equivalent decimal price; undefined unless clearly American. */
+export const americanToDecimal = (s?: string) => { const m = /^\s*([+-])?(\d{3,5})(?:\.0+)?\s*$/.exec(s ?? ""); if (!m) return undefined; const a = Number(m[2]) * (m[1] === "-" ? -1 : 1); if (Math.abs(a) < 100) return undefined; return Math.round((a > 0 ? 1 + a / 100 : 1 + 100 / -a) * 1e4) / 1e4; };
 const cells = (l: string) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim().replace(/\*\*/g, ""));
 const plain = (s: string) => s.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/`([^`]+)`/g, "$1").trim();
 export const sentences = (s: string) => plain(s).split(/(?<=[.!?。！？])\s*(?=[A-Z0-9"“(\p{Lu}\p{Lo}])/u).map((x) => x.trim()).filter(Boolean);
@@ -136,18 +138,27 @@ function tableAt(lines: string[], i: number) {
 }
 function pricesOf(t: { head: string[]; rows: string[][] }, prop: boolean): Price[] {
   const c = (re: RegExp) => t.head.findIndex((x) => re.test(x));
-  const cm = c(/^market|^marché|^mercado|^mercato|^рынок|^市場|^市场|^ตลาด|^बाज़ार/), co = c(/outcome|selection|side|résultat|sélection|resultado|selección|esito|исход|結果|结果|ผล|परिणाम/), cp = c(/model|swarm|probab|estimate|modèle|modelo|modello|модель|モデル|模型|โมเดล|मॉडल/), cb = c(/book/), cd = c(/decimal|odds|price|cote|cuota|quota|odd|коэф|オッズ|赔率|ราคา|ऑड्स/), ci = c(/implied|impl/), ce = c(/^ev(?!id)|^expected|value|edge|valeur|valor|valore|ценность|期待値|价值|มูลค่า|मूल्य/), ct = c(/observ|utc|time|heure|hora|время|時刻|时间|เวลา|समय/);
-  const cper = c(/^period|^période|^periodo|^período|^scope|^half|^segment/), cl = c(/^line$|^ligne$|^línea$|^linha$|^linea$|^handicap$/), cu = c(/^unit/), cr = c(/^(?!.*split)(settle|rule|règle|regla)/), cs = c(/^source|^url|^link|^quote/), cc = c(/^confiden|^confian/), cev = c(/^evidence/), cv = c(/^verdict|^veredicto|^verdetto/), csp = c(/split|win\s*\/\s*push|w\/p\/l/);
+  const cm = c(/^market|^marché|^mercado|^mercato|^рынок|^市場|^市场|^ตลาด|^बाज़ार/), co = c(/outcome|selection|side|résultat|sélection|resultado|selección|esito|исход|結果|结果|ผล|परिणाम/), cp = c(/model|swarm|probab|estimate|modèle|modelo|modello|модель|モデル|模型|โมเดล|मॉडल/), cb = c(/book/), cdx = c(/decimal|décimal/), ca = c(/americ|\bus odds|moneyline odds/), cd = cdx >= 0 ? cdx : t.head.findIndex((x, k) => k !== ca && /odds|price|cote|cuota|quota|odd|коэф|オッズ|赔率|ราคา|ऑड्स/.test(x)), ci = c(/implied|impl/), ce = c(/^ev(?!id)|^expected|value|edge|valeur|valor|valore|ценность|期待値|价值|มูลค่า|मूल्य/), ct = c(/observ|utc|time|heure|hora|время|時刻|时间|เวลา|समय/);
+  const cper = c(/^period|^période|^periodo|^período|^scope|^half|^segment/), cl = c(/^line$|^ligne$|^línea$|^linha$|^linea$|^handicap$/), cu = c(/^unit/), cr = c(/^(?!.*split)(settle|rule|règle|regla)/), cs = c(/^source|^url|^link|^quote/), cc = c(/^confiden|^confian/), cev = c(/^evidence/), cv = c(/^verdict|^veredicto|^verdetto/), cw = c(/^why|^reason|^rationale/), csp = c(/split|win\s*\/\s*push|w\/p\/l/);
   if (co < 0 || cp < 0) return [];
+  // V19.1: an explicitly decimal column is read as decimal; an American column is read as signed American odds and
+  // converted only when it is the row's sole quote; a generic odds cell holding a signed or ambiguous figure is withheld.
+  const priceOf = (r: string[]) => {
+    const dash = (s?: string) => (!s || /^[—–-]$/.test(s.trim()) ? undefined : s.trim());
+    const dv = cd >= 0 ? dash(r[cd]) : undefined;
+    if (dv !== undefined) { if (cdx < 0 && /^[+-]/.test(dv)) return undefined; const d = numOf(dv); return d !== undefined && d > 1 && (cdx >= 0 || d < 100) ? d : undefined; }
+    const av = ca >= 0 ? dash(r[ca]) : undefined;
+    return av !== undefined ? americanToDecimal(av) : undefined;
+  };
   return t.rows.map((r) => {
     const range = new RegExp(`\\(${NUM}\\s*[–-]\\s*${NUM}\\)`).exec(r[cp] ?? "");
     const dash = (s?: string) => (!s || /^[—–-]$/.test(s) ? undefined : s);
     return { market: r[cm] ?? "", outcome: r[co] ?? "", probability: pctOf(r[cp]), range: range ? [p100(range[1]), p100(range[2])] as [number, number] : undefined,
-      book: dash(r[cb]), decimal: numOf(dash(r[cd])), implied: pctOf(dash(r[ci])), ev: pctOf(dash(r[ce])), ...(ct >= 0 && ct !== cd && dash(r[ct]) ? { at: dash(r[ct]) } : {}), prop,
+      book: dash(r[cb]), decimal: priceOf(r), implied: pctOf(dash(r[ci])), ev: pctOf(dash(r[ce])), ...(ct >= 0 && ct !== cd && ct !== ca && dash(r[ct]) ? { at: dash(r[ct]) } : {}), prop,
       ...(cper >= 0 && dash(r[cper]) ? { period: dash(r[cper]) } : {}), ...(cl >= 0 && numOf(dash(r[cl])) !== undefined ? { line: numOf(dash(r[cl])) } : {}), ...(cu >= 0 && dash(r[cu]) ? { unit: dash(r[cu]) } : {}), ...(cr >= 0 && dash(r[cr]) ? { rule: dash(r[cr]) } : {}),
       ...(cs >= 0 && /https?:\/\//.test(r[cs] ?? "") ? { url: /(https?:\/\/[^\s)\]]+)/.exec(r[cs])![1] } : {}), ...(cc >= 0 && dash(r[cc]) ? { confidence: confLevel(dash(r[cc])) } : {}),
       // V18.2: the row's own evidence quality, market verdict and settlement distribution (push/half markets).
-      ...(cev >= 0 && dash(r[cev]) ? { evidence: dash(r[cev]) } : {}), ...(cv >= 0 && dash(r[cv]) ? { mverdict: verdictOf(dash(r[cv])) } : {}), ...(csp >= 0 && splitOf(r[csp]) ? { settle: splitOf(r[csp]) } : {}) };
+      ...(cev >= 0 && dash(r[cev]) ? { evidence: dash(r[cev]) } : {}), ...(cv >= 0 && dash(r[cv]) ? { mverdict: verdictOf(dash(r[cv])) } : {}), ...(cw >= 0 && dash(r[cw]) ? { support: plain(dash(r[cw])!), why: plain(dash(r[cw])!) } : {}), ...(csp >= 0 && splitOf(r[csp]) ? { settle: splitOf(r[csp]) } : {}) };
   }).filter((p) => p.outcome).map((p): Price => {
     // V18.2: the same settlement-aware EV as structured reports; a push-capable row without its split has no EV.
     const q = p as Price;
@@ -397,6 +408,8 @@ function parseSection(sec: string[], n: number): DocEvent {
         const m = lead ?? /^(.+?)\s+(\d*[.,]\d+|\d+(?:[.,]\d+)?\s?%)(?=\s*(?:\(|\[|,|;|\.?\s*$))/.exec(pv), pr = m ? probOf(lead ? pv.slice(sel0!.length) : pv.slice(m.index + m[1].length)) : undefined;
         // The probability is taken only for the stated primary selection; a probability for another side is never moved onto it.
         if (m && pr && (!e.primary || sameName(m[1], e.primary.selection))) { e.primary = { selection: e.primary?.selection ?? m[1].trim(), ...e.primary, probability: pr.p, range: pr.range }; }
+        // V19.1: a bare value ("0.78 (0.71–0.85)", "78%") binds to the selection declared just before it.
+        else if (!m && e.primary && /^\d/.test(pv)) { const bare = probOf(pv); if (bare && bare.p > 0 && bare.p < 1) e.primary = { ...e.primary, probability: bare.p, range: bare.range }; }
         e.notes.push({ label: name, text: plain(val) }); continue;
       }
       if (new RegExp(`^${CONF_WORD}`, "i").test(name)) { const c = plain(val).split(/[.;]/)[0]; const ev = /evidence(?: quality)?:\s*([\w-]+)/i.exec(val)?.[1]; if (e.primary) { e.primary.confidence = confLevel(c); if (ev) e.primary.evidence = ev; } else e.notes.push({ label: name, text: plain(val) }); continue; }
@@ -617,8 +630,8 @@ export function buildDoc(md: string | undefined, games: ReportGame[] = [], opts:
   return reconcile(buildDoc0(md, games, opts), opts);
 }
 /**
- * V18.1: a paid report accounts for every purchased fixture. Fixtures the delivery does not cover are appended as
- * NO BET rows ("no verified analysis was delivered"), and the partial delivery is stated with its counts.
+ * V18.1: a paid report accounts for every purchased fixture. V19.1: fixtures the delivery does not cover are appended as
+ * "Analysis unavailable" rows (no Swarm assessment, never a betting verdict), and the partial delivery is stated with its counts.
  */
 function reconcile(doc: ReportDoc, opts: { known?: Known[]; deliveredAtMs?: number }): ReportDoc {
   const cutoff = opts.deliveredAtMs !== undefined && Number.isFinite(opts.deliveredAtMs) ? new Date(opts.deliveredAtMs).toISOString() : undefined;
@@ -650,7 +663,7 @@ function reconcile(doc: ReportDoc, opts: { known?: Known[]; deliveredAtMs?: numb
   for (const k of missing) events.push({ ...blank(events.length + 1, k.label), league: k.league, start: k.start, espnId: k.espnId, verdict: "insufficient", missing: true });
   const problems = (doc.problems ?? []).filter((x) => !/^The order lists \d+ events; the report covers/.test(x));
   const when = (k: Known) => (k.start && missing.filter((x) => sameEvent(x.label, k.label)).length > 1 ? `${k.label} ${k.start.slice(0, 10)}` : k.label);
-  if (missing.length) problems.unshift(`Partial report: ${known.length - missing.length} of ${known.length} purchased events have a delivered analysis. The other ${missing.length} (${missing.map(when).join(", ")}) are listed as NO BET: no verified analysis was delivered.`);
+  if (missing.length) problems.unshift(`Analysis delivered for ${known.length - missing.length} of ${known.length} purchased events. Still missing: ${missing.map(when).join(", ")}.`);
   return { ...doc, events, cutoff, purchased: known.length, delivered: known.length - missing.length, problems: problems.length ? problems : undefined };
 }
 function buildDoc0(md: string | undefined, games: ReportGame[] = [], opts: { v3?: Bundle; known?: Known[]; deliveredAtMs?: number } = {}): ReportDoc {
@@ -812,3 +825,6 @@ export function marketAudit(e: DocEvent): { gaps: string[]; analysed?: (p: Price
   const ok = parsed.filter((x) => x.status === "analysed").map((x) => k(x.name)).filter(Boolean);
   return { gaps, analysed: (p) => ok.some((n) => n === k(p.market) || k(p.market).startsWith(`${n} `) || n.startsWith(`${k(p.market)} `)) };
 }
+
+/** V19.1: the report-wide research method and closing analysis, one projection for the web panel and the PDF. */
+export const methodText = (doc: Pick<ReportDoc, "intro" | "tail">) => [doc.intro, doc.tail].filter(Boolean).join("\n\n").replace(/<\/?(details|summary)>/gi, "").trim();

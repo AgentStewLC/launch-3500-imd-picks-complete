@@ -87,6 +87,8 @@ const nkey = (s?: string) => (s ?? "").toLowerCase().normalize("NFD").replace(/[
 /** V18.2: the exact market: name, line, period, settlement rule and unit (normalised). */
 const marketKey = (p: Pick<Price, "market" | "line" | "period" | "rule" | "unit">) => `${p.market.toLowerCase().replace(/\s+/g, " ").trim()}|${p.line ?? ""}|${periodKey(p.period)}|${nkey(p.rule)}|${nkey(p.unit)}`;
 const outcomeKey = (p: Price) => p.key ?? `${marketKey(p)}|${p.outcome.toLowerCase().trim()}`;
+/** V19.1: the exact outcome identity (structured market/outcome ids, else market, line, period, rule, unit and outcome). */
+export const outcomeKeyOf = (p: Price) => outcomeKey(p);
 const usable = (p: Price) => p.probability !== undefined && p.probability > 0 && p.probability < 1 && typeof p.decimal === "number" && p.decimal > 1 && !!p.book && !!p.at && !Number.isNaN(Date.parse(p.at));
 
 /** Risk from the figures the report states: probability, interval width, the market's confidence and evidence quality. */

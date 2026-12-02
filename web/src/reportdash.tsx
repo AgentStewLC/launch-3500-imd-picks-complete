@@ -11,7 +11,7 @@ import { combine, condText, freshness, jointBounds, winningCondition } from "./c
 import { SPORTS20 } from "./sports";
 import { reportPicks, pctText, type EventPicks } from "./toppicks";
 import { CardPicks, PicksBoard } from "./toppicksboard";
-import { alternatives, american, decText, marketLabel, primaryPrice, unverifiedPrimaryQuotes, sameEvent, specOf, type DocEvent, type Price, type ReportDoc, type Verdict } from "./reportdoc";
+import { alternatives, american, decText, marketLabel, methodText, primaryPrice, unverifiedPrimaryQuotes, sameEvent, specOf, type DocEvent, type Price, type ReportDoc, type Verdict } from "./reportdoc";
 
 /** One colour per sport; DESIGN.md lists them. Unknown leagues use the brand mint. */
 export const SPORT_COLOR: Record<string, string> = { ...Object.fromEntries(SPORTS20.map((s) => [s.name, s.color])), NHL: "#38BDF8", NBA: "#FB923C", NFL: "#A78BFA", MLB: "#F87171", UFC: "#FACC15", Football: "#84CC16", Tennis: "#E879F9", Cricket: "#2DD4BF" };
@@ -231,7 +231,9 @@ function MatchCard({ e, sent, lang, foreign, active, doc, picks }: { e: DocEvent
   );
 }
 
-export function ReportDashboard({ doc, sent = [], reportLang = "en", title, reportId, onPdf, share }: { doc: ReportDoc; sent?: Sent[]; reportLang?: string; title?: string; reportId?: string; onPdf?: () => Promise<void>; share?: ReactNode }) {
+export function ReportDashboard({ doc, sent = [], reportLang = "en", title, reportId, onPdf, share, printable = true, status }: { doc: ReportDoc; sent?: Sent[]; reportLang?: string; title?: string; reportId?: string; onPdf?: () => Promise<void>; share?: ReactNode;
+  /** V19.1: false where the page has no "Print report" control (recovered research): the PDF error then points to the retry. */ printable?: boolean;
+  /** V19.1: a compact delivery status shown under the title (recovered research). */ status?: ReactNode }) {
   const t = useT();
   const lang = useLang();
   const foreign = reportLang !== lang && !(reportLang === "en" && lang === "en-NG");
@@ -262,22 +264,25 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
   const picksOf = (n: number) => pk.events.find((x) => x.e.n === n);
   const best = (e: DocEvent) => picksOf(e.n)?.picks[0];
   if (!ev.length) return null;
+  // V19.1: a partial delivery is a delivery status (with the missing events named), never a betting verdict.
+  const partial = doc.purchased !== undefined && doc.delivered !== undefined && doc.delivered < doc.purchased;
+  const problems = (doc.problems ?? []).filter((p) => !(partial && /^Analysis delivered for \d+ of \d+ purchased events/.test(p)));
   return (
     <div className="rdash" ref={root}>
       <div className="print-head" aria-hidden="true"><span className="logo-word">IMD <span className="logo-accent">PICKS</span></span><span className="fine">{t("Swarm report")}{reportId ? ` · ${reportId.slice(0, 10)}…` : ""}{doc.prepared ? ` · ${doc.prepared}` : ""}</span></div>
       <header className="rhead">
         <h1 id="rs-h" className="page-h">{doc.title ?? title ?? t("Swarm report")}</h1>
         <p className="fine">{t("{n} events", { n: ev.length })}{doc.prepared ? ` · ${t("Prepared {d}", { d: Number.isNaN(Date.parse(doc.prepared)) ? doc.prepared : timeFmt(doc.prepared) })}` : ""}{stats.sports.length ? ` · ${stats.sports.map((s) => t(s)).join(", ")}` : ""}</p>
-        <p className="rtally num">
-          {(["HIGH", "MODERATE", "LOW"] as const).map((c) => <span key={c} className={`conf-${c.toLowerCase()}`}><i className="vdot" aria-hidden="true" />{pk.conf[c]} {t(c === "HIGH" ? "HIGH confidence" : c === "MODERATE" ? "MODERATE confidence" : "LOW confidence")}</span>)}
-        </p>
+        {status}
         <div className="row-actions wrap-row no-print">
           {onPdf && <button className="btn primary small" onClick={makePdf} disabled={pdf === "busy"} aria-busy={pdf === "busy"}>{t(pdf === "busy" ? "Preparing PDF…" : "Download PDF")}</button>}
           {share}
           <button className="btn ghost small" onClick={toggleAll} aria-pressed={allOpen}>{t(allOpen ? "Collapse all" : "Expand all")}</button>
         </div>
-        {!!doc.problems?.length && <div className="note err" role="note"><p className="strong">{t("The report could not be read completely:")}</p><ul>{doc.problems.map((p, i) => <li key={i}>{p}</li>)}</ul><p className="fine">{t("Nothing missing is filled in. The original research stays available below, and recovery is free.")}</p></div>}
-        {pdf === "err" && <p className="note err" role="alert">{t("The PDF could not be prepared in this browser. Use Print report under Verification and downloads.")}</p>}
+        {pdf === "err" && <p className="note err" role="alert">{printable ? t("The PDF could not be prepared in this browser. Use Print report under Verification and downloads.") : t("The PDF could not be prepared. Try Download PDF again.")}</p>}
+        {/* V19.1: reading problems stay one tap away, so BEST PICK #1 and the PDF action share the first phone screen. */}
+        {partial && <p className="note warn" role="status">{t("Analysis delivered for {d} of {p} purchased events. Still missing: {m}.", { d: doc.delivered!, p: doc.purchased!, m: ev.filter((e) => e.missing).map((e) => e.label).join(", ") })}</p>}
+        {!!problems.length && <details className="note err rproblems" role="note"><summary className="strong">{t("The report could not be read completely:")} <span className="num">{problems.length}</span></summary><ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul><p className="fine">{t("Nothing missing is filled in. The original research stays available below, and recovery is free.")}</p></details>}
       </header>
       <PicksBoard s={pk} onGo={go} />
       {ev.length > 1 && <nav className="mnavr no-print" aria-label={t("Matches in this report")}><ol>{ev.map((e, i) => {
@@ -313,7 +318,7 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
         {foreign && <p className="note" role="note">{t("The Swarm wrote this report in {l}. Labels are shown in your language; the Swarm's explanations are not translated.", { l: langName(reportLang, lang) })}</p>}
       </section>}
       {(doc.intro || doc.tail) && <section className="card rmethod">
-        <Panel title={t("How the Swarm researched this report")}><div className="report-text" lang={reportLang}><Markdown text={[doc.intro, doc.tail].filter(Boolean).join("\n\n").replace(/<\/?(details|summary)>/gi, "")} /></div></Panel>
+        <Panel title={t("How the Swarm researched this report")}><div className="report-text" lang={reportLang}><Markdown text={methodText(doc)} /></div></Panel>
       </section>}
       {doc.disclaimer && <p className="fine" lang={reportLang}>{doc.disclaimer}</p>}
     </div>

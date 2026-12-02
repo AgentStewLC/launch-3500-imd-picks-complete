@@ -57,7 +57,7 @@ test("every delivered event gets BEST PICK #1 and supported alternatives from ot
   // An event the Swarm called NO BET still gets its strongest outcome, with the Swarm's caution and high risk.
   const b = s.events.find((x) => x.e.label === "Bruins at Rangers");
   assert.equal(b.status, "ok"); assert.equal(b.picks[0].selection, "Bruins", "positive value at 2.30 outranks the 52% favourite at 1.70"); assert.equal(b.picks[0].risk, "high");
-  assert.ok(b.picks[0].cautions.some((c) => /saw no value/.test(c.k)));
+  assert.ok(b.picks[0].cautions.some((c) => /did not recommend a wager on this event/.test(c.k)));
   assert.notEqual(b.picks[0].confidence, "HIGH");
 });
 

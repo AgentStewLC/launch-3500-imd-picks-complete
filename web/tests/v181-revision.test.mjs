@@ -99,7 +99,7 @@ test("c185: every purchased fixture is accounted for; missing ones are NO BET wi
   const r = report([mk("ml", "1x2", "Match result", [{ id: "h", label: "Arsenal", p: 0.66, interval: [0.6, 0.72], price: q(1.75) }, { id: "d", label: "Draw", p: 0.2, interval: [0.15, 0.25] }, { id: "a", label: "Fulham", p: 0.14, interval: [0.1, 0.18] }])], { marketId: "ml", outcomeId: "h", why: "w" }, cover("ml"));
   const doc = D.buildDoc(undefined, [], { v3: { schema: r.schema, reports: [r] }, known, deliveredAtMs: Date.parse(AT) });
   assert.equal(doc.events.length, 14); assert.equal(doc.purchased, 14); assert.equal(doc.delivered, 1);
-  assert.match(doc.problems.join(" "), /Partial report: 1 of 14/);
+  assert.match(doc.problems.join(" "), /Analysis delivered for 1 of 14 purchased events\. Still missing: /); assert.ok(!/NO BET/.test(doc.problems.join(" ")));
   const s = B.board(doc);
   assert.equal(s.all.length, 14); assert.equal(s.all.filter((b) => /No verified analysis was delivered/.test(b.reason)).length, 13);
   assert.ok(boardHtml(doc).includes("Partial report: 1 of 14"));
@@ -122,7 +122,7 @@ test("0495: header, match card and ranking agree on the final decision", () => {
   const html = dashHtml(D.buildDoc(md, []));
   // V19: no wagering verdict and never NO BET; the header counts BEST PICK #1 confidence and the card shows the pick.
   assert.ok(!html.includes("No wager") && !html.includes("NO BET") && !html.includes("Wagering verdict"));
-  assert.ok(html.includes("BEST PICK #1") && html.includes("Over 4.5") && /1 (<!-- -->)?MODERATE confidence/.test(html), "header counts follow the picks");
+  assert.ok(html.includes("BEST PICK #1") && html.includes("Over 4.5") && /MODERATE confidence/.test(html), "the BEST PICK #1 badge carries the confidence (V19.1: header tally folded into the filter chips)");
 });
 
 test("c6b0: a structured report without market coverage or quote URLs gets no ranked recommendation", () => {

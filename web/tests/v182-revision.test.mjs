@@ -79,7 +79,7 @@ test("3bcd: two purchased meetings of the same teams are two purchases", () => {
   const r = report([ml({ decimal: 1.75, book: "Pinnacle", observedAt: AT, url: URL1 })], { marketId: "ml", outcomeId: "h", why: "w" }, cover("ml"));
   const doc = D.buildDoc(undefined, [], { v3: { schema: r.schema, reports: [r] }, known, deliveredAtMs: DELIV });
   assert.equal(doc.purchased, 14); assert.equal(doc.events.length, 14); assert.equal(doc.delivered, 1);
-  assert.match(doc.problems.join(" "), /Partial report: 1 of 14/);
+  assert.match(doc.problems.join(" "), /Analysis delivered for 1 of 14 purchased events\. Still missing: /); assert.ok(!/NO BET/.test(doc.problems.join(" ")));
   const second = doc.events.find((e) => e.espnId === "740002");
   assert.ok(second?.missing); assert.equal(B.judgeEvent(second).tier, "no-bet");
 });

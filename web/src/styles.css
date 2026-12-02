@@ -690,3 +690,10 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 @media (max-width:520px){.pk-sum{grid-template-columns:minmax(0,1fr)}.pk-fig{grid-template-columns:repeat(2,minmax(0,1fr))}.pk-hero{padding:var(--s3)}.pk-ring{width:80px;height:80px}.pk-ring>span{width:62px;height:62px;font-size:var(--t-s)}.pboard{padding:var(--s3)}.pk-ev{padding:var(--s3)}}
 @media (prefers-reduced-motion:reduce){.pk-ring,.pk-ev{animation:none}}
 @media print{.pboard,.pk-ev{break-inside:avoid-page}.pk-ring>span{background:#fff}.pk-hero{background:#F7F9FC}}
+/* V19.1: Swarm reasons and the site's ranking calculation are separate lists; reading problems fold into one line. */
+.pk-alt-h{margin:0;font-size:var(--t-xs);font-weight:600;color:var(--text)}
+.pk-why ul.muted,.pk-alt-why.muted{color:var(--muted);font-style:italic}
+.pk-calc{color:var(--muted)}
+.rproblems>summary{cursor:pointer;min-height:24px}
+.rproblems ul{margin:var(--s2) 0 0}
+.recovered-details{margin-top:var(--s4)}
