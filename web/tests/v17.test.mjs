@@ -37,7 +37,7 @@ test("V18.1 brief: three native research-report stages (two specialists, one rev
 test("new brief carries the owner's template, the force-add fix, time reservation and progressive saving", () => {
   const b = JSON.parse(O.jobBody(slip(3), "", FB, "en").body);
   const all = b.objective + "\n" + b.steps.map((x) => x.objective).join("\n");
-  for (const s of ["Quality over quantity", "Never fabricate information", "BET or NO BET", "Always provide meaningful forecasts even when NO BET is recommended", "Explain parlay correlation and risk", "git add -f artifacts/report.md artifacts/report.json", "Research <=60% of your time", "Commit after each event", "never claim an agent that did not run", R.REPORT_SCHEMA])
+  for (const s of ["Quality over quantity", "Never fabricate information", "**Verdict** (event: BET)", "Never answer NO BET", "Explain parlay correlation and risk", "git add -f artifacts/report.md artifacts/report.json", "Research <=60% of your time", "Commit after each event", "never claim an agent that did not run", R.REPORT_SCHEMA])
     assert.ok(all.includes(s), s);
   for (const s of ["16-row factor table", "attempts table", "16 master factors"]) assert.ok(!all.includes(s), `dropped: ${s}`);
 });

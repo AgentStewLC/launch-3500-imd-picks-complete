@@ -136,7 +136,7 @@ test("structured report.json (schema 5) flows into candidates, with the Swarm-st
   assert.equal(j.markets.length, 2); assert.equal(j.candidates.length, 5);
   near(j.best.ev, 0.81 * 1.33 - 1);
   const html = dashHtml(doc);
-  assert.ok(html.includes("Best bets ranked") && html.includes("Over 1.5") && html.includes("bet365"));
+  assert.ok(html.includes("Swarm picks") && html.includes("BEST PICK #1") && html.includes("Over 1.5") && html.includes("bet365"));
 });
 
 test("Markdown-only report: the Tier line and the market table with an Observed column are read", () => {
@@ -150,14 +150,14 @@ test("Markdown-only report: the Tier line and the market table with an Observed 
   near(j.best.ev, 0.62 * 1.8 - 1);
 });
 
-test("brief 7.2.0 asks for the best bet across all markets, tiers, EV and honest agent reporting, within limits", () => {
+test("brief 7.3.0 (V19) asks for BEST PICK #1 across all markets, tiers, EV and honest agent reporting, within limits", () => {
   const SP = [["Hockey", "hockey/nhl", "NHL"], ["Football", "soccer/eng.1", "Premier League"], ["Tennis", "tennis/atp", "ATP"], ["MMA", "mma/ufc", "UFC"], ["Basketball", "basketball/nba", "NBA"], ["Volleyball", "volleyball/fivb", "Volleyball"], ["Baseball", "baseball/mlb", "MLB"]];
   const slip = (n, long = false) => Array.from({ length: n }, (_, i) => { const [sport, path, name] = SP[i % SP.length]; return { key: `k${String(i).padStart(2, "0")}`, label: long ? `Wolverhampton Wanderers Football Club ${i} at Brighton and Hove Albion Football Club ${i}` : `Team Alpha ${i} at Team Bravo ${i}`, start: "2026-12-04T00:00:00Z", espnId: String(401892800 + i), league: { name, path, sport } }; });
   for (const n of [1, 14]) for (const lang of ["en", "hi"]) {
     const j = O.jobBody(slip(n), "", "", lang);
     assert.equal(j.fits, true); assert.ok(j.limits.chars <= O.PAYLOAD_MAX);
     const b = JSON.parse(j.body); const all = b.objective + "\n" + b.steps.map((x) => x.objective).join("\n");
-    for (const s of ["BEST BET", "not the likely winner", "never default to the winner", "double chance", "draw no bet", "handicap", "BTTS", "sets/games", "rounds/duration", "player props", "implied 1/odds", "EV=p*odds-1", "HIGH PROBABILITY", "BEST VALUE", "NO BET", "risk reviewer", "never claim an agent that did not run", "Never fabricate information", "Never guarantee outcomes or profits", "**Tier**", "Observed UTC", "tier:\"high-probability\"|\"best-value\"|\"no-bet\"", "imd-picks-brief/7.2.0"])
+    for (const s of ["BEST PICK #1", "Alternative #2 and #3", "not just the winner", "never default to the winner", "double chance", "draw no bet", "handicap", "BTTS", "sets/games", "rounds/duration", "player props", "implied 1/odds", "EV=p*odds-1", "HIGH PROBABILITY", "BEST VALUE", "NO BET", "risk reviewer", "never claim an agent that did not run", "Never fabricate information", "Never guarantee outcomes or profits", "**Tier**", "Observed UTC", "tier:\"high-probability\"|\"best-value\"|\"best-available\"", "Never answer NO BET", "confidence HIGH/MODERATE/LOW", "imd-picks-brief/7.3.0"])
       assert.ok(all.includes(s), `${n}/${lang}: ${s}`);
     assert.ok(!all.includes("one seat"));
   }
@@ -167,6 +167,6 @@ test("brief 7.2.0 asks for the best bet across all markets, tiers, EV and honest
 
 test("dist/ is built from the V18 source", { skip: !existsSync(join(here, "../../dist/assets")) }, () => {
   const js = readdirSync(join(here, "../../dist/assets")).filter((x) => x.endsWith(".js")).map((x) => readFileSync(join(here, "../../dist/assets", x), "utf8")).join("\n");
-  assert.deepEqual([...new Set(js.match(/imd-picks-brief\/[0-9.]+/g))], ["imd-picks-brief/7.2.0"]);
-  for (const s of ["Best bets ranked", "HIGH PROBABILITY", "BEST VALUE", "Why this is the best opportunity"]) assert.ok(js.includes(s), s);
+  assert.deepEqual([...new Set(js.match(/imd-picks-brief\/[0-9.]+/g))], ["imd-picks-brief/7.3.0"]);
+  for (const s of ["Swarm picks", "BEST PICK #1", "HIGH confidence", "Why the Swarm selected this pick"]) assert.ok(js.includes(s), s);
 });

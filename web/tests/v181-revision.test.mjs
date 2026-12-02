@@ -120,9 +120,9 @@ test("4fda + 89a5: Markdown period and line columns keep scoped markets apart; a
 test("0495: header, match card and ranking agree on the final decision", () => {
   const md = `# R\n\n## 1. Bruins at Rangers\n\n- **Primary prediction:** market *Total goals*, selection **Over 4.5**, line 4.5, period full game.\n- **Probability:** Over 4.5 0.60 (interval 0.55 to 0.65).\n- **Confidence:** medium.\n- **Verdict:** BET\n\n| Market | Selection | Swarm % | Book | Decimal | Observed UTC |\n|---|---|---|---|---|---|\n| Total goals | Over 4.5 | 60% | DraftKings | 1.50 | 2026-12-02T08:00:00Z |\n`;
   const html = dashHtml(D.buildDoc(md, []));
-  assert.ok(html.includes("0 Wager supported") && html.includes("1 No wager"), "header counts follow the board");
-  assert.match(html, /Wagering verdict: <\/span>No wager/); assert.ok(html.includes("Swarm&#x27;s stated verdict"));
-  assert.ok(!/Wagering verdict: <\/span>Wager supported/.test(html));
+  // V19: no wagering verdict and never NO BET; the header counts BEST PICK #1 confidence and the card shows the pick.
+  assert.ok(!html.includes("No wager") && !html.includes("NO BET") && !html.includes("Wagering verdict"));
+  assert.ok(html.includes("BEST PICK #1") && html.includes("Over 4.5") && /1 (<!-- -->)?MODERATE confidence/.test(html), "header counts follow the picks");
 });
 
 test("c6b0: a structured report without market coverage or quote URLs gets no ranked recommendation", () => {

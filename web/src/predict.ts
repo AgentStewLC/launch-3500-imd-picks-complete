@@ -12,7 +12,7 @@ import type { MarketCall, Report, ReportGame, Source } from "./swarm";
 
 export const SCHEMA = "imd-picks.prediction/2.0.0";
 /** Version of the research brief the site sends (orders.ts jobBody). */
-export const BRIEF_VERSION = "imd-picks-brief/7.2.0";
+export const BRIEF_VERSION = "imd-picks-brief/7.3.0";
 /** Version of this converter and its calculations. */
 export const CONVERTER = "imd-picks-converter/2.0.0";
 

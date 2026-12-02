@@ -643,3 +643,50 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 .bb-mix{font-size:var(--t-s) !important;font-weight:400 !important}
 @media (max-width:520px){.bb-fig{grid-template-columns:repeat(2,minmax(0,1fr))}.bb-head{grid-template-columns:auto minmax(0,1fr)}.bb-head .tier{grid-column:2;justify-self:start}.bboard{padding:var(--s3)}}
 @media print{.bboard,.bb-row{break-inside:avoid-page}}
+
+/* V19 Swarm picks (toppicksboard.tsx): BEST PICK #1 hero with a probability ring, two ranked alternatives with bars.
+   Confidence colours: HIGH mint, MODERATE warn (gold), LOW bad (coral). Sport colour arrives as --c. */
+.conf-high{--cc:var(--mint);--vc:var(--mint)}.conf-moderate{--cc:var(--warn);--vc:var(--warn)}.conf-low{--cc:var(--bad);--vc:var(--bad)}
+.cbadge{display:inline-flex;align-items:center;gap:var(--s1);min-height:24px;padding:0 var(--s2);border-radius:var(--r-s);border:1px solid var(--cc);background:color-mix(in srgb,var(--cc) 16%,transparent);color:var(--text);font:600 var(--t-xs)/1 var(--font-body);white-space:nowrap}
+.pboard{display:grid;gap:var(--s4);padding:var(--s4);border-radius:var(--r);background:radial-gradient(120% 120% at 0% 0%,#40E5AC1F,transparent 55%),radial-gradient(90% 120% at 100% 0%,#A78BFA1F,transparent 60%),var(--card);border:1px solid var(--line)}
+.pk-sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s2);margin:0}
+.pk-sum>div{display:grid;gap:var(--s1);padding:var(--s3);border-radius:var(--r-s);background:var(--card-2);min-width:0}
+.pk-sum dt{color:var(--muted);font-size:var(--t-xs)}.pk-sum dd{margin:0;font-size:var(--t-m);font-weight:600;overflow-wrap:anywhere}
+.pk-mix{display:flex;flex-wrap:wrap;gap:var(--s1)}
+.pk-list{list-style:none;margin:0;padding:0;display:grid;gap:var(--s4)}
+@media (min-width:1100px){.pk-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pk-ev{display:grid;gap:var(--s3);align-content:start;padding:var(--s4);border-radius:var(--r);background:linear-gradient(160deg,color-mix(in srgb,var(--c) 14%,var(--card-2)) 0%,var(--card-2) 50%);border:1px solid color-mix(in srgb,var(--c) 35%,var(--line));min-width:0;animation:rise .5s var(--ease) both}
+.pk-ev>.btn{justify-self:start}
+.pk-ev-head{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--s3);align-items:start}
+.pk-hero{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--s3) var(--s4);align-items:center;padding:var(--s4);border-radius:var(--r-s);background:#080E19B3;border:1px solid color-mix(in srgb,var(--c) 55%,transparent);box-shadow:0 0 0 1px #0000,0 12px 32px -18px var(--c)}
+.pk-ring{--deg:calc(var(--p)*360deg);width:96px;height:96px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--c) var(--deg),var(--line) 0);animation:ring-in .9s var(--ease) both}
+.pk-ring>span{display:grid;place-items:center;width:76px;height:76px;border-radius:50%;background:var(--bg);font:600 var(--t-m)/1 var(--font-display)}
+@keyframes ring-in{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
+.pk-main{display:grid;gap:var(--s1);min-width:0}
+.pk-rank{color:var(--c);font-weight:600;font-size:var(--t-s)}
+.pk-label{font:600 var(--t-l)/1.2 var(--font-display);overflow-wrap:anywhere}
+.pk-badges{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
+.pk-fig{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2);margin:0}
+.pk-fig>div{display:grid;gap:2px;min-width:0;padding:var(--s2);border-radius:var(--r-s);background:var(--card-2)}
+.pk-fig dt{color:var(--muted);font-size:var(--t-xs)}.pk-fig dd{margin:0;overflow-wrap:anywhere}
+.pk-why{grid-column:1/-1;display:grid;gap:var(--s1)}
+.pk-why h4{margin:0;font-size:var(--t-s)}
+.pk-why ul,.pk-alt-why{margin:0;padding-inline-start:var(--s4);display:grid;gap:2px}
+.pk-alt-why{font-size:var(--t-xs);color:var(--muted)}
+.pk-alts{list-style:none;margin:0;padding:0;display:grid;gap:var(--s2)}
+.pk-alt{display:grid;gap:var(--s2);padding:var(--s3);border-radius:var(--r-s);background:var(--card);border-inline-start:3px solid color-mix(in srgb,var(--c) 70%,transparent);min-width:0}
+.pk-alt-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--s2);align-items:center}
+.pk-alt-n{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:1px solid var(--c);color:var(--c);font-weight:600;font-size:var(--t-xs)}
+.pk-alt-t{display:grid;min-width:0;overflow-wrap:anywhere}
+.pk-alt-p{font:600 var(--t-l)/1 var(--font-display);color:var(--c)}
+.pk-alt .pbar{height:8px}
+.pk-card{list-style:none;margin:0;padding:0;display:grid;gap:var(--s2)}
+.pk-card li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px var(--s2);padding:var(--s2) var(--s3);border-radius:var(--r-s);background:var(--card-2);overflow-wrap:anywhere}
+.pk-card li>.fine:first-child,.pk-card-m{grid-column:1/-1}
+.pk-card li.is-best{background:color-mix(in srgb,var(--c) 16%,var(--card-2));border:1px solid color-mix(in srgb,var(--c) 50%,transparent)}
+.pk-card li.is-best>.fine:first-child{color:var(--c);font-weight:600}
+.pk-card-p{grid-row:2;grid-column:2;font-weight:600;color:var(--c)}
+.rtally .conf-high,.rtally .conf-moderate,.rtally .conf-low{display:inline-flex;align-items:center;gap:var(--s1)}
+@media (max-width:520px){.pk-sum{grid-template-columns:minmax(0,1fr)}.pk-fig{grid-template-columns:repeat(2,minmax(0,1fr))}.pk-hero{padding:var(--s3)}.pk-ring{width:80px;height:80px}.pk-ring>span{width:62px;height:62px;font-size:var(--t-s)}.pboard{padding:var(--s3)}.pk-ev{padding:var(--s3)}}
+@media (prefers-reduced-motion:reduce){.pk-ring,.pk-ev{animation:none}}
+@media print{.pboard,.pk-ev{break-inside:avoid-page}.pk-ring>span{background:#fff}.pk-hero{background:#F7F9FC}}

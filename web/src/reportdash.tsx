@@ -9,8 +9,8 @@ import { leagueByName, pct, timeFmt } from "./games";
 import { Markdown } from "./markdown";
 import { combine, condText, freshness, jointBounds, winningCondition } from "./conditions";
 import { SPORTS20 } from "./sports";
-import { board, finalVerdict, type EventBet } from "./bestbet";
-import { BestBetBoard, CardBestBet } from "./bestbetboard";
+import { reportPicks, pctText, type EventPicks } from "./toppicks";
+import { CardPicks, PicksBoard } from "./toppicksboard";
 import { alternatives, american, decText, marketLabel, primaryPrice, unverifiedPrimaryQuotes, sameEvent, specOf, type DocEvent, type Price, type ReportDoc, type Verdict } from "./reportdoc";
 
 /** One colour per sport; DESIGN.md lists them. Unknown leagues use the brand mint. */
@@ -107,14 +107,12 @@ function PriceTable({ list, name }: { list: Price[]; name: string }) {
   );
 }
 
-function MatchCard({ e, sent, lang, foreign, active, doc, bet }: { e: DocEvent; sent?: Sent; lang: string; foreign: boolean; active: boolean; doc: ReportDoc; bet?: EventBet }) {
+function MatchCard({ e, sent, lang, foreign, active, doc, picks }: { e: DocEvent; sent?: Sent; lang: string; foreign: boolean; active: boolean; doc: ReportDoc; picks?: EventPicks }) {
   const t = useT();
   const league = e.league ?? sent?.league;
   const color = colorOf(league);
   const sport = sportOf(league);
   const logos = useLogos(sent?.path, e.espnId ?? sent?.espnId);
-  // V18.1: the wagering verdict is the board's final decision; the Swarm's own stated verdict is labelled separately.
-  const v = VERDICT[finalVerdict(bet)];
   const price = primaryPrice(e);
   const loose = price ? [] : unverifiedPrimaryQuotes(e);
   const alts = alternatives(e);
@@ -157,6 +155,8 @@ function MatchCard({ e, sent, lang, foreign, active, doc, bet }: { e: DocEvent; 
         {e.sides.length === 2 && <span className="sr">{e.label}</span>}
       </h3>
 
+      {/* V19: BEST PICK #1 and the ranked alternatives lead the card (same picks as the board and the PDF). */}
+      <CardPicks x={picks} />
       <div className="rprimary">
         <p className="fine">{t("Primary Swarm prediction")}{sport ? ` · ${t(sport)}` : ""}</p>
         {e.primary ? <>
@@ -179,7 +179,6 @@ function MatchCard({ e, sent, lang, foreign, active, doc, bet }: { e: DocEvent; 
             : cond && <p className="wincond"><span className="strong">{t("How it wins")}:</span> {condText(cond, t)}</p>}
         </> : <p className="muted">{t("No primary prediction is stated for this event.")}</p>}
       </div>
-      <CardBestBet b={bet} />
 
       <div className="odds-row">
         {price ? <><dl className="odds">
@@ -190,11 +189,6 @@ function MatchCard({ e, sent, lang, foreign, active, doc, bet }: { e: DocEvent; 
         {loose.length > 0 && <p className="fine">{t("Also observed for this selection without its settlement rule, so not used as the verified price:")} {loose.map((q) => `${q.book ?? t("Bookmaker")} ${decText(q.decimal)} (${american(q.decimal)})`).join(" · ")}</p>}
       </div>
 
-      <div className={`verdict ${v.cls}`}>
-        <p className="strong"><span className="fine">{t("Wagering verdict")}: </span>{t(v.label)}</p>
-        {(e.verdictText || e.verdict !== "unknown") && finalVerdict(bet) !== (e.verdict === "pick" ? "pick" : "no-pick") && <p className="fine">{t("Swarm's stated verdict")}: <span lang={lang}>{e.verdictText ?? t(VERDICT[e.verdict].label)}</span> · {t("not used: the recomputed figures decide")}</p>}
-        {!short && <p className="fine">{t(finalVerdict(bet) === "no-pick" && (e.decision ?? e.verdict) !== "no-pick" && e.verdict !== "insufficient" ? "The recorded markets did not qualify for a wager." : v.hint)}</p>}
-      </div>
       {short && <div className="why-box"><h4>{t("Why the Swarm chose this")}</h4><p className="why" lang={enWhy ? "en" : lang}>{short}{enWhy ? <span className="untranslated fine"> {t("In English: the report has no translation of this text")}</span> : foreign && <span className="untranslated fine"> {t("Not translated")}</span>}</p>
         {fact && fact !== short && <p className="why-line" lang={enFact ? "en" : lang}><span className="strong good-t">{t("Key fact")}:</span> {fact}{enFact && <span className="untranslated fine"> {t("In English")}</span>}</p>}
         {doubt && <p className="why-line" lang={enDoubt ? "en" : lang}><span className="strong warn-t">{t("Main uncertainty")}:</span> {doubt}{enDoubt && <span className="untranslated fine"> {t("In English")}</span>}</p>}</div>}
@@ -263,10 +257,10 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
     const legs = ev.map((e) => { const p = primaryPrice(e); return { decimal: p?.decimal ?? null, book: p?.book ?? null, probability: e.primary?.probability ?? null }; });
     return { c: combine(legs), j: jointBounds(legs.map((l) => l.probability)) };
   }, [ev]);
-  // V18: every event's best bet across the markets the Swarm priced, ranked strongest first (bestbet.ts).
-  const bb = useMemo(() => board(doc), [doc]);
-  const betOf = (n: number) => bb.all.find((b) => b.e.n === n);
-  const fin = (e: DocEvent) => VERDICT[finalVerdict(betOf(e.n))];
+  // V19: BEST PICK #1 and two ranked alternatives per event, strongest event first (toppicks.ts; the PDF uses the same).
+  const pk = useMemo(() => reportPicks(doc), [doc]);
+  const picksOf = (n: number) => pk.events.find((x) => x.e.n === n);
+  const best = (e: DocEvent) => picksOf(e.n)?.picks[0];
   if (!ev.length) return null;
   return (
     <div className="rdash" ref={root}>
@@ -275,8 +269,7 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
         <h1 id="rs-h" className="page-h">{doc.title ?? title ?? t("Swarm report")}</h1>
         <p className="fine">{t("{n} events", { n: ev.length })}{doc.prepared ? ` · ${t("Prepared {d}", { d: Number.isNaN(Date.parse(doc.prepared)) ? doc.prepared : timeFmt(doc.prepared) })}` : ""}{stats.sports.length ? ` · ${stats.sports.map((s) => t(s)).join(", ")}` : ""}</p>
         <p className="rtally num">
-          <span className="v-pick"><i className="vdot" aria-hidden="true" />{bb.bets.length} {t("Wager supported")}</span>
-          <span className="v-none"><i className="vdot" aria-hidden="true" />{bb.none} {t("No wager")}</span>
+          {(["HIGH", "MODERATE", "LOW"] as const).map((c) => <span key={c} className={`conf-${c.toLowerCase()}`}><i className="vdot" aria-hidden="true" />{pk.conf[c]} {t(c === "HIGH" ? "HIGH confidence" : c === "MODERATE" ? "MODERATE confidence" : "LOW confidence")}</span>)}
         </p>
         <div className="row-actions wrap-row no-print">
           {onPdf && <button className="btn primary small" onClick={makePdf} disabled={pdf === "busy"} aria-busy={pdf === "busy"}>{t(pdf === "busy" ? "Preparing PDF…" : "Download PDF")}</button>}
@@ -286,11 +279,11 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
         {!!doc.problems?.length && <div className="note err" role="note"><p className="strong">{t("The report could not be read completely:")}</p><ul>{doc.problems.map((p, i) => <li key={i}>{p}</li>)}</ul><p className="fine">{t("Nothing missing is filled in. The original research stays available below, and recovery is free.")}</p></div>}
         {pdf === "err" && <p className="note err" role="alert">{t("The PDF could not be prepared in this browser. Use Print report under Verification and downloads.")}</p>}
       </header>
-      <BestBetBoard s={bb} onGo={go} />
+      <PicksBoard s={pk} onGo={go} />
       {ev.length > 1 && <nav className="mnavr no-print" aria-label={t("Matches in this report")}><ol>{ev.map((e, i) => {
         const c = colorOf(e.league ?? sentOf(e, i)?.league);
         return <li key={e.n}><button className={`mchip${active === e.n ? " on" : ""}`} style={{ "--c": c } as CSSProperties} aria-current={active === e.n ? "true" : undefined} onClick={() => go(e.n)}>
-          <span className="mchip-n num">{e.n}</span><span className="mchip-l">{e.sides.length === 2 ? `${e.sides[0].split(" ").slice(-1)[0]} · ${e.sides[1].split(" ").slice(-1)[0]}` : e.label}</span>{e.primary?.probability !== undefined && <span className="num fine">{pct(e.primary.probability)}</span>}<span className={`vdot ${fin(e).cls}`} aria-label={t(fin(e).label)} />
+          <span className="mchip-n num">{e.n}</span><span className="mchip-l">{e.sides.length === 2 ? `${e.sides[0].split(" ").slice(-1)[0]} · ${e.sides[1].split(" ").slice(-1)[0]}` : e.label}</span>{best(e) && <span className="num fine">{pctText(best(e)!.p)}</span>}{best(e) && <span className={`vdot conf-${best(e)!.confidence.toLowerCase()}`} aria-label={t(best(e)!.confidence === "HIGH" ? "HIGH confidence" : best(e)!.confidence === "MODERATE" ? "MODERATE confidence" : "LOW confidence")} />}
         </button></li>;
       })}</ol></nav>}
       {/* V16.1: one compact summary row so the first match's primary forecast stays on the first phone screen; the
@@ -311,11 +304,11 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
           <p className="fine">{t("Probabilities are uncalibrated estimates unless the report cites a settled track record.")}</p>
         </div>
       </details>}
-      <ol className="mcards">{ev.map((e, i) => <MatchCard key={e.n} e={e} doc={doc} sent={sentOf(e, i)} lang={reportLang} foreign={foreign} active={active === e.n} bet={betOf(e.n)} />)}</ol>
-      {(stats.strongest || foreign) && <section className="rhigh" aria-label={t("Highlights")}>
-        {stats.strongest && <dl className="rstats">
-          <div><dt>{t("Strongest forecast")}</dt><dd><span className="strong">{stats.strongest.primary!.selection}</span> <span className="num">{pct(stats.strongest.primary!.probability, 1)}</span> <span className="fine">· {stats.strongest.label}</span></dd></div>
-          {stats.weakest && <div><dt>{t("Least certain forecast")}</dt><dd><span className="strong">{stats.weakest.primary!.selection}</span> <span className="num">{pct(stats.weakest.primary!.probability, 1)}</span> <span className="fine">· {stats.weakest.label}</span></dd></div>}
+      <ol className="mcards">{ev.map((e, i) => <MatchCard key={e.n} e={e} doc={doc} sent={sentOf(e, i)} lang={reportLang} foreign={foreign} active={active === e.n} picks={picksOf(e.n)} />)}</ol>
+      {(pk.strongest || foreign) && <section className="rhigh" aria-label={t("Highlights")}>
+        {pk.strongest && <dl className="rstats">
+          <div><dt>{t("Strongest pick")}</dt><dd><span className="strong">{pk.strongest.picks[0].selection}</span> <span className="num">{pctText(pk.strongest.picks[0].p)}</span> <span className="fine">· {pk.strongest.e.label}</span></dd></div>
+          {pk.weakest && <div><dt>{t("Least certain pick")}</dt><dd><span className="strong">{pk.weakest.picks[0].selection}</span> <span className="num">{pctText(pk.weakest.picks[0].p)}</span> <span className="fine">· {pk.weakest.e.label}</span></dd></div>}
         </dl>}
         {foreign && <p className="note" role="note">{t("The Swarm wrote this report in {l}. Labels are shown in your language; the Swarm's explanations are not translated.", { l: langName(reportLang, lang) })}</p>}
       </section>}

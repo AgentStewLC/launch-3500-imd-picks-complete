@@ -14,8 +14,8 @@ const js = () => readdirSync(join(dist, "assets")).filter((f) => f.endsWith(".js
 
 test("dist/ is built from the V17 source: brief 6.0.0, report schema 5, #/recovered route, recovered files", () => {
   const b = js();
-  // V18 moved the brief to 7.0.0, V18.1 to 7.1.0 and V18.2 to 7.2.0; the rest of this V17 check is unchanged.
-  assert.deepEqual([...new Set(b.match(/imd-picks-brief\/[0-9.]+/g))], ["imd-picks-brief/7.2.0"]);
+  // V18 moved the brief to 7.0.0, V18.1 to 7.1.0 and V18.2 to 7.2.0, V19 to 7.3.0; the rest of this V17 check is unchanged.
+  assert.deepEqual([...new Set(b.match(/imd-picks-brief\/[0-9.]+/g))], ["imd-picks-brief/7.3.0"]);
   assert.ok(b.includes("imd-picks.report/5"));
   assert.ok(b.includes("#/recovered"));
   assert.ok(b.includes("Recovered research · {n} events"));

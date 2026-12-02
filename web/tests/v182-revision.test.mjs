@@ -22,13 +22,14 @@ const out = await build({ stdin: { contents: `
   export * as O from "./src/orders.ts";
   export * as R from "./src/engine/report.ts";
   export * as P from "./src/reportpdf.ts";
+  export * as K from "./src/toppicks.ts";
   export { setLang } from "./src/i18n.ts";
   import { board } from "./src/bestbet.ts";
   export const boardHtml = (doc) => renderToStaticMarkup(h(BestBetBoard, { s: board(doc), onGo: () => {} }));
   export const dashHtml = (doc) => renderToStaticMarkup(h(ReportDashboard, { doc }));`, resolveDir: join(here, ".."), loader: "tsx" },
   bundle: true, format: "esm", platform: "node", write: false, logLevel: "error", define: { "import.meta.env": "{}" }, jsx: "automatic", loader: { ".woff2": "empty", ".css": "empty" } });
 const f = join(dir, "r.mjs"); writeFileSync(f, out.outputFiles[0].text);
-const { B, D, O, R, P, boardHtml, dashHtml } = await import(pathToFileURL(f).href);
+const { B, D, O, R, P, K, boardHtml, dashHtml } = await import(pathToFileURL(f).href);
 
 
 const AT = "2026-12-02T09:00:00Z", START = "2026-12-04T15:00:00Z", DELIV = Date.parse("2026-12-02T10:00:00Z");
@@ -135,25 +136,24 @@ test("d5a7: a market's own decline applies to that market only; an explicit even
   assert.equal(mb.tier, "no-bet"); assert.equal(mb.best, undefined);
 });
 
-test("00cb: the PDF ranked row and event detail carry the quote's odds source as a link", () => {
+test("00cb (V19): the PDF overview row and pick card carry the quote's odds source as a link", () => {
   const head = "| Market | Selection | Period | Line | Swarm % | Book | Decimal | Observed UTC | Source |\n|---|---|---|---|---|---|---|---|---|\n";
   const md = mdEvent("market *Total goals*, selection **Over 1.5**, line 1.5, period 1st period.", head + "| Total goals | Over 1.5 | 1st period | 1.5 | 81% | DraftKings | 1.42 | 2026-12-02T09:00:00Z | https://sportsbook.draftkings.com/a |", { label: "Bruins at Rangers" });
   const doc = D.buildDoc(md, [], { deliveredAtMs: DELIV }); doc.events[0].start = START;
   const s = B.board(doc);
   near(s.bets[0].best.ev, 0.1502, 1e-9);
-  const rows = P.rankedRows(s);
-  assert.deepEqual(rows.urls, ["https://sportsbook.draftkings.com/a"]);
-  assert.match(rows.rows[0][3], /Odds source: sportsbook\.draftkings\.com/);
+  const pk = K.reportPicks(doc), rows = P.picksRows(pk), url = pk.events[0].picks[0].odds.url;
+  assert.equal(url, "https://sportsbook.draftkings.com/a");
+  assert.match(rows.rows[0][4], /1\.42 \(-238\) · DraftKings/);
   assert.ok(dashHtml(doc).includes("https://sportsbook.draftkings.com/a"));
-  const pdf = new TextDecoder().decode(P.pdfFrom([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], [{ page: 0, x: 64, y: 100, w: 300, h: 40, url: rows.urls[0] }], "t"));
+  const pdf = new TextDecoder().decode(P.pdfFrom([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], [{ page: 0, x: 64, y: 100, w: 300, h: 40, url }], "t"));
   assert.match(pdf, /\/URI \(https:\/\/sportsbook\.draftkings\.com\/a\)/);
 });
 
-test("ea2a: a NO BET the board reached against the Swarm's BET is attributed to the recorded markets", () => {
+test("ea2a (V19): a negative-value outcome is still BEST PICK #1, with the negative value stated, never NO BET", () => {
   const head = "| Market | Selection | Swarm % | Book | Decimal | Observed UTC | Source |\n|---|---|---|---|---|---|---|\n";
   const md = mdEvent("market *Total goals*, selection **Over 4.5**, line 4.5, period full game.", head + "| Total goals | Over 4.5 | 60% | DraftKings | 1.50 | 2026-12-02T09:00:00Z | https://sportsbook.draftkings.com/a |", { label: "Bruins at Rangers" });
   const html = dashHtml(D.buildDoc(md, [], { deliveredAtMs: DELIV }));
-  assert.ok(html.includes("The recorded markets did not qualify for a wager."));
-  assert.ok(!html.includes("the Swarm does not recommend a wager"));
-  assert.ok(html.includes("Swarm&#x27;s stated verdict"));
+  assert.ok(html.includes("BEST PICK #1") && !html.includes("NO BET") && !html.includes("No wager"));
+  assert.ok(html.includes("negative expected value (-10.0%)"));
 });
