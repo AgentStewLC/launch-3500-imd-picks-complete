@@ -9,12 +9,15 @@
  *   NO BET            everything else, and every event the Swarm itself marked no-bet, lean, or insufficient evidence
  *
  * A likely outcome is not a profitable bet: an outcome at 80 % priced at 1.20 (implied 83 %) has negative EV and is
- * never recommended. The winner market gets no preference. When the Swarm's own primary selection qualifies it is kept
- * (the Swarm decides); only when it does not qualify is the strongest qualifying market from the Swarm's own figures
- * shown, and labelled as such. Nothing missing is filled in: an outcome without a probability, a price, a bookmaker and
- * an observation time cannot be recommended.
+ * never recommended. The winner market gets no preference. V18.1: the recommendation is always the highest-scoring
+ * qualifying outcome across every market; when the Swarm's own primary differs it stays visible as a separately
+ * attributed forecast with the difference in probability, EV and risk. Each outcome is judged with its own market's
+ * confidence, evidence and verdict (a market the Swarm marked no-pick is never recommended). Only the newest observation
+ * per bookmaker and outcome counts, and only inside the freshness window before the event and the delivery cutoff.
+ * Push/half-settling markets need settlement probabilities. Structured reports also need recorded market coverage and
+ * a quote URL. Nothing missing is filled in.
  */
-import type { DocEvent, Price, ReportDoc } from "./reportdoc";
+import { isPrimaryPrice, periodKey, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
 
 export type Tier = "high-probability" | "best-value" | "no-bet";
 export type Risk = "low" | "moderate" | "high";
@@ -31,19 +34,30 @@ export const RULES = {
   mediumInterval: 0.15,
   /** EV counted in the strength score is capped, so a long shot's large EV cannot outrank a solid edge. */
   evCap: 0.2,
+  /** A quote older than this before the report's cutoff (or the event start when no cutoff is known) is stale. */
+  maxQuoteAgeHours: 72,
 } as const;
 
 export type Candidate = {
   key: string; market: string; selection: string; line?: number; period?: string;
-  p: number; range?: [number, number]; decimal: number; book: string; at: string;
+  p: number; range?: [number, number]; decimal: number; book: string; at: string; url?: string;
   implied: number; ev: number; edge: number;
   risk: Risk; riskWhy: string[]; tier: Tier; strength: number;
   primary: boolean; winnerMarket: boolean; prop: boolean;
+  /** This market's own confidence and evidence (never borrowed from another market). */
+  confidence?: string; evidence?: string; support?: string;
+  /** Settlement probabilities when the market can push or settle by halves. */
+  push?: number;
+  /** Why this outcome cannot be recommended whatever its figures (market marked no-pick, no quote source). */
+  blocked?: string;
 };
+export type QuoteNote = { superseded: number; stale: number; late: number; unsettled: number; unsourced: number };
 export type EventBet = {
   e: DocEvent; tier: Tier; best?: Candidate;
   /** The strongest priced outcome when the event is NO BET (shown as "closest market", never as a pick). */
   closest?: Candidate;
+  /** The Swarm's own primary outcome when it is not the recommendation (shown as a separately attributed forecast). */
+  swarmPrimary?: Candidate;
   candidates: Candidate[];
   /** Distinct markets the report covers for this event, priced or not. */
   markets: string[];
@@ -53,18 +67,21 @@ export type EventBet = {
   /** The class the Swarm itself stated, when it stated one. */
   swarmTier?: Tier;
   conflict?: { stated: Tier; computed: Tier };
+  /** Observations not used: superseded by a newer one at the same book, outside the window, or missing settlement/source. */
+  quotes: QuoteNote;
   rank?: number;
 };
+export type JudgeOpts = { cutoff?: string };
 
 const WINNER = /\b(money ?line|moneyline|match winner|game winner|fight winner|bout winner|to win|winner|1x2|h2h|head to head|match result|full.?time result|three.?way)\b/i;
 const NOT_WINNER = /double chance|draw no bet|handicap|spread|total|over|under|both teams|method|round|distance|player|prop|points|games|sets/i;
 export const isWinnerMarket = (m: string) => WINNER.test(m) && !NOT_WINNER.test(m);
 const confRank = (c?: string) => (!c ? 0 : /very high|high/i.test(c) ? 3 : /medium|moderate/i.test(c) ? 2 : /low/i.test(c) ? 1 : 0);
-const marketKey = (p: Pick<Price, "market" | "line" | "period">) => `${p.market.toLowerCase().replace(/\s+/g, " ").trim()}|${p.line ?? ""}|${(p.period ?? "").toLowerCase()}`;
+const marketKey = (p: Pick<Price, "market" | "line" | "period">) => `${p.market.toLowerCase().replace(/\s+/g, " ").trim()}|${p.line ?? ""}|${periodKey(p.period)}`;
 const outcomeKey = (p: Price) => p.key ?? `${marketKey(p)}|${p.outcome.toLowerCase().trim()}`;
 const usable = (p: Price) => p.probability !== undefined && p.probability > 0 && p.probability < 1 && typeof p.decimal === "number" && p.decimal > 1 && !!p.book && !!p.at && !Number.isNaN(Date.parse(p.at));
 
-/** Risk from the figures the report states: probability, interval width, the Swarm's confidence and evidence quality. */
+/** Risk from the figures the report states: probability, interval width, the market's confidence and evidence quality. */
 export function riskOf(p: number, range: [number, number] | undefined, confidence?: string, evidence?: string, prop = false): { risk: Risk; why: string[] } {
   const high: string[] = [], mod: string[] = [];
   const width = range ? range[1] - range[0] : undefined;
@@ -89,20 +106,52 @@ export function tierOf(p: number, ev: number, risk: Risk): Tier {
   return "no-bet";
 }
 
-/** Every outcome of the event that can be judged: Swarm probability plus an observed price with book and time. */
-export function candidatesOf(e: DocEvent): Candidate[] {
+/**
+ * The observations that are current: inside the freshness window (not after the event start or the report cutoff, not
+ * older than maxQuoteAgeHours before the cutoff, or before the start when no cutoff is known), and only the newest per
+ * bookmaker and exact outcome. Returns the best current price per outcome and what was set aside.
+ */
+export function currentQuotes(e: DocEvent, opts: JudgeOpts = {}): { prices: Price[]; note: QuoteNote } {
+  const note: QuoteNote = { superseded: 0, stale: 0, late: 0, unsettled: 0, unsourced: 0 };
+  const start = Date.parse(e.start ?? ""), cut = Date.parse(opts.cutoff ?? "");
+  const ref = Number.isFinite(cut) ? cut : start;
+  const newest = new Map<string, Price>();
+  for (const p of e.prices.filter(usable)) {
+    const t = Date.parse(p.at!);
+    if ((Number.isFinite(start) && t >= start) || (Number.isFinite(cut) && t > cut + 5 * 60e3)) { note.late++; continue; }
+    if (Number.isFinite(ref) && t < ref - RULES.maxQuoteAgeHours * 3600e3) { note.stale++; continue; }
+    const k = `${outcomeKey(p)}|${p.book!.trim().toLowerCase()}`; const o = newest.get(k);
+    if (!o) newest.set(k, p);
+    else { note.superseded++; if (t > Date.parse(o.at!)) newest.set(k, p); }
+  }
+  // Across books, the best (highest) current price for an outcome is the one a bettor can take.
   const best = new Map<string, Price>();
-  // The same outcome quoted by several books: the best (highest) observed price is the one a bettor can take.
-  for (const p of e.prices.filter(usable)) { const k = outcomeKey(p); const o = best.get(k); if (!o || p.decimal! > o.decimal!) best.set(k, p); }
-  const pk = e.primary?.key;
-  return [...best.values()].map((p) => {
+  for (const p of newest.values()) { const k = outcomeKey(p); const o = best.get(k); if (!o || p.decimal! > o.decimal!) best.set(k, p); }
+  return { prices: [...best.values()], note };
+}
+
+/** Every outcome of the event that can be judged: Swarm probability plus a current observed price with book and time. */
+export function candidatesOf(e: DocEvent, opts: JudgeOpts = {}, note?: QuoteNote): Candidate[] {
+  const q = currentQuotes(e, opts);
+  if (note) Object.assign(note, q.note);
+  const out: Candidate[] = [];
+  for (const p of q.prices) {
+    if (p.settleMissing) { if (note) note.unsettled++; continue; }
     const prob = p.probability!, d = p.decimal!;
-    const implied = 1 / d, ev = prob * d - 1;
-    const primary = !!e.primary && (pk ? p.key === pk : p.outcome.trim().toLowerCase() === e.primary.selection.trim().toLowerCase() && (!e.primary.market || p.market.toLowerCase() === e.primary.market.toLowerCase()));
-    const conf = e.primary?.confidence;
-    const { risk, why } = riskOf(prob, p.range, conf, e.primary?.evidence, p.prop);
-    return { key: outcomeKey(p), market: p.market, selection: p.outcome, line: p.line, period: p.period, p: prob, range: p.range, decimal: d, book: p.book!, at: p.at!, implied, ev, edge: prob - implied, risk, riskWhy: why, tier: tierOf(prob, ev, risk), strength: strengthOf(prob, ev, risk), primary, winnerMarket: isWinnerMarket(p.market), prop: p.prop };
-  }).sort((a, b) => b.strength - a.strength);
+    const implied = 1 / d, ev = p.settle ? (p.ev as number) : prob * d - 1;
+    if (typeof ev !== "number" || !Number.isFinite(ev)) continue;
+    const primary = isPrimaryPrice(e, p);
+    // A market's own confidence and evidence; a Markdown row without them borrows only when it IS the primary.
+    const confidence = p.confidence ?? (primary ? e.primary?.confidence : undefined);
+    const evidence = p.evidence ?? (primary ? e.primary?.evidence : undefined);
+    const { risk, why } = riskOf(prob, p.range, confidence, evidence, p.prop);
+    const blocked = p.mverdict === "no-pick" || p.mverdict === "probability-only" ? "the Swarm marked this market no-pick"
+      : p.mverdict === "lean" ? "the Swarm rated this market a lean only"
+      : e.audit?.strict && !p.url ? "no quote source URL" : undefined;
+    if (blocked === "no quote source URL" && note) note.unsourced++;
+    out.push({ key: outcomeKey(p), market: p.market, selection: p.outcome, line: p.line, period: p.period, p: prob, range: p.range, decimal: d, book: p.book!, at: p.at!, url: p.url, implied, ev, edge: prob - implied, risk, riskWhy: why, tier: blocked ? "no-bet" : tierOf(prob, ev, risk), strength: strengthOf(prob, ev, risk), primary, winnerMarket: isWinnerMarket(p.market), prop: p.prop, confidence, evidence, support: p.support, push: p.settle?.push, blocked });
+  }
+  return out.sort((a, b) => b.strength - a.strength);
 }
 
 const TIER_WORDS: [RegExp, Tier][] = [[/no[ -]?bet|no[ -]?pick|pass|avoid/i, "no-bet"], [/high[ -]?prob/i, "high-probability"], [/best[ -]?value|value/i, "best-value"]];
@@ -112,40 +161,54 @@ export function statedTier(e: DocEvent): Tier | undefined {
   const n = e.notes.find((x) => /^(best[ -]?bet )?(tier|class|category)$/i.test(x.label.trim()));
   return n ? TIER_WORDS.find(([re]) => re.test(n.text))?.[1] : undefined;
 }
+const pp = (x: number) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(1)} pts`;
 
-export function judgeEvent(e: DocEvent): EventBet {
-  const candidates = candidatesOf(e);
+export function judgeEvent(e: DocEvent, opts: JudgeOpts = {}): EventBet {
+  const quotes: QuoteNote = { superseded: 0, stale: 0, late: 0, unsettled: 0, unsourced: 0 };
+  const candidates = candidatesOf(e, opts, quotes);
   const markets = [...new Set(e.prices.map((p) => p.market.trim()).filter(Boolean))];
   const pricedMarkets = new Set(candidates.map((c) => c.market.toLowerCase())).size;
   const swarmTier = statedTier(e);
-  const base = { e, candidates, markets, pricedMarkets, swarmTier };
+  const prim = candidates.find((c) => c.primary);
+  const base = { e, candidates, markets, pricedMarkets, swarmTier, quotes, swarmPrimary: prim };
   const closest = candidates[0];
-  if (e.verdict === "insufficient") return { ...base, tier: "no-bet", closest, source: null, reason: "The Swarm found insufficient evidence for this event." };
-  if (e.verdict === "no-pick" || swarmTier === "no-bet") return { ...base, tier: "no-bet", closest, source: null, reason: "The Swarm's verdict is NO BET for this event." };
-  if (e.verdict === "lean") return { ...base, tier: "no-bet", closest, source: null, reason: "The Swarm rated this event a lean only, not a bet." };
+  const no = (reason: string, reasonVars?: Record<string, string | number>): EventBet => ({ ...base, tier: "no-bet", closest, source: null, reason, reasonVars });
+  if (e.missing) return { ...no("No verified analysis was delivered for this purchased event."), closest: undefined };
+  if (e.verdict === "insufficient") return no("The Swarm found insufficient evidence for this event.");
+  if (e.verdict === "no-pick" || swarmTier === "no-bet") return no("The Swarm's verdict is NO BET for this event.");
+  if (e.verdict === "lean") return no("The Swarm rated this event a lean only, not a bet.");
+  if (e.audit?.strict && e.audit.gaps.length) return no("Market coverage is incomplete ({g}), so no betting recommendation is verified.", { g: e.audit.gaps.join("; ") });
   const ok = candidates.filter((c) => c.tier !== "no-bet");
   if (!ok.length) {
-    if (!candidates.length) return { ...base, tier: "no-bet", source: null, reason: "No market in the report has both a Swarm probability and an observed price with bookmaker and time." };
-    if (candidates.every((c) => c.ev <= 0)) return { ...base, tier: "no-bet", closest, source: null, reason: "Every priced market has zero or negative expected value at the recorded price." };
-    if (candidates.filter((c) => c.ev > 0).every((c) => c.risk === "high")) return { ...base, tier: "no-bet", closest, source: null, reason: "The positive-value markets carry high risk." };
-    return { ...base, tier: "no-bet", closest, source: null, reason: "No market clears the thresholds: EV {ev} or more with probability {p} or more.", reasonVars: { ev: "+3%", p: "40%" } };
+    if (!candidates.length) {
+      const set = quotes.superseded + quotes.stale + quotes.late + quotes.unsettled;
+      return no(set ? "No current, complete price: {n} observations were outside the freshness window, after the start, or missing settlement probabilities." : "No market in the report has both a Swarm probability and an observed price with bookmaker and time.", set ? { n: set } : undefined);
+    }
+    if (candidates.every((c) => c.ev <= 0)) return no("Every priced market has zero or negative expected value at the current recorded price.");
+    const pos = candidates.filter((c) => c.ev > 0);
+    if (pos.every((c) => c.blocked)) return no("The positive-value markets are not eligible: {w}.", { w: [...new Set(pos.map((c) => c.blocked!))].join("; ") });
+    if (pos.every((c) => c.risk === "high" || c.blocked)) return no("The positive-value markets carry high risk.");
+    return no("No market clears the thresholds: EV {ev} or more with probability {p} or more.", { ev: "+3%", p: "40%" });
   }
-  // The Swarm's own primary is kept whenever it qualifies; otherwise the strongest qualifying market of the Swarm's figures.
-  const prim = ok.find((c) => c.primary);
-  const best = prim ?? ok[0];
+  // V18.1: the highest-scoring qualifying outcome is the recommendation, whoever proposed it.
+  const best = ok[0];
   const conflict = swarmTier && swarmTier !== best.tier ? { stated: swarmTier, computed: best.tier } : undefined;
-  return { ...base, tier: best.tier, best, source: prim ? "swarm-primary" : "swarm-market", conflict,
-    reason: prim ? "The Swarm's primary selection clears the thresholds." : "The Swarm's primary selection does not clear the thresholds; this is the strongest qualifying market in the Swarm's own figures." };
+  if (best.primary) return { ...base, swarmPrimary: undefined, tier: best.tier, best, source: "swarm-primary", conflict, reason: "The Swarm's primary selection is also the strongest qualifying market." };
+  if (!prim) return { ...base, tier: best.tier, best, source: "swarm-market", conflict, reason: "The strongest qualifying market in the Swarm's own figures; the report's primary selection has no current price." };
+  return { ...base, tier: best.tier, best, source: "swarm-market", conflict,
+    reason: "Stronger than the Swarm's primary ({sel}, {pt}): probability {dp}, EV {dev}, risk {r1} against {r2}.",
+    reasonVars: { sel: prim.selection, pt: prim.tier === "no-bet" ? "does not qualify" : "also qualifies", dp: pp(best.p - prim.p), dev: pp(best.ev - prim.ev), r1: best.risk, r2: prim.risk } };
 }
 
 export type BoardSummary = {
   bets: EventBet[]; all: EventBet[]; high: number; value: number; none: number;
   marketsAnalysed: number; pricedOutcomes: number; winnerBets: number;
   averageEv: number | null; averageP: number | null; riskMix: Record<Risk, number>;
+  purchased?: number; delivered?: number;
 };
 /** All events ranked: bets by strength (strongest first), then NO BET in report order. */
-export function board(doc: Pick<ReportDoc, "events">): BoardSummary {
-  const judged = doc.events.map(judgeEvent);
+export function board(doc: Pick<ReportDoc, "events"> & { cutoff?: string; purchased?: number; delivered?: number }): BoardSummary {
+  const judged = doc.events.map((e) => judgeEvent(e, { cutoff: doc.cutoff }));
   const bets = judged.filter((j) => j.best).sort((a, b) => b.best!.strength - a.best!.strength).map((j, i) => ({ ...j, rank: i + 1 }));
   const none = judged.filter((j) => !j.best);
   const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -155,9 +218,13 @@ export function board(doc: Pick<ReportDoc, "events">): BoardSummary {
     bets, all: [...bets, ...none], high: bets.filter((b) => b.tier === "high-probability").length, value: bets.filter((b) => b.tier === "best-value").length, none: none.length,
     marketsAnalysed: judged.reduce((s, j) => s + j.markets.length, 0), pricedOutcomes: judged.reduce((s, j) => s + j.candidates.length, 0),
     winnerBets: bets.filter((b) => b.best!.winnerMarket).length,
-    averageEv: avg(bets.map((b) => b.best!.ev)), averageP: avg(bets.map((b) => b.best!.p)), riskMix,
+    averageEv: avg(bets.map((b) => b.best!.ev)), averageP: avg(bets.map((b) => b.best!.p)), riskMix, purchased: doc.purchased, delivered: doc.delivered,
   };
 }
 
+/** The exact bet as one label (selection, market, line, period), used by the board, the match cards and the PDF. */
+export const pickLabel = (c: Pick<Candidate, "selection" | "market" | "line" | "period">) => `${c.selection} · ${c.market}${c.line !== undefined && !c.market.includes(String(c.line)) && !c.selection.includes(String(Math.abs(c.line))) ? ` ${c.line > 0 && !/total|over|under/i.test(c.market) ? "+" : ""}${c.line}` : ""}${c.period && periodKey(c.period) !== "full" ? ` · ${c.period}` : ""}`;
+/** V18.1: the one wagering decision every surface shows: a bet only when the board ranks one, otherwise NO BET. */
+export const finalVerdict = (b?: EventBet): "pick" | "no-pick" => (b?.best ? "pick" : "no-pick");
 export const TIER_LABEL: Record<Tier, string> = { "high-probability": "HIGH PROBABILITY", "best-value": "BEST VALUE", "no-bet": "NO BET" };
 export const RISK_LABEL: Record<Risk, string> = { low: "Low risk", moderate: "Moderate risk", high: "High risk" };

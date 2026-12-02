@@ -99,15 +99,18 @@ main.wrap{padding-block:var(--s5) var(--s7);display:grid;grid-template-columns:m
 .sec-head a{white-space:nowrap}
 
 /* events */
-.games{display:grid;gap:var(--s3);align-content:start;min-width:0}
-.filters{display:grid;gap:var(--s3)}
+.games{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3);align-content:start;min-width:0}
+.filters{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3);min-width:0}
 .chips{position:relative;display:flex;gap:var(--s2);overflow-x:auto;padding-bottom:var(--s1);scrollbar-width:thin}
 .chip{display:inline-flex;align-items:center;gap:var(--s2);min-height:40px;padding:0 var(--s3);border-radius:20px;border:1px solid var(--line-2);background:transparent;color:var(--muted);font:600 var(--t-xs)/1 var(--font-body);cursor:pointer;white-space:nowrap;transition:background-color .15s var(--ease),color .15s var(--ease)}
 .chip:hover{color:var(--text)}
 .chip[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:var(--mint-ink)}
 .chip .count{opacity:.75}
 .filter-row{display:flex;flex-wrap:wrap;gap:var(--s3)}
-.field-inline{display:flex;align-items:center;gap:var(--s2);color:var(--muted);font-size:var(--t-xs)}
+.field-inline{display:flex;align-items:center;gap:var(--s2);color:var(--muted);font-size:var(--t-xs);min-inline-size:0;max-inline-size:100%}
+/* A provider league name must not set the track width: the select shrinks and its native picker keeps full names. */
+.field-inline select{flex:1 1 auto;min-inline-size:0;max-inline-size:100%;text-overflow:ellipsis}
+.filter-row{min-inline-size:0;max-inline-size:100%}
 select,input{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line-2);border-radius:var(--r-s);min-height:44px;padding:0 var(--s3);min-width:0}
 select:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:1px}
 .search{flex:1 1 220px;display:flex}.search input{flex:1}

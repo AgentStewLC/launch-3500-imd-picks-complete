@@ -9,7 +9,7 @@ import { leagueByName, pct, timeFmt } from "./games";
 import { Markdown } from "./markdown";
 import { combine, condText, freshness, jointBounds, winningCondition } from "./conditions";
 import { SPORTS20 } from "./sports";
-import { board, type EventBet } from "./bestbet";
+import { board, finalVerdict, type EventBet } from "./bestbet";
 import { BestBetBoard, CardBestBet } from "./bestbetboard";
 import { alternatives, american, decText, marketLabel, primaryPrice, unverifiedPrimaryQuotes, sameEvent, specOf, type DocEvent, type Price, type ReportDoc, type Verdict } from "./reportdoc";
 
@@ -113,7 +113,8 @@ function MatchCard({ e, sent, lang, foreign, active, doc, bet }: { e: DocEvent; 
   const color = colorOf(league);
   const sport = sportOf(league);
   const logos = useLogos(sent?.path, e.espnId ?? sent?.espnId);
-  const v = VERDICT[e.verdict];
+  // V18.1: the wagering verdict is the board's final decision; the Swarm's own stated verdict is labelled separately.
+  const v = VERDICT[finalVerdict(bet)];
   const price = primaryPrice(e);
   const loose = price ? [] : unverifiedPrimaryQuotes(e);
   const alts = alternatives(e);
@@ -190,7 +191,8 @@ function MatchCard({ e, sent, lang, foreign, active, doc, bet }: { e: DocEvent; 
       </div>
 
       <div className={`verdict ${v.cls}`}>
-        <p className="strong"><span className="fine">{t("Wagering verdict")}: </span>{t(v.label)}{e.verdictText && verdictTextDiffers(e.verdictText, v.label) && norm(e.verdictText) !== norm(t(v.label)) ? <span className="muted"> · <span lang={lang}>{e.verdictText}</span></span> : null}</p>
+        <p className="strong"><span className="fine">{t("Wagering verdict")}: </span>{t(v.label)}</p>
+        {(e.verdictText || e.verdict !== "unknown") && finalVerdict(bet) !== (e.verdict === "pick" ? "pick" : "no-pick") && <p className="fine">{t("Swarm's stated verdict")}: <span lang={lang}>{e.verdictText ?? t(VERDICT[e.verdict].label)}</span> · {t("not used: the recomputed figures decide")}</p>}
         {!short && <p className="fine">{t(v.hint)}</p>}
       </div>
       {short && <div className="why-box"><h4>{t("Why the Swarm chose this")}</h4><p className="why" lang={enWhy ? "en" : lang}>{short}{enWhy ? <span className="untranslated fine"> {t("In English: the report has no translation of this text")}</span> : foreign && <span className="untranslated fine"> {t("Not translated")}</span>}</p>
@@ -234,7 +236,6 @@ function MatchCard({ e, sent, lang, foreign, active, doc, bet }: { e: DocEvent; 
     </li>
   );
 }
-const verdictTextDiffers = (a: string, b: string) => norm(a) !== norm(b) && !(norm(a) === "no pick" && b === "No wager") && !(norm(a) === "lean only" && b === "Lean only");
 
 export function ReportDashboard({ doc, sent = [], reportLang = "en", title, reportId, onPdf, share }: { doc: ReportDoc; sent?: Sent[]; reportLang?: string; title?: string; reportId?: string; onPdf?: () => Promise<void>; share?: ReactNode }) {
   const t = useT();
@@ -247,11 +248,10 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
   const ev = doc.events;
   const stats = useMemo(() => {
     const withP = ev.filter((e) => e.primary?.probability !== undefined);
-    const by = (k: Verdict) => ev.filter((e) => e.verdict === k).length;
     const strongest = withP.reduce<DocEvent | undefined>((m, e) => (!m || e.primary!.probability! > m.primary!.probability! ? e : m), undefined);
     const weakest = withP.reduce<DocEvent | undefined>((m, e) => (!m || e.primary!.probability! < m.primary!.probability! ? e : m), undefined);
     const sports = [...new Set(ev.map((e, i) => sportOf(e.league ?? sent[i]?.league) ?? e.league ?? sent[i]?.league).filter(Boolean))] as string[];
-    return { pick: by("pick"), lean: by("lean"), none: by("no-pick") + by("insufficient") + by("unknown"), strongest, weakest: withP.length > 1 ? weakest : undefined, sports };
+    return { strongest, weakest: withP.length > 1 ? weakest : undefined, sports };
   }, [ev, sent]);
   const sentOf = (e: DocEvent, i: number) => sent.find((s) => (e.espnId && s.espnId === e.espnId) || sameEvent(s.label, e.label)) ?? (sent.length === ev.length ? sent[i] : undefined);
   const go = (n: number) => { setActive(n); const el = document.getElementById(`ev-${n}`); el?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); el?.focus({ preventScroll: true }); };
@@ -266,6 +266,7 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
   // V18: every event's best bet across the markets the Swarm priced, ranked strongest first (bestbet.ts).
   const bb = useMemo(() => board(doc), [doc]);
   const betOf = (n: number) => bb.all.find((b) => b.e.n === n);
+  const fin = (e: DocEvent) => VERDICT[finalVerdict(betOf(e.n))];
   if (!ev.length) return null;
   return (
     <div className="rdash" ref={root}>
@@ -274,9 +275,8 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
         <h1 id="rs-h" className="page-h">{doc.title ?? title ?? t("Swarm report")}</h1>
         <p className="fine">{t("{n} events", { n: ev.length })}{doc.prepared ? ` · ${t("Prepared {d}", { d: Number.isNaN(Date.parse(doc.prepared)) ? doc.prepared : timeFmt(doc.prepared) })}` : ""}{stats.sports.length ? ` · ${stats.sports.map((s) => t(s)).join(", ")}` : ""}</p>
         <p className="rtally num">
-          <span className="v-pick"><i className="vdot" aria-hidden="true" />{stats.pick} {t("Wager supported")}</span>
-          <span className="v-lean"><i className="vdot" aria-hidden="true" />{stats.lean} {t("Lean only")}</span>
-          <span className="v-none"><i className="vdot" aria-hidden="true" />{stats.none} {t("No wager")}</span>
+          <span className="v-pick"><i className="vdot" aria-hidden="true" />{bb.bets.length} {t("Wager supported")}</span>
+          <span className="v-none"><i className="vdot" aria-hidden="true" />{bb.none} {t("No wager")}</span>
         </p>
         <div className="row-actions wrap-row no-print">
           {onPdf && <button className="btn primary small" onClick={makePdf} disabled={pdf === "busy"} aria-busy={pdf === "busy"}>{t(pdf === "busy" ? "Preparing PDF…" : "Download PDF")}</button>}
@@ -290,7 +290,7 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
       {ev.length > 1 && <nav className="mnavr no-print" aria-label={t("Matches in this report")}><ol>{ev.map((e, i) => {
         const c = colorOf(e.league ?? sentOf(e, i)?.league);
         return <li key={e.n}><button className={`mchip${active === e.n ? " on" : ""}`} style={{ "--c": c } as CSSProperties} aria-current={active === e.n ? "true" : undefined} onClick={() => go(e.n)}>
-          <span className="mchip-n num">{e.n}</span><span className="mchip-l">{e.sides.length === 2 ? `${e.sides[0].split(" ").slice(-1)[0]} · ${e.sides[1].split(" ").slice(-1)[0]}` : e.label}</span>{e.primary?.probability !== undefined && <span className="num fine">{pct(e.primary.probability)}</span>}<span className={`vdot ${VERDICT[e.verdict].cls}`} aria-label={t(VERDICT[e.verdict].label)} />
+          <span className="mchip-n num">{e.n}</span><span className="mchip-l">{e.sides.length === 2 ? `${e.sides[0].split(" ").slice(-1)[0]} · ${e.sides[1].split(" ").slice(-1)[0]}` : e.label}</span>{e.primary?.probability !== undefined && <span className="num fine">{pct(e.primary.probability)}</span>}<span className={`vdot ${fin(e).cls}`} aria-label={t(fin(e).label)} />
         </button></li>;
       })}</ol></nav>}
       {/* V16.1: one compact summary row so the first match's primary forecast stays on the first phone screen; the

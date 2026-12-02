@@ -9,7 +9,7 @@ import { pct, timeFmt } from "./games";
 import { alternatives, american, decText, marketLabel, primaryPrice, type DocEvent, type Link, type Price, type ReportDoc } from "./reportdoc";
 import { combine, condText, jointBounds, winningCondition } from "./conditions";
 import { VERDICT, colorOf, evText, lineCell, marketText, specRest } from "./reportdash";
-import { RULES, board, type Risk, type Tier } from "./bestbet";
+import { RULES, board, finalVerdict, pickLabel, type EventBet, type Risk, type Tier } from "./bestbet";
 
 const W = 1190, H = 1684, M = 64, PW = 595.28, PH = 841.89, FOOT = 70;
 const INK = "#0B1220", MUTED = "#4A5970", LINE = "#D5DEEA", NAVY = "#080E19", MINT = "#40E5AC";
@@ -86,8 +86,9 @@ const mlab = (p: Parameters<typeof marketLabel>[0]) => marketLabel(p, (m) => mar
 const priceRows = (list: Price[]) => list.map((p) => [`${mlab(p)}\n${specRest(tr, p)}`, p.outcome, p.probability !== undefined ? pct(p.probability, 1) : "–", p.book ? `${p.book}${p.at && !Number.isNaN(Date.parse(p.at)) ? `\n${new Date(p.at).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}` : "–", decText(p.decimal) ?? "–", american(p.decimal) ?? "–", p.implied !== undefined ? pct(p.implied, 1) : "–", evText(p.ev)]);
 const PRICE_HEAD = () => [tr("Market"), tr("Outcome"), tr("Swarm"), tr("Bookmaker"), tr("Decimal"), tr("American"), tr("Implied"), tr("Value")];
 
-function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, unc?: boolean, gaps?: string[], wide: Link[] = []) {
-  const x = pg.x, color = colorOf(league), v = VERDICT[e.verdict], price = primaryPrice(e);
+function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, unc?: boolean, gaps?: string[], wide: Link[] = [], bet?: EventBet) {
+  // V18.1: the verdict pill is the board's final decision (same as the web card); the Swarm's own words follow it.
+  const x = pg.x, color = colorOf(league), v = VERDICT[finalVerdict(bet)], price = primaryPrice(e);
   pg.need(470);
   // Card header in the sport colour.
   const top = pg.y; x.fillStyle = color + "2E"; x.fillRect(M, top, W - 2 * M, 112); x.fillStyle = color; x.fillRect(M, top, 10, 112);
@@ -113,7 +114,7 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
   } else pg.text(tr("No primary prediction is stated for this event."), { color: MUTED });
   pg.text(price ? `${price.book ?? tr("Bookmaker")} ${decText(price.decimal)} (${american(price.decimal)}) · ${tr("Implied")} ${price.implied !== undefined ? pct(price.implied, 1) : "–"} · ${tr("Value")} ${evText(price.ev)}` : `${tr("Bookmaker odds unavailable")} · ${e.prices.some((p) => p.unavailable) ? tr("The report observed no price for this selection ({w}).", { w: e.prices.find((p) => p.unavailable)!.unavailable! }) : tr("No verified price for this selection in the report.")}`, { size: 20, weight: price ? 600 : 400, color: price ? INK : MUTED });
   // Verdict pill.
-  pg.need(56); x.font = font(700, 20); const lab = tr(v.label) + (e.verdictText ? ` · ${e.verdictText}` : ""); const lw = Math.min(W - 2 * M, x.measureText(lab).width + 32);
+  pg.need(56); x.font = font(700, 20); const lab = tr(v.label) + (bet?.best ? ` · ${pickLabel(bet.best)}` : "") + (e.verdictText && finalVerdict(bet) !== (e.verdict === "pick" ? "pick" : "no-pick") ? ` · ${tr("Swarm's stated verdict")}: ${e.verdictText}` : ""); const lw = Math.min(W - 2 * M, x.measureText(lab).width + 32);
   x.fillStyle = VC[v.cls] + "33"; x.fillRect(M, pg.y, lw, 40); x.fillStyle = VC[v.cls]; x.fillRect(M, pg.y, 6, 40); x.fillStyle = INK; x.fillText(clip(x, lab, lw - 28), M + 18, pg.y + 27); pg.y += 52;
   // V16.4 revision: text taken from the English report.json because the localized report had none is labelled in the
   // export too ("En anglais" in French), next to the text it covers. Picks, probabilities, lines and rules are unchanged.
@@ -200,9 +201,10 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   x.fillStyle = "#C9D4E5"; x.font = font(400, 20);
   x.fillText(clip(x, [tr("{n} events", { n: doc.events.length }), doc.prepared ? tr("Prepared {d}", { d: Number.isNaN(Date.parse(doc.prepared)) ? doc.prepared : timeFmt(doc.prepared) }) : ""].filter(Boolean).join(" · "), W - 2 * M), M, 268);
   pg.y = 330;
-  const by = (k: string) => doc.events.filter((e) => VERDICT[e.verdict].cls === k).length;
+  const bd = board(doc), betOf = (e: DocEvent) => bd.all.find((b) => b.e.n === e.n);
+  const by = (k: string) => (k === "v-pick" ? bd.bets.length : bd.none);
   let cx = M;
-  for (const [cls, label] of [["v-pick", "Wager supported"], ["v-lean", "Lean only"], ["v-none", "No wager"]] as const) {
+  for (const [cls, label] of [["v-pick", "Wager supported"], ["v-none", "No wager"]] as const) {
     const s = `${by(cls)} ${tr(label)}`; x.font = font(700, 20); const w = x.measureText(s).width + 40;
     x.fillStyle = VC[cls] + "33"; x.fillRect(cx, pg.y, w, 42); x.fillStyle = VC[cls]; x.fillRect(cx, pg.y, 6, 42); x.fillStyle = INK; x.fillText(s, cx + 20, pg.y + 28); cx += w + 14;
   }
@@ -211,7 +213,7 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   // V16.1.2: the page's source-language notice travels with the export.
   if (o.langNote) pg.text(o.langNote, { size: 17, weight: 600, color: INK, gap: 18 });
   // Overview of every match on the cover.
-  pg.table(["#", tr("Event"), tr("Primary Swarm prediction"), tr("Swarm"), tr("Verdict")], doc.events.map((e) => [String(e.n), e.label, e.primary ? `${e.primary.selection}${e.primary.market ? ` · ${mlab(e.primary)}` : ""}` : "–", e.primary?.probability !== undefined ? pct(e.primary.probability, 1) : "–", tr(VERDICT[e.verdict].label)]), [0.4, 3, 3.2, 1, 1.6], MINT);
+  pg.table(["#", tr("Event"), tr("Primary Swarm prediction"), tr("Swarm"), tr("Verdict")], doc.events.map((e) => [String(e.n), e.label, e.primary ? `${e.primary.selection}${e.primary.market ? ` · ${mlab(e.primary)}` : ""}` : "–", e.primary?.probability !== undefined ? pct(e.primary.probability, 1) : "–", tr(VERDICT[finalVerdict(betOf(e))].label)]), [0.4, 3, 3.2, 1, 1.6], MINT);
   // V16: combined odds and supported bounds, same rules as the web overview.
   if (doc.events.length > 1) {
     const legs = doc.events.map((e) => { const p = primaryPrice(e); return { decimal: p?.decimal ?? null, book: p?.book ?? null, probability: e.primary?.probability ?? null }; });
@@ -221,7 +223,7 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   }
   // V18: best bets ranked strongest first, HIGH PROBABILITY / BEST VALUE / NO BET, with the warnings (same rules as the page).
   bestBetsSection(pg, doc);
-  doc.events.forEach((e, i) => { if (i === 0) pg.y += 10; eventBlock(pg, e, e.league ?? o.leagues[i], e.start ?? o.starts[i], doc.uncalibrated, doc.gaps, doc.sources); });
+  doc.events.forEach((e, i) => { if (i === 0) pg.y += 10; eventBlock(pg, e, e.league ?? o.leagues[i], e.start ?? o.starts[i], doc.uncalibrated, doc.gaps, doc.sources, betOf(e)); });
   if (doc.disclaimer) pg.text(doc.disclaimer, { size: 16, color: MUTED });
   const bytes = pdfFrom(pg.done(), pg.links, title);
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
@@ -237,10 +239,11 @@ function bestBetsSection(pg: Pager, doc: ReportDoc) {
   const tierTr = (k: Tier) => tr(k === "high-probability" ? "HIGH PROBABILITY" : k === "best-value" ? "BEST VALUE" : "NO BET");
   const riskTr = (r: Risk) => tr(r === "low" ? "Low risk" : r === "moderate" ? "Moderate risk" : "High risk");
   pg.heading(tr("Best bets ranked"), INK);
+  if (s.purchased !== undefined && s.delivered !== undefined && s.delivered < s.purchased) pg.text(tr("Partial report: {d} of {p} purchased events have a delivered analysis; the rest are listed as NO BET.", { d: s.delivered, p: s.purchased }), { size: 17, weight: 600, color: INK });
   pg.text(`${tr("{b} of {n} events have a qualifying bet.", { b: s.bets.length, n: s.all.length })} ${tr("{n} markets analysed", { n: s.marketsAnalysed })} · ${tierTr("high-probability")} ${s.high} · ${tierTr("best-value")} ${s.value} · ${tierTr("no-bet")} ${s.none}`, { size: 17, color: MUTED });
   pg.table(["#", tr("Event"), tr("Best bet"), tr("Odds"), tr("Swarm"), tr("Implied"), tr("Risk"), tr("Expected value")], s.all.map((b) => {
     const c = b.best;
-    return [b.rank ? String(b.rank) : "–", `${b.e.label} · ${tierTr(b.tier)}`, c ? `${c.selection} · ${c.market}${c.line !== undefined && !c.market.includes(String(c.line)) ? ` ${c.line}` : ""}` : tr(b.reason, b.reasonVars), c ? `${decText(c.decimal)} ${c.book} · ${Number.isNaN(Date.parse(c.at)) ? c.at : timeFmt(c.at)}` : "–", c ? pct(c.p, 1) : "–", c ? pct(c.implied, 1) : "–", c ? riskTr(c.risk) : "–", c ? sgn(c.ev) : "–"];
+    return [b.rank ? String(b.rank) : "–", `${b.e.label} · ${tierTr(b.tier)}`, c ? `${pickLabel(c)}${c.confidence ? ` · ${tr("Confidence")} ${tr(c.confidence)}` : ""}${b.swarmPrimary ? `\n${tr("Swarm primary forecast (not the recommendation)")}: ${pickLabel(b.swarmPrimary)} ${sgn(b.swarmPrimary.ev)}` : ""}` : tr(b.reason, b.reasonVars), c ? `${decText(c.decimal)} ${c.book} · ${Number.isNaN(Date.parse(c.at)) ? c.at : timeFmt(c.at)}` : "–", c ? pct(c.p, 1) : "–", c ? pct(c.implied, 1) : "–", c ? riskTr(c.risk) : "–", c ? sgn(c.ev) : "–"];
   }), [0.4, 2.4, 2.8, 1.7, 0.9, 0.9, 1.1, 1.1], MINT);
   if (s.all.length > 1) pg.text(`${tr("Average estimated probability of the bets")}: ${s.averageP !== null ? pct(s.averageP, 1) : "–"} · ${tr("Average expected value of the bets")}: ${s.averageEv !== null ? sgn(s.averageEv) : "–"} · ${tr("Risk mix")}: ${(["low", "moderate", "high"] as const).map((r) => `${riskTr(r)} ${s.riskMix[r]}`).join(" · ")}`, { size: 17, weight: 600 });
   pg.heading(tr("Important warnings"), INK);

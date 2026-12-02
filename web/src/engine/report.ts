@@ -27,11 +27,19 @@ export const ATTEMPT_KINDS = ["odds", "news", "injuries-lineups", "sport-stats"]
 export type Attempt = { kind: string; source: string; url?: string; at: string; result: "found" | "partial" | "not-found" | "blocked" | "failed"; reason?: string };
 export type Factor = { id: string; status: "checked" | "not-applicable" | "not-checked"; finding?: string; reason?: string };
 export type PrimaryDecl = { marketId?: string; outcomeId?: string; why?: string; decision?: "insufficient-evidence"; /** V18: "high-probability" | "best-value" | "no-bet", as the Swarm classed its best bet. */ tier?: string };
-export type Price = { decimal: number; book: string; observedAt: string };
+/** V18.1: `url` is the page the quote was read from (required for a ranked recommendation in structured reports). */
+export type Price = { decimal: number; book: string; observedAt: string; url?: string };
+/**
+ * V18.1: how a stake on one outcome settles, for markets that can push or settle by halves (draw no bet, integer and
+ * quarter lines). Probabilities of: full win (= the outcome's p), half win, stake refunded, half loss, full loss; sum 1.
+ */
+export type Settle = { win: number; halfWin?: number; push?: number; halfLoss?: number; loss: number };
+/** V18.1: one market the Swarm checked for an event, with its status and the reason when it was not analysed. */
+export type Coverage = { market: string; status: "analysed" | "unavailable" | "excluded"; reason?: string; url?: string };
 /** `prices`: further comparable observations of the identical market, line, period and settlement (optional). */
-export type Outcome = { id: string; label: string; p: number; interval: [number, number]; price?: Price; prices?: Price[]; noVig?: number; breakEven?: number; ev?: number; edge?: number };
+export type Outcome = { id: string; label: string; p: number; interval: [number, number]; settle?: Settle; price?: Price; prices?: Price[]; noVig?: number; breakEven?: number; ev?: number; edge?: number };
 export type Market = {
-  id: string; kind: string; label: string; line?: number; settlement: string; outcomes: Outcome[];
+  id: string; kind: string; label: string; line?: number; period?: string; unit?: string; settlement: string; outcomes: Outcome[];
   mostLikely: string; bestValue: string | null; confidence: "low" | "medium" | "high"; evidenceQuality: "weak" | "moderate" | "strong";
   verdict: "pick" | "lean" | "no-pick" | "probability-only"; supporting: string[]; opposing: string[]; risks: string[];
 };
@@ -43,10 +51,46 @@ export type Report = {
   timing: "pre-event" | "late"; disclaimer: string;
   /** Schema 4 (optional in schema 3). */
   primary?: PrimaryDecl; factors?: Factor[]; attempts?: Attempt[];
+  /** V18.1: every relevant market checked (analysed, unavailable or excluded). */ coverage?: Coverage[];
 };
 
 export const breakEven = (decimal: number) => 1 / decimal;
 export const ev = (p: number, decimal: number) => p * decimal - 1;
+/** A non-half line (integer or quarter) can push or settle by halves; draw no bet and Asian markets always can. */
+export function canPush(m: { kind?: string; label?: string; line?: number | string }) {
+  const name = `${m.kind ?? ""} ${m.label ?? ""}`;
+  if (/draw.?no.?bet|\bdnb\b|asian/i.test(name)) return true;
+  const l = typeof m.line === "number" ? m.line : typeof m.line === "string" && m.line.trim() ? Number(m.line) : NaN;
+  return Number.isFinite(l) && Math.abs((Math.abs(l) % 1) - 0.5) > 1e-9;
+}
+/** Net return per unit for each settlement: win d−1, half win (d−1)/2, push 0, half loss −½, loss −1. */
+export const settleEv = (s: Settle, decimal: number) => s.win * (decimal - 1) + (s.halfWin ?? 0) * (decimal - 1) / 2 - (s.halfLoss ?? 0) / 2 - s.loss;
+/**
+ * EV of one priced outcome: the settlement sum when the outcome states its settlement probabilities, p × decimal − 1 for
+ * a market that settles win/lose only, and undefined (withheld) for a push-capable market without them.
+ */
+export function outcomeEv(m: Parameters<typeof canPush>[0], o: { p: number; settle?: Settle }, decimal: number): number | undefined {
+  if (o.settle) return settleEv(o.settle, decimal);
+  return canPush(m) ? undefined : ev(o.p, decimal);
+}
+const settleSum = (s: Settle) => s.win + (s.halfWin ?? 0) + (s.push ?? 0) + (s.halfLoss ?? 0) + s.loss;
+/** The market total that must be 1: Σ p, or for settled outcomes Σ (win + half win) plus the shared push probability. */
+export const marketTotal = (m: Market) => (m.outcomes.some((o) => o.settle) ? m.outcomes.reduce((a, o) => a + o.p + (o.settle?.halfWin ?? 0), 0) + (m.outcomes.find((o) => o.settle)?.settle?.push ?? 0) : m.outcomes.reduce((a, o) => a + o.p, 0));
+/**
+ * V18.1 audit for a ranked recommendation: market coverage recorded (at least three markets checked, every analysed
+ * market listed), so a winner-only report cannot pass as a best-bet analysis. Empty = complete.
+ */
+export function auditGaps(r: Pick<Report, "coverage" | "markets">): string[] {
+  const c = Array.isArray(r.coverage) ? r.coverage : [];
+  if (!c.length) return ["market coverage (markets checked and their status) was not recorded"];
+  const g: string[] = [];
+  if (c.length < 3) g.push(`only ${c.length} market${c.length > 1 ? "s" : ""} recorded as checked (at least 3 required)`);
+  const k = (x: string) => x.toLowerCase().replace(/[^a-z0-9.+-]+/g, "");
+  const listed = new Set(c.map((x) => k(String(x?.market ?? ""))));
+  const miss = (r.markets ?? []).filter((m) => !listed.has(k(m.id)) && !listed.has(k(m.label)));
+  if (miss.length) g.push(`analysed market${miss.length > 1 ? "s" : ""} missing from coverage: ${miss.map((m) => m.label).join(", ")}`);
+  return g;
+}
 /** Proportional no-vig from one market's full set of prices; null unless every outcome is priced at the same book and time. */
 export function noVig(prices: (Price | undefined)[]): number[] | null {
   if (prices.length < 2 || prices.some((x) => !x || !(x.decimal > 1))) return null;
@@ -61,7 +105,7 @@ export const decimalOf = (american: number) => (american > 0 ? 1 + american / 10
 /** Fills the derived numbers of a market from its probabilities and prices (never invents a price). */
 export function derive(m: Market): Market {
   const nv = noVig(m.outcomes.map((o) => o.price));
-  const outcomes = m.outcomes.map((o, i) => o.price ? { ...o, breakEven: breakEven(o.price.decimal), ev: ev(o.p, o.price.decimal), noVig: nv?.[i], edge: nv ? o.p - nv[i] : undefined } : { ...o, breakEven: undefined, ev: undefined, noVig: undefined, edge: undefined });
+  const outcomes = m.outcomes.map((o, i) => o.price ? { ...o, breakEven: breakEven(o.price.decimal), ev: outcomeEv(m, o, o.price.decimal), noVig: nv?.[i], edge: nv ? o.p - nv[i] : undefined } : { ...o, breakEven: undefined, ev: undefined, noVig: undefined, edge: undefined });
   const mostLikely = [...outcomes].sort((a, b) => b.p - a.p)[0]?.id ?? "";
   const priced = outcomes.filter((o) => o.ev !== undefined && o.ev > 0).sort((a, b) => (b.ev ?? 0) - (a.ev ?? 0));
   return { ...m, outcomes, mostLikely, bestValue: priced[0]?.id ?? null };
@@ -94,7 +138,13 @@ export function validate(r: Report): string[] {
     if (!["pick", "lean", "no-pick", "probability-only"].includes(m.verdict)) e.push(`${m.id}: verdict must be pick, lean, no-pick or probability-only`);
     if (!["low", "medium", "high"].includes(m.confidence)) e.push(`${m.id}: confidence must be low, medium or high`);
     if (!Array.isArray(m.risks)) e.push(`${m.id}: risks must be listed (an empty list when none)`);
-    const sum = m.outcomes.reduce((a, o) => a + o.p, 0);
+    for (const o of m.outcomes) if (o?.settle) {
+      const st = o.settle; const xs = [st.win, st.halfWin ?? 0, st.push ?? 0, st.halfLoss ?? 0, st.loss];
+      if (!xs.every((x) => typeof x === "number" && x >= 0 && x <= 1)) e.push(`${m.id}/${o.id}: settle probabilities must be between 0 and 1`);
+      else if (!near(settleSum(st), 1, 0.005)) e.push(`${m.id}/${o.id}: settle probabilities sum to ${settleSum(st).toFixed(4)}`);
+      if (!near(st.win, o.p, 0.0005)) e.push(`${m.id}/${o.id}: settle.win must equal p`);
+    }
+    const sum = marketTotal(m);
     if (!near(sum, 1, 0.005)) e.push(`${m.id}: probabilities sum to ${sum.toFixed(4)}`);
     if (!m.settlement) e.push(`${m.id}: settlement rule missing`);
     const nv = noVig(m.outcomes.map((o) => o.price));
@@ -108,7 +158,11 @@ export function validate(r: Report): string[] {
       }
       if (o.price) {
         if (o.breakEven === undefined || !near(o.breakEven, 1 / o.price.decimal)) e.push(`${m.id}/${o.id}: break-even wrong`);
-        if (o.ev === undefined || !near(o.ev, o.p * o.price.decimal - 1)) e.push(`${m.id}/${o.id}: EV wrong`);
+        // V18.1: settled outcomes use the settlement sum; a push-capable market without settle may omit EV (withheld) or
+        // carry the legacy binary figure, which the site never uses for a recommendation.
+        const want = outcomeEv(m, o, o.price.decimal);
+        if (want !== undefined ? o.ev === undefined || !near(o.ev, want) : o.ev !== undefined && !near(o.ev, o.p * o.price.decimal - 1)) e.push(`${m.id}/${o.id}: EV wrong`);
+        for (const q of [o.price, ...(o.prices ?? [])]) if (q?.url !== undefined && !/^https?:\/\/\S+$/.test(q.url)) e.push(`${m.id}/${o.id}: price url must be http(s)`);
         if (o.noVig !== undefined && (!nv || !near(o.noVig, nv[i]))) e.push(`${m.id}/${o.id}: no-vig must come from the same market, book and time`);
       } else if (o.ev !== undefined || o.noVig !== undefined || o.edge !== undefined) e.push(`${m.id}/${o.id}: EV/no-vig without a price`);
     });
@@ -121,6 +175,11 @@ export function validate(r: Report): string[] {
     }
     if (m.outcomes.every((o) => !o.price) && (m.verdict === "pick" || m.verdict === "lean")) e.push(`${m.id}: unpriced market can only be no-pick or probability-only`);
     if (!m.opposing?.length) e.push(`${m.id}: opposing arguments are required`);
+  }
+  for (const c of Array.isArray(r.coverage) ? r.coverage : r.coverage === undefined ? [] : [null]) {
+    if (!c || typeof c !== "object" || !String(c.market ?? "").trim()) { e.push("coverage: every entry needs a market"); continue; }
+    if (!["analysed", "unavailable", "excluded"].includes(c.status)) e.push(`coverage/${c.market}: status must be analysed, unavailable or excluded`);
+    else if (c.status !== "analysed" && !String(c.reason ?? "").trim()) e.push(`coverage/${c.market}: an unavailable or excluded market needs its reason`);
   }
   return e;
 }

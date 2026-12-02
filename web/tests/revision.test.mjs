@@ -83,7 +83,7 @@ test("V9.2: the purchased events are read from the JSON body checkout's real job
   const one = jobBody([g("7", "NHL", "hockey/nhl", "2026-12-01T14:00:00.000Z")]);
   // V16.1.1: a two-stage chain (research, then verification) with named outputs, inside the admission limits.
   const env = JSON.parse(one.body);
-  assert.equal(env.shape, "chain"); assert.deepEqual(env.steps.map((s) => s.skill), ["research-report"]); // V17: one native stage
+  assert.equal(env.shape, "chain"); assert.deepEqual(env.steps.map((s) => s.skill), ["research-report", "research-report", "research-report"]); // V18.1: two specialists + reviewer
   assert.deepEqual(env.outputs.map((o) => o.path), ["artifacts/report.md", "artifacts/report.json"]);
   assert.ok(env.objective.length <= 8000 && env.steps.every((s) => s.objective.length <= 3000) && one.fits);
   assert.ok(!one.body.includes("\n"), "its newlines are escaped, so a raw-text scan finds no event line");

@@ -8,7 +8,7 @@ import { useState, type CSSProperties } from "react";
 import { useT } from "./i18n";
 import { pct, timeFmt } from "./games";
 import { american, decText } from "./reportdoc";
-import { RULES, type BoardSummary, type Candidate, type EventBet, type Risk, type Tier } from "./bestbet";
+import { RULES, pickLabel, type BoardSummary, type Candidate, type EventBet, type Risk, type Tier } from "./bestbet";
 import { colorOf } from "./reportdash";
 
 type T = ReturnType<typeof useT>;
@@ -23,7 +23,7 @@ const WHY: Record<string, (t: T) => string> = {
 export const whyText = (t: T, w: string) => WHY[w]?.(t) ?? w;
 export const evSigned = (x: number) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(1)}%`;
 const at = (s: string) => (Number.isNaN(Date.parse(s)) ? s : timeFmt(s));
-const pickText = (c: Candidate) => `${c.selection} · ${c.market}${c.line !== undefined && !c.market.includes(String(c.line)) ? ` ${c.line > 0 && !/total|over|under/i.test(c.market) ? "+" : ""}${c.line}` : ""}${c.period ? ` · ${c.period}` : ""}`;
+const pickText = pickLabel;
 
 export function TierBadge({ tier }: { tier: Tier }) {
   const t = useT();
@@ -46,7 +46,6 @@ function Row({ b, onGo }: { b: EventBet; onGo?: (n: number) => void }) {
   const t = useT();
   const c = b.best ?? b.closest;
   const color = colorOf(b.e.league);
-  const conf = b.e.primary?.confidence;
   return (
     <li className={`bb-row bb-${b.tier}`} style={{ "--c": color } as CSSProperties}>
       <div className="bb-head">
@@ -60,16 +59,19 @@ function Row({ b, onGo }: { b: EventBet; onGo?: (n: number) => void }) {
       {b.best ? <>
         <p className="bb-pick"><span className="strong">{pickText(b.best)}</span></p>
         <Figures c={b.best} />
-        <p className="fine num">{b.best.book} · {t("Observed {d}", { d: at(b.best.at) })} · {t("Confidence")}: {conf ? t(conf) : t("not stated")} · <span className={`risk risk-${b.best.risk}`}>{riskText(t, b.best.risk)}</span>{b.best.riskWhy.length ? ` (${b.best.riskWhy.map((w) => whyText(t, w)).join(", ")})` : ""}</p>
+        <p className="fine num">{b.best.book} · {t("Observed {d}", { d: at(b.best.at) })} · {t("Confidence")}: {b.best.confidence ? t(b.best.confidence) : t("not stated")}{b.best.url && <> · <a href={b.best.url} target="_blank" rel="noreferrer">{t("Odds source")}</a></>} · <span className={`risk risk-${b.best.risk}`}>{riskText(t, b.best.risk)}</span>{b.best.riskWhy.length ? ` (${b.best.riskWhy.map((w) => whyText(t, w)).join(", ")})` : ""}</p>
         <div className="bb-why">
           <h4>{t("Why this is the best opportunity")}</h4>
-          <p>{t("{p} estimated against {i} implied by the price: expected value {ev} per unit staked.", { p: pct(b.best.p, 1), i: pct(b.best.implied, 1), ev: evSigned(b.best.ev) })} {t("Strongest of {n} priced outcomes across {m} markets.", { n: b.candidates.length, m: b.pricedMarkets })}</p>
-          <p className="fine">{b.source === "swarm-primary" ? t("From the Swarm's primary selection.") : t("From another market the Swarm priced. The Swarm's primary selection does not clear the thresholds.")}</p>
+          <p>{t("{p} estimated against {i} implied by the price: expected value {ev} per unit staked.", { p: pct(b.best.p, 1), i: pct(b.best.implied, 1), ev: evSigned(b.best.ev) })}{b.best.push !== undefined && ` ${t("Probability basis: win {w}, stake refunded {r}; EV sums each settlement's return.", { w: pct(b.best.p, 1), r: pct(b.best.push, 1) })}`} {t("Strongest of {n} priced outcomes across {m} markets.", { n: b.candidates.length, m: b.pricedMarkets })}</p>
+          <p className="fine">{t(b.reason, b.reasonVars)}</p>
           {b.source === "swarm-primary" && b.e.explanation && <p className="fine">{b.e.explanation.split(/(?<=[.!?。।])\s+/).slice(0, 2).join(" ")}</p>}
+          {b.source === "swarm-market" && b.best.support && <p className="fine">{b.best.support}</p>}
+          {b.swarmPrimary && <p className="fine">{t("Swarm primary forecast (not the recommendation)")}: <span className="strong">{pickText(b.swarmPrimary)}</span> · {decText(b.swarmPrimary.decimal)} {b.swarmPrimary.book} · {t("Swarm")} {pct(b.swarmPrimary.p, 1)} · {t("Expected value")} {evSigned(b.swarmPrimary.ev)} · {riskText(t, b.swarmPrimary.risk)}</p>}
           {b.conflict && <p className="fine warn-t">{t("The Swarm labelled this {a}; the recorded figures meet {b}.", { a: tierText(t, b.conflict.stated), b: tierText(t, b.conflict.computed) })}</p>}
         </div>
       </> : <div className="bb-why">
         <p>{t(b.reason, b.reasonVars)}</p>
+        {c && c.blocked && <p className="fine">{t("Not eligible")}: {c.blocked}</p>}
         {c && <p className="fine">{t("Closest market (not a pick)")}: <span className="strong">{pickText(c)}</span> · {decText(c.decimal)} {c.book} · {t("Swarm")} {pct(c.p, 1)} · {t("Implied")} {pct(c.implied, 1)} · {t("Expected value")} <span className={c.ev >= 0 ? "good-t" : "bad-t"}>{evSigned(c.ev)}</span> · {riskText(t, c.risk)}</p>}
       </div>}
       {onGo && <button type="button" className="btn ghost small no-print" onClick={() => onGo(b.e.n)}>{t("View analysis")}</button>}
@@ -89,6 +91,7 @@ export function BestBetBoard({ s, onGo }: { s: BoardSummary; onGo?: (n: number) 
       <div className="bb-top">
         <h2 id="bb-h">{t("Best bets ranked")}</h2>
         <p className="fine">{t("{b} of {n} events have a qualifying bet.", { b: bets, n })} {t("{n} markets analysed", { n: s.marketsAnalysed })}</p>
+        {s.purchased !== undefined && s.delivered !== undefined && s.delivered < s.purchased && <p className="note err" role="note">{t("Partial report: {d} of {p} purchased events have a delivered analysis; the rest are listed as NO BET.", { d: s.delivered, p: s.purchased })}</p>}
       </div>
       <div className="chips bb-filter no-print" role="group" aria-label={t("Filter best bets")}>
         {counts.map(([k, c]) => <button key={k} type="button" className="chip" aria-pressed={f === k} onClick={() => setF(k)}>{k === "all" ? t("All") : tierText(t, k)} <span className="count num">{c}</span></button>)}

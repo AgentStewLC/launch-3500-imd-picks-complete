@@ -19,12 +19,14 @@ const SPORTS = [["Hockey", "hockey/nhl", "NHL"], ["American football", "football
 const slip = (n) => Array.from({ length: n }, (_, i) => { const [sport, path, name] = SPORTS[i % SPORTS.length]; return { key: `k${String(i).padStart(2, "0")}`, label: `Team Alpha ${i} at Team Bravo ${i}`, start: "2026-12-04T00:00:00Z", espnId: String(401892800 + i), league: { name, path, sport }, odds: { provider: "ESPN BET", home: -150, away: 130 } }; });
 const FB = "value picks 2 won, 0 lost, 25 void or no pick; mean stated probability 73.2% vs hit rate 100.0%; Brier 0.180.";
 
-test("new brief: one native research-report stage, two named outputs, research.md no longer declared", () => {
+test("V18.1 brief: three native research-report stages (two specialists, one reviewer), two named outputs, research.md not declared", () => {
   for (const n of [1, 4, 14]) {
     const j = O.jobBody(slip(n), "", FB, "hi");
     const b = JSON.parse(j.body);
     assert.equal(j.fits, true, `fits at ${n}`);
-    assert.equal(b.shape, "chain"); assert.equal(b.steps.length, 1); assert.equal(b.steps[0].skill, "research-report");
+    assert.equal(b.shape, "chain"); assert.equal(b.steps.length, 3); assert.ok(b.steps.every((x) => x.skill === "research-report"));
+    assert.match(b.steps[0].objective, /specialist-stats\.md/); assert.match(b.steps[1].objective, /specialist-markets\.md/); assert.match(b.steps[2].objective, /read both specialist files, challenge them/);
+    assert.ok(!b.steps[0].objective.includes("report.json") && !b.steps[1].objective.includes("report.json"), "specialists never write the named outputs");
     assert.deepEqual(b.outputs.map((o) => o.path), ["artifacts/report.md", "artifacts/report.json"]);
     assert.ok(!j.body.includes("research.md"), "no stage writes or declares research.md");
     assert.equal(O.validatePayload(j.body, n), null);
@@ -34,19 +36,19 @@ test("new brief: one native research-report stage, two named outputs, research.m
 });
 test("new brief carries the owner's template, the force-add fix, time reservation and progressive saving", () => {
   const b = JSON.parse(O.jobBody(slip(3), "", FB, "en").body);
-  const all = b.objective + "\n" + b.steps[0].objective;
-  for (const s of ["Quality over quantity", "Never fabricate information", "BET or NO BET", "Always provide meaningful forecasts even when NO BET is recommended", "Explain parlay correlation and risk", "git add -f artifacts/report.md artifacts/report.json", "reserve at least 20%", "commit after each event", "not researched", R.REPORT_SCHEMA])
+  const all = b.objective + "\n" + b.steps.map((x) => x.objective).join("\n");
+  for (const s of ["Quality over quantity", "Never fabricate information", "BET or NO BET", "Always provide meaningful forecasts even when NO BET is recommended", "Explain parlay correlation and risk", "git add -f artifacts/report.md artifacts/report.json", "Research <=60% of your time", "Commit after each event", "never claim an agent that did not run", R.REPORT_SCHEMA])
     assert.ok(all.includes(s), s);
-  for (const s of ["16-row factor table", "Stage 2", "attempts table", "16 master factors"]) assert.ok(!all.includes(s), `dropped: ${s}`);
+  for (const s of ["16-row factor table", "attempts table", "16 master factors"]) assert.ok(!all.includes(s), `dropped: ${s}`);
 });
 test("old versus new brief (same slips): fewer stages, outputs and required tables; both within the hard cap", () => {
   for (const n of [1, 4, 14]) {
     const a = O.jobBody(slip(n), "", FB, "hi"), b = O.legacyJobBody(slip(n), "", FB, "hi");
     const ja = JSON.parse(a.body), jb = JSON.parse(b.body);
-    assert.equal(jb.steps.length, 2); assert.equal(ja.steps.length, 1);
+    assert.equal(jb.steps.length, 2); assert.equal(ja.steps.length, 3);
     assert.equal(jb.outputs.length, 3); assert.equal(ja.outputs.length, 2);
     assert.ok(a.limits.chars <= O.PAYLOAD_MAX && b.limits.chars <= O.PAYLOAD_MAX);
-    console.log(`brief n=${n}: old ${b.limits.chars} chars (level ${b.level}, 2 stages, 3 outputs, 16 factors + attempts per event); new ${a.limits.chars} chars (level ${a.level}, 1 stage, 2 outputs)`);
+    console.log(`brief n=${n}: old ${b.limits.chars} chars (level ${b.level}, 2 stages, 3 outputs, 16 factors + attempts per event); new ${a.limits.chars} chars (level ${a.level}, 3 stages, 2 outputs)`);
   }
 });
 test("schema 5: attempts and factors optional, still checked when delivered; schema 4 unchanged", () => {

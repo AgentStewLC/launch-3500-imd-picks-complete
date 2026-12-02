@@ -169,8 +169,8 @@ export function jobBody(games: Game[], question = "", feedback = "", lang = "en"
 /** The owner's template, adapted to native IMD conventions (customer-selected events, report files, BET / NO BET). */
 export const BRIEF_TEMPLATE = [
   "Goal: the BEST BET per customer-selected event (1-14), not the likely winner; a likely outcome is not a profitable bet. Quality over quantity: strongest evidence first.",
-  "Specialist passes, each with its own findings: stats/history (form, H2H, matchups); news (injuries, lineups); market (odds, movement); probability/EV; a risk reviewer who challenges and verifies the rest. Report which ran, model, findings, disagreements; if one model played several roles, say so.",
-  "Use reliable current sources. Never fabricate information, odds, stats or agent activity.",
+  "Three stages, each a separate Swarm assignment: specialist 1 (stats/history, form, H2H, matchups, injuries, lineups), specialist 2 (every market, odds, movement), then a risk reviewer who challenges and verifies both and computes probability/EV. Record each stage that ran (role, model, findings, disagreements); never claim an agent that did not run.",
+  "Use reliable current sources. Never fabricate information, odds, stats or agent activity; never bypass geo, login or paywalls; unobserved price = \"not observed\". Commit after each event with `git add -f` (artifacts/ may be git-ignored).",
   "Analyse every market with reliable data and an observed price: winner, double chance, draw no bet, handicap/spread, totals, team totals, BTTS, periods/halves, sets/games, rounds/duration, player props.",
   "Per outcome: p (interval), decimal odds, book, UTC time, implied 1/odds, EV=p*odds-1. Select the strongest opportunity (high p, +EV, controlled risk); never default to the winner.",
   "Tier: HIGH PROBABILITY (p>=0.65, EV>=+1%), BEST VALUE (EV>=+3%, p>=0.40), else NO BET (also high risk, no price, weak evidence). Always provide meaningful forecasts even when NO BET is recommended.",
@@ -199,21 +199,29 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
     ...(q ? [`${Q_PREFIX}${q}`, "Answer the follow-up question in report.md and in report.json as followUp."] : []),
     "Events:", ...lines,
   ].join("\n");
-  const stage = [
-    "One stage. Research at most ~70% of your time; reserve at least 20% for writing, checking and committing. A smaller complete report beats research never submitted.",
-    "Reuse facts shared across events; fetch sources in parallel where possible; verify each key fact once. Never bypass geo, login or paywalls; an unobserved price is \"not observed\".",
-    "Save progressively: first create artifacts/report.md with one '## N. <Away> vs <Home>' section per event in listed order (marked pending), fill each when done, and commit after each event. artifacts/ may be git-ignored on your machine: always `git add -f artifacts/report.md artifacts/report.json` before committing, or the task has no changes.",
-    "report.md per event, bold labels: **Primary prediction** (best bet: market, selection, line, period), **Tier**, **Probability** (0-1, interval), **Odds** (book, decimal, UTC time or not observed), **Confidence**, **Risks** (level, why), **Why** (why it beats other markets), **Counter-evidence**, a table Market | Selection | Swarm % | Book | Decimal | Observed UTC | Implied | EV of every market analysed, **Sources** (URL, UTC time), **Verdict** (BET or NO BET). Then '## Summary' (events ranked strongest first, risks, warnings) and '## Parlay' (combined probability only from a defensible joint model).",
-    `artifacts/report.json: {schema:"${REPORT_SCHEMA}",briefVersion:"${BRIEF_VERSION}",reports:[per event {schema,reportId,modelVersion,createdAt,event:{id:"<sport>:espn:<id>",sport,name,start,participants:[{id,name}]},markets:[{id,kind,label,line,settlement,outcomes:[{id,label,p,interval,price:{decimal,book,observedAt}}],mostLikely,bestValue,confidence,evidenceQuality,verdict:"pick"|"no-pick"|"probability-only",supporting[],opposing[],risks[]}],primary:{marketId,outcomeId,tier:"high-probability"|"best-value"|"no-bet",why},sources:[{url,fetchedAt,kind}],agents:[{role,model,participated,summary}],timing:"pre-event",disclaimer}]}. p sums to 1 per market; price only if observed; a BET needs a priced outcome with positive EV.`,
-    "Before finishing: parse report.json, confirm every listed event has a section, commit both files and confirm `git status` is clean. If time runs out, commit the verified events and mark the rest 'not researched' rather than submitting nothing.",
+  // V18.1: independent specialist assignments, then a review stage that receives their files and challenges them.
+  // Specialists write their own files (never the named outputs, so no later stage overwrites a tracked file).
+  const stats = [
+    "Stage 1 of 3, stats specialist (own seat, no pricing): per event form, H2H, matchups, injuries/lineups, schedule, stats; URL and UTC per fact.",
+    "Write artifacts/specialist-stats.md, '## N. <Away> vs <Home>' per event; end with '## Agent' (role, model, gaps)."
   ].join("\n");
-  const body = JSON.stringify({ objective, shape: "chain", steps: [{ skill: "research-report", objective: stage }], outputs: JOB_OUTPUTS });
+  const markets = [
+    "Stage 2 of 3, markets specialist (own seat; ignore stage 1): per event every relevant market, marked available, unavailable or excluded with why; per available outcome line, period, settlement (push/halves), book, decimal, UTC, quote URL, movement.",
+    "Write artifacts/specialist-markets.md, same sections; end with '## Agent' (role, model, gaps)."
+  ].join("\n");
+  const stage = [
+    "Stage 3 of 3, risk reviewer: read both specialist files, challenge them (re-verify key facts and prices; record disagreements and rejections), estimate p, select per event. Research <=60% of your time; create artifacts/report.md first and fill it per event.",
+    "report.md per event, bold labels: **Primary prediction** (market, selection, line, period), **Tier**, **Probability** (0-1, interval), **Odds** (book, decimal, UTC, URL), **Confidence**, **Risks**, **Why** (beats other markets), **Counter-evidence**, **Markets checked**, a table Market | Selection | Period | Line | Swarm % | Book | Decimal | Observed UTC | Source | Implied | EV, **Sources**, **Verdict** (BET or NO BET). Then '## Summary' (ranked, risks, warnings) and '## Parlay'.",
+    `artifacts/report.json: {schema:"${REPORT_SCHEMA}",briefVersion:"${BRIEF_VERSION}",reports:[per event {schema,reportId,modelVersion,createdAt,event:{id:"<sport>:espn:<id>",sport,name,start,participants:[{id,name}]},markets:[{id,kind,label,line,period,settlement,outcomes:[{id,label,p,interval,settle?:{win,push,halfWin,halfLoss,loss},price:{decimal,book,observedAt,url}}],mostLikely,bestValue,confidence,evidenceQuality,verdict:"pick"|"no-pick"|"probability-only",supporting[],opposing[],risks[]}],coverage:[{market,status:"analysed"|"unavailable"|"excluded",reason}],primary:{marketId,outcomeId,tier:"high-probability"|"best-value"|"no-bet",why},sources:[{url,fetchedAt,kind}],agents:[{role,model,participated,summary}],timing:"pre-event",disclaimer}]}. p sums to 1 per market; push/half-settling markets (draw no bet, integer/quarter lines) need settle (win=p), EV=sum p x net return; price only if observed; BET needs +EV; agents: one per stage that ran.`,
+    "Finish: parse report.json, check every event has a section, `git add -f artifacts/report.md artifacts/report.json`, commit, `git status` clean.",
+  ].join("\n");
+  const body = JSON.stringify({ objective, shape: "chain", steps: [{ skill: "research-report", objective: stats }, { skill: "research-report", objective: markets }, { skill: "research-report", objective: stage }], outputs: JOB_OUTPUTS });
   const bytes = bodyBytes(body);
-  const rendered = objective.length + stage.length + RENDER_MARGIN;
-  const total = charCount(objective) + charCount(stage);
+  const rendered = objective.length + Math.max(stats.length, markets.length, stage.length) + RENDER_MARGIN;
+  const total = charCount(objective) + charCount(stats) + charCount(markets) + charCount(stage);
   const chars = charCount(body);
-  const limits = { objective: objective.length, research: stage.length, verify: 0, rendered, bytes, total, chars };
-  const ok = objective.length <= OBJECTIVE_MAX && rendered <= OBJECTIVE_MAX && stage.length <= STEP_OBJECTIVE_MAX && bytes <= MAX_BODY_BYTES && total <= TOTAL_MAX && chars <= PAYLOAD_MAX;
+  const limits = { objective: objective.length, research: Math.max(stats.length, markets.length), verify: stage.length, rendered, bytes, total, chars };
+  const ok = objective.length <= OBJECTIVE_MAX && rendered <= OBJECTIVE_MAX && Math.max(stats.length, markets.length, stage.length) <= STEP_OBJECTIVE_MAX && bytes <= MAX_BODY_BYTES && total <= TOTAL_MAX && chars <= PAYLOAD_MAX;
   const extra = [...questionKey(q), ...(attempt > 1 ? [`attempt:${attempt}`] : [])];
   // slipId: the stable duplicate-payment key (provider fixture ids + explicit attempt), unchanged from V16.
   const slipId = selectionId([...sorted.map((g) => eventKey(g.league.path, g.espnId)), ...extra]);
@@ -347,8 +355,8 @@ function legacyJobBodyAt(games: Game[], question: string, feedback: string, lang
 export function validatePayload(body: string, expectedEvents?: number): string | null {
   let j: { objective?: unknown; shape?: unknown; steps?: { objective?: unknown }[] };
   try { j = JSON.parse(body); } catch { return "The research request is not valid JSON. Nothing was charged."; }
-  // V17: one native research stage (the pre-V17 two-stage chain is still recognised for orders built before it).
-  if (typeof j?.objective !== "string" || j.shape !== "chain" || !Array.isArray(j.steps) || j.steps.length < 1 || j.steps.length > 2 || j.steps.some((x) => typeof x?.objective !== "string"))
+  // V18.1: two specialist stages plus the reviewer (3); one-stage V17 and two-stage pre-V17 orders are still recognised.
+  if (typeof j?.objective !== "string" || j.shape !== "chain" || !Array.isArray(j.steps) || j.steps.length < 1 || j.steps.length > 3 || j.steps.some((x) => typeof x?.objective !== "string"))
     return "The research request is malformed. Nothing was charged.";
   const ev = eventsOf(body).length;
   if (ev < 1 || ev > 14 || (expectedEvents !== undefined && ev !== expectedEvents)) return `The research request lists ${ev} events instead of ${expectedEvents ?? "1-14"}. Nothing was charged.`;

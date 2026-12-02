@@ -56,7 +56,7 @@ test("a likely winner at a short price is not a bet; the over 1.5 goals with pos
   assert.equal(j.markets.length, 2);
 });
 
-test("the Swarm's own primary is kept when it qualifies, even if another market scores slightly higher", () => {
+test("the Swarm's primary is the recommendation when it is also the strongest qualifying market", () => {
   const e = ev(1, "Lakers vs Suns", [price("Point spread", "Lakers -3.5", 0.6, 1.95), price("Total points", "Over 224.5", 0.68, 1.6)],
     { primary: { selection: "Lakers -3.5", market: "Point spread", probability: 0.6, confidence: "medium", range: [0.54, 0.66] } });
   const j = B.judgeEvent(e);
@@ -70,7 +70,7 @@ test("NO BET: Swarm verdict, insufficient evidence, lean, no prices, negative EV
   assert.equal(B.judgeEvent(ev(1, "X vs Y", good, { tier: "no-bet", primary: P })).tier, "no-bet");
   assert.match(B.judgeEvent(ev(1, "X vs Y", [{ market: "Winner", outcome: "X", probability: 0.6, prop: false }])).reason, /No market in the report has both/);
   assert.match(B.judgeEvent(ev(1, "X vs Y", [price("Winner", "X", 0.5, 1.8)], { primary: P })).reason, /zero or negative/);
-  assert.match(B.judgeEvent(ev(1, "X vs Y", [price("Winner", "X", 0.66, 1.62)], { primary: { ...P, confidence: "low" } })).reason, /high risk/);
+  assert.match(B.judgeEvent(ev(1, "X vs Y", [price("Winner", "X", 0.66, 1.62)], { primary: { selection: "X", market: "Winner", confidence: "low" } })).reason, /high risk/);
   const thin = B.judgeEvent(ev(1, "X vs Y", [price("Winner", "X", 0.55, 1.85)], { primary: { ...P, confidence: "high" } }));
   assert.equal(thin.tier, "no-bet"); assert.match(thin.reason, /clears the thresholds/);
   // A price without bookmaker or observation time cannot be recommended.
@@ -114,8 +114,9 @@ test("structured report.json (schema 5) flows into candidates, with the Swarm-st
     const best = Math.max(...evs);
     return { id, kind, label, settlement: "90 minutes plus stoppage time", outcomes: outs, mostLikely: [...outs].sort((a, b) => b.p - a.p)[0].id, bestValue: best > 0 ? outs[evs.indexOf(best)].id : null, confidence: "medium", evidenceQuality: "moderate", verdict, supporting: ["s"], opposing: ["o"], risks: ["r"] };
   };
-  const pr = (decimal) => ({ decimal, book: "bet365", observedAt: AT });
+  const pr = (decimal) => ({ decimal, book: "bet365", observedAt: AT, url: "https://www.bet365.com/fulham-arsenal" });
   const rep = {
+    coverage: [{ market: "ml", status: "analysed" }, { market: "o15", status: "analysed" }, { market: "Both teams to score", status: "unavailable", reason: "no observed price" }],
     schema: "imd-picks.report/5", reportId: "r1", modelVersion: "m", createdAt: AT, deliveredAt: AT,
     event: { id: "soccer:espn:740001", sport: "soccer", name: "Fulham at Arsenal", start: "2026-12-05T15:00:00Z", participants: [{ id: "soccer:espn:t1", name: "Fulham" }, { id: "soccer:espn:t2", name: "Arsenal" }] },
     markets: [
@@ -129,7 +130,7 @@ test("structured report.json (schema 5) flows into candidates, with the Swarm-st
   assert.deepEqual(doc.problems ?? [], []);
   const e = doc.events[0];
   assert.equal(e.tier, "high-probability");
-  const j = B.judgeEvent(e);
+  const j = B.judgeEvent(e, { cutoff: doc.cutoff });
   assert.equal(j.best.selection, "Over 1.5"); assert.equal(j.source, "swarm-primary"); assert.equal(j.tier, "high-probability");
   assert.equal(j.conflict, undefined);
   assert.equal(j.markets.length, 2); assert.equal(j.candidates.length, 5);
@@ -149,14 +150,14 @@ test("Markdown-only report: the Tier line and the market table with an Observed 
   near(j.best.ev, 0.62 * 1.8 - 1);
 });
 
-test("brief 7.0.0 asks for the best bet across all markets, tiers, EV and honest agent reporting, within limits", () => {
+test("brief 7.1.0 asks for the best bet across all markets, tiers, EV and honest agent reporting, within limits", () => {
   const SP = [["Hockey", "hockey/nhl", "NHL"], ["Football", "soccer/eng.1", "Premier League"], ["Tennis", "tennis/atp", "ATP"], ["MMA", "mma/ufc", "UFC"], ["Basketball", "basketball/nba", "NBA"], ["Volleyball", "volleyball/fivb", "Volleyball"], ["Baseball", "baseball/mlb", "MLB"]];
   const slip = (n, long = false) => Array.from({ length: n }, (_, i) => { const [sport, path, name] = SP[i % SP.length]; return { key: `k${String(i).padStart(2, "0")}`, label: long ? `Wolverhampton Wanderers Football Club ${i} at Brighton and Hove Albion Football Club ${i}` : `Team Alpha ${i} at Team Bravo ${i}`, start: "2026-12-04T00:00:00Z", espnId: String(401892800 + i), league: { name, path, sport } }; });
   for (const n of [1, 14]) for (const lang of ["en", "hi"]) {
     const j = O.jobBody(slip(n), "", "", lang);
     assert.equal(j.fits, true); assert.ok(j.limits.chars <= O.PAYLOAD_MAX);
-    const b = JSON.parse(j.body); const all = b.objective + "\n" + b.steps[0].objective;
-    for (const s of ["BEST BET", "not the likely winner", "never default to the winner", "double chance", "draw no bet", "handicap", "BTTS", "sets/games", "rounds/duration", "player props", "implied 1/odds", "EV=p*odds-1", "HIGH PROBABILITY", "BEST VALUE", "NO BET", "risk reviewer", "if one model played several roles, say so", "Never fabricate information", "Never guarantee outcomes or profits", "**Tier**", "Observed UTC", "tier:\"high-probability\"|\"best-value\"|\"no-bet\"", "imd-picks-brief/7.0.0"])
+    const b = JSON.parse(j.body); const all = b.objective + "\n" + b.steps.map((x) => x.objective).join("\n");
+    for (const s of ["BEST BET", "not the likely winner", "never default to the winner", "double chance", "draw no bet", "handicap", "BTTS", "sets/games", "rounds/duration", "player props", "implied 1/odds", "EV=p*odds-1", "HIGH PROBABILITY", "BEST VALUE", "NO BET", "risk reviewer", "never claim an agent that did not run", "Never fabricate information", "Never guarantee outcomes or profits", "**Tier**", "Observed UTC", "tier:\"high-probability\"|\"best-value\"|\"no-bet\"", "imd-picks-brief/7.1.0"])
       assert.ok(all.includes(s), `${n}/${lang}: ${s}`);
     assert.ok(!all.includes("one seat"));
   }
@@ -166,6 +167,6 @@ test("brief 7.0.0 asks for the best bet across all markets, tiers, EV and honest
 
 test("dist/ is built from the V18 source", { skip: !existsSync(join(here, "../../dist/assets")) }, () => {
   const js = readdirSync(join(here, "../../dist/assets")).filter((x) => x.endsWith(".js")).map((x) => readFileSync(join(here, "../../dist/assets", x), "utf8")).join("\n");
-  assert.deepEqual([...new Set(js.match(/imd-picks-brief\/[0-9.]+/g))], ["imd-picks-brief/7.0.0"]);
+  assert.deepEqual([...new Set(js.match(/imd-picks-brief\/[0-9.]+/g))], ["imd-picks-brief/7.1.0"]);
   for (const s of ["Best bets ranked", "HIGH PROBABILITY", "BEST VALUE", "Why this is the best opportunity"]) assert.ok(js.includes(s), s);
 });
