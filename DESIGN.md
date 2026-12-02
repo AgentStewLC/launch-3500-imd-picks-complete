@@ -246,6 +246,13 @@ IMD PICKS wordmark, verdict tally, overview table, one section per match with pr
 explanation; footer with disclaimer, report id and page number), embeds them as JPEG and saves a `.pdf` file with
 link areas for sources. The foreign-language note names the report language in the reader's language
 (`langName`, `Intl.DisplayNames`, e.g. "anglais"), never a bare code.
+PDF text layer (V20.2, `pdfFrom` in `web/src/reportpdf.ts`): every drawn text run is also written as invisible text
+(render mode 3) over the page image. Runs that fit WinAnsi use Helvetica (`/F1`); any other run (Japanese, Chinese,
+Thai, Hindi, Cyrillic, …) uses `/F2`, a Type0 `Identity-H` font whose ToUnicode CMap maps every UTF-16 code unit to
+itself, so search, copy and screen readers get the original characters. No run is written as "?".
+Ranked-pick odds cell (`.pk-fig dd`, `overflow-wrap:anywhere`): a recorded price without an observation time reads
+"1.18 (-556) · FanDuel · Recorded odds; observation time not stated" and the Value cell reads "Observation time not
+stated. Value not computed." It wraps inside its grid cell (measured: no overflow at 390 and 1440).
 Print report (`printReport`): every panel opens, `body.printing` hides everything that is not the report or one of its
 ancestors (`:has`), light paper theme, branded header `.print-head` (IMD PICKS, report id, prepared time), cards
 `break-inside: avoid-page`, colours kept with `print-color-adjust: exact`.

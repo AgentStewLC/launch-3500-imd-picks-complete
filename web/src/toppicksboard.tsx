@@ -39,7 +39,7 @@ function Hero({ x, ev }: { x: TopPick; ev: EventPicks }) {
         <ul className={x.why.length ? undefined : "muted"}>{reasonText(t, x).map((w, i) => <li key={i}>{w}</li>)}</ul>
         <h4>{t("Ranking calculation")}</h4>
         <ul className="pk-calc">{calcText(t, x, ev).map((w, i) => <li key={i}>{w}</li>)}</ul>
-        <p className="fine">{confNote(t, x)}{x.odds && <> · {t("Observed {d}", { d: when(x.odds.at) })}{x.odds.url && <> · <a href={x.odds.url} target="_blank" rel="noreferrer">{t("Odds source")}</a></>}</>}{!x.odds && x.historical?.url && <> · <a href={x.historical.url} target="_blank" rel="noreferrer">{t("Odds source")}</a></>}</p>
+        <p className="fine">{confNote(t, x)}{x.odds && <> · {t("Observed {d}", { d: when(x.odds.at) })}{x.odds.url && <> · <a href={x.odds.url} target="_blank" rel="noreferrer">{t("Odds source")}</a></>}</>}{!x.odds && (x.historical ?? x.untimed)?.url && <> · <a href={(x.historical ?? x.untimed)!.url} target="_blank" rel="noreferrer">{t("Odds source")}</a></>}</p>
       </div>
     </div>
   );

@@ -33,6 +33,11 @@ export type TopPick = {
   implied?: number; ev?: number;
   /** V19.2: a real recorded quote older than the price window, shown labelled and never used for value or ranking. */
   historical?: { decimal: number; book: string; at: string; url?: string };
+  /**
+   * V20.2: the price the report recorded for this exact outcome without a usable observation time. Shown as recorded
+   * ("observation time not stated"); no timestamp is invented and it is never used for value, qualification or ranking.
+   */
+  untimed?: { decimal: number; book?: string; url?: string };
   /** V19.1: why value is not computed although a price is recorded (push-capable market without its settlement split). */
   valueNote?: string;
   confidence: Conf; confidenceDerived: boolean;
@@ -120,6 +125,10 @@ export function poolOf(e: DocEvent, cutoff?: string): TopPick[] {
   const startMs = Date.parse(e.start ?? ""), cutMs = Date.parse(cutoff ?? "");
   const history = (key: string) => e.prices.filter((q) => usableQuote(q) && isStamp(q.at) && outcomeKeyOf(q) === key && !(Number.isFinite(startMs) && Date.parse(q.at!) >= startMs) && !(Number.isFinite(cutMs) && Date.parse(q.at!) > cutMs))
     .sort((a, b) => Number(!!b.url) - Number(!!a.url) || Date.parse(b.at!) - Date.parse(a.at!))[0];
+  // V20.2: a recorded price for this exact outcome whose observation time is missing or unreadable: it cannot be placed
+  // in the price window, so it is shown as recorded (sourced first, then the best price) and never valued.
+  const untimedQuote = (key: string) => e.prices.filter((q) => typeof q.decimal === "number" && q.decimal > 1 && !isStamp(q.at) && outcomeKeyOf(q) === key)
+    .sort((a, b) => Number(!!b.url) - Number(!!a.url) || Number(!!b.book) - Number(!!a.book) || b.decimal! - a.decimal!)[0];
   // V19.2: reasons nested under a line that names exactly this outcome (historical reports), keyed by outcome label.
   const nested = nestedReasons(e);
   const row = (src: Price | undefined, c: Candidate | undefined): TopPick | undefined => {
@@ -144,10 +153,12 @@ export function poolOf(e: DocEvent, cutoff?: string): TopPick[] {
     const q = !c && src ? quotes.get(key) : undefined;
     const pushNote = !!q && (q.settleMissing || !q.settle);
     const old = !c && !q && key ? history(key) : undefined;
+    const untimed = !c && !q && !old && key ? untimedQuote(key) : undefined;
     const cautions: Caution[] = [];
     if (eventCaution) cautions.push(eventCaution);
     if (eventCaution && verdictReason) cautions.push({ k: "Reason given by the Swarm: {r}", v: { r: verdictReason } });
-    if (!c && !q && !old) cautions.push({ k: src?.unavailable ? "Odds not recorded: the report observed no price ({w})." : "Odds not recorded in the report, so value cannot be computed.", v: src?.unavailable ? { w: src.unavailable } : undefined });
+    if (untimed) cautions.push({ k: "The recorded price states no observation time, so value is not computed." });
+    else if (!c && !q && !old) cautions.push({ k: src?.unavailable ? "Odds not recorded: the report observed no price ({w})." : "Odds not recorded in the report, so value cannot be computed.", v: src?.unavailable ? { w: src.unavailable } : undefined });
     else if (c && c.ev < 0) cautions.push({ k: "At the recorded price this pick has negative expected value ({ev}); a better price is needed for value.", v: { ev: signed(c.ev) } });
     if (src && declined(src.mverdict)) cautions.push({ k: "The Swarm did not recommend this market on its own." });
     if (c?.blocked === "no quote source URL") cautions.push({ k: "The recorded price has no source link." });
@@ -163,6 +174,7 @@ export function poolOf(e: DocEvent, cutoff?: string): TopPick[] {
       p, range, odds: c ? { decimal: c.decimal, book: c.book, at: c.at, url: c.url } : q ? { decimal: q.decimal!, book: q.book!, at: q.at!, url: q.url } : undefined, implied: c?.implied ?? (q ? 1 / q.decimal! : undefined), ev,
       valueNote: pushNote ? VALUE_PUSH : undefined,
       historical: old ? { decimal: old.decimal!, book: old.book!, at: old.at!, url: old.url } : undefined,
+      untimed: untimed ? { decimal: untimed.decimal!, book: untimed.book?.trim() || undefined, url: untimed.url } : undefined,
       confidence: conf.c, confidenceDerived: conf.derived, statedConfidence, risk, riskWhy, qualifying, primary, winnerMarket: isWinnerMarket(market), prop,
       why: [...new Set(why)], cautions, score,
     };
@@ -264,9 +276,11 @@ export const riskWord = (t: Tr, r: Risk) => (r === "low" ? t("Low risk") : r ===
 /** V19.2: an observation time as written in both formats ("2027-02-25 10:00 UTC"). */
 export const utcText = (s: string) => (!isStamp(s) ? s : `${new Date(s).toISOString().slice(0, 16).replace("T", " ")} UTC`);
 export const oddsText = (t: Tr, x: TopPick) => (x.odds ? `${decText(x.odds.decimal)} (${american(x.odds.decimal)}) · ${x.odds.book}`
-  : x.historical ? `${decText(x.historical.decimal)} (${american(x.historical.decimal)}) · ${x.historical.book} · ${t("Historical price, observed {d}", { d: utcText(x.historical.at) })}` : t("Odds not recorded"));
+  : x.historical ? `${decText(x.historical.decimal)} (${american(x.historical.decimal)}) · ${x.historical.book} · ${t("Historical price, observed {d}", { d: utcText(x.historical.at) })}`
+  : x.untimed ? `${decText(x.untimed.decimal)} (${american(x.untimed.decimal)}) · ${x.untimed.book ?? t("bookmaker not stated")} · ${t("Recorded odds; observation time not stated")}` : t("Odds not recorded"));
+export const UNTIMED_NOTE = "Observation time not stated. Value not computed.";
 export const HISTORICAL_NOTE = "Outside the price window. Value not computed.";
-export const valueText = (t: Tr, x: TopPick) => (x.ev !== undefined && x.implied !== undefined ? t("Implied {i} · Value {ev}", { i: pctText(x.implied), ev: signed(x.ev) }) : x.odds && x.valueNote ? t(x.valueNote) : x.historical ? t(HISTORICAL_NOTE) : t("Value not computed"));
+export const valueText = (t: Tr, x: TopPick) => (x.ev !== undefined && x.implied !== undefined ? t("Implied {i} · Value {ev}", { i: pctText(x.implied), ev: signed(x.ev) }) : x.odds && x.valueNote ? t(x.valueNote) : x.historical ? t(HISTORICAL_NOTE) : x.untimed ? t(UNTIMED_NOTE) : t("Value not computed"));
 export const confNote = (t: Tr, x: TopPick) => (x.statedConfidence ? t("Shown as LOW confidence because the evidence is limited (the Swarm stated {c})", { c: x.statedConfidence })
   : x.noP ? t("LOW confidence: the Swarm stated no probability") : x.confidenceDerived ? t("Confidence derived from the stated probability") : t("Confidence stated by the Swarm"));
 const RISK_WHY: Record<string, string> = {

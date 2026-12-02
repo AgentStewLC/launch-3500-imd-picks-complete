@@ -14,6 +14,7 @@ import type { Risk } from "./bestbet";
 import { V32_KEYS } from "./i18n-ui/v32";
 import { V33_KEYS } from "./i18n-ui/v33";
 import { V36_KEYS } from "./i18n-ui/v36";
+import { V37_KEYS } from "./i18n-ui/v37";
 import { verdictOf, type FinalVerdict } from "./verdict";
 
 const W = 1190, H = 1684, M = 64, PW = 595.28, PH = 841.89, FOOT = 70;
@@ -281,9 +282,20 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
 
 const enc = new TextEncoder();
 const pdfText = (s: string) => { let h = "FEFF"; for (const ch of s) { const c = ch.codePointAt(0)!; if (c > 0xffff) { const v = c - 0x10000; h += ((0xd800 + (v >> 10)).toString(16) + (0xdc00 + (v & 0x3ff)).toString(16)).toUpperCase().padStart(8, "0"); } else h += c.toString(16).toUpperCase().padStart(4, "0"); } return `<${h}>`; };
-/** WinAnsi bytes as an ASCII-only PDF string; characters outside it (non-Latin scripts) are written as "?". */
+/** WinAnsi bytes as an ASCII-only PDF string (Helvetica text layer). Runs with characters outside WinAnsi use `pdfUnicode`. */
 const WIN: Record<string, number> = { "€": 0x80, "‚": 0x82, "„": 0x84, "…": 0x85, "‘": 0x91, "’": 0x92, "“": 0x93, "”": 0x94, "•": 0x95, "–": 0x96, "—": 0x97, "™": 0x99 };
 const pdfLatin = (s: string) => `(${[...s].map((ch) => { const c = ch === "−" ? 45 : WIN[ch] ?? ch.codePointAt(0)!; return c === 40 || c === 41 || c === 92 ? `\\${ch}` : c >= 32 && c < 127 ? ch : (c >= 160 && c < 256) || WIN[ch] ? `\\${c.toString(8).padStart(3, "0")}` : "?"; }).join("")})`;
+/** V20.2: whether every character of a run has a WinAnsi code (else the run is written with the Unicode text font). */
+const winAnsi = (s: string) => [...s].every((ch) => { const c = ch.codePointAt(0)!; return ch === "−" || WIN[ch] !== undefined || (c >= 32 && c < 127) || (c >= 160 && c < 256); });
+/** V20.2: a run as UTF-16BE code units (Identity-H codes); the font's ToUnicode CMap maps each code to itself. */
+const pdfUnicode = (s: string) => `<${[...s].map((ch) => { const c = ch.codePointAt(0)!; if (c <= 0xffff) return c.toString(16).padStart(4, "0"); const v = c - 0x10000; return (0xd800 + (v >> 10)).toString(16) + (0xdc00 + (v & 0x3ff)).toString(16); }).join("").toUpperCase()}>`;
+/** V20.2: ToUnicode CMap for the text font: every two-byte code is the UTF-16BE unit of the same value. */
+const TO_UNICODE = (() => {
+  const hx = (n: number) => n.toString(16).toUpperCase().padStart(2, "0");
+  const blocks: string[] = [];
+  for (let b = 0; b < 256; b += 100) blocks.push(`${Math.min(100, 256 - b)} beginbfrange\n${Array.from({ length: Math.min(100, 256 - b) }, (_, i) => `<${hx(b + i)}00> <${hx(b + i)}FF> <${hx(b + i)}00>`).join("\n")}\nendbfrange`);
+  return `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /IMD-UTF16 def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n${blocks.join("\n")}\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend`;
+})();
 const pdfUri = (u: string) => `(${u.replace(/[^\x20-\x7e]/g, (c) => encodeURIComponent(c)).replace(/([\\()])/g, "\\$1")})`;
 /** A minimal PDF 1.4 file: one full-page JPEG per page plus URI link annotations. */
 export function pdfFrom(jpegs: Uint8Array[], links: LinkBox[], title: string, w = W, h = H, runs: TextRun[] = []): Uint8Array {
@@ -291,17 +303,18 @@ export function pdfFrom(jpegs: Uint8Array[], links: LinkBox[], title: string, w 
   const push = (d: Uint8Array | string) => { const b = typeof d === "string" ? enc.encode(d) : d; parts.push(b); len += b.length; };
   const obj = (n: number, ...body: (Uint8Array | string)[]) => { offs[n] = len; push(`${n} 0 obj\n`); body.forEach(push); push("\nendobj\n"); };
   push(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
-  const n = jpegs.length, info = 3 + n * 3, fontObj = info + 1, sx = PW / w, sy = PH / h;
+  const n = jpegs.length, info = 3 + n * 3, fontObj = info + 1, uniObj = info + 2, cidObj = info + 3, descObj = info + 4, cmapObj = info + 5, sx = PW / w, sy = PH / h;
   obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
   obj(2, `<< /Type /Pages /Count ${n} /Kids [${jpegs.map((_, i) => `${3 + i * 3} 0 R`).join(" ")}] >>`);
   jpegs.forEach((j, i) => {
     const pn = 3 + i * 3, cn = pn + 1, im = pn + 2;
     const annots = links.filter((l) => l.page === i).map((l) => `<< /Type /Annot /Subtype /Link /Rect [${(l.x * sx).toFixed(2)} ${(PH - (l.y + l.h) * sy).toFixed(2)} ${((l.x + l.w) * sx).toFixed(2)} ${(PH - l.y * sy).toFixed(2)}] /Border [0 0 0] /A << /S /URI /URI ${pdfUri(l.url)} >> >>`).join(" ");
-    obj(pn, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 ${im} 0 R >> /Font << /F1 ${fontObj} 0 R >> >> /Contents ${cn} 0 R${annots ? ` /Annots [${annots}]` : ""} >>`);
+    obj(pn, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 ${im} 0 R >> /Font << /F1 ${fontObj} 0 R /F2 ${uniObj} 0 R >> >> /Contents ${cn} 0 R${annots ? ` /Annots [${annots}]` : ""} >>`);
     // V20.1: the page image, then the page's text as invisible (render mode 3) text placed over the drawn words.
     const text = runs.filter((r) => r.page === i).map((r) => {
       const size = r.px * sy, chars = [...r.s].length, tz = Math.max(10, Math.min(400, ((r.w * sx) / Math.max(1, chars * 0.5 * size)) * 100));
-      return `/F1 ${size.toFixed(2)} Tf ${tz.toFixed(1)} Tz 1 0 0 1 ${(r.x * sx).toFixed(2)} ${(PH - r.y * sy).toFixed(2)} Tm ${pdfLatin(r.s)} Tj`;
+      const latin = winAnsi(r.s);
+      return `/${latin ? "F1" : "F2"} ${size.toFixed(2)} Tf ${tz.toFixed(1)} Tz 1 0 0 1 ${(r.x * sx).toFixed(2)} ${(PH - r.y * sy).toFixed(2)} Tm ${latin ? pdfLatin(r.s) : pdfUnicode(r.s)} Tj`;
     }).join("\n");
     const content = `q ${PW} 0 0 ${PH} 0 0 cm /Im0 Do Q${text ? `\nBT 3 Tr\n${text}\nET` : ""}`;
     obj(cn, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
@@ -309,9 +322,17 @@ export function pdfFrom(jpegs: Uint8Array[], links: LinkBox[], title: string, w 
   });
   obj(info, `<< /Title ${pdfText(title)} /Producer (IMD PICKS) /Creator (IMD PICKS report) >>`);
   obj(fontObj, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+  // V20.2: the text font for runs outside WinAnsi (Japanese, Chinese, Thai, Hindi, Cyrillic …). The text layer is
+  // invisible (render mode 3: the page image shows the glyphs), so no glyph program is needed; the ToUnicode CMap
+  // gives search, copy and screen readers every original character. Width 500/1000 matches the Tz fit above.
+  obj(uniObj, `<< /Type /Font /Subtype /Type0 /BaseFont /IMDText /Encoding /Identity-H /DescendantFonts [${cidObj} 0 R] /ToUnicode ${cmapObj} 0 R >>`);
+  obj(cidObj, `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /IMDText /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${descObj} 0 R /DW 500 /CIDToGIDMap /Identity >>`);
+  obj(descObj, "<< /Type /FontDescriptor /FontName /IMDText /Flags 4 /FontBBox [0 -250 1000 950] /ItalicAngle 0 /Ascent 950 /Descent -250 /CapHeight 700 /StemV 80 >>");
+  obj(cmapObj, `<< /Length ${enc.encode(TO_UNICODE).length} >>\nstream\n${TO_UNICODE}\nendstream`);
+  const last = cmapObj;
   const xref = len;
-  push(`xref\n0 ${fontObj + 1}\n0000000000 65535 f \n${offs.slice(1).map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`);
-  push(`trailer\n<< /Size ${fontObj + 1} /Root 1 0 R /Info ${info} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  push(`xref\n0 ${last + 1}\n0000000000 65535 f \n${offs.slice(1).map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`);
+  push(`trailer\n<< /Size ${last + 1} /Root 1 0 R /Info ${info} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
   const out = new Uint8Array(len); let k = 0; for (const p of parts) { out.set(p, k); k += p.length; } return out;
 }
 
@@ -345,7 +366,7 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   /** V20.1: the follow-up answer the page shows under Verification and downloads. */ followUp?: string;
   /** V20.1: recovered research whose verification stage did not run. */ preliminary?: boolean }) {
   await loadPdfFonts([JSON.stringify(doc), o.title, o.verify, o.langNote ?? "", o.followUp ?? "", ...o.starts.map((s) => (s && !Number.isNaN(Date.parse(s)) ? timeFmt(s) : "")),
-    ...["Research, not advice. No result is guaranteed. 18+ only.", "In English", "In English: the report has no translation of this text", "Wager supported", "Lean only", "No wager", "Primary Swarm prediction", "Market", "Selection", "Line", "Period", "Rule", "How it wins", "Alternative predictions", "Game markets", "Sources", "Page {n} of {m}", "not stated", "No line", "Outcome", "Swarm", "Verdict", "Event", "Bookmaker", "Implied", "Value", "Confidence", "Why the Swarm chose this", "Risks and uncertainty", "Bookmaker odds unavailable", "Uncalibrated estimate", "Download PDF", "Best bets ranked", "Best bet", "Odds", "Expected value", "Risk", "HIGH PROBABILITY", "BEST VALUE", "NO BET", "Low risk", "Moderate risk", "High risk", "Important warnings", "Risk mix", "{n} markets analysed", "Most probable winner", "Answer to the follow-up question", "Probability not stated", ...V32_KEYS, ...V33_KEYS, ...V36_KEYS].map((k) => tr(k, { n: 1, m: 2 }))].join(" "));
+    ...["Research, not advice. No result is guaranteed. 18+ only.", "In English", "In English: the report has no translation of this text", "Wager supported", "Lean only", "No wager", "Primary Swarm prediction", "Market", "Selection", "Line", "Period", "Rule", "How it wins", "Alternative predictions", "Game markets", "Sources", "Page {n} of {m}", "not stated", "No line", "Outcome", "Swarm", "Verdict", "Event", "Bookmaker", "Implied", "Value", "Confidence", "Why the Swarm chose this", "Risks and uncertainty", "Bookmaker odds unavailable", "Uncalibrated estimate", "Download PDF", "Best bets ranked", "Best bet", "Odds", "Expected value", "Risk", "HIGH PROBABILITY", "BEST VALUE", "NO BET", "Low risk", "Moderate risk", "High risk", "Important warnings", "Risk mix", "{n} markets analysed", "Most probable winner", "Answer to the follow-up question", "Probability not stated", ...V32_KEYS, ...V33_KEYS, ...V36_KEYS, ...V37_KEYS].map((k) => tr(k, { n: 1, m: 2 }))].join(" "));
   const title = doc.title ?? o.title;
   const pg = new Pager(title, `${tr("Research, not advice. No result is guaranteed. 18+ only.")} · ${o.requestId.slice(0, 14)}…`);
   const x = pg.x;
@@ -474,7 +495,7 @@ function drawPick(pg: Pager, p: TopPick, ev: EventPicks, color: string) {
   const reasons = reasonText(tr, p), calc = calcText(tr, p, ev);
   const fig = `${tr("Winning probability")}: ${pickPct(tr, p)}${p.range ? ` (${pctText(p.range[0])}–${pctText(p.range[1])})` : ""} · ${tr("Odds")}: ${oddsText(tr, p)} · ${valueText(tr, p)}`;
   const riskLine = `${tr("Risk")}: ${riskText(tr, p)} · ${confNote(tr, p)}`;
-  const srcUrl = (p.odds ?? p.historical)?.url;
+  const srcUrl = (p.odds ?? p.historical ?? p.untimed)?.url;
   const src = srcUrl ? `${tr("Odds source")}: ${srcUrl}` : undefined;
   const labelW = tw - (best ? 0 : 120);
   const h0 = pad + 24 + tall(pickText(p), best ? 28 : 22, 700, labelW, 6) + (best ? 0 : 20) + 36 + tall(fig, 18, 600, tw, 2) + tall(riskLine, 16, 400, tw, 6)
