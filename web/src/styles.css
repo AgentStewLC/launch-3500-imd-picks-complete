@@ -624,6 +624,8 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 .bboard{display:grid;gap:var(--s3);padding:var(--s4);border-radius:var(--r);background:var(--card);border:1px solid var(--line)}
 .bb-top{display:grid;gap:var(--s1)}
 .bb-filter{flex-wrap:wrap;overflow:visible}
+.chip-short{display:none}
+@media (max-width:639px){.bb-filter .chip-long{display:none}.bb-filter .chip-short{display:inline}}
 .bb-list{list-style:none;margin:0;padding:0;display:grid;gap:var(--s3)}
 .bb-row{display:grid;gap:var(--s2);padding:var(--s3) var(--s4);border-radius:var(--r-s);background:var(--card-2);border-inline-start:4px solid var(--tc);min-width:0}
 .bb-row>.btn{justify-self:start}

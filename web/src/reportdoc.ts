@@ -482,6 +482,56 @@ function samePick(a: Primary, b: Primary) {
   const pk = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "").replace(/^(fullmatch|fullgame|match|game)$/, "full");
   return sameOpt(a.market, b.market, mk) && (a.line === undefined || b.line === undefined || a.line === b.line) && sameOpt(a.unit, b.unit, (s) => s.toLowerCase()) && sameOpt(a.period, b.period, pk) && sameOpt(a.settlement, b.settlement, (s) => s.toLowerCase().trim());
 }
+/**
+ * V19.2: every table in an event's delivered section (research tables such as "Master factors"), with the heading or bold
+ * label above it, cells as plain text. The online "Full section as delivered" renders the same tables from the same
+ * section; the PDF draws this projection, so both formats carry the same evidence rows.
+ */
+export function researchTables(e: Pick<DocEvent, "md">): { title?: string; head: string[]; rows: string[][] }[] {
+  const lines = e.md.split("\n"), out: { title?: string; head: string[]; rows: string[][] }[] = [];
+  let fence = false, title: string | undefined;
+  for (let i = 1; i < lines.length; i++) {
+    const tl = lines[i].trim();
+    if (/^(```|~~~)/.test(tl)) { fence = !fence; continue; }
+    if (fence) continue;
+    const h = /^#{2,6}\s+(.+)$/.exec(tl) ?? /^\*\*([^*]+?)\*\*\s*:?\s*$/.exec(tl);
+    if (h) { title = plain(h[1]).replace(/:$/, ""); continue; }
+    if (/^\|/.test(tl) && /^\|?\s*:?-{2,}/.test((lines[i + 1] ?? "").trim())) {
+      const head = cells(lines[i]).map(plain), rows: string[][] = [];
+      let j = i + 2;
+      for (; j < lines.length && /^\s*\|/.test(lines[j]); j++) rows.push(cells(lines[j]).map(plain));
+      if (rows.length) out.push({ title, head, rows });
+      i = j - 1;
+    }
+  }
+  return out;
+}
+/** V19.2: two price rows describe the same market: same name, and line, period, unit and settlement equal where both state them. */
+export function sameSpec(a: Pick<Price, "market" | "line" | "period" | "unit" | "rule">, b: Pick<Price, "market" | "line" | "period" | "unit" | "rule">) {
+  const mk = (s: string) => (WIN.test(s.trim()) ? "winner" : s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}.+-]+/gu, ""));
+  const pk = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "").replace(/^(fullmatch|fullgame|match|game)$/, "full");
+  return mk(a.market) === mk(b.market) && (a.line === undefined || b.line === undefined || a.line === b.line) && sameOpt(a.unit, b.unit, (s) => s.toLowerCase().trim()) && sameOpt(a.period, b.period, pk) && sameOpt(a.rule, b.rule, (s) => s.toLowerCase().trim());
+}
+/**
+ * V19.2: reasons nested under a list item that names exactly one of the event's estimated outcomes ("Best value
+ * candidate: Under 6.5 at 0.58" with indented caveats). Kept only when that outcome label belongs to one exact market.
+ */
+export function nestedReasons(e: Pick<DocEvent, "md" | "prices">): { outcome: string; reasons: string[] }[] {
+  const labels = [...new Set(e.prices.filter((p) => p.probability !== undefined && p.outcome.trim()).map((p) => p.outcome.trim()))];
+  const markets = (l: string) => new Set(e.prices.filter((p) => p.probability !== undefined && norm(p.outcome) === norm(l)).map((p) => `${p.market.toLowerCase()}|${p.line ?? ""}|${(p.period ?? "").toLowerCase()}|${(p.unit ?? "").toLowerCase()}|${(p.rule ?? "").toLowerCase()}`)).size;
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const names = (t: string) => labels.filter((l) => new RegExp(`(^|[^\\p{L}\\p{N}.])${esc(l)}(?=$|[^\\p{L}\\p{N}.]|\\.(?!\\d))`, "iu").test(t));
+  const out: { outcome: string; reasons: string[] }[] = [];
+  const lines = e.md.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^[-*]\s+\S/.test(lines[i])) continue;
+    const kids: string[] = [];
+    for (let j = i + 1; j < lines.length && /^\s{2,}[-*]\s+\S/.test(lines[j]); j++) kids.push(plain(lines[j].trim().replace(/^[-*]\s+/, "")));
+    const named = names(plain(lines[i].replace(/^[-*]\s+/, "")));
+    if (kids.length && named.length === 1 && markets(named[0]) === 1) out.push({ outcome: named[0], reasons: kids });
+  }
+  return out;
+}
 const sameName = (a: string, b: string) => { const x = norm(a), y = norm(b); return x === y || ` ${x} `.includes(` ${y.split(" ").pop()} `) || ` ${y} `.includes(` ${x.split(" ").pop()} `); };
 const pickVerdict = (g: ReportGame): Verdict => (g.verdict === "insufficient-evidence" ? "insufficient" : g.verdict === "no-pick" || !g.pick ? "no-pick" : /lean/i.test(String(g.verdict)) ? "lean" : "pick");
 const str = (x: unknown) => (x === undefined || x === null || x === "" ? undefined : String(x));
@@ -560,6 +610,17 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     const o = designated?.outcomes.find((x) => x.id === oid);
     if (declared && !o) problems.push(`Event ${i + 1} (${label}): the declared primary ${String(decl!.marketId)}/${String(decl!.outcomeId)} is not among the delivered markets, so no primary is shown; check the original research.`);
     const spec = (m: (typeof r.markets)[number]) => { const x = m as { unit?: unknown; period?: unknown }; return { unit: str(x.unit), period: str(x.period), rule: m.settlement || undefined }; };
+    // V19.2: the Swarm's reason for one outcome: a structured outcome why first, else the Markdown table row's Why when
+    // that row and this outcome match each other uniquely (market, line, period, unit, settlement and outcome).
+    const mdRows = (md?.prices ?? []).filter((p) => !!p.why);
+    const matches = (p: Price, m: (typeof r.markets)[number], x: (typeof r.markets)[number]["outcomes"][number]) => { const sp = spec(m); return sameSpec(p, { market: m.label, line: lineOf(m.line), period: sp.period, unit: sp.unit, rule: sp.rule }) && norm(p.outcome) === norm(x.label); };
+    const outcomeWhy = (m: (typeof r.markets)[number], x: (typeof r.markets)[number]["outcomes"][number]): string | undefined => {
+      const own = typeof x.why === "string" && x.why.trim() ? x.why.trim() : undefined;
+      if (own) return own;
+      const hits = mdRows.filter((p) => matches(p, m, x) && r.markets.flatMap((mm) => mm.outcomes.map((xx) => [mm, xx] as const)).filter(([mm, xx]) => matches(p, mm, xx)).length === 1);
+      const ws = [...new Set(hits.map((p) => p.why!))];
+      return ws.length === 1 ? ws[0] : undefined;
+    };
     // One row per verified observation: the outcome's price plus any further comparable observations (prices[]).
     // A price is attached only when it is usable (finite decimal above 1, named book, parseable observation time).
     const prices: Price[] = r.markets.flatMap((m) => m.outcomes.flatMap((x) => {
@@ -567,7 +628,7 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
       const row = (pr?: typeof x.price): Price => { const evx = pr ? outcomeEv(m, x, pr.decimal) : undefined; return { market: m.label, line: lineOf(m.line), ...spec(m), outcome: x.label, key: `${m.id}/${x.id}`, probability: x.p, range: x.interval, book: pr?.book, decimal: pr?.decimal, at: pr?.observedAt,
         implied: pr ? 1 / pr.decimal : undefined, ev: evx, prop: /player|prop/i.test(m.kind),
         // V18.1: each row keeps its own market's confidence, evidence, verdict, reasoning, settlement and quote source.
-        url: pr?.url, confidence: m.confidence, evidence: m.evidenceQuality, mverdict: m.verdict, support: m.supporting?.[0], settle: x.settle, settleMissing: !!pr && evx === undefined }; };
+        url: pr?.url, confidence: m.confidence, evidence: m.evidenceQuality, mverdict: m.verdict, support: m.supporting?.[0], why: outcomeWhy(m, x), settle: x.settle, settleMissing: !!pr && evx === undefined }; };
       return obs.length ? obs.map(row) : [row(undefined)];
     }));
     const winM = r.markets.find((m) => ["moneyline", "1x2", "winner"].includes(m.kind));

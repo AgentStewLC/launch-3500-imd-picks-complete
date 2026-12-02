@@ -37,7 +37,7 @@ export type Settle = { win: number; halfWin?: number; push?: number; halfLoss?: 
 /** V18.1: one market the Swarm checked for an event, with its status and the reason when it was not analysed. */
 export type Coverage = { market: string; status: "analysed" | "unavailable" | "excluded"; reason?: string; url?: string };
 /** `prices`: further comparable observations of the identical market, line, period and settlement (optional). */
-export type Outcome = { id: string; label: string; p: number; interval: [number, number]; settle?: Settle; price?: Price; prices?: Price[]; noVig?: number; breakEven?: number; ev?: number; edge?: number };
+export type Outcome = { id: string; label: string; /** V19.2: the Swarm's own reason for this outcome (optional). */ why?: string; p: number; interval: [number, number]; settle?: Settle; price?: Price; prices?: Price[]; noVig?: number; breakEven?: number; ev?: number; edge?: number };
 export type Market = {
   id: string; kind: string; label: string; line?: number; period?: string; unit?: string; settlement: string; outcomes: Outcome[];
   mostLikely: string; bestValue: string | null; confidence: "low" | "medium" | "high"; evidenceQuality: "weak" | "moderate" | "strong";

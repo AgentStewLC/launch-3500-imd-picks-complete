@@ -38,7 +38,7 @@ function Hero({ x, ev }: { x: TopPick; ev: EventPicks }) {
         <ul className={x.why.length ? undefined : "muted"}>{reasonText(t, x).map((w, i) => <li key={i}>{w}</li>)}</ul>
         <h4>{t("Ranking calculation")}</h4>
         <ul className="pk-calc">{calcText(t, x, ev).map((w, i) => <li key={i}>{w}</li>)}</ul>
-        <p className="fine">{confNote(t, x)}{x.odds && <> · {t("Observed {d}", { d: when(x.odds.at) })}{x.odds.url && <> · <a href={x.odds.url} target="_blank" rel="noreferrer">{t("Odds source")}</a></>}</>}</p>
+        <p className="fine">{confNote(t, x)}{x.odds && <> · {t("Observed {d}", { d: when(x.odds.at) })}{x.odds.url && <> · <a href={x.odds.url} target="_blank" rel="noreferrer">{t("Odds source")}</a></>}</>}{!x.odds && x.historical?.url && <> · <a href={x.historical.url} target="_blank" rel="noreferrer">{t("Odds source")}</a></>}</p>
       </div>
     </div>
   );
@@ -103,7 +103,7 @@ export function PicksBoard({ s, onGo }: { s: PicksSummary; onGo?: (n: number) =>
         <p className="fine">{t("{b} of {n} events have a BEST PICK #1.", { b: s.withPick, n })} {t("{n} markets analysed", { n: s.marketsAnalysed })}</p>
       </div>
       {n > 1 && <div className="chips bb-filter no-print" role="group" aria-label={t("Filter picks by confidence")}>
-        {counts.map(([k, c]) => <button key={k} type="button" className="chip" aria-pressed={f === k} onClick={() => setF(k)}>{k === "all" ? t("All") : confText(t, k)} <span className="count num">{c}</span></button>)}
+        {counts.map(([k, c]) => <button key={k} type="button" className="chip" aria-pressed={f === k} onClick={() => setF(k)}>{k === "all" ? t("All") : <><span className="chip-long">{confText(t, k)}</span><span className="chip-short">{t(k === "HIGH" ? "High" : k === "MODERATE" ? "Moderate" : "Low")}</span></>} <span className="count num">{c}</span></button>)}
       </div>}
       {list.length ? <ol className="pk-list">{list.map((x) => <EventPicksCard key={x.e.n} x={x} onGo={onGo} />)}</ol> : <p className="muted">{t("No events at this confidence.")}</p>}
       <dl className="pk-sum">

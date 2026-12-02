@@ -6,7 +6,7 @@
  */
 import { tr } from "./i18n";
 import { pct, timeFmt } from "./games";
-import { alternatives, american, decText, marketLabel, methodText, primaryPrice, type DocEvent, type Link, type Price, type ReportDoc } from "./reportdoc";
+import { alternatives, american, decText, marketLabel, methodText, primaryPrice, researchTables, type DocEvent, type Link, type Price, type ReportDoc } from "./reportdoc";
 import { combine, condText, jointBounds, winningCondition } from "./conditions";
 import { colorOf, evText, lineCell, marketText, specRest } from "./reportdash";
 import { RANK_RULE, calcText, confNote, confText, label as pickText, oddsText, pctText, rankTitle, reasonText, reportPicks, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
@@ -142,7 +142,18 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
   if (e.topics.injuries.length) { pg.heading(tr("Lineups, injuries and news")); pg.bullets(e.topics.injuries, color); }
   if (e.topics.risks.length) { pg.heading(tr("Risks and uncertainty") + enTag("risks"), "#C92A2A"); pg.bullets(e.topics.risks, "#E03131"); }
   const notes = e.notes.filter((n) => n.label);
-  if (notes.length) { pg.heading(tr("Complete Swarm analysis")); for (const n of notes) { pg.text(n.label, { size: 19, weight: 700, gap: 0 }); pg.text(n.text, { size: 19 }); } }
+  // V19.2: the event's research tables (Master factors, estimates, observed prices) as delivered, from the same section
+  // the online "Full section as delivered" renders.
+  const tables = researchTables(e);
+  if (notes.length || tables.length) pg.heading(tr("Complete Swarm analysis"));
+  for (const n of notes) { pg.text(n.label, { size: 19, weight: 700, gap: 0 }); pg.text(n.text, { size: 19 }); }
+  for (const tb of tables) {
+    if (tb.title) { pg.need(60); pg.text(tb.title, { size: 19, weight: 700, gap: 4 }); }
+    const n = Math.max(tb.head.length, ...tb.rows.map((r) => r.length));
+    const pad = (r: string[]) => Array.from({ length: n }, (_, k) => r[k] ?? "");
+    const widths = Array.from({ length: n }, (_, k) => Math.min(6, Math.max(1, ...[tb.head, ...tb.rows].map((r) => Math.sqrt((r[k] ?? "").length) / 2))));
+    pg.table(pad(tb.head), tb.rows.map(pad), widths, color);
+  }
   if (gaps?.length) { pg.heading(tr("Research gaps stated by the Swarm"), "#B26A00"); pg.bullets(gaps, "#F59F00"); }
   if (e.sources.length || wide.length) {
     pg.heading(tr("Sources"));
@@ -288,7 +299,8 @@ function drawPick(pg: Pager, p: TopPick, ev: EventPicks, color: string) {
   const reasons = reasonText(tr, p), calc = calcText(tr, p, ev);
   const fig = `${tr("Winning probability")}: ${pctText(p.p)}${p.range ? ` (${pctText(p.range[0])}–${pctText(p.range[1])})` : ""} · ${tr("Odds")}: ${oddsText(tr, p)} · ${valueText(tr, p)}`;
   const riskLine = `${tr("Risk")}: ${riskText(tr, p)} · ${confNote(tr, p)}`;
-  const src = p.odds?.url ? `${tr("Odds source")}: ${p.odds.url}` : undefined;
+  const srcUrl = (p.odds ?? p.historical)?.url;
+  const src = srcUrl ? `${tr("Odds source")}: ${srcUrl}` : undefined;
   const labelW = tw - (best ? 0 : 120);
   const h0 = pad + 24 + tall(pickText(p), best ? 28 : 22, 700, labelW, 6) + (best ? 0 : 20) + 36 + tall(fig, 18, 600, tw, 2) + tall(riskLine, 16, 400, tw, 6)
     + tall(tr("Why the Swarm selected this pick"), 17, 700, tw, 2) + reasons.reduce((n, w) => n + tall(w, 17, 400, tw - 18, 2), 0)
@@ -331,7 +343,7 @@ function drawPick(pg: Pager, p: TopPick, ev: EventPicks, color: string) {
   list(reasons, !p.why.length);
   pg.text(tr("Ranking calculation"), { size: 17, weight: 700, x: tx, w: tw, gap: 2 });
   list(calc, true);
-  if (src) { const p0 = pg.page, yy = pg.y; pg.text(src, { size: 15, color: "#1C64D8", x: tx, w: tw, gap: 2 }); if (pg.page === p0) pg.links.push({ page: p0, x: tx, y: yy, w: tw, h: pg.y - yy, url: p.odds!.url! }); }
+  if (src) { const p0 = pg.page, yy = pg.y; pg.text(src, { size: 15, color: "#1C64D8", x: tx, w: tw, gap: 2 }); if (pg.page === p0) pg.links.push({ page: p0, x: tx, y: yy, w: tw, h: pg.y - yy, url: srcUrl! }); }
   pg.cont = undefined;
   pg.y = (pg.page === page0 ? Math.max(pg.y + pad, top + h) : pg.y + pad) + 12;
 }

@@ -13,8 +13,8 @@
  * The web report (toppicksboard.tsx) and the PDF (reportpdf.ts) both call `reportPicks` and the text helpers below,
  * so both formats show exactly the same picks, figures and reasons.
  */
-import { candidatesOf, currentQuotes, outcomeKeyOf, riskOf, PENALTY, RULES, pickLabel, isWinnerMarket, type Candidate, type Risk } from "./bestbet";
-import { american, decText, isPrimaryPrice, sentences, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
+import { candidatesOf, currentQuotes, outcomeKeyOf, usableQuote, riskOf, PENALTY, RULES, pickLabel, isWinnerMarket, type Candidate, type Risk } from "./bestbet";
+import { american, decText, isPrimaryPrice, nestedReasons, norm, sentences, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
 import { familyOf } from "./engine/report";
 
 export type Conf = "HIGH" | "MODERATE" | "LOW";
@@ -26,6 +26,8 @@ export type TopPick = {
   /** The recorded price (best current sourced quote); undefined when the report recorded none for this outcome. */
   odds?: { decimal: number; book: string; at: string; url?: string };
   implied?: number; ev?: number;
+  /** V19.2: a real recorded quote older than the price window, shown labelled and never used for value or ranking. */
+  historical?: { decimal: number; book: string; at: string; url?: string };
   /** V19.1: why value is not computed although a price is recorded (push-capable market without its settlement split). */
   valueNote?: string;
   confidence: Conf; confidenceDerived: boolean;
@@ -95,12 +97,18 @@ export function poolOf(e: DocEvent, cutoff?: string): TopPick[] {
   const out = new Map<string, TopPick>();
   const decision = e.decision ?? e.verdict;
   const eventCaution: Caution | undefined = decision === "insufficient" ? { k: "The Swarm found limited evidence for this event, so this pick carries extra risk." }
-    : decision === "no-pick" || e.tier === "no-bet" ? { k: "The Swarm did not recommend a wager on this event; this is its strongest estimated outcome, shown as a forecast." }
+    : decision === "no-pick" || e.tier === "no-bet" ? { k: "The Swarm did not recommend a wager on this event. These selections are forecasts." }
     : decision === "lean" ? { k: "The Swarm rated this event a lean, so treat this pick with caution." } : undefined;
   // V19.1: the reason the Swarm gave with its event verdict ("NO BET: prices too short"), when it gave one.
   const verdictReason = eventCaution && e.verdictText ? /^[^—–:]*?[—–:]\s*(.{4,})$/.exec(e.verdictText)?.[1]?.trim() : undefined;
   // V19.1: recorded quotes are read independently of value eligibility (a push market without its split keeps its price).
   const quotes = new Map(currentQuotes(e, { cutoff }).prices.map((q) => [outcomeKeyOf(q), q] as const));
+  // V19.2: real observations outside the price window (older than allowed before the start), newest first per outcome.
+  const startMs = Date.parse(e.start ?? ""), cutMs = Date.parse(cutoff ?? "");
+  const history = (key: string) => e.prices.filter((q) => usableQuote(q) && outcomeKeyOf(q) === key && !(Number.isFinite(startMs) && Date.parse(q.at!) >= startMs) && !(Number.isFinite(cutMs) && Date.parse(q.at!) > cutMs))
+    .sort((a, b) => Number(!!b.url) - Number(!!a.url) || Date.parse(b.at!) - Date.parse(a.at!))[0];
+  // V19.2: reasons nested under a line that names exactly this outcome (historical reports), keyed by outcome label.
+  const nested = nestedReasons(e);
   const row = (src: Price | undefined, c: Candidate | undefined): TopPick | undefined => {
     const market = c?.market ?? src?.market ?? e.primary?.market ?? "";
     const selection = c?.selection ?? src?.outcome ?? e.primary?.selection ?? "";
@@ -118,14 +126,15 @@ export function poolOf(e: DocEvent, cutoff?: string): TopPick[] {
     const key = c?.key ?? (src ? outcomeKeyOf(src) : "");
     const q = !c && src ? quotes.get(key) : undefined;
     const pushNote = !!q && (q.settleMissing || !q.settle);
+    const old = !c && !q && key ? history(key) : undefined;
     const cautions: Caution[] = [];
     if (eventCaution) cautions.push(eventCaution);
     if (eventCaution && verdictReason) cautions.push({ k: "Reason given by the Swarm: {r}", v: { r: verdictReason } });
-    if (!c && !q) cautions.push({ k: src?.unavailable ? "Odds not recorded: the report observed no price ({w})." : "Odds not recorded in the report, so value cannot be computed.", v: src?.unavailable ? { w: src.unavailable } : undefined });
+    if (!c && !q && !old) cautions.push({ k: src?.unavailable ? "Odds not recorded: the report observed no price ({w})." : "Odds not recorded in the report, so value cannot be computed.", v: src?.unavailable ? { w: src.unavailable } : undefined });
     else if (c && c.ev < 0) cautions.push({ k: "At the recorded price this pick has negative expected value ({ev}); a better price is needed for value.", v: { ev: signed(c.ev) } });
     if (src && declined(src.mverdict)) cautions.push({ k: "The Swarm did not recommend this market on its own." });
     if (c?.blocked === "no quote source URL") cautions.push({ k: "The recorded price has no source link." });
-    const why = [src?.why ?? c?.support ?? src?.support, primary ? firstSentences(e.explanation, 2) : undefined, ...(e.audit?.strict ? [] : citedReasons(e, market, selection))].filter((x): x is string => !!x && !!x.trim());
+    const why = [src?.why ?? c?.support ?? src?.support, primary ? firstSentences(e.explanation, 2) : undefined, ...nested.filter((n) => norm(n.outcome) === norm(selection)).flatMap((n) => n.reasons), ...(e.audit?.strict ? [] : citedReasons(e, market, selection))].filter((x): x is string => !!x && !!x.trim());
     const ev = c?.ev;
     const qualifying = !!c && c.tier !== "no-bet" && !eventCaution;
     const score = p - PENALTY[risk] + (ev !== undefined ? 1.5 * Math.max(-RULES.evCap, Math.min(ev, RULES.evCap)) : -NO_PRICE_PENALTY) - (src && declined(src.mverdict) ? DECLINED_PENALTY : 0);
@@ -134,6 +143,7 @@ export function poolOf(e: DocEvent, cutoff?: string): TopPick[] {
       market, selection, line: c?.line ?? src?.line, period: c?.period ?? src?.period, rule: c?.rule ?? src?.rule, unit: c?.unit ?? src?.unit,
       p, range, odds: c ? { decimal: c.decimal, book: c.book, at: c.at, url: c.url } : q ? { decimal: q.decimal!, book: q.book!, at: q.at!, url: q.url } : undefined, implied: c?.implied ?? (q ? 1 / q.decimal! : undefined), ev,
       valueNote: pushNote ? VALUE_PUSH : undefined,
+      historical: old ? { decimal: old.decimal!, book: old.book!, at: old.at!, url: old.url } : undefined,
       confidence: conf.c, confidenceDerived: conf.derived, risk, riskWhy, qualifying, primary, winnerMarket: isWinnerMarket(market), prop,
       why: [...new Set(why)], cautions, score,
     };
@@ -155,7 +165,9 @@ export function poolOf(e: DocEvent, cutoff?: string): TopPick[] {
 
 /** BEST PICK #1 plus up to two alternatives from other markets (another market family first, then another line). */
 export function eventPicks(e: DocEvent, cutoff?: string): EventPicks {
-  const markets = new Set(e.prices.map((p) => p.market.trim().toLowerCase()).filter(Boolean)).size || (e.primary?.market ? 1 : 0);
+  // V19.2: one count per exact market (structured market id, else market, line, period, settlement and unit), however
+  // many outcomes and book observations it has.
+  const markets = new Set(e.prices.filter((p) => p.market.trim() || p.key).map((p) => exactMarket(outcomeKeyOf(p)))).size || (e.primary?.market ? 1 : 0);
   if (e.missing) return { e, picks: [], status: "undelivered", markets: 0, outcomes: 0 };
   const pool = poolOf(e, cutoff);
   if (!pool.length) return { e, picks: [], status: "undelivered", markets, outcomes: 0 };
@@ -195,8 +207,12 @@ export const label = pickLabel;
 export const rankTitle = (t: Tr, r: number) => (r === 1 ? t("BEST PICK #1") : t("Alternative #{n}", { n: r }));
 export const confText = (t: Tr, c: Conf) => (c === "HIGH" ? t("HIGH confidence") : c === "MODERATE" ? t("MODERATE confidence") : t("LOW confidence"));
 export const riskWord = (t: Tr, r: Risk) => (r === "low" ? t("Low risk") : r === "moderate" ? t("Moderate risk") : t("High risk"));
-export const oddsText = (t: Tr, x: TopPick) => (x.odds ? `${decText(x.odds.decimal)} (${american(x.odds.decimal)}) · ${x.odds.book}` : t("Odds not recorded"));
-export const valueText = (t: Tr, x: TopPick) => (x.ev !== undefined && x.implied !== undefined ? t("Implied {i} · Value {ev}", { i: pctText(x.implied), ev: signed(x.ev) }) : x.odds && x.valueNote ? t(x.valueNote) : t("Value not computed"));
+/** V19.2: an observation time as written in both formats ("2027-02-25 10:00 UTC"). */
+export const utcText = (s: string) => (Number.isNaN(Date.parse(s)) ? s : `${new Date(s).toISOString().slice(0, 16).replace("T", " ")} UTC`);
+export const oddsText = (t: Tr, x: TopPick) => (x.odds ? `${decText(x.odds.decimal)} (${american(x.odds.decimal)}) · ${x.odds.book}`
+  : x.historical ? `${decText(x.historical.decimal)} (${american(x.historical.decimal)}) · ${x.historical.book} · ${t("Historical price, observed {d}", { d: utcText(x.historical.at) })}` : t("Odds not recorded"));
+export const HISTORICAL_NOTE = "Outside the price window. Value not computed.";
+export const valueText = (t: Tr, x: TopPick) => (x.ev !== undefined && x.implied !== undefined ? t("Implied {i} · Value {ev}", { i: pctText(x.implied), ev: signed(x.ev) }) : x.odds && x.valueNote ? t(x.valueNote) : x.historical ? t(HISTORICAL_NOTE) : t("Value not computed"));
 export const confNote = (t: Tr, x: TopPick) => (x.confidenceDerived ? t("Confidence derived from the stated probability") : t("Confidence stated by the Swarm"));
 const RISK_WHY: Record<string, string> = {
   "probability below 40%": "probability below 40%", "probability below 60%": "probability below 60%", "wide probability range": "wide probability range",

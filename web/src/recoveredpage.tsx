@@ -39,24 +39,29 @@ export function RecoveredResearch({ jobId }: { jobId: string }) {
     return () => { stop = true; };
   }, [id]); // eslint-disable-line
   const doc = useMemo(() => (s.st === "ok" ? recoveredDoc(s.md, s.man) : null), [s]);
+  // V19.2: the page shows a short display title; the file's own (long) title moves into Recovery details.
+  const shown = useMemo(() => (doc ? { ...doc, title: undefined } : null), [doc]);
   if (s.st === "loading") return <section className="card" aria-busy="true"><p>{t("Loading recovered research…")}</p></section>;
   if (s.st === "missing") return <section className="card"><h1>{t("No recovered research")}</h1><p>{t("This build holds no recovered research for job {x}.", { x: id.slice(0, 8) })}</p><a className="btn small" href="#/mine">{t("My Research")}</a></section>;
   if (s.st === "error") return <section className="card"><h1>{t("Recovered research unavailable")}</h1><p className="note err" role="alert">{s.why}</p></section>;
   const { man } = s;
   const leagues = [...new Set(doc!.events.map((e) => e.league).filter(Boolean))].join(", ");
-  const title = leagues ? t("Recovered research · {n} events · {l}", { n: doc!.events.length, l: leagues }) : t("Recovered research · {n} events", { n: doc!.events.length });
+  const source = doc!.title ?? (leagues ? t("Recovered research · {n} events · {l}", { n: doc!.events.length, l: leagues }) : t("Recovered research · {n} events", { n: doc!.events.length }));
+  const title = t("Recovered Swarm report");
   const onPdf = () => downloadReportPdf(doc!, { fileName: `IMD-PICKS-recovered-${id.slice(0, 8)}.pdf`, requestId: `job ${id}`, title, verify: t("Partial: stage-1 research recovered from IMD job {x}; bundle SHA-256 {h}. Not verified by a second stage.", { x: id.slice(0, 8), h: man.bundle.sha256.slice(0, 16) }),
     leagues: doc!.events.map((e) => e.league), starts: doc!.events.map((e) => e.start) }).then(() => undefined);
   return (
     <>
-      <ReportDashboard doc={doc!} title={title} reportId={`job ${id.slice(0, 8)}`} onPdf={onPdf} printable={false}
-        status={<p className="note warn recovered-status" role="status"><span className="strong">{t("Partial report: paid research recovered")}</span> · {t("The Swarm finished the research stage, then the job stopped before its verification stage. Nothing was lost and nothing is charged again. Forecasts below are the research stage's own preliminary estimates; no wager is recommended.")}</p>} />
+      <ReportDashboard doc={shown!} title={title} reportId={`job ${id.slice(0, 8)}`} onPdf={onPdf} printable={false}
+        status={<p className="note warn recovered-status" role="status">{t("Preliminary research recovered. Verification did not run. No wager recommended.")}</p>} />
       {/* V19.1: job, integrity and original files sit under "Recovery details", after the picks, so the first phone
           screen holds the title, the preliminary status, Download PDF and BEST PICK #1. */}
       <details className="card rpanel recovered-details">
         <summary><span>{t("Recovery details")}</span></summary>
         <div className="rpanel-body">
+        <p>{t("The Swarm finished the research stage, then the job stopped before its verification stage. Nothing was lost and nothing is charged again. Forecasts below are the research stage's own preliminary estimates; no wager is recommended.")}</p>
         <dl className="facts">
+            <div><dt>{t("Original title")}</dt><dd className="wrap">{source}</dd></div>
             <div><dt>{t("Job")}</dt><dd><a href={man.explorer} target="_blank" rel="noreferrer">{id}</a></dd></div>
             <div><dt>{t("Job status")}</dt><dd>{man.jobState} · {t("research stage accepted (attempt {n}); verification stage did not start", { n: man.stage.attempt })}</dd></div>
             <div><dt>{t("Why it stopped")}</dt><dd className="wrap">{man.blockedReason}</dd></div>
