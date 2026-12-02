@@ -5,7 +5,7 @@ import { backtestLine, runBacktest, type Backtest, type Snapshot } from "./backt
 import { formatUnits, parseEventLogs, verifyMessage, type Address, type Hash, type Hex } from "viem";
 import { BURN, DEVELOPER, ESCROW, ESCROW_FROM_BLOCK, IMD, INTAKE, OPERATORS, TOKENS, WALLET_2, confirmedWei, legsFor, erc20Abi, errText, etherscan, publicClient, short } from "./config";
 import { dateFmt, deleteSaved, loadSaved, pct, stampFmt, useSaved, useSlip, timeFmt } from "./games";
-import { anySent, fullyPaid, hasOpenHash, okField, ordersOf, reconcileOrder, saveOrder, txField, type Order } from "./orders";
+import { anySent, eventsOfBody as eventsOf, fullyPaid, hasOpenHash, okField, ordersOf, reconcileOrder, saveOrder, txField, type Order } from "./orders";
 import { Bars, Calibration, Compare, Line } from "./charts";
 import { Markdown } from "./markdown";
 import { buildDoc, type ReportDoc } from "./reportdoc";
@@ -14,7 +14,7 @@ import { ReportDashboard, langName, printReport } from "./reportdash";
 import { recoveredHref } from "./recovered";
 import { toV2, type Event as EventV2, type Market as MarketV2 } from "./predict";
 import { refusalOf } from "./refusal";
-import { STATUS, download as fetchBytes, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, eventsOf, fetchReport, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
+import { STATUS, download as fetchBytes, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, fetchReport, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
 import { fmt, useAnnounced, useWallet } from "./wallet";
 import { sessionOf, signIn } from "./session";
 import { ARCHIVE_URL } from "./config";

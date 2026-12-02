@@ -72,7 +72,8 @@ test("c97...: a partial delivery is a delivery status in both formats, never NO 
   const { doc, s } = picks(md, [{ label: "Fulham vs Arsenal" }, { label: "Lakers vs Celtics" }]);
   assert.match(doc.problems.join(" "), /Analysis delivered for 1 of 2 purchased events\. Still missing: Lakers vs Celtics\./);
   const html = dec(dashHtml(doc));
-  assert.ok(html.includes("Analysis delivered for 1 of 2 purchased events. Still missing: Lakers vs Celtics.")); assert.ok(!/NO BET/.test(html)); assert.ok(html.includes("Analysis unavailable"));
+  // V19.5: the count stays in the header; the missing events are listed in its collapsed disclosure.
+  assert.ok(html.includes("Analysis delivered for 1 of 2 purchased events.") && /Still missing:.*Lakers vs Celtics/.test(html)); assert.ok(!/NO BET/.test(html)); assert.ok(html.includes("Analysis unavailable"));
   assert.ok(readFileSync(join(here, "../src/reportpdf.ts"), "utf8").includes('b ? pickText(b) : tr("Analysis unavailable")'));
   assert.equal(s.undelivered, 1);
 });

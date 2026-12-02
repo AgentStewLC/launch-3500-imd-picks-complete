@@ -11,7 +11,7 @@ import { combine, condText, freshness, jointBounds, winningCondition } from "./c
 import { SPORTS20 } from "./sports";
 import { reportPicks, pctText, primaryQuote, utcText, HISTORICAL_NOTE, type EventPicks } from "./toppicks";
 import { CardPicks, PicksBoard } from "./toppicksboard";
-import { alternatives, american, customerText, decText, marketLabel, methodText, unverifiedPrimaryQuotes, sameEvent, specOf, type DocEvent, type Price, type ReportDoc, type Verdict } from "./reportdoc";
+import { alternatives, american, customerNote, customerText, decText, marketLabel, methodText, unverifiedPrimaryQuotes, sameEvent, specOf, type DocEvent, type Price, type ReportDoc, type Verdict } from "./reportdoc";
 
 /** One colour per sport; DESIGN.md lists them. Unknown leagues use the brand mint. */
 export const SPORT_COLOR: Record<string, string> = { ...Object.fromEntries(SPORTS20.map((s) => [s.name, s.color])), NHL: "#38BDF8", NBA: "#FB923C", NFL: "#A78BFA", MLB: "#F87171", UFC: "#FACC15", Football: "#84CC16", Tennis: "#E879F9", Cricket: "#2DD4BF" };
@@ -133,7 +133,8 @@ function MatchCard({ e, sent, lang, foreign, active, doc, picks }: { e: DocEvent
   const enDoubt = e.topics.risks[0] ? en("risks") : en("against");
   const cond = e.primary ? winningCondition(e.primary.market, e.primary.selection, { line: e.primary.line, sport: sport ?? league, kind: e.primary.kind, settlement: e.primary.settlement }) : undefined;
   const fresh = freshness(price?.at);
-  const extra = [...e.notes.filter((x) => x.label && !/^probability and price$/i.test(x.label))];
+  // V19.5: extracted labels (Tier, Verdict, …) pass through the same customer-facing normalization as the full section.
+  const extra = e.notes.filter((x) => x.label && !/^probability and price$/i.test(x.label)).map(customerNote);
   // V16.1: the facts and the main uncertainty stay visible under the explanation (the Swarm's own sentences).
   const fact = e.topics.support[0] ?? e.findings[0];
   const doubt = e.topics.risks[0] ?? e.topics.against[0];
@@ -289,7 +290,9 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
         <p className="fine">{t("{n} events", { n: ev.length })}{doc.prepared ? ` · ${t("Prepared {d}", { d: Number.isNaN(Date.parse(doc.prepared)) ? doc.prepared : timeFmt(doc.prepared) })}` : ""}{stats.sports.length ? ` · ${stats.sports.map((s) => t(s)).join(", ")}` : ""}{status ? <> · {status}</> : null}</p>
         {pdf === "err" && <p className="note err" role="alert">{printable ? t("The PDF could not be prepared in this browser. Use Print report under Verification and downloads.") : t("The PDF could not be prepared. Try Download PDF again.")}</p>}
         {/* V19.1: reading problems stay one tap away, so BEST PICK #1 and the PDF action share the first phone screen. */}
-        {partial && <p className="note warn" role="status">{t("Analysis delivered for {d} of {p} purchased events. Still missing: {m}.", { d: doc.delivered!, p: doc.purchased!, m: ev.filter((e) => e.missing).map((e) => e.label).join(", ") })}</p>}
+        {/* V19.5: the delivery count stays in the header on one line; the missing fixtures sit in a collapsed list, so a
+            partial paid report also opens on BEST PICK #1. Each missing event keeps its own Analysis unavailable row. */}
+        {partial && <details className="note warn rproblems rmissing" role="status"><summary className="strong">{t("Analysis delivered for {d} of {p} purchased events.", { d: doc.delivered!, p: doc.purchased! })}</summary><p className="fine">{t("Still missing:")}</p><ul>{ev.filter((e) => e.missing).map((e) => <li key={e.n}>{e.label}</li>)}</ul></details>}
         {!!problems.length && <details className="note err rproblems" role="note"><summary className="strong">{t("The report could not be read completely:")} <span className="num">{problems.length}</span></summary><ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul><p className="fine">{t("Nothing missing is filled in. The original research stays available below, and recovery is free.")}</p></details>}
       </header>
       <PicksBoard s={pk} onGo={go} />

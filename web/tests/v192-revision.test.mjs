@@ -87,7 +87,7 @@ test("0c01b0: the recovered page opens with a short title and status; phone filt
   const css = readFileSync(join(here, "../src/styles.css"), "utf8");
   assert.match(css, /@media \(max-width:639px\)\{\.bb-filter \.chip-long\{display:none\}\.bb-filter \.chip-short\{display:inline\}\}/);
   const html = dec(dashHtml(recoveredDoc(readFileSync(join(here, "../../dist/recovered/2ca87b37-1f36-4fad-a9c5-abc236b42cdf/research.md"), "utf8"), JSON.parse(readFileSync(join(here, "../../dist/recovered/2ca87b37-1f36-4fad-a9c5-abc236b42cdf/manifest.json"), "utf8")))));
-  assert.match(html, /role="group" aria-label="Filter picks by confidence"/);
+  assert.match(html, /role="group" aria-label="Filter other picks by confidence"/); // V19.5 wording
   assert.match(html, /<span class="chip-short">Moderate<\/span>/);
 });
 

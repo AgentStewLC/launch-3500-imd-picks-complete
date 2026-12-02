@@ -67,14 +67,22 @@ const exactMarket = (k: string) => (k.includes("|") ? k.slice(0, k.lastIndexOf("
 export const VALUE_PUSH = "Value unavailable: push probability was not reported";
 /**
  * V19.1: a reason the report states for this exact outcome outside its row: a finding or note that names the market and
- * the selection ("Alternative #2: Both teams to score because …"). A yes/no market's "Yes" needs only the market named.
+ * the selection ("Alternative #2: Both teams to score because …").
+ * V19.5: the selection must be named explicitly and uniquely: a line that also names another outcome of the same
+ * market is ambiguous, "No" must follow (or precede) the market name ("BTTS No"; a bare claim such as "Both teams to
+ * score because …" supports Yes only while the line names no "No" outcome), and counter-evidence,
+ * evidence against and risk notes argue against a pick, so they stay in the event analysis and never become its reason.
  */
+const AGAINST = /^(counter[- ]?evidence|evidence against|against|opposing|risks?|main risk|main uncertainty|uncertaint(y|ies))\b/i;
 function citedReasons(e: DocEvent, market: string, selection: string): string[] {
   const m = nk(market), sel = nk(selection);
-  if (!m) return [];
+  if (!m || !sel) return [];
   const has = (t: string, w: string) => ` ${t} `.includes(` ${w} `);
-  return [...e.findings, ...e.notes.map((n) => (n.label ? `${n.label}: ${n.text}` : n.text))]
-    .filter((l) => { const t = nk(l); return has(t, m) && (has(t, sel) || sel === "yes") && /because|as |since|why|reason|:|—/i.test(l); });
+  const yn = sel === "yes" || sel === "no";
+  const others = yn ? [sel === "yes" ? "no" : "yes"] : [...new Set(e.prices.filter((p) => nk(p.market) === m).map((p) => nk(p.outcome)))].filter((o) => o && o !== sel && !has(sel, o) && !has(o, sel));
+  const names = (t: string, o: string) => (yn ? has(t, `${m} ${o}`) || has(t, `${o} ${m}`) : has(t, o));
+  return [...e.findings, ...e.notes.filter((n) => !AGAINST.test(n.label.trim())).map((n) => (n.label ? `${n.label}: ${n.text}` : n.text))]
+    .filter((l) => { const t = nk(l); return !AGAINST.test(l.trim()) && has(t, m) && (names(t, sel) || (sel === "yes" && !names(t, "no"))) && !others.some((o) => names(t, o)) && /because|as |since|why|reason|:|—/i.test(l); });
 }
 
 /** The Swarm's confidence word as HIGH / MODERATE / LOW; derived from the stated figures only when no word is stated. */
@@ -171,7 +179,11 @@ export function eventPicks(e: DocEvent, cutoff?: string): EventPicks {
   // many outcomes and book observations it has.
   // V19.4: only markets the Swarm analysed: the delivered coverage's analysed entries when stated, else markets with
   // at least one outcome probability. Rows stating an unavailable or excluded market stay in the quote table only.
-  const analysedCov = (e.coverage ?? []).filter((c) => c.status === "analysed").length;
+  // V19.5: coverage entries are resolved to the delivered market identity (an entry may name the market by its label or
+  // by its id), so the same market listed twice counts once. An entry naming no delivered market counts by its label.
+  const ids = new Set(e.prices.map((p) => exactMarket(outcomeKeyOf(p)))), byLabel = new Map(e.prices.map((p) => [nk(p.market), exactMarket(outcomeKeyOf(p))] as const));
+  const identity = (m: string) => (ids.has(m.trim()) ? m.trim() : byLabel.get(nk(m)) ?? `label:${nk(m)}`);
+  const analysedCov = new Set((e.coverage ?? []).filter((c) => c.status === "analysed").map((c) => identity(c.market))).size;
   const markets = analysedCov || new Set(e.prices.filter((p) => (p.market.trim() || p.key) && p.probability !== undefined).map((p) => exactMarket(outcomeKeyOf(p)))).size || (e.primary?.market ? 1 : 0);
   if (e.missing) return { e, picks: [], status: "undelivered", markets: 0, outcomes: 0 };
   const pool = poolOf(e, cutoff);
@@ -241,7 +253,7 @@ export const RANK_RULE = "Ranking: picks that clear the value rules come first, 
 
 /**
  * V19.4: the primary forecast's price under the same time window as the ranked cards: a current quote (inside the
- * window, newest per book, sourced first) or, failing that, the newest real observation outside it, labelled historical.
+ * window, newest per book, then best across books, sourced first) or, failing that, the newest real observation outside it, labelled historical.
  * The primary block, the PDF and the combined odds use this; a historical price never gets a value or joins the combination.
  */
 export function primaryQuote(e: DocEvent, cutoff?: string): { price?: Price; historical?: Price } {
@@ -253,7 +265,11 @@ export function primaryQuote(e: DocEvent, cutoff?: string): { price?: Price; his
   const timed = cands.filter((q) => !!q.at && !Number.isNaN(Date.parse(q.at))), untimed = cands.filter((q) => !timed.includes(q));
   const late = (q: Price) => (Number.isFinite(startMs) && Date.parse(q.at!) >= startMs) || (Number.isFinite(cutMs) && Date.parse(q.at!) > cutMs);
   const stale = (q: Price) => Number.isFinite(ref) && Date.parse(q.at!) < ref - RULES.maxQuoteAgeHours * 3600e3;
-  const cur = timed.filter((q) => !late(q) && !stale(q)).sort((a, b) => Number(!!b.url) - Number(!!a.url) || b.decimal! - a.decimal! || Date.parse(b.at!) - Date.parse(a.at!))[0];
+  // V19.5: the ranked pick's current-quote rule: only the newest observation per bookmaker counts (an older quote the
+  // same book has since replaced is superseded), then the best price across books, sourced quotes first.
+  const newest = new Map<string, Price>();
+  for (const q of timed.filter((q) => !late(q) && !stale(q))) { const k = (q.book ?? "").trim().toLowerCase(), o = newest.get(k); if (!o || Date.parse(q.at!) > Date.parse(o.at!)) newest.set(k, q); }
+  const cur = [...newest.values()].sort((a, b) => Number(!!b.url) - Number(!!a.url) || b.decimal! - a.decimal! || Date.parse(b.at!) - Date.parse(a.at!))[0];
   if (cur) return { price: cur };
   const old = timed.filter((q) => !late(q) && stale(q)).sort((a, b) => Number(!!b.url) - Number(!!a.url) || Date.parse(b.at!) - Date.parse(a.at!))[0];
   if (old) return { historical: old };

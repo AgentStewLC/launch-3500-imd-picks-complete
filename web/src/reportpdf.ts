@@ -6,7 +6,7 @@
  */
 import { tr } from "./i18n";
 import { pct, timeFmt } from "./games";
-import { alternatives, american, decText, marketLabel, methodText, analysisBlocks, type DocEvent, type Link, type Price, type ReportDoc } from "./reportdoc";
+import { alternatives, american, customerNote, decText, marketLabel, methodText, analysisBlocks, type DocEvent, type Link, type Price, type ReportDoc } from "./reportdoc";
 import { combine, condText, jointBounds, winningCondition } from "./conditions";
 import { colorOf, evText, lineCell, marketText, specRest } from "./reportdash";
 import { RANK_RULE, HISTORICAL_NOTE, primaryQuote, utcText, calcText, confNote, confText, label as pickText, oddsText, pctText, rankTitle, reasonText, reportPicks, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
@@ -21,6 +21,32 @@ const CC: Record<Conf, string> = { HIGH: "#12B886", MODERATE: "#F59F00", LOW: "#
 const RC: Record<Risk, string> = { low: "#0B8A5E", moderate: "#B26A00", high: "#C92A2A" };
 const font = (w: number, px: number) => `${w} ${px}px Inter, "Noto Sans", "Noto Sans Devanagari", "Noto Sans JP", "Noto Sans SC", "Noto Sans Thai", system-ui, sans-serif`;
 type LinkBox = { page: number; x: number; y: number; w: number; h: number; url: string };
+/**
+ * V19.5: the web addresses printed in a wrapped text, located line by line, so each printed destination (including one
+ * that wraps onto the next line, in a paragraph or a table cell) becomes a clickable PDF link where it is drawn.
+ */
+const URL_RE = /https?:\/\/[^\s<>()[\]]+[^\s<>()[\].,;:!?'"]/g;
+type Seg = { line: number; from: number; to: number; url: string };
+function urlSegs(full: string, lines: string[]): Seg[] {
+  const urls = [...full.matchAll(URL_RE)].map((m) => m[0]), out: Seg[] = [];
+  let open: { url: string; rest: string } | undefined;
+  lines.forEach((l, k) => {
+    let pos = 0;
+    if (open) {
+      let n = 0; while (n < l.length && n < open.rest.length && l[n] === open.rest[n]) n++;
+      if (n) { out.push({ line: k, from: 0, to: n, url: open.url }); open.rest = open.rest.slice(n); pos = n; }
+      if (!n || !open.rest) open = undefined;
+    }
+    for (const m of l.slice(pos).matchAll(/https?:\/\/\S*/g)) {
+      const at = pos + m.index!, tok = m[0], url = urls.find((u) => u.startsWith(tok) || tok.startsWith(u));
+      if (!url) continue;
+      const len = Math.min(tok.length, url.length);
+      out.push({ line: k, from: at, to: at + len, url });
+      if (url.length > tok.length && at + tok.length === l.length) open = { url, rest: url.slice(tok.length) };
+    }
+  });
+  return out;
+}
 
 class Pager {
   c = document.createElement("canvas"); x = this.c.getContext("2d")!; y = M; page = 0;
@@ -47,8 +73,17 @@ class Pager {
   text(s: string, o: { size?: number; weight?: number; color?: string; x?: number; w?: number; lh?: number; gap?: number } = {}) {
     const size = o.size ?? 21, lh = o.lh ?? Math.round(size * 1.45), x0 = o.x ?? M, w = o.w ?? W - 2 * M - (x0 - M);
     this.x.font = font(o.weight ?? 400, size);
-    for (const l of wrap(this.x, s, w)) { this.need(lh); this.x.font = font(o.weight ?? 400, size); this.x.fillStyle = o.color ?? INK; this.x.fillText(l, x0, this.y + size); this.y += lh; }
+    const lines = wrap(this.x, s, w), segs = urlSegs(s, lines);
+    lines.forEach((l, k) => { this.need(lh); this.x.font = font(o.weight ?? 400, size); this.x.fillStyle = o.color ?? INK; this.x.fillText(l, x0, this.y + size); this.linkSegs(segs, k, l, x0, this.y, lh, size + 3); this.y += lh; });
     this.y += o.gap ?? 6;
+  }
+  /** V19.5: underlines each printed address on line k and adds its PDF link annotation over the drawn text. */
+  linkSegs(segs: Seg[], k: number, l: string, x0: number, top: number, h: number, base: number) {
+    for (const g of segs) if (g.line === k) {
+      const gx = x0 + this.x.measureText(l.slice(0, g.from)).width, gw = this.x.measureText(l.slice(g.from, g.to)).width;
+      this.x.fillRect(gx, top + base, gw, 1.5);
+      this.links.push({ page: this.page, x: gx, y: top, w: gw, h, url: g.url });
+    }
   }
   /** V19.4: heading text is always INK on white (contrast); the sport or semantic colour is a marker bar beside it. */
   heading(s: string, color = INK) { this.need(60); this.y += 10; this.marked(s, 23, color, 4); }
@@ -81,7 +116,7 @@ class Pager {
         const take = Math.min(fit, nl - from), sh = take * lh + pad;
         if (k % 2) { x.fillStyle = "#F3F6FA"; x.fillRect(M, this.y, tw, sh); }
         x.font = font(400, 16); let cx = M + 8;
-        rc.forEach((c, i) => { const v = r[i]; x.fillStyle = /^\+/.test(v) && i === r.length - 1 ? "#0B8A5E" : /^[-−]/.test(v) && i === r.length - 1 ? "#C92A2A" : INK; c.slice(from, from + take).forEach((l, q) => x.fillText(l, cx, this.y + 17 + q * lh)); cx += cw[i]; });
+        rc.forEach((c, i) => { const v = r[i] ?? "", segs = v.includes("http") ? urlSegs(v, c) : []; x.fillStyle = /^[-−]/.test(v) && i === r.length - 1 ? "#C92A2A" : INK; c.slice(from, from + take).forEach((l, q) => { x.fillText(l, cx, this.y + 17 + q * lh); if (segs.length && !(links && links.col === i && links.urls[k])) this.linkSegs(segs, from + q, l, cx, this.y + 1 + q * lh, lh, 19); }); cx += cw[i]; });
         const url = links?.urls[k];
         if (links && url) this.links.push({ page: this.page, x: M + cw.slice(0, links.col).reduce((a, b) => a + b, 0), y: this.y, w: cw[links.col], h: sh, url });
         this.y += sh; from += take;
@@ -162,7 +197,7 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
   // V19.3: the same "Complete Swarm analysis" the web card shows, in the same order: the labelled notes (web `extra`),
   // then the whole delivered event section as ordered blocks (headings, paragraphs, lists, tables), the projection the
   // online "Full section as delivered" renders. Standalone paragraphs are no longer dropped.
-  const notes = e.notes.filter((n) => n.label && !/^probability and price$/i.test(n.label));
+  const notes = e.notes.filter((n) => n.label && !/^probability and price$/i.test(n.label)).map(customerNote);
   const blocks = analysisBlocks(e);
   if (notes.length || blocks.length) pg.heading(tr("Complete Swarm analysis"));
   for (const n of notes) { pg.need(56); pg.text(n.label, { size: 19, weight: 700, gap: 0 }); pg.text(n.text, { size: 19 }); }

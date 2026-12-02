@@ -357,12 +357,23 @@ export function objectiveText(body: string): string {
   try { const j = JSON.parse(body) as { objective?: unknown }; if (j && typeof j === "object" && typeof j.objective === "string") return j.objective; } catch { /* plain text */ }
   return body;
 }
+/**
+ * V19.5: the league keys of a compact job body ("Leagues: A=Premier League (espn soccer/eng.1); B=NHL (espn hockey/nhl)").
+ * Compact rows reference the key in place of the league name and the ESPN path ("1. [A] X at Y | starts … | espn A 401…").
+ */
+export function leagueKeys(objective: string): Map<string, { name: string; path: string }> {
+  const out = new Map<string, { name: string; path: string }>();
+  const m = /(?:^|\n)Leagues: ([^\n]+)/.exec(objective);
+  if (m) for (const x of m[1].matchAll(/(?:^|; )([A-Z])=(.+?) \(espn ([^\s)]+)\)(?=;|$)/g)) out.set(x[1], { name: x[2], path: x[3] });
+  return out;
+}
 export function purchasedEventIds(body: string): string[] {
   return [...objectiveText(body).matchAll(/(?:^|\n)\d+\. \[[^\]\n]+\] [^\n]+? \| starts \S+ \| espn (\S+) (\S+)/g)].map((m) => m[2]);
 }
 /** V16.1.2: the ESPN feed path of each purchased event, in body order ("basketball/nba"), aligned with purchasedEventIds. */
 export function purchasedEventPaths(body: string): string[] {
-  return [...objectiveText(body).matchAll(/(?:^|\n)\d+\. \[[^\]\n]+\] [^\n]+? \| starts \S+ \| espn (\S+) (\S+)/g)].map((m) => m[1]);
+  const text = objectiveText(body), keys = leagueKeys(text);
+  return [...text.matchAll(/(?:^|\n)\d+\. \[[^\]\n]+\] [^\n]+? \| starts \S+ \| espn (\S+) (\S+)/g)].map((m) => keys.get(m[1])?.path ?? m[1]);
 }
 const ALIAS: Record<string, string[]> = { soccer: ["football", "soccer"], mma: ["mma", "ufc"], racing: ["racing", "motorsport", "motorsports", "f1"] };
 /** The sport prefix of "<sport>:espn:<id>" fits a purchased feed path when it names the path's sport or league. */

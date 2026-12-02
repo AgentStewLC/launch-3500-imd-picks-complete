@@ -48,7 +48,7 @@ export type CoverageEntry = { market: string; status: string; reason?: string; u
  * as "Forecast only" with the Swarm's stated reason kept. The original downloadable report keeps its exact bytes.
  */
 export const customerText = (s: string) => s
-  .replace(/(\bverdict\b[*_]*\s*[:：]?\s*[*_]*\s*)no[- ]bet\b/gi, "$1Forecast only")
+  .replace(/(\b(?:verdict|tier|class)\b[*_]*\s*[:：]?\s*[*_]*\s*)no[- ]bet\b/gi, "$1Forecast only")
   .replace(/\bNO[- ]BET\b/g, "Forecast only");
 export type ReportDoc = { title?: string; prepared?: string; intro: string; tail: string; events: DocEvent[]; disclaimer?: string; structured: boolean;
   /** V16.1: the report says its probabilities are uncalibrated. */ uncalibrated?: boolean;
@@ -68,6 +68,8 @@ const numOf = (s?: string) => { const m = /^\s*([+-]?\d+(?:\.\d+)?)\s*$/.exec(s 
 /** V19.1: signed American odds ("+120", "-150") as the equivalent decimal price; undefined unless clearly American. */
 export const americanToDecimal = (s?: string) => { const m = /^\s*([+-])?(\d{3,5})(?:\.0+)?\s*$/.exec(s ?? ""); if (!m) return undefined; const a = Number(m[2]) * (m[1] === "-" ? -1 : 1); if (Math.abs(a) < 100) return undefined; return Math.round((a > 0 ? 1 + a / 100 : 1 + 100 / -a) * 1e4) / 1e4; };
 const cells = (l: string) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim().replace(/\*\*/g, ""));
+/** V19.5: an extracted label and its text (Tier, Verdict notes) as customers see them, online and in the PDF. */
+export const customerNote = <N extends { label: string; text: string }>(n: N): N => ({ ...n, label: customerText(n.label), text: customerText(n.text) });
 const plain = (s: string) => s.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/`([^`]+)`/g, "$1").trim();
 /**
  * Sentences of a report paragraph. V19.3: a full stop between two digits ("3.72", ".932") is a decimal point, never a
@@ -536,8 +538,10 @@ export type AnalysisBlock =
  */
 /** V19.3: report text as the web Markdown reader shows it: bold, links, code and *italic* markers removed. */
 const flat = (s: string) => plain(s).replace(/(^|[^*\p{L}\p{N}])\*([^*\s][^*]*?)\*(?![\p{L}\p{N}*])/gu, "$1$2");
+/** V19.5: a safe HTTP(S) link keeps its destination in the PDF projection: "[label](url)" becomes "label (url)". */
+const keepLinks = (s: string) => s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_m, l: string, u: string) => (l.trim() === u ? u : `${l} (${u})`));
 export function analysisBlocks(e: Pick<DocEvent, "md">): AnalysisBlock[] {
-  const lines = customerText(e.md).replace(/\r\n/g, "\n").replace(/<\/?(details|summary)>/gi, "").split("\n"), out: AnalysisBlock[] = [];
+  const lines = keepLinks(customerText(e.md)).replace(/\r\n/g, "\n").replace(/<\/?(details|summary)>/gi, "").split("\n"), out: AnalysisBlock[] = [];
   let title: string | undefined;
   for (let i = /^#{1,6}\s/.test(lines[0] ?? "") ? 1 : 0; i < lines.length; i++) {
     const tl = lines[i].trim();

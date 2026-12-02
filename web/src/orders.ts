@@ -5,7 +5,7 @@ import { eventsOf, legRequestId, objectiveOf, scanChunks } from "./swarm";
 import { cleanQuestion } from "./prefs";
 import { BRIEF_VERSION } from "./predict";
 import { MASTER_RULES, protocolLines } from "./sports";
-import { REPORT_SCHEMA } from "./engine/report";
+import { REPORT_SCHEMA, leagueKeys } from "./engine/report";
 import { MAX_BODY_BYTES } from "./engine/checkout";
 import { imd, splitOf, tierFor } from "./engine/pricing";
 import { unreachableReason } from "./capacity";
@@ -68,13 +68,23 @@ const timedEventKey = (path: string, espnId: string, start: string) => {
   const t = Date.parse(start);
   return `${path}/${espnId}@${Number.isFinite(t) ? new Date(t).toISOString() : start}`;
 };
+/**
+ * V19.5: the events of a job body with compact rows resolved. Levels 3-4 define each league and its ESPN path once
+ * ("Leagues: A=Premier League (espn soccer/eng.1)") and each row carries the key ("1. [A] … | espn A 401…"); the
+ * swarm.ts reader (frozen) returns the key, so it is mapped back to the league name and path here. Other bodies are
+ * returned unchanged, so every order on chain keeps the same events and the same selection id.
+ */
+export function eventsOfBody(body: string) {
+  const keys = leagueKeys(objectiveOf(body));
+  return eventsOf(body).map((e) => { const k = keys.get(e.league); return k && (e.path === e.league || e.path === undefined) ? { ...e, league: k.name, path: k.path } : e; });
+}
 /** The selection id, the duplicate-payment key: the sorted event identities. The payer is the other half of the key. */
 export const selectionId = (keys: string[]) => keccak256(toHex(`imd-picks-selection:v1|${[...new Set(keys)].sort().join("|")}`));
 /** The same id recomputed from a job body already on-chain, in the current or the older body format. */
 export function selectionIdOfBody(body: string) { return selectionIdsOfBody(body)?.[0] ?? null; }
 /** [stable id, pre-revision timed id] of a job body; an order matches a selection when either id matches. */
 export function selectionIdsOfBody(body: string): [Hash, Hash] | null {
-  const ev = eventsOf(body);
+  const ev = eventsOfBody(body);
   if (!ev.length) return null;
   const q = questionOf(body);
   const extra = [...questionKey(q), ...(attemptOf(objectiveOf(body)) > 1 ? [`attempt:${attemptOf(objectiveOf(body))}`] : [])];
@@ -218,8 +228,14 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
   const min = level >= 3;
   const q = cleanQuestion(question);
   const sorted = [...games].sort((a, b) => (a.key < b.key ? -1 : 1));
+  // V19.5: compact levels (3-4) define each league and its provider path once and reference its key in every row, so
+  // a 14-event slip in one long-named league fits the cap with the full follow-up. Fixture ids, names and UTC starts
+  // are kept on every row; the row keeps the "| starts … | espn <key> <id>" shape the existing readers match.
+  const leagues = min ? [...new Map(sorted.map((g) => [`${g.league.name}\n${g.league.path}`, g.league] as const)).values()] : [];
+  const keyOf = (g: Game) => String.fromCharCode(65 + leagues.findIndex((l) => l.name === g.league.name && l.path === g.league.path));
   const lines = sorted.map((g, i) => {
     const o = g.odds;
+    if (min) return `${i + 1}. [${keyOf(g)}] ${g.label} | starts ${new Date(g.start).toISOString().replace(":00.000Z", "Z")} | espn ${keyOf(g)} ${g.espnId}`;
     const book = level === 0 && o && o.home !== undefined && o.away !== undefined ? ` | feed odds ${o.provider}: away ${o.away > 0 ? "+" : ""}${o.away} home ${o.home > 0 ? "+" : ""}${o.home}${o.draw !== undefined ? ` draw ${o.draw > 0 ? "+" : ""}${o.draw}` : ""} (re-verify)` : "";
     return `${i + 1}. [${g.league.name}] ${g.label} | starts ${new Date(g.start).toISOString().replace(":00.000Z", "Z")} | espn ${g.league.path} ${g.espnId}${book}`;
   });
@@ -235,7 +251,7 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
     ...(feedback && level < 4 ? [min ? `Verified settled record (calibration only, never evidence): ${feedback.slice(0, 100)}` : `Verified settled record (settled before this request; use only to correct calibration bias, never as evidence about these events): ${feedback.slice(0, level === 0 ? 240 : 160)}`] : []),
     ...(languageLine(lang) ? [min ? `Report language: ${REPORT_LANGS[lang]} (${lang}): report.md in it, report.json English; names/numbers/prices/dates/links exact.` : `Report language: ${REPORT_LANGS[lang]} (${lang}): report.md in it, report.json in English; names, numbers, prices, dates and links exact.`] : []),
     ...(q ? [`${min ? Q_PREFIX_MIN : Q_PREFIX}${q}`, min ? "Answer it in report.md and report.json followUp." : "Answer the follow-up question in report.md and in report.json as followUp."] : []),
-    ...(min ? [] : ["Events:"]), ...lines,
+    ...(min ? [`Leagues: ${leagues.map((l, k) => `${String.fromCharCode(65 + k)}=${l.name} (espn ${l.path})`).join("; ")}`] : ["Events:"]), ...lines,
   ].join("\n");
   // V18.1: independent specialist assignments, then a review stage that receives their files and challenges them.
   // Specialists write their own files (never the named outputs, so no later stage overwrites a tracked file).
@@ -398,7 +414,7 @@ export function validatePayload(body: string, expectedEvents?: number): string |
   // V18.1: two specialist stages plus the reviewer (3); one-stage V17 and two-stage pre-V17 orders are still recognised.
   if (typeof j?.objective !== "string" || j.shape !== "chain" || !Array.isArray(j.steps) || j.steps.length < 1 || j.steps.length > 3 || j.steps.some((x) => typeof x?.objective !== "string"))
     return "The research request is malformed. Nothing was charged.";
-  const ev = eventsOf(body).length;
+  const ev = eventsOfBody(body).length;
   if (ev < 1 || ev > 14 || (expectedEvents !== undefined && ev !== expectedEvents)) return `The research request lists ${ev} events instead of ${expectedEvents ?? "1-14"}. Nothing was charged.`;
   const chars = charCount(body);
   if (chars > PAYLOAD_MAX) return `The research request is ${chars} characters; the limit is ${PAYLOAD_MAX}. Remove an event. Nothing was charged.`;
