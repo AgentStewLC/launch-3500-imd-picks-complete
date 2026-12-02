@@ -704,3 +704,32 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 .rhead-top .page-h{flex:1 1 auto;min-width:0;margin:0}
 .rhead-top .btn{flex:0 0 auto}
 .rutil{margin-top:var(--s2)}
+
+/* V20 premium report theme: dark navy surfaces with blue, cyan and green accents, scoped to the report (.rdash) on
+   screen only, so the rest of the site and the print layout keep their approved styles. Tokens in DESIGN.md. */
+@media screen{
+  .rdash{--card:#0F1C33;--card-2:#14243F;--line:#22375A;--line-2:#2F4A75;--blue:#4C9BFF;--cyan:#38D6F0;--green:#40E5AC;--link:#7DB8FF}
+  .rdash a{color:var(--link)}
+  .rdash a:hover{color:var(--text)}
+  .rdash .rhead{position:relative;overflow:hidden;padding:var(--s4);border-radius:var(--r);border:1px solid var(--line);background:radial-gradient(120% 160% at 0% 0%,#4C9BFF2E,transparent 55%),radial-gradient(100% 140% at 100% 0%,#38D6F024,transparent 60%),linear-gradient(180deg,#0F1C33,#0B1528)}
+  .rdash .rhead::after{content:"";position:absolute;inset:auto 0 0;height:3px;background:linear-gradient(90deg,var(--blue),var(--cyan),var(--green))}
+  .rdash .mcard{background:linear-gradient(160deg,color-mix(in srgb,var(--c) 12%,#0F1C33) 0%,#0B1528 46%);border-color:color-mix(in srgb,var(--c) 30%,var(--line))}
+  .rdash .mcard::before{background:linear-gradient(90deg,var(--c),var(--cyan) 60%,transparent)}
+  .rdash .rprimary{background:#08101FCC}
+  .rdash .pbar{background:#1E2E4A}
+  .rdash .sub>summary{color:var(--cyan)}
+  .rdash .rpanel[open]{border-color:var(--line-2)}
+  .rdash .rpanel>summary:hover{color:var(--cyan)}
+  .rdash table thead th{background:#14284A;color:var(--text);border-bottom:2px solid var(--blue)}
+  .rdash table tbody tr:nth-child(even){background:#0F1C3399}
+  .stat-h{display:flex;align-items:center;gap:var(--s2);margin:var(--s3) 0 0;font:600 var(--t-m)/1.3 var(--font-display)}
+  .stat-h::before{content:"";flex:none;width:4px;height:1.2em;border-radius:2px;background:linear-gradient(var(--blue),var(--cyan))}
+  .fverdict{display:grid;gap:var(--s2);padding:var(--s4);border-radius:var(--r-s);border:1px solid #40E5AC55;border-inline-start:4px solid var(--green);background:linear-gradient(135deg,#40E5AC1A,#38D6F010 60%,transparent),var(--card-2)}
+  .fverdict-h{margin:0;font:600 var(--t-m)/1.3 var(--font-display)}
+  .fverdict-pick{font:600 var(--t-l)/1.25 var(--font-display);overflow-wrap:anywhere}
+  .fverdict-fig{color:var(--cyan)}
+  .fverdict .dots{margin:0}
+  .pdf-ready{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);padding:var(--s2) var(--s3);border-radius:var(--r-s);border:1px solid #38D6F055;background:#38D6F014}
+  .pdf-ready .fine{flex-basis:100%;color:var(--text)}
+}
+@media print{.stat-h{margin:8px 0 0;font-size:15px}.fverdict{border:1px solid #9AA9BD;border-left:4px solid #12B886;padding:10px;break-inside:avoid}}

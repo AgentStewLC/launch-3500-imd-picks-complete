@@ -575,7 +575,7 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   const visual = doc.events.length > 0;
   const pdfName = `IMD-PICKS-report-${requestId.slice(2, 10)}`;
   const onPdf = () => downloadReportPdf(doc, { fileName: `${pdfName}.pdf`, requestId, title, verify: t(verifyNote(f)), leagues: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.league), starts: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.start),
-    langNote: docLang && docLang !== lang ? t("The Swarm wrote this report in {l}. Labels are shown in your language; the Swarm's explanations are not translated.", { l: langName(docLang, lang) }) : undefined }).then(() => undefined);
+    langNote: docLang && docLang !== lang ? t("The Swarm wrote this report in {l}. Labels are shown in your language; the Swarm's explanations are not translated.", { l: langName(docLang, lang) }) : undefined });
   const md = textOk && (f.artifacts || !f.jsonOk) ? f.text : undefined;
   return (
     <>

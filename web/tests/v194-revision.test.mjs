@@ -56,7 +56,8 @@ const pdf = async (doc) => { draws.length = 0; rec.length = 0; await downloadRep
 const ev = (o) => ({ n: 1, label: "Fulham at Arsenal", sides: ["Fulham", "Arsenal"], league: "Premier League", start: "2027-03-01T15:00:00Z", verdict: "unknown", findings: [], notes: [], prices: [], sources: [], topics: { injuries: [], momentum: [], risks: [], support: [], against: [] }, md: "", ...o });
 const docOf = (...events) => ({ intro: "", tail: "", structured: true, events: events.map((e, i) => ({ ...e, n: i + 1 })) });
 const q = (o) => ({ book: "FixtureBook", at: "2027-03-01T10:00:00Z", url: "https://fixturebook.example.com/odds", confidence: "high", evidence: "strong", ...o });
-const H = 1684, FOOT = 70, INK = "#0B1220";
+// V20: the PDF moved to the report's dark navy palette; INK (the text colour) is now light on navy.
+const H = 1684, FOOT = 70, INK = "#EEF3FA";
 
 test("F f9dd823d: Download PDF shares the title row and BEST PICK #1 precedes the board summary and filters", () => {
   const MD = readFileSync(join(here, "../public/recovered/2ca87b37-1f36-4fad-a9c5-abc236b42cdf/research.md"), "utf8"), MAN = JSON.parse(readFileSync(join(here, "../public/recovered/2ca87b37-1f36-4fad-a9c5-abc236b42cdf/manifest.json"), "utf8"));

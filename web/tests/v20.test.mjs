@@ -1,0 +1,106 @@
+// V20: report design, PDF generation and the timeout / PDF-download failures (see artifacts/validation.md).
+// Run from web/: node --test tests/v20.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+import { createHash } from "node:crypto";
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+const here = dirname(fileURLToPath(import.meta.url)); const dir = mkdtempSync(join(tmpdir(), "imd-v20-"));
+const store = new Map();
+globalThis.localStorage ??= { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+
+// A recording canvas: every fillText call is kept, so the test reads exactly the text the PDF pages draw.
+const draws = [], rec = [];
+const ctx = () => { let px = 20; const c = { fillStyle: "", strokeStyle: "", lineWidth: 1, textAlign: "left",
+  set font(f) { px = Number(/(\d+)px/.exec(f)?.[1] ?? 20); }, get font() { return `${px}px x`; },
+  measureText: (s) => ({ width: [...s].length * px * 0.55 }), fillText(s, x, y) { draws.push(String(s)); rec.push({ s: String(s), y, color: c.fillStyle }); },
+  fillRect() {}, beginPath() {}, arc() {}, fill() {}, moveTo() {}, lineTo() {}, stroke() {}, closePath() {}, rect() {}, save() {}, restore() {}, setLineDash() {}, strokeRect() {}, roundRect() {}, quadraticCurveTo() {}, bezierCurveTo() {}, createLinearGradient: () => ({ addColorStop() {} }) };
+  return c; };
+let canvases = 0;
+globalThis.document ??= { fonts: { load: () => new Promise(() => {}), ready: Promise.resolve() }, createElement: (t) => (t === "canvas" ? (canvases++,  { width: 0, height: 0, getContext: ctx, toDataURL: () => "data:image/jpeg;base64,AAAA" }) : { click() {}, remove() {} }), body: { appendChild() {} }, documentElement: {} };
+URL.createObjectURL ??= () => "blob:x"; URL.revokeObjectURL ??= () => {};
+globalThis.setTimeout = ((st) => (f, ms) => st(f, Math.min(ms ?? 0, 1)))(globalThis.setTimeout);
+
+const out = await build({ stdin: { contents: `
+  import React from "react";
+  const use = React.useSyncExternalStore; React.useSyncExternalStore = (s, g, gs) => use(s, g, gs ?? g);
+  import { renderToStaticMarkup } from "react-dom/server.browser";
+  import { createElement as h } from "react";
+  import { ReportDashboard } from "./src/reportdash.tsx";
+  export * as D from "./src/reportdoc.ts";
+  export * as K from "./src/toppicks.ts";
+  export * as O from "./src/orders.ts";
+  export * as R from "./src/engine/report.ts";
+  export { recoveredDoc } from "./src/recovered.ts";
+  export * as P from "./src/swarm.ts";
+  export { downloadReportPdf } from "./src/reportpdf.ts";
+  export * as V from "./src/verdict.ts";
+  export { setLang } from "./src/i18n.ts";
+  export { settle } from "./src/swarm.ts";
+  export const dashHtml = (doc) => renderToStaticMarkup(h(ReportDashboard, { doc }));
+  export const dashPdfHtml = (doc) => renderToStaticMarkup(h(ReportDashboard, { doc, onPdf: async () => {} }));`, resolveDir: join(here, ".."), loader: "tsx" },
+  bundle: true, format: "esm", platform: "node", write: false, logLevel: "error", define: { "import.meta.env": "{}" }, jsx: "automatic", loader: { ".woff2": "empty", ".css": "empty" } });
+const f = join(dir, "r.mjs"); writeFileSync(f, out.outputFiles[0].text);
+const { K, P, V, recoveredDoc, downloadReportPdf, dashHtml } = await import(pathToFileURL(f).href);
+
+const htmlText = (h) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/<!-- -->/g, "");
+const squash = (s) => s.replace(/\s+/g, "");
+const MD = readFileSync(join(here, "../public/recovered/2ca87b37-1f36-4fad-a9c5-abc236b42cdf/research.md"), "utf8"), MAN = JSON.parse(readFileSync(join(here, "../public/recovered/2ca87b37-1f36-4fad-a9c5-abc236b42cdf/manifest.json"), "utf8"));
+const opts = (doc) => ({ fileName: "r.pdf", requestId: "0x" + "ab".repeat(32), title: "Report", verify: "verified", leagues: doc.events.map((e) => e.league), starts: doc.events.map((e) => e.start) });
+const pdf = async (doc) => { draws.length = 0; rec.length = 0; const file = await downloadReportPdf(doc, opts(doc)); return { file, text: draws.join(" ") }; };
+
+test("timeout fix: a gateway that stalls forever is abandoned and the next gateway serves the report", async () => {
+  const body = new TextEncoder().encode("# report");
+  const seen = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (url, init) => { seen.push(String(url)); if (seen.length === 1) return new Promise((_, rej) => init?.signal?.addEventListener("abort", () => rej(init.signal.reason ?? new Error("aborted")))); return Promise.resolve(new Response(body)); };
+  try {
+    const r = await P.download("ipfs://bafyexample/result.md");
+    assert.equal(new TextDecoder().decode(r.bytes), "# report");
+    assert.equal(seen.length, 2, "moved to the second gateway");
+    assert.ok(P.FETCH_TIMEOUT_MS > 0 && P.FETCH_TIMEOUT_MS <= 30_000);
+  } finally { globalThis.fetch = real; }
+});
+
+test("timeout fix: when every source stalls the error names the timeout instead of hanging", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (_u, init) => new Promise((_, rej) => init?.signal?.addEventListener("abort", () => rej(init.signal.reason ?? new Error("aborted"))));
+  try { await assert.rejects(P.download("ipfs://bafyexample/x"), /timed out|abort/i); } finally { globalThis.fetch = real; }
+});
+
+test("PDF: a real recovered Swarm report exports every pick, the statistical analysis and the final verdict, even when fonts never load", async () => {
+  const doc = recoveredDoc(MD, MAN);
+  const { file, text } = await pdf(doc);
+  assert.ok(file.pages >= 2 && file.bytes > 0 && file.name === "r.pdf" && file.url.startsWith("blob:"), JSON.stringify({ ...file, blob: undefined }));
+  const s = squash(text), k = K.reportPicks(doc);
+  for (const ev of k.events) for (const p of ev.picks) { assert.ok(s.includes(squash(p.selection)), p.selection); assert.ok(s.includes(squash(K.pctText(p.p))), K.pctText(p.p)); }
+  assert.ok(text.includes("Statistical analysis"));
+  assert.equal((text.match(/Final verdict/g) ?? []).length, k.events.filter((e) => e.picks.length).length, "one verdict per event with a pick");
+  assert.ok(!/NO BET/.test(text));
+});
+
+test("PDF and web show the identical final verdict text for every event", async () => {
+  const doc = recoveredDoc(MD, MAN);
+  const { text } = await pdf(doc);
+  const web = squash(htmlText(dashHtml(doc)));
+  const k = K.reportPicks(doc), tr = (x, v) => x.replace(/\{(\w+)\}/g, (_, n) => String(v?.[n] ?? ""));
+  for (const ev of k.events) { const v = V.verdictOf(tr, ev); if (!v) continue; for (const line of [v.pick, v.figures, ...v.risks]) { assert.ok(squash(text).includes(squash(line)), `pdf: ${line}`); assert.ok(web.includes(squash(line)), `web: ${line}`); } }
+});
+
+test("PDF: long event names and titles wrap in full, never cut with an ellipsis", async () => {
+  const long = "Wolverhampton Wanderers Football Club Under 21 Development Squad at Brighton and Hove Albion Football Club Under 21 Development Squad";
+  const doc = recoveredDoc(MD, MAN); doc.events[0] = { ...doc.events[0], label: long }; doc.title = "A very long report title ".repeat(8).trim();
+  const { text } = await pdf(doc);
+  assert.ok(squash(text).includes(squash(long)), "full event label drawn");
+  assert.ok(squash(text).includes(squash(doc.title)), "full title drawn on the cover");
+  assert.ok(!rec.some((r) => r.s.endsWith("…") && long.startsWith(r.s.slice(0, 20))), "no clipped event label");
+});
+
+test("PDF: one canvas is reused across exports and released after each file (iOS canvas memory)", async () => {
+  const doc = recoveredDoc(MD, MAN);
+  const before = canvases; await pdf(doc); await pdf(doc); await pdf(doc);
+  assert.ok(canvases - before <= 1, `${canvases - before} canvases for 3 exports`);
+});

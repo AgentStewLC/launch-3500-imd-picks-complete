@@ -48,5 +48,5 @@
  "web/worker/src/providers.ts": "2e56c18e95b83905dadea460fb6856a8dc126886bfc67217de4521e74b67729b",
  "web/worker/src/schedule.ts": "04434771d8ed73491bbedae39dd4cb8b106d82a20b431f563b81aa8e5c611c2b",
  "web/worker/src/store.ts": "f6846ea9fe08c9862e45922f3fa28074c3c5ad8a526f6725afec67f08e31d90e",
- "web/src/swarm.ts#transport": "ba9afe4457ccb50750856b872cd46210b2e83917ad9955b7c9d2ef59fc000917"
+ "web/src/swarm.ts#transport": "1682acab1d97b1d557636201625846c1ceea5e682c23539575d97413c3e95008"
 }

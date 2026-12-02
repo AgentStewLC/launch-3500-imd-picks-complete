@@ -51,7 +51,8 @@ const pdf = async (doc) => { draws.length = 0; rec.length = 0; await downloadRep
 const ev = (o) => ({ n: 1, label: "Fulham at Arsenal", sides: ["Fulham", "Arsenal"], league: "Premier League", start: "2027-03-01T15:00:00Z", verdict: "unknown", findings: [], notes: [], prices: [], sources: [], topics: { injuries: [], momentum: [], risks: [], support: [], against: [] }, md: "", ...o });
 const docOf = (...events) => ({ intro: "", tail: "", structured: true, events: events.map((e, i) => ({ ...e, n: i + 1 })) });
 const q = (o) => ({ book: "FixtureBook", at: "2027-03-01T10:00:00Z", url: "https://fixturebook.example.com/odds", confidence: "high", evidence: "strong", ...o });
-const H = 1684, FOOT = 70, INK = "#0B1220";
+// V20: the PDF moved to the report's dark navy palette; INK (the text colour) is now light on navy.
+const H = 1684, FOOT = 70, INK = "#EEF3FA";
 
 const SP = [["Hockey", "hockey/nhl", "NHL"], ["Football", "soccer/eng.1", "Premier League"], ["Tennis", "tennis/atp", "ATP"], ["MMA", "mma/ufc", "UFC"], ["Basketball", "basketball/nba", "NBA"], ["Volleyball", "volleyball/fivb", "Volleyball"], ["Baseball", "baseball/mlb", "MLB"]];
 const slip = (n, long, epl) => Array.from({ length: n }, (_, i) => { const [sport, path, name] = epl ? SP[1] : SP[i % SP.length]; return { key: `k${String(i).padStart(2, "0")}`, label: long ? `Wolverhampton Wanderers Football Club ${i} at Brighton and Hove Albion Football Club ${i}` : `Team Alpha ${i} at Team Bravo ${i}`, start: "2026-12-04T00:00:00Z", espnId: String(401892800 + i), league: { name, path, sport } }; });

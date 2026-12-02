@@ -63,6 +63,8 @@ export const archiveUrl = (requestId: string | undefined, artifact: string) => (
  * when the original sources all fail. Archived bytes are only accepted when they match the expected hash; a source
  * that answers with other bytes is skipped while another may still have the right ones.
  */
+/** V20: per-source deadline for report downloads (headers and body). A stalled source moves on to the next one. */
+export const FETCH_TIMEOUT_MS = 25_000;
 export async function download(uri: string, expect?: string, archive?: string): Promise<{ bytes: Uint8Array; url: string; type: string }> {
   const urls = uri.startsWith("ipfs://") ? GATEWAYS.map((_, i) => gateway(uri, i)) : [uri];
   const known = !!expect && !/^(0x)?0+$/.test(expect);
@@ -72,9 +74,17 @@ export async function download(uri: string, expect?: string, archive?: string): 
     const fromArchive = url === archive;
     try {
       // V16.2.2: the archive is private: it answers only with the connected wallet's own signed session.
-      const res = await fetch(url, fromArchive ? { headers: authHeaders(), cache: "no-store" } : undefined);
-      if (!res.ok) { errs.push(fromArchive && res.status === 401 ? "archive needs a signed wallet session" : `${fromArchive ? "archive" : new URL(url).host} HTTP ${res.status}`); continue; }
-      const bytes = new Uint8Array(await res.arrayBuffer());
+      // V20 (timeout fix): every source gets its own deadline covering headers AND body. Before, one gateway that
+      // accepted the connection and then stalled (no headers, or a body that never finished) held the whole report
+      // load forever, so the fallback gateways and the archive were never tried.
+      const ctl = typeof AbortController !== "undefined" ? new AbortController() : undefined;
+      const timer = ctl ? setTimeout(() => ctl.abort(new Error(`timed out after ${FETCH_TIMEOUT_MS / 1000}s`)), FETCH_TIMEOUT_MS) : undefined;
+      let res: Response, bytes: Uint8Array;
+      try {
+        res = await fetch(url, { ...(fromArchive ? { headers: authHeaders(), cache: "no-store" as RequestCache } : {}), signal: ctl?.signal });
+        if (!res.ok) { errs.push(fromArchive && res.status === 401 ? "archive needs a signed wallet session" : `${fromArchive ? "archive" : new URL(url).host} HTTP ${res.status}`); continue; }
+        bytes = new Uint8Array(await res.arrayBuffer());
+      } finally { if (timer) clearTimeout(timer); }
       // A gateway that answers 200 with a notice instead of the content is skipped when the expected hash is known.
       if (known && !hashMatches(bytes, expect!)) { if (!fromArchive) wrong ??= { bytes, url, type: res.headers.get("content-type") ?? "" }; errs.push(`${fromArchive ? "archive" : new URL(url).host} wrong bytes`); continue; }
       return { bytes, url, type: res.headers.get("content-type") ?? "" };
@@ -305,7 +315,7 @@ export async function fetchReport(uri: string, resultHash?: Hash, requestId?: st
   if (e) return { json: e, text, url, hashOk, jsonSource: "embedded", jsonOk: hashOk === true };
   const sib = url.replace(/[^/]*$/, "report.json");
   if (sib !== url && !files) {
-    try { const r = await fetch(sib); if (r.ok) { const j = asReport(await r.json()); if (j) return { json: j, text, url, hashOk, jsonSource: "sibling", jsonOk: false, siblingUrl: sib }; } } catch { /* no sibling */ }
+    try { const r = await fetch(sib, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }); if (r.ok) { const j = asReport(await r.json()); if (j) return { json: j, text, url, hashOk, jsonSource: "sibling", jsonOk: false, siblingUrl: sib }; } } catch { /* no sibling */ }
   }
   return { text, url, hashOk, jsonOk: false };
 }

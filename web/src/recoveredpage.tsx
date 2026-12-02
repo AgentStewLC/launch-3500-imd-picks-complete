@@ -49,7 +49,7 @@ export function RecoveredResearch({ jobId }: { jobId: string }) {
   const source = doc!.title ?? (leagues ? t("Recovered research · {n} events · {l}", { n: doc!.events.length, l: leagues }) : t("Recovered research · {n} events", { n: doc!.events.length }));
   const title = t("Recovered Swarm report");
   const onPdf = () => downloadReportPdf(doc!, { fileName: `IMD-PICKS-recovered-${id.slice(0, 8)}.pdf`, requestId: `job ${id}`, title, verify: t("Partial: stage-1 research recovered from IMD job {x}; bundle SHA-256 {h}. Not verified by a second stage.", { x: id.slice(0, 8), h: man.bundle.sha256.slice(0, 16) }),
-    leagues: doc!.events.map((e) => e.league), starts: doc!.events.map((e) => e.start) }).then(() => undefined);
+    leagues: doc!.events.map((e) => e.league), starts: doc!.events.map((e) => e.start) });
   return (
     <>
       <ReportDashboard doc={shown!} title={title} reportId={`job ${id.slice(0, 8)}`} onPdf={onPdf} printable={false}

@@ -11,6 +11,8 @@ import { combine, condText, freshness, jointBounds, winningCondition } from "./c
 import { SPORTS20 } from "./sports";
 import { reportPicks, pctText, primaryQuote, utcText, HISTORICAL_NOTE, type EventPicks } from "./toppicks";
 import { CardPicks, PicksBoard } from "./toppicksboard";
+import { verdictOf } from "./verdict";
+import { canSharePdf, isIOS, savePdf, sharePdf, type PdfFile } from "./reportpdf";
 import { alternatives, american, customerNote, customerText, decText, marketLabel, methodText, unverifiedPrimaryQuotes, sameEvent, specOf, type DocEvent, type Price, type ReportDoc, type Verdict } from "./reportdoc";
 
 /** One colour per sport; DESIGN.md lists them. Unknown leagues use the brand mint. */
@@ -108,6 +110,24 @@ function PriceTable({ list, name }: { list: Price[]; name: string }) {
 }
 
 const hostOf = (u: string) => { try { return new URL(u).host.replace(/^www\./, ""); } catch { return u; } };
+
+/** V20: the final verdict, the same object the PDF draws (verdict.ts): pick, figures, the Swarm's reason and risks. */
+function VerdictBox({ x, lang }: { x?: EventPicks; lang: string }) {
+  const t = useT();
+  const v = verdictOf(t, x);
+  if (!v) return null;
+  return (
+    <section className="fverdict" aria-label={t("Final verdict")}>
+      <h4 className="fverdict-h">{t("Final verdict")}</h4>
+      <p className="fverdict-pick">{v.pick}</p>
+      <p className="fverdict-fig num">{v.figures}</p>
+      {v.why && <p lang={lang}><span className="strong">{t("Why the Swarm selected this pick")}:</span> {v.why}</p>}
+      <p className="strong bad-t">{t("Main risks")}</p>
+      <ul className="dots" lang={lang}>{v.risks.map((r, i) => <li key={i}>{r}</li>)}</ul>
+      {v.notes.map((n, i) => <p key={i} className="fine">{n}</p>)}
+    </section>
+  );
+}
 
 function MatchCard({ e, sent, lang, foreign, active, doc, picks }: { e: DocEvent; sent?: Sent; lang: string; foreign: boolean; active: boolean; doc: ReportDoc; picks?: EventPicks }) {
   const t = useT();
@@ -212,6 +232,7 @@ function MatchCard({ e, sent, lang, foreign, active, doc, picks }: { e: DocEvent
           <ul className="alts">{alts.slice(0, 12).map((p, i) => <li key={i}><span><span className="strong">{p.outcome}</span> <span className="muted">· {marketLabel(p, (m) => marketText(t, m))}</span><span className="block fine">{specRest(t, p)}{p.book ? ` · ${p.book}${p.at ? ` ${p.at}` : ""}` : ""}</span></span><span className="num">{pct(p.probability, 1)}</span><Bar p={p.probability} range={p.range} color={color} label={`${p.market} ${p.outcome}`} /></li>)}</ul>
           {alts.length > 12 && <p className="fine">{t("{n} more outcomes are in the bookmaker comparison.", { n: alts.length - 12 })}</p>}
         </Panel>}
+        {(e.prices.length > 0 || e.topics.momentum.length > 0 || e.topics.injuries.length > 0 || e.findings.length > 0 || e.topics.support.length > 0) && <h4 className="stat-h">{t("Statistical analysis")}</h4>}
         {e.prices.length > 0 && <Panel title={t("Bookmaker comparison")} n={e.prices.length}>
           <p className="fine">{t("Recorded prices as stated in the report ({b}). They are snapshots, not live prices. American odds are converted from the decimal price.", { b: [...books].join(", ") || t("bookmaker not stated") })}</p>
           {games.length > 0 && <><h4>{t("Game markets")}</h4><PriceTable list={games} name={`${t("Game markets")} · ${e.label}`} /></>}
@@ -235,13 +256,14 @@ function MatchCard({ e, sent, lang, foreign, active, doc, picks }: { e: DocEvent
           {e.md && <details className="sub"><summary>{t("Full section as delivered")}</summary><div className="report-text" lang={lang}><Markdown text={customerText(e.md).replace(/<\/?(details|summary)>/gi, "")} /></div></details>}
         </Panel>
         {!!doc.gaps?.length && <Panel title={t("Research gaps stated by the Swarm")} n={doc.gaps.length}><Said list={doc.gaps} lang={lang} /></Panel>}
+        <VerdictBox x={picks} lang={lang} />
         {(e.sources.length + reportSources.length) > 0 && <Panel title={t("Sources")} n={e.sources.length + reportSources.length}><ul className="srcs">{[...e.sources, ...reportSources].map((s) => <li key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.label}</a>{s.at && <span className="fine num"> · {s.at}</span>}{s.scope === "report" && <span className="fine"> · {t("Report-wide source")}</span>}</li>)}</ul></Panel>}
       </div>
     </li>
   );
 }
 
-export function ReportDashboard({ doc, sent = [], reportLang = "en", title, reportId, onPdf, share, printable = true, status }: { doc: ReportDoc; sent?: Sent[]; reportLang?: string; title?: string; reportId?: string; onPdf?: () => Promise<void>; share?: ReactNode;
+export function ReportDashboard({ doc, sent = [], reportLang = "en", title, reportId, onPdf, share, printable = true, status }: { doc: ReportDoc; sent?: Sent[]; reportLang?: string; title?: string; reportId?: string; onPdf?: () => Promise<PdfFile>; share?: ReactNode;
   /** V19.1: false where the page has no "Print report" control (recovered research): the PDF error then points to the retry. */ printable?: boolean;
   /** V19.1: a compact delivery status shown under the title (recovered research). */ status?: ReactNode }) {
   const t = useT();
@@ -250,6 +272,10 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
   const [active, setActive] = useState(1);
   const [allOpen, setAllOpen] = useState(false);
   const [pdf, setPdf] = useState<"idle" | "busy" | "err">("idle");
+  // V20: the finished file stays available (Save / Open / Share) until a new one replaces it or the page closes.
+  const [file, setFile] = useState<PdfFile>();
+  const [pdfErr, setPdfErr] = useState("");
+  useEffect(() => () => { if (file) URL.revokeObjectURL(file.url); }, [file]);
   const root = useRef<HTMLDivElement>(null);
   const ev = doc.events;
   const stats = useMemo(() => {
@@ -262,7 +288,13 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
   const sentOf = (e: DocEvent, i: number) => sent.find((s) => (e.espnId && s.espnId === e.espnId) || sameEvent(s.label, e.label)) ?? (sent.length === ev.length ? sent[i] : undefined);
   const go = (n: number) => { setActive(n); const el = document.getElementById(`ev-${n}`); el?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); el?.focus({ preventScroll: true }); };
   const toggleAll = () => { const open = !allOpen; root.current?.querySelectorAll<HTMLDetailsElement>("details.rpanel").forEach((d) => { d.open = open; }); setAllOpen(open); };
-  const makePdf = () => { if (!onPdf || pdf === "busy") return; setPdf("busy"); onPdf().then(() => setPdf("idle"), () => setPdf("err")); };
+  const makePdf = () => {
+    if (!onPdf || pdf === "busy") return;
+    setPdf("busy"); setPdfErr("");
+    // Yield one frame so "Preparing PDF…" paints before the pages are drawn.
+    requestAnimationFrame(() => onPdf().then((f) => { setFile(f); setPdf("idle"); if (!isIOS()) savePdf(f); },
+      (e) => { console.error("PDF export failed", e); setPdfErr(String((e as Error)?.message ?? e).slice(0, 160)); setPdf("err"); }));
+  };
   // V16 overview: approximate combined odds of the primary forecasts (only when every one has a verified price) and
   // the Fréchet bounds on all of them winning; the independence product is shown as a labelled assumption.
   const combo = useMemo(() => {
@@ -288,7 +320,13 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
           {onPdf && <button className="btn primary small no-print" onClick={makePdf} disabled={pdf === "busy"} aria-busy={pdf === "busy"}>{t(pdf === "busy" ? "Preparing PDF…" : "Download PDF")}</button>}
         </div>
         <p className="fine">{t("{n} events", { n: ev.length })}{doc.prepared ? ` · ${t("Prepared {d}", { d: Number.isNaN(Date.parse(doc.prepared)) ? doc.prepared : timeFmt(doc.prepared) })}` : ""}{stats.sports.length ? ` · ${stats.sports.map((s) => t(s)).join(", ")}` : ""}{status ? <> · {status}</> : null}</p>
-        {pdf === "err" && <p className="note err" role="alert">{printable ? t("The PDF could not be prepared in this browser. Use Print report under Verification and downloads.") : t("The PDF could not be prepared. Try Download PDF again.")}</p>}
+        {file && pdf !== "busy" && <div className="pdf-ready no-print" role="status">
+          <span className="fine num">{t("PDF ready: {n} pages, {s} KB.", { n: file.pages, s: Math.round(file.bytes / 1024) })}</span>
+          <a className="btn primary small" href={file.url} download={file.name}>{t("Save PDF")}</a>
+          <a className="btn ghost small" href={file.url} target="_blank" rel="noopener">{t("Open PDF")}</a>
+          {canSharePdf(file) && <button className="btn ghost small" onClick={() => void sharePdf(file).catch(() => undefined)}>{t("Share PDF")}</button>}
+        </div>}
+        {pdf === "err" && <p className="note err" role="alert">{printable ? t("The PDF could not be prepared in this browser. Use Print report under Verification and downloads.") : t("The PDF could not be prepared. Try Download PDF again.")}{pdfErr && <span className="block fine">{t("Error detail: {e}", { e: pdfErr })}</span>}</p>}
         {/* V19.1: reading problems stay one tap away, so BEST PICK #1 and the PDF action share the first phone screen. */}
         {/* V19.5: the delivery count stays in the header on one line; the missing fixtures sit in a collapsed list, so a
             partial paid report also opens on BEST PICK #1. Each missing event keeps its own Analysis unavailable row. */}

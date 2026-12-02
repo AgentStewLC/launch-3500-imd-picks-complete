@@ -121,6 +121,9 @@ test("14-event orders fit the 6,999-character cap in English and Hindi, with eve
 });
 
 // SHA-256 of the payment, wallet, checkout, pricing and Swarm transport sources at V19.2 (33d4083). Any change fails.
+// V20: swarm.ts#transport re-pinned after one reviewed change: download() gives every gateway/archive request a 25 s
+// deadline (headers and body) and the sibling report.json fetch the same, so a stalled gateway no longer hangs report
+// loading (the timeout error). No payment, wallet, checkout, pricing, intake or order-reading code changed.
 const FROZEN = JSON.parse(readFileSync(join(here, "frozen-v192.json"), "utf8"));
 test("payment, wallet, checkout, pricing and Swarm integration files are unchanged from V19.2", () => {
   assert.ok(Object.keys(FROZEN).length >= 10);
