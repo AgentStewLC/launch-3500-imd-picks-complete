@@ -1,0 +1,60 @@
+// V21.2 (revision of V21.1): one test per review finding. Run from web/: node --test tests/v212-revision.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+const here = dirname(fileURLToPath(import.meta.url)); const dir = mkdtempSync(join(tmpdir(), "imd-v212-"));
+const store = new Map();
+globalThis.localStorage ??= { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+globalThis.document ??= { documentElement: {} };
+const out = await build({ stdin: { contents: `export { reportOfJson, isPicksBody, canonicalGame } from "./src/swarm"; export { jobBody, PAYLOAD_MAX, eventsOfBody, questionOf } from "./src/orders"; export { hasEntry, setLang, tr } from "./src/i18n";`, resolveDir: join(here, ".."), loader: "ts" },
+  bundle: true, format: "esm", platform: "node", write: false, logLevel: "error", loader: { ".woff2": "empty", ".webp": "empty", ".jpg": "empty", ".css": "empty" } });
+const f = join(dir, "b.mjs"); writeFileSync(f, out.outputFiles[0].text); const m = await import(pathToFileURL(f).href);
+const json = JSON.parse(readFileSync(join(here, "fixtures/job-0189caff/report.json"), "utf8"));
+
+test("F d623b713: Track Record lists current orders and projects the Swarm's original primary forecasts of job 0189caff", () => {
+  const body = JSON.stringify({ objective: "IMD PICKS research request: 3 events, times UTC. Swarm researches/predicts only; IMD PICKS presents.\n...", shape: "chain", steps: [] });
+  assert.equal(m.isPicksBody(body), true, "current order prefix");
+  assert.equal(m.isPicksBody("IMD PICKS slip of 2 events, times UTC."), true, "legacy marker");
+  assert.equal(m.isPicksBody(JSON.stringify({ objective: "Some other research request" })), false);
+  const r = m.reportOfJson(json);
+  const g = Object.fromEntries(r.games.map((x) => [x.espnId, x]));
+  const want = { "401892842": ["Utah Mammoth +1.5", 0.76, 1.289017], "401892840": ["Under 6.5", 0.66, 1.55] };
+  for (const [id, [sel, p, dec]] of Object.entries(want)) {
+    assert.ok(g[id], `event ${id} present`);
+    assert.match(g[id].pick.selection, new RegExp(sel.replace(/[+.]/g, "\\$&").replace(/^Under/, "Under")), `${id} selection ${g[id].pick.selection}`);
+    assert.equal(g[id].probability, p); assert.equal(g[id].pick.odds.toFixed(6), dec.toFixed(6)); assert.equal(g[id].verdict, "pick");
+  }
+  const stl = r.games.find((x) => /Louis/.test(x.pick?.selection ?? ""));
+  assert.ok(stl, "St. Louis moneyline is a primary"); assert.equal(stl.probability, 0.6); assert.equal(stl.pick.odds.toFixed(6), "1.740741"); assert.equal(stl.pick.type, "moneyline");
+  assert.equal(g["401892842"].pick.type, "spread"); assert.equal(g["401892842"].pick.line, 1.5);
+  assert.equal(g["401892840"].pick.type, "total");
+  for (const x of r.games) assert.ok(!/both teams|btts|7\.5/i.test(`${x.pick?.market} ${x.pick?.selection}`), "no substituted market");
+});
+
+const SPX = [["Hockey", "hockey/nhl", "NHL"], ["Football", "soccer/eng.1", "Premier League"], ["Tennis", "tennis/atp", "ATP"], ["MMA", "mma/ufc", "UFC"], ["Basketball", "basketball/nba", "NBA"], ["Volleyball", "volleyball/fivb", "Volleyball"], ["Baseball", "baseball/mlb", "MLB"]];
+const slip = (n, epl) => Array.from({ length: n }, (_, i) => { const [sport, path, name] = epl ? SPX[1] : SPX[i % SPX.length]; return { key: `k${String(i).padStart(2, "0")}`, label: `Wolverhampton Wanderers Football Club ${i} at Brighton and Hove Albion Football Club ${i}`, start: "2026-12-04T00:00:00Z", espnId: String(401892800 + i), league: { name, path, sport } }; });
+const QH = "हाल की चोटें, लगातार मैच, यात्रा और शुरुआती खिलाड़ियों के बदलाव हर चयन को कैसे प्रभावित करते हैं? कृपया दर्ज ऑड्स की ब्रेक-ईवन ऑड्स से तुलना करें और सबसे महत्वपूर्ण धारणाएँ समझाएँ। स्रोतों की तारीखें और शुरुआती खिलाड़ियों की संभावित सूची भी बताइए।";
+test("F a6f78d65: 14 long-named events fit 6,999 in Hindi with a full follow-up, same-league and mixed, first and repeat orders", () => {
+  for (const epl of [true, false]) for (const q of [QH, "ह".repeat(280), ""]) for (const att of [1, 2]) for (const fb of ["", "y".repeat(400)]) {
+    const j = m.jobBody(slip(14, epl), q, fb, "hi", att);
+    assert.equal(j.fits, true, `${epl} q${q.length} att${att}: ${j.limits.chars}`); assert.ok(j.limits.chars <= m.PAYLOAD_MAX);
+    const b = JSON.parse(j.body), all = b.objective + "\n" + b.steps.map((x) => x.objective).join("\n");
+    assert.equal(m.questionOf(j.body), q.replace(/\s+/g, " ").trim(), "full follow-up kept");
+    assert.equal(m.eventsOfBody(j.body).length, 14);
+    for (const s of ["Report language: Hindi (hi)", "event verdict NO BET, forecasts kept", "native artifacts (no git commit)", "EV=p*odds-1", "HIGH PROBABILITY", "BEST VALUE", "BTTS", "unless requested and verified"]) assert.ok(all.includes(s), `${epl} ${s}`);
+    assert.ok(!all.includes("Never answer NO BET"));
+  }
+});
+
+test("F a9fd27b9: V21/V21.1 report, filter, delivery and PDF strings have entries in all ten languages", () => {
+  const keys = ["Your forecasts at a glance", "NO BET", "Filter events", "Download original JSON (unchanged)", "Cross-book prices are illustrations only and cannot be placed as one bet. A parlay is never required.",
+    "Target delivery: 10–20 min for 1–4 events, 15–30 min for 5–9, 25–40 min for 10–14.", "Original forecast could not be recovered", "The Swarm found insufficient evidence for a primary forecast on this event.", "Full Research PDF", "Select 1–14 events across your favorite sports."];
+  for (const l of ["fr", "es", "pt", "it", "ru", "ja", "zh", "th", "pcm", "hi"]) {
+    m.setLang(l);
+    for (const k of keys) { assert.ok(m.hasEntry(l, k), `${l}: ${k}`); assert.notEqual(m.tr(k), k, `${l} translated: ${k}`); }
+  }
+});

@@ -4,7 +4,7 @@ import type { Game } from "./games";
 import { eventsOf, legRequestId, objectiveOf, scanChunks } from "./swarm";
 import { cleanQuestion } from "./prefs";
 import { BRIEF_VERSION } from "./predict";
-import { MASTER_RULES, protocolLines } from "./sports";
+import { MASTER_RULES, protocolLines, sportFor } from "./sports";
 import { REPORT_SCHEMA, leagueKeys } from "./engine/report";
 import { MAX_BODY_BYTES } from "./engine/checkout";
 import { imd, splitOf, tierFor } from "./engine/pricing";
@@ -218,6 +218,36 @@ export const BRIEF_TEMPLATE_MIN = BRIEF_TEMPLATE_COMPACT
   .split("\n").join(" ");
 
 /**
+ * V21.2: the compact levels (3-4, only 14-event or very long slips) name the brief's market priorities for the sports in
+ * this slip only ("avoid irrelevant markets"); a sport the brief does not list gets the equivalent generic list. The
+ * per-outcome and per-pick field lists are stated once, by the report.json schema in stage 3, and "no git commit" once,
+ * in the Finish line. Every rule (EV formulas, tiers, NO BET, confidence scale, obscure-market rule) is kept.
+ */
+const MIN_MARKETS: Record<string, string> = {
+  hockey: "NHL moneyline, puck line, totals, team totals, player goals/assists/points/shots",
+  football: "soccer winner, handicaps, totals, BTTS, scorers",
+  mma: "UFC winner, method, rounds, distance",
+  boxing: "boxing winner, method, rounds, distance",
+  "american-football": "NFL winner, spreads, totals, touchdowns, yards",
+  basketball: "NBA winner, spreads, totals, points, rebounds, assists",
+  tennis: "tennis winner, sets, handicaps, total games",
+  baseball: "baseball winner, run line, totals, player props",
+};
+/** Level 4 with many sports: the same market priorities merged into one list (each sport's specific markets named once). */
+const MERGED_MARKETS = "widely available ones: winner, handicaps/spreads, totals, team totals, player props, BTTS, scorers, UFC method/rounds/distance, tennis sets/games";
+export function briefMin(sports: string[], merge = false) {
+  const ids = [...new Set(sports.map((x) => sportFor(x)?.id ?? x))];
+  const each = ids.map((id) => MIN_MARKETS[id] ?? `${sportFor(id)?.name ?? id} winner, handicaps/spreads, totals`).join("; ");
+  const list = merge && each.length > MERGED_MARKETS.length ? MERGED_MARKETS : each;
+  return BRIEF_TEMPLATE_MIN
+    .replace(/Widely available markets: NHL moneyline[^.]*\. No obscure markets \(NHL BTTS\)/, `Markets: ${list}. No obscure markets${ids.includes("hockey") ? " (NHL BTTS)" : ""}`)
+    .replace("Goal: per event (1-14) one meaningful primary forecast", "Goal: per event one meaningful primary forecast")
+    .replace("No git commits; unique paths,", "Unique paths,")
+    .replace("Per outcome: p (interval), decimal odds, book, UTC time, quote URL, implied 1/odds,", "Per outcome: implied 1/odds,")
+    .replace("Per pick: p, odds, confidence HIGH/MODERATE/LOW, risk, why. p, confidence, risk and value differ.", "Confidence HIGH/MODERATE/LOW; p, confidence, risk and value differ.");
+}
+
+/**
  * V19.4 level-3 stage-3 wording: the same fields and duties; wording the shared brief already states (commit per event,
  * unobserved prices) is not repeated, enum values are unquoted (each quote costs two characters once serialized) and the
  * ranking/parlay duty dropped from the brief is stated here once.
@@ -231,6 +261,8 @@ const minStage = (l: string) => l
   .replace('id:"<sport>:espn:<id>"', "id:<sport>:espn:<id>").replace(/(schema|briefVersion):"([^"]+)"/g, "$1:$2").replace('timing:"pre-event"', "timing:pre-event")
   .replace("Price only if observed; priced outcome:", "Priced outcome:")
   .replace(", B p .22 settle{win .22,push .2,loss .58})", ")")
+  // V21.2: the worked examples go at the compact levels; the rules they illustrate stay word for word.
+  .replace(" (ML A .6, B .4)", "").replace(" (DNB A p .58 settle{win .58,push .2,loss .22})", "")
   .replace("Finish: parse report.json, check every event has a section, submit both files as native artifacts (no git commit). Bounded retries; never resubmit accepted work.", "Finish: parse report.json, check each event has a section, submit both as native artifacts (no git commit).");
 
 function jobBodyAt(games: Game[], question: string, feedback: string, lang: string, level: 0 | 1 | 2 | 3 | 4, attempt = 1) {
@@ -252,14 +284,14 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
   const t = tierFor(Math.min(Math.max(n, 1), 14));
   const objective = [
     `IMD PICKS research request: ${n} event${n > 1 ? "s" : ""}, times UTC. ${level < 2 ? "The Swarm researches and predicts only; IMD PICKS presents, translates and builds PDFs." : min ? "Swarm researches/predicts; IMD PICKS presents." : "Swarm researches/predicts only; IMD PICKS presents, translates, builds PDFs."}`,
-    level < 2 ? BRIEF_TEMPLATE : min ? BRIEF_TEMPLATE_MIN : BRIEF_TEMPLATE_COMPACT,
+    level < 2 ? BRIEF_TEMPLATE : min ? briefMin(sorted.map((g) => g.league.sport), level >= 4) : BRIEF_TEMPLATE_COMPACT,
     // V18: level 2 (very long event names) drops the per-sport checklists; the market list above still applies.
     ...(level < 2 ? protocolLines(sorted.map((g) => g.league.sport), 6) : []),
-    ...(attempt > 1 ? [min ? `Fresh research request #${attempt}: new paid order, same customer; research anew.` : `Fresh research request #${attempt}: a new, separately paid order by the same customer; research anew.`] : []),
+    ...(attempt > 1 ? [min ? `Fresh research request #${attempt}: ${level >= 4 ? "new paid order" : "new paid order, same customer"}; research anew.` : `Fresh research request #${attempt}: a new, separately paid order by the same customer; research anew.`] : []),
     min ? `Tier ${t.tier} (customer paid ${imd(t.price)} IMD, up to 14 events).` : `Tier ${t.tier}: customer paid ${imd(t.price)} IMD for up to 14 events.`,
     ...(feedback && level < 4 ? [min ? `Verified settled record (calibration only, never evidence): ${feedback.slice(0, 100)}` : `Verified settled record (settled before this request; use only to correct calibration bias, never as evidence about these events): ${feedback.slice(0, level === 0 ? 240 : 160)}`] : []),
-    ...(languageLine(lang) ? [min ? `Report language: ${REPORT_LANGS[lang]} (${lang}): report.md in it, report.json English; names/numbers/prices/dates/links exact.` : `Report language: ${REPORT_LANGS[lang]} (${lang}): report.md in it, report.json in English; names, numbers, prices, dates and links exact.`] : []),
-    ...(q ? [`${min ? Q_PREFIX_MIN : Q_PREFIX}${q}`, min ? "Answer it in report.md and report.json followUp." : "Answer the follow-up question in report.md and in report.json as followUp."] : []),
+    ...(languageLine(lang) ? [min ? `Report language: ${REPORT_LANGS[lang]} (${lang}): report.md in it, report.json English; ${level >= 4 ? "names, numbers, links exact" : "names/numbers/prices/dates/links exact"}.` : `Report language: ${REPORT_LANGS[lang]} (${lang}): report.md in it, report.json in English; names, numbers, prices, dates and links exact.`] : []),
+    ...(q ? [`${min ? Q_PREFIX_MIN : Q_PREFIX}${q}`, min ? "Answer in report.md and report.json followUp." : "Answer the follow-up question in report.md and in report.json as followUp."] : []),
     ...(min ? [`Leagues: ${leagues.map((l, k) => `${String.fromCharCode(65 + k)}=${l.name} (espn ${l.path})`).join("; ")}`] : ["Events:"]), ...lines,
   ].join("\n");
   // V18.1: independent specialist assignments, then a review stage that receives their files and challenges them.
@@ -269,7 +301,8 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
     "Write artifacts/specialist-stats.md, '## N. <Away> vs <Home>' per event; end with '## Agent' (role, model, gaps)."
   ].join("\n");
   const markets = [
-    min ? "Stage 2 of 3, markets specialist (own seat; ignore stage 1): per event every relevant market: available, unavailable or excluded + why; per available outcome its rules (line, period, push/halves), quote fields and movement."
+    level >= 4 ? "Stage 2 of 3, markets specialist (own seat; ignore stage 1): per event relevant markets: available/unavailable/excluded + why; per available outcome rules (line, period, push/halves), quote fields, movement."
+      : min ? "Stage 2 of 3, markets specialist (own seat; ignore stage 1): per event every relevant market: available, unavailable or excluded + why; per available outcome its rules (line, period, push/halves), quote fields and movement."
       : "Stage 2 of 3, markets specialist (own seat; ignore stage 1): per event every relevant market, marked available, unavailable or excluded with why; per available outcome line, period, settlement (push/halves), book, decimal, UTC, quote URL, movement.",
     "Write artifacts/specialist-markets.md, same sections; end with '## Agent' (role, model, gaps)."
   ].join("\n");
@@ -279,7 +312,12 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
     `artifacts/report.json: {schema:"${REPORT_SCHEMA}",briefVersion:"${BRIEF_VERSION}",reports:[per event {schema,reportId,modelVersion,createdAt,event:{id:"<sport>:espn:<id>",sport,name,start,participants:[{id,name}]},markets:[{id,kind,label,line,unit,period,settlement,outcomes:[{id,label,p,interval,why,settle?:{win,push,halfWin,halfLoss,loss},price:{decimal,book,observedAt,url},breakEven,ev}],mostLikely,bestValue,confidence,evidenceQuality,verdict:"pick"|"no-pick"|"probability-only",supporting[],opposing[],risks[]}],coverage:[{market,status:"analysed"|"unavailable"|"excluded",reason,url}],primary:{marketId,outcomeId,tier:"high-probability"|"best-value"|"no-bet",why},alternatives:[{rank,marketId,outcomeId,tier,why}],eventVerdict:"BET"|"NO BET",overallRisk,sources:[{url,fetchedAt,kind}],agents:[{role,model,participated,summary}],timing:"pre-event",disclaimer}]}. why: this outcome's own reason. Win/lose markets: sum p to 1 (ML A .6, B .4). Settled (push/half) markets: p=settle.win per outcome; win+halfWin over outcomes plus the shared push once =1; each settle sums to 1 (DNB A p .58 settle{win .58,push .2,loss .22}, B p .22 settle{win .22,push .2,loss .58}). Price only if observed; priced outcome: breakEven=1/decimal, ev per EV rule; agents: one per stage that ran.`,
     "Finish: parse report.json, check every event has a section, submit both files as native artifacts (no git commit). Bounded retries; never resubmit accepted work.",
   ];
-  const stage = (min ? stageLines.map(minStage) : stageLines).join(min ? " " : "\n");
+  // V21.2: level 4 (last resort) states the report.md market table and the checked-markets list by reference to the
+  // report.json fields, which carry them in full (settlement, unit, period, evidence, coverage); labels are kept.
+  const tightStage = (l: string) => level < 4 ? l : l
+    .replace("**Markets checked** (market: status, reason, URL; ';'-separated)", "**Markets checked** (as coverage)")
+    .replace("table Market | Selection | Period | Line | Unit | Settlement | Settle split | Swarm % | Book | Decimal | Observed UTC | Source | Confidence | Evidence | Verdict | Why", "table Market | Selection | Line | Swarm % | Book | Decimal | Observed UTC | Source | Verdict | Why");
+  const stage = (min ? stageLines.map(minStage).map(tightStage) : stageLines).join(min ? " " : "\n");
   const body = JSON.stringify({ objective, shape: "chain", steps: [{ skill: "research-report", objective: stats }, { skill: "research-report", objective: markets }, { skill: "research-report", objective: stage }], outputs: JOB_OUTPUTS });
   const bytes = bodyBytes(body);
   const rendered = objective.length + Math.max(stats.length, markets.length, stage.length) + RENDER_MARGIN;

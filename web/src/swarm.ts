@@ -213,11 +213,40 @@ export function attachEvents<G extends ReportGame>(games: G[], events: { label: 
     return e ? { ...g, espnId: e.espnId, league: g.league ?? e.league, start: g.start ?? e.start } : g;
   });
 }
-/** A v3 bundle flattened to the games the existing views read; the bundle itself is kept whole for export. */
+/** An IMD PICKS order body: the current "IMD PICKS research request:" prefix or the pre-V17 "IMD PICKS slip" marker. */
+export const isPicksBody = (body: string) => body.includes("IMD PICKS slip") || /(?:^|"objective":")IMD PICKS research request: \d+ events?\b/.test(body);
+/** V21.2: a structured market kind as the settlement grader's market type (unknown kinds are graded manually, never guessed). */
+const typeOfKind = (k: string): MarketType => (/^(moneyline|winner)$/.test(k) ? "moneyline" : k === "1x2" ? "1x2" : /^(handicap|spread|puck-?line|run-?line|asian-handicap)$/.test(k) ? "spread"
+  : k === "total" ? "total" : k === "team-total" ? "team-total" : k === "btts" ? "btts" : k === "method" ? "method" : k === "round" ? "round" : k === "duration" || k === "distance" ? "distance" : /player|prop/.test(k) ? "player" : "other");
+/**
+ * The Swarm's original declared primary forecast of one structured report, exactly as delivered: its market, outcome,
+ * line, period, settlement rule, probability, recorded price, confidence and the event verdict. Undefined when the report
+ * declares none (or an insufficient-evidence decision), so nothing is put in its place.
+ */
+export function canonicalGame(r: Bundle["reports"][number]): ReportGame | undefined {
+  const d = r.primary;
+  const m = d?.marketId ? r.markets.find((x) => x.id === d.marketId) : undefined;
+  const o = m?.outcomes.find((x) => x.id === d!.outcomeId);
+  if (!m || !o) return undefined;
+  const verdict = String((r as { eventVerdict?: string }).eventVerdict ?? "").toUpperCase();
+  const dec = o.price?.decimal;
+  return { espnId: r.event.id.split(":").pop(), league: r.event.sport, label: r.event.name, start: r.event.start,
+    verdict: verdict === "NO BET" || d!.tier === "no-bet" ? "no-pick" : "pick", confidence: m.confidence, probability: o.p,
+    bookmakerProbability: o.breakEven ?? (dec && dec > 1 ? 1 / dec : undefined), risks: m.risks,
+    pick: { market: m.label, selection: o.label, side: null, type: typeOfKind(m.kind), line: m.line, unit: m.unit, period: m.period, rule: m.settlement, ...(dec ? { odds: dec } : {}) } as ReportGame["pick"] };
+}
+/**
+ * A v3 bundle flattened to the games the existing views read; the bundle itself is kept whole for export. V21.2: a
+ * report that declares its primary forecast is projected from that declaration (the same original forecast the report
+ * page and PDFs show); only reports without one keep the earlier winner-market reading.
+ */
 const legacyFromV3 = (b: Bundle): Report => ({ v3: b, generatedAt: b.reports[0]?.createdAt, agents: { count: undefined, roles: [...new Set(b.reports.flatMap((r) => r.agents.filter((a) => a.participated).map((a) => a.role)))] },
   games: b.reports.map((r) => {
     const w = r.markets.find((m) => ["moneyline", "1x2", "winner"].includes(m.kind)) ?? r.markets[0];
     const top = w?.outcomes.find((x) => x.id === w.mostLikely);
+    const canon = canonicalGame(r);
+    if (canon) return { ...canon, likelyWinner: top?.label, winnerProbability: top?.p };
+    if (r.primary?.decision === "insufficient-evidence") return { espnId: r.event.id.split(":").pop(), league: r.event.sport, label: r.event.name, start: r.event.start, verdict: "no-pick", pick: null, likelyWinner: top?.label, winnerProbability: top?.p, risks: w?.risks } as ReportGame;
     const pickM = r.markets.find((m) => m.verdict === "pick" && m.bestValue);
     const pick = pickM?.outcomes.find((x) => x.id === pickM.bestValue);
     return { espnId: r.event.id.split(":").pop(), league: r.event.sport, label: r.event.name, start: r.event.start, verdict: pickM ? "pick" : "no-pick", likelyWinner: top?.label,
@@ -233,6 +262,8 @@ const asReport = (v: unknown): Report | undefined => {
   }
   return Array.isArray((v as Report).games) ? (v as Report) : undefined;
 };
+/** The structured report reader, exported for the Track Record regression test. */
+export const reportOfJson = (v: unknown) => asReport(v);
 const embedded = (text: string) => {
   for (const m of text.matchAll(/```json\s*\n([\s\S]*?)\n```/g)) { try { const j = asReport(JSON.parse(m[1])); if (j) return j; } catch { /* not this block */ } }
   return undefined;
@@ -469,7 +500,8 @@ export function scanAnalyses(): Promise<Analysis[]> {
       const from = prev ? prev.head + 1n : INTAKE_DEPLOY_BLOCK;
       const req = await chunks((fromBlock, toBlock) => publicClient.getLogs({ address: INTAKE, event: intakeAbi[4], args: { action: JOB_ACTION }, fromBlock, toBlock }), from, head);
       const rows = new Map(prev?.rows ?? []);
-      for (const r of req.map(toAnalysis)) if (r && r.body.includes("IMD PICKS slip") && !rows.has(r.requestId)) rows.set(r.requestId, r);
+      // V21.2: orders since V17 open "IMD PICKS research request: N events"; earlier ones carry the "IMD PICKS slip" marker.
+      for (const r of req.map(toAnalysis)) if (r && isPicksBody(r.body) && !rows.has(r.requestId)) rows.set(r.requestId, r);
       const open = [...rows.values()].filter((r) => !r.outcome);
       if (open.length) {
         // A completion is never older than its request, and any completion before `from` was already read.
