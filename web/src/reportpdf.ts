@@ -8,8 +8,8 @@ import { tr } from "./i18n";
 import { pct, timeFmt } from "./games";
 import { alternatives, american, customerNote, decText, marketLabel, methodText, analysisBlocks, type DocEvent, type Link, type Price, type ReportDoc } from "./reportdoc";
 import { combine, condText, jointBounds, winningCondition } from "./conditions";
-import { colorOf, evText, lineCell, marketText, specRest } from "./reportdash";
-import { RANK_RULE, HISTORICAL_NOTE, primaryQuote, utcText, calcText, confNote, confText, label as pickText, oddsText, pctText, rankTitle, reasonText, reportPicks, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
+import { colorOf, eventMeta, evText, lineCell, marketText, specRest, sportOf } from "./reportdash";
+import { RANK_RULE, HISTORICAL_NOTE, primaryQuote, utcText, isStamp, calcText, confNote, confText, label as pickText, oddsText, pctText, pickPct, rankTitle, reasonText, reportPicks, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
 import type { Risk } from "./bestbet";
 import { V32_KEYS } from "./i18n-ui/v32";
 import { V33_KEYS } from "./i18n-ui/v33";
@@ -28,6 +28,8 @@ const CC: Record<Conf, string> = { HIGH: "#12B886", MODERATE: "#F59F00", LOW: "#
 const RC: Record<Risk, string> = { low: "#0B8A5E", moderate: "#B26A00", high: "#C92A2A" };
 const font = (w: number, px: number) => `${w} ${px}px Inter, "Noto Sans", "Noto Sans Devanagari", "Noto Sans JP", "Noto Sans SC", "Noto Sans Thai", system-ui, sans-serif`;
 type LinkBox = { page: number; x: number; y: number; w: number; h: number; url: string };
+/** V20.1: one drawn text run (canvas pixels, left edge and baseline), written as real PDF text over the page image. */
+type TextRun = { page: number; s: string; x: number; y: number; px: number; w: number };
 /**
  * V19.5: the web addresses printed in a wrapped text, located line by line, so each printed destination (including one
  * that wraps onto the next line, in a paragraph or a table cell) becomes a clickable PDF link where it is drawn.
@@ -65,10 +67,21 @@ const pdfCanvas = () => (shared ??= document.createElement("canvas"));
 function ctx2d(c: HTMLCanvasElement) { c.width = W; c.height = H; const x = c.getContext("2d"); if (!x) throw new Error("canvas unavailable (browser memory limit)"); return x; }
 class Pager {
   c = pdfCanvas(); x = ctx2d(this.c); y = M; page = 0;
-  jpegs: Uint8Array[] = []; links: LinkBox[] = [];
+  jpegs: Uint8Array[] = []; links: LinkBox[] = []; runs: TextRun[] = [];
   /** V19.1: drawn at the top of a continuation page (a pick card that runs over repeats its labels and tint). */
   cont?: () => void;
-  constructor(private head: string, private foot: string) { this.c.width = W; this.c.height = H; this.fresh(); }
+  constructor(private head: string, private foot: string) {
+    this.c.width = W; this.c.height = H;
+    // V20.1: every string drawn on a page is also recorded, so the file carries selectable, searchable text in drawing
+    // (reading) order. The canvas is shared, so the original fillText is kept once and wrapped per export.
+    const x = this.x as CanvasRenderingContext2D & { imdFill?: CanvasRenderingContext2D["fillText"] }, orig = (x.imdFill ??= x.fillText);
+    x.fillText = (s: string, px: number, py: number, mw?: number) => {
+      if (mw === undefined) orig.call(x, s, px, py); else orig.call(x, s, px, py, mw);
+      const w = x.measureText(s).width, left = x.textAlign === "right" || x.textAlign === "end" ? px - w : x.textAlign === "center" ? px - w / 2 : px;
+      if (s.trim()) this.runs.push({ page: this.page, s, x: left, y: py, px: Number(/(\d+(?:\.\d+)?)px/.exec(x.font)?.[1] ?? 20), w });
+    };
+    this.fresh();
+  }
   private fresh() {
     const x = this.x; x.fillStyle = PAGE; x.fillRect(0, 0, W, H);
     if (this.page > 0) { x.fillStyle = NAVY; x.fillRect(0, 0, W, 56); x.fillStyle = CYAN; x.fillRect(0, 56, W, 2); this.brand(M, 38, 24); x.fillStyle = "#C9D4E5"; x.font = font(400, 18); x.textAlign = "right"; x.fillText(clip(x, this.head, 700), W - M, 36); x.textAlign = "left"; this.y = 56 + 36; }
@@ -161,15 +174,23 @@ function wrap(x: CanvasRenderingContext2D, s: string, w: number) {
   return out;
 }
 const mlab = (p: Parameters<typeof marketLabel>[0]) => marketLabel(p, (m) => marketText(tr, m));
-const priceRows = (list: Price[]) => list.map((p) => [`${mlab(p)}\n${specRest(tr, p)}`, p.outcome, p.probability !== undefined ? pct(p.probability, 1) : "–", p.book ? `${p.book}${p.at && !Number.isNaN(Date.parse(p.at)) ? `\n${new Date(p.at).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}` : "–", decText(p.decimal) ?? "–", american(p.decimal) ?? "–", p.implied !== undefined ? pct(p.implied, 1) : "–", evText(p.ev)]);
+/** A delivered Markdown table with aligned columns, repeated headers and page breaks (event and report-wide text). */
+function mdTable(pg: Pager, head: string[], rows: string[][], color: string) {
+  const n = Math.max(head.length, ...rows.map((r) => r.length));
+  const pad = (r: string[]) => Array.from({ length: n }, (_, k) => r[k] ?? "");
+  const widths = Array.from({ length: n }, (_, k) => Math.min(6, Math.max(1, ...[head, ...rows].map((r) => Math.sqrt((r[k] ?? "").length) / 2))));
+  pg.table(pad(head), rows.map(pad), widths, color);
+}
+const priceRows = (list: Price[]) => list.map((p) => [`${mlab(p)}\n${specRest(tr, p)}`, p.outcome, p.probability !== undefined ? pct(p.probability, 1) : "–", p.book ? `${p.book}${isStamp(p.at) ? `\n${utcText(p.at!)}` : ""}` : "–", decText(p.decimal) ?? "–", american(p.decimal) ?? "–", p.implied !== undefined ? pct(p.implied, 1) : "–", evText(p.ev)]);
 const PRICE_HEAD = () => [tr("Market"), tr("Outcome"), tr("Swarm"), tr("Bookmaker"), tr("Decimal"), tr("American"), tr("Implied"), tr("Value")];
 
-function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, unc?: boolean, gaps?: string[], wide: Link[] = [], picks?: EventPicks, cutoff?: string) {
+function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, unc?: boolean, gaps?: string[], wide: Link[] = [], picks?: EventPicks, cutoff?: string, preliminary?: boolean) {
   const x = pg.x, color = colorOf(league), pq = primaryQuote(e, cutoff), price = pq.price, hist = pq.historical;
   pg.need(470);
   // Card header in the sport colour: event information (sport, competition, teams, date). V20: the league line and the
   // event name wrap onto as many lines as they need; nothing is cut with an ellipsis.
-  const meta = [league, startIso ? (Number.isNaN(Date.parse(startIso)) ? startIso : timeFmt(startIso)) : ""].filter(Boolean).join(" · ");
+  // V20.1: the same fields as the online card: sport and competition ("Tennis · WTA 125"), then the date.
+  const meta = [eventMeta(tr, league), startIso ? (Number.isNaN(Date.parse(startIso)) ? startIso : timeFmt(startIso)) : ""].filter(Boolean).join(" · ");
   x.font = font(600, 17); const ml = meta ? wrap(x, meta, W - 2 * M - 120) : [];
   x.font = font(700, 30); const tl = wrap(x, e.label, W - 2 * M - 120);
   const hh = Math.max(112, 28 + ml.length * 24 + tl.length * 38 + 14);
@@ -180,7 +201,8 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
   pg.y = top + hh + 22;
   // V19: BEST PICK #1 and the ranked alternatives first, drawn from the same reportPicks result as the web report.
   if (picks) drawPicks(pg, picks, color);
-  pg.heading(tr("Primary Swarm prediction"), MUTED);
+  const sport = sportOf(league);
+  pg.heading(`${tr("Primary Swarm prediction")}${sport ? ` · ${tr(sport)}` : ""}`, MUTED);
   if (e.primary) {
     const pTxt = e.primary.probability !== undefined ? pct(e.primary.probability, 1) : tr("Probability not stated");
     x.font = font(700, 44); const pw = x.measureText(pTxt).width;
@@ -206,7 +228,11 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
   else if (e.topics.support[0]) { pg.text(e.topics.support[0], { size: 20, gap: en("support") ? 0 : 6 }); if (en("support")) pg.text(tr("In English: the report has no translation of this text"), { size: 16, weight: 600, color: AMBER }); }
   // V20: every alternative outcome is listed (the web card lists the first 12 and the rest sit in its price tables).
   const alts = alternatives(e);
-  if (alts.length) { pg.heading(tr("Alternative predictions")); pg.table([tr("Outcome"), tr("Market"), tr("Swarm")], alts.map((p) => [p.outcome, `${mlab(p)}\n${specRest(tr, p)}${p.book ? `\n${p.book}${p.at ? ` ${p.at}` : ""}` : ""}`, pct(p.probability, 1)]), [3, 3, 1], color); }
+  // V20.1: the separate most-probable-winner forecast and its explanation, as in the online Alternative predictions panel.
+  if (alts.length || e.winner) pg.heading(tr("Alternative predictions"));
+  if (e.winner && e.winner.name !== e.primary?.selection) pg.text(`${tr("Most probable winner")}: ${e.winner.name}${e.winner.probability !== undefined ? ` · ${pct(e.winner.probability, 1)}` : ""}`, { size: 19, weight: 600 });
+  if (e.winner?.text) pg.text(e.winner.text, { size: 17, color: MUTED });
+  if (alts.length) { pg.table([tr("Outcome"), tr("Market"), tr("Swarm")], alts.map((p) => [p.outcome, `${mlab(p)}\n${specRest(tr, p)}${p.book ? `\n${p.book}${p.at ? ` ${p.at}` : ""}` : ""}`, pct(p.probability, 1)]), [3, 3, 1], color); }
   const games = e.prices.filter((p) => !p.prop), props = e.prices.filter((p) => p.prop);
   // V20: the statistics, prices, form, head-to-head and evidence sit under one "Statistical analysis" title, as online.
   if (games.length || props.length || e.topics.momentum.length || e.topics.injuries.length || e.findings.length || e.topics.support.length) { pg.need(90); pg.y += 8; pg.marked(tr("Statistical analysis"), 26, CYAN, 8); }
@@ -238,15 +264,10 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
     else if (b.kind === "para") { if (b.label) { pg.need(56); pg.text(b.label, { size: 18, weight: 700, color: MUTED, gap: 0 }); } pg.text(b.text, { size: 18 }); }
     else if (b.kind === "list") pg.bullets(b.ordered ? b.items.map((t, k) => `${k + 1}. ${t}`) : b.items, color, true);
     else if (b.kind === "code") pg.text(b.text, { size: 16, color: MUTED });
-    else if (b.rows.length) {
-      const n = Math.max(b.head.length, ...b.rows.map((r) => r.length));
-      const pad = (r: string[]) => Array.from({ length: n }, (_, k) => r[k] ?? "");
-      const widths = Array.from({ length: n }, (_, k) => Math.min(6, Math.max(1, ...[b.head, ...b.rows].map((r) => Math.sqrt((r[k] ?? "").length) / 2))));
-      pg.table(pad(b.head), b.rows.map(pad), widths, color);
-    }
+    else if (b.rows.length) mdTable(pg, b.head, b.rows, color);
   }
   if (gaps?.length) { pg.heading(tr("Research gaps stated by the Swarm"), "#B26A00"); pg.bullets(gaps, "#F59F00"); }
-  drawVerdict(pg, verdictOf(tr, picks), color);
+  drawVerdict(pg, verdictOf(tr, picks, { preliminary }), color);
   if (e.sources.length || wide.length) {
     pg.heading(tr("Sources"));
     for (const s of [...e.sources, ...wide]) {
@@ -260,28 +281,37 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
 
 const enc = new TextEncoder();
 const pdfText = (s: string) => { let h = "FEFF"; for (const ch of s) { const c = ch.codePointAt(0)!; if (c > 0xffff) { const v = c - 0x10000; h += ((0xd800 + (v >> 10)).toString(16) + (0xdc00 + (v & 0x3ff)).toString(16)).toUpperCase().padStart(8, "0"); } else h += c.toString(16).toUpperCase().padStart(4, "0"); } return `<${h}>`; };
+/** WinAnsi bytes as an ASCII-only PDF string; characters outside it (non-Latin scripts) are written as "?". */
+const WIN: Record<string, number> = { "€": 0x80, "‚": 0x82, "„": 0x84, "…": 0x85, "‘": 0x91, "’": 0x92, "“": 0x93, "”": 0x94, "•": 0x95, "–": 0x96, "—": 0x97, "™": 0x99 };
+const pdfLatin = (s: string) => `(${[...s].map((ch) => { const c = ch === "−" ? 45 : WIN[ch] ?? ch.codePointAt(0)!; return c === 40 || c === 41 || c === 92 ? `\\${ch}` : c >= 32 && c < 127 ? ch : (c >= 160 && c < 256) || WIN[ch] ? `\\${c.toString(8).padStart(3, "0")}` : "?"; }).join("")})`;
 const pdfUri = (u: string) => `(${u.replace(/[^\x20-\x7e]/g, (c) => encodeURIComponent(c)).replace(/([\\()])/g, "\\$1")})`;
 /** A minimal PDF 1.4 file: one full-page JPEG per page plus URI link annotations. */
-export function pdfFrom(jpegs: Uint8Array[], links: LinkBox[], title: string, w = W, h = H): Uint8Array {
+export function pdfFrom(jpegs: Uint8Array[], links: LinkBox[], title: string, w = W, h = H, runs: TextRun[] = []): Uint8Array {
   const parts: Uint8Array[] = [], offs: number[] = []; let len = 0;
   const push = (d: Uint8Array | string) => { const b = typeof d === "string" ? enc.encode(d) : d; parts.push(b); len += b.length; };
   const obj = (n: number, ...body: (Uint8Array | string)[]) => { offs[n] = len; push(`${n} 0 obj\n`); body.forEach(push); push("\nendobj\n"); };
   push(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
-  const n = jpegs.length, info = 3 + n * 3, sx = PW / w, sy = PH / h;
+  const n = jpegs.length, info = 3 + n * 3, fontObj = info + 1, sx = PW / w, sy = PH / h;
   obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
   obj(2, `<< /Type /Pages /Count ${n} /Kids [${jpegs.map((_, i) => `${3 + i * 3} 0 R`).join(" ")}] >>`);
   jpegs.forEach((j, i) => {
     const pn = 3 + i * 3, cn = pn + 1, im = pn + 2;
     const annots = links.filter((l) => l.page === i).map((l) => `<< /Type /Annot /Subtype /Link /Rect [${(l.x * sx).toFixed(2)} ${(PH - (l.y + l.h) * sy).toFixed(2)} ${((l.x + l.w) * sx).toFixed(2)} ${(PH - l.y * sy).toFixed(2)}] /Border [0 0 0] /A << /S /URI /URI ${pdfUri(l.url)} >> >>`).join(" ");
-    obj(pn, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 ${im} 0 R >> >> /Contents ${cn} 0 R${annots ? ` /Annots [${annots}]` : ""} >>`);
-    const content = `q ${PW} 0 0 ${PH} 0 0 cm /Im0 Do Q`;
+    obj(pn, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 ${im} 0 R >> /Font << /F1 ${fontObj} 0 R >> >> /Contents ${cn} 0 R${annots ? ` /Annots [${annots}]` : ""} >>`);
+    // V20.1: the page image, then the page's text as invisible (render mode 3) text placed over the drawn words.
+    const text = runs.filter((r) => r.page === i).map((r) => {
+      const size = r.px * sy, chars = [...r.s].length, tz = Math.max(10, Math.min(400, ((r.w * sx) / Math.max(1, chars * 0.5 * size)) * 100));
+      return `/F1 ${size.toFixed(2)} Tf ${tz.toFixed(1)} Tz 1 0 0 1 ${(r.x * sx).toFixed(2)} ${(PH - r.y * sy).toFixed(2)} Tm ${pdfLatin(r.s)} Tj`;
+    }).join("\n");
+    const content = `q ${PW} 0 0 ${PH} 0 0 cm /Im0 Do Q${text ? `\nBT 3 Tr\n${text}\nET` : ""}`;
     obj(cn, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
     obj(im, `<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${j.length} >>\nstream\n`, j, "\nendstream");
   });
   obj(info, `<< /Title ${pdfText(title)} /Producer (IMD PICKS) /Creator (IMD PICKS report) >>`);
+  obj(fontObj, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
   const xref = len;
-  push(`xref\n0 ${info + 1}\n0000000000 65535 f \n${offs.slice(1).map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`);
-  push(`trailer\n<< /Size ${info + 1} /Root 1 0 R /Info ${info} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  push(`xref\n0 ${fontObj + 1}\n0000000000 65535 f \n${offs.slice(1).map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`);
+  push(`trailer\n<< /Size ${fontObj + 1} /Root 1 0 R /Info ${info} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
   const out = new Uint8Array(len); let k = 0; for (const p of parts) { out.set(p, k); k += p.length; } return out;
 }
 
@@ -311,9 +341,11 @@ export function savePdf(f: PdfFile) { const a = document.createElement("a"); a.h
 export const canSharePdf = (f: PdfFile) => { try { return typeof navigator !== "undefined" && !!navigator.canShare && navigator.canShare({ files: [new File([f.blob], f.name, { type: "application/pdf" })] }); } catch { return false; } };
 export const sharePdf = (f: PdfFile) => navigator.share({ files: [new File([f.blob], f.name, { type: "application/pdf" })], title: f.name });
 /** Builds the PDF of exactly the report the page shows; returns the file (the caller saves, opens or shares it). */
-export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; requestId: string; title: string; verify: string; leagues: (string | undefined)[]; starts: (string | undefined)[]; langNote?: string }) {
-  await loadPdfFonts([JSON.stringify(doc), o.title, o.verify, o.langNote ?? "", ...o.starts.map((s) => (s && !Number.isNaN(Date.parse(s)) ? timeFmt(s) : "")),
-    ...["Research, not advice. No result is guaranteed. 18+ only.", "In English", "In English: the report has no translation of this text", "Wager supported", "Lean only", "No wager", "Primary Swarm prediction", "Market", "Selection", "Line", "Period", "Rule", "How it wins", "Alternative predictions", "Game markets", "Sources", "Page {n} of {m}", "not stated", "No line", "Outcome", "Swarm", "Verdict", "Event", "Bookmaker", "Implied", "Value", "Confidence", "Why the Swarm chose this", "Risks and uncertainty", "Bookmaker odds unavailable", "Uncalibrated estimate", "Download PDF", "Best bets ranked", "Best bet", "Odds", "Expected value", "Risk", "HIGH PROBABILITY", "BEST VALUE", "NO BET", "Low risk", "Moderate risk", "High risk", "Important warnings", "Risk mix", "{n} markets analysed", ...V32_KEYS, ...V33_KEYS, ...V36_KEYS].map((k) => tr(k, { n: 1, m: 2 }))].join(" "));
+export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; requestId: string; title: string; verify: string; leagues: (string | undefined)[]; starts: (string | undefined)[]; langNote?: string;
+  /** V20.1: the follow-up answer the page shows under Verification and downloads. */ followUp?: string;
+  /** V20.1: recovered research whose verification stage did not run. */ preliminary?: boolean }) {
+  await loadPdfFonts([JSON.stringify(doc), o.title, o.verify, o.langNote ?? "", o.followUp ?? "", ...o.starts.map((s) => (s && !Number.isNaN(Date.parse(s)) ? timeFmt(s) : "")),
+    ...["Research, not advice. No result is guaranteed. 18+ only.", "In English", "In English: the report has no translation of this text", "Wager supported", "Lean only", "No wager", "Primary Swarm prediction", "Market", "Selection", "Line", "Period", "Rule", "How it wins", "Alternative predictions", "Game markets", "Sources", "Page {n} of {m}", "not stated", "No line", "Outcome", "Swarm", "Verdict", "Event", "Bookmaker", "Implied", "Value", "Confidence", "Why the Swarm chose this", "Risks and uncertainty", "Bookmaker odds unavailable", "Uncalibrated estimate", "Download PDF", "Best bets ranked", "Best bet", "Odds", "Expected value", "Risk", "HIGH PROBABILITY", "BEST VALUE", "NO BET", "Low risk", "Moderate risk", "High risk", "Important warnings", "Risk mix", "{n} markets analysed", "Most probable winner", "Answer to the follow-up question", "Probability not stated", ...V32_KEYS, ...V33_KEYS, ...V36_KEYS].map((k) => tr(k, { n: 1, m: 2 }))].join(" "));
   const title = doc.title ?? o.title;
   const pg = new Pager(title, `${tr("Research, not advice. No result is guaranteed. 18+ only.")} · ${o.requestId.slice(0, 14)}…`);
   const x = pg.x;
@@ -339,6 +371,7 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   pg.text(o.verify, { size: 17, color: MUTED, gap: 18 });
   // V16.1.2: the page's source-language notice travels with the export.
   if (o.langNote) pg.text(o.langNote, { size: 17, weight: 600, color: INK, gap: 18 });
+  followUp(pg, o.followUp);
   // Overview of every match on the cover.
   pg.heading(tr("Swarm picks"), INK);
   pg.text(`${tr("{b} of {n} events have a BEST PICK #1.", { b: pk.withPick, n: pk.events.length })} ${tr("{n} markets analysed", { n: pk.marketsAnalysed })} · ${tr("Average BEST PICK #1 probability")}: ${pk.averageP !== null ? pctText(pk.averageP) : "–"}`, { size: 17, color: MUTED });
@@ -354,31 +387,61 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   }
   // V18: best bets ranked strongest first, HIGH PROBABILITY / BEST VALUE / NO BET, with the warnings (same rules as the page).
   warnings(pg, pk);
-  doc.events.forEach((e, i) => { if (i === 0) pg.y += 10; eventBlock(pg, e, e.league ?? o.leagues[i], e.start ?? o.starts[i], doc.uncalibrated, doc.gaps, doc.sources, picksOf(e), doc.cutoff); });
+  doc.events.forEach((e, i) => { if (i === 0) pg.y += 10; eventBlock(pg, e, e.league ?? o.leagues[i], e.start ?? o.starts[i], doc.uncalibrated, doc.gaps, doc.sources, picksOf(e), doc.cutoff, o.preliminary); });
   // V19.1: the report-wide research method and closing analysis, the same text as the web panel (methodText).
   const method = methodText(doc);
   if (method) { pg.need(160); pg.heading(tr("How the Swarm researched this report"), INK); markdownBlocks(pg, method); }
   if (doc.disclaimer) pg.text(doc.disclaimer, { size: 16, color: MUTED });
+  return finishPdf(pg, title, o.fileName);
+}
+/** V20.1: the answer to the reader's follow-up question, once, under its online heading. */
+function followUp(pg: Pager, text?: string) {
+  if (!text?.trim()) return;
+  pg.heading(tr("Answer to the follow-up question"), CYAN);
+  pg.text(text.trim(), { size: 18, gap: 14 });
+}
+/**
+ * V20.1: a verified report the visual parser cannot split into events: the original research, in order (headings,
+ * paragraphs, lists and real tables), under the same cover, verification note and follow-up answer as the page.
+ */
+export async function downloadTextPdf(md: string, o: { fileName: string; requestId: string; title: string; verify: string; langNote?: string; followUp?: string }) {
+  await loadPdfFonts([md, o.title, o.verify, o.langNote ?? "", o.followUp ?? "", ...["Research, not advice. No result is guaranteed. 18+ only.", "Page {n}", "Original report (verified text)", "Answer to the follow-up question", "Swarm report"].map((k) => tr(k, { n: 1 }))].join(" "));
+  const pg = new Pager(o.title, `${tr("Research, not advice. No result is guaranteed. 18+ only.")} · ${o.requestId.slice(0, 14)}…`), x = pg.x;
+  x.font = font(700, 40); const tls = wrap(x, o.title, W - 2 * M);
+  const band = 168 + (tls.length - 1) * 50 + 30 + 28 + 22;
+  const g = x.createLinearGradient(0, 0, W, band); g.addColorStop(0, NAVY); g.addColorStop(1, "#10284F"); x.fillStyle = g; x.fillRect(0, 0, W, band);
+  x.fillStyle = BLUE; x.fillRect(0, band - 4, W / 3, 4); x.fillStyle = CYAN; x.fillRect(W / 3, band - 4, W / 3, 4); x.fillStyle = MINT; x.fillRect((2 * W) / 3, band - 4, W / 3, 4);
+  pg.brand(M, 96, 44);
+  x.fillStyle = "#FFFFFF"; x.font = font(700, 40); tls.forEach((l, i) => x.fillText(l, M, 168 + i * 50));
+  x.fillStyle = "#C9D4E5"; x.font = font(400, 20); x.fillText(tr("Original report (verified text)"), M, 168 + (tls.length - 1) * 50 + 44);
+  pg.y = band + 30;
+  pg.text(o.verify, { size: 17, color: MUTED, gap: 18 });
+  if (o.langNote) pg.text(o.langNote, { size: 17, weight: 600, color: INK, gap: 18 });
+  followUp(pg, o.followUp);
+  markdownBlocks(pg, md);
+  return finishPdf(pg, o.title, o.fileName);
+}
+function finishPdf(pg: Pager, title: string, name: string): PdfFile {
   const pages = pg.done();
-  const bytes = pdfFrom(pages, pg.links, title);
+  const bytes = pdfFrom(pages, pg.links, title, W, H, pg.runs);
   // V20 (download root cause): the blob URL used to be revoked 4 s after a scripted click. iOS Safari and in-wallet
   // browsers read the blob after that (preview sheet, "Download" confirmation), so the file failed or came out empty,
   // and a click made after the async build had no user gesture left on iOS. The URL now lives until the page replaces
   // it, and the page shows real Save / Open / Share controls the reader taps.
   const blob = new Blob([bytes as BlobPart], { type: "application/pdf" });
-  return { url: URL.createObjectURL(blob), name: o.fileName, pages: pages.length, bytes: bytes.length, blob };
+  return { url: URL.createObjectURL(blob), name, pages: pages.length, bytes: bytes.length, blob };
 }
 
 /** V19: the cover overview, one row per event in the board's order (rank, event, BEST PICK #1 and its figures). */
 export function picksRows(s: PicksSummary) {
   return {
     head: ["#", tr("Event"), tr("BEST PICK #1"), tr("Winning probability"), tr("Odds"), tr("Confidence"), tr("Risk")],
-    rows: s.events.map((x) => { const b = x.picks[0]; return [x.rank ? String(x.rank) : "–", `${x.e.label}${x.e.league ? `\n${x.e.league}` : ""}`, b ? pickText(b) : tr("Analysis unavailable"), b ? pctText(b.p) : "–", b ? oddsText(tr, b) : "–", b ? confText(tr, b.confidence) : "–", b ? riskWord(tr, b.risk) : "–"]; }),
+    rows: s.events.map((x) => { const b = x.picks[0]; return [x.rank ? String(x.rank) : "–", `${x.e.label}${x.e.league ? `\n${x.e.league}` : ""}`, b ? pickText(b) : tr("Analysis unavailable"), b ? pickPct(tr, b) : "–", b ? oddsText(tr, b) : "–", b ? confText(tr, b.confidence) : "–", b ? riskWord(tr, b.risk) : "–"]; }),
   };
 }
 /** V19: a bar chart of every event's three picks (BEST PICK #1 thick, alternatives thin), in the sport colour. */
 function probabilityChart(pg: Pager, s: PicksSummary) {
-  const rows = s.events.filter((x) => x.picks.length);
+  const rows = s.events.filter((x) => x.picks.length && !x.picks[0].noP);
   if (!rows.length) return;
   const x = pg.x;
   pg.heading(tr("Winning probability by pick"), INK);
@@ -409,7 +472,7 @@ function drawPick(pg: Pager, p: TopPick, ev: EventPicks, color: string) {
   const lh = (size: number) => Math.round(size * 1.45);
   const tall = (s: string, size: number, weight: number, w: number, gap: number) => { x.font = font(weight, size); return wrap(x, s, w).length * lh(size) + gap; };
   const reasons = reasonText(tr, p), calc = calcText(tr, p, ev);
-  const fig = `${tr("Winning probability")}: ${pctText(p.p)}${p.range ? ` (${pctText(p.range[0])}–${pctText(p.range[1])})` : ""} · ${tr("Odds")}: ${oddsText(tr, p)} · ${valueText(tr, p)}`;
+  const fig = `${tr("Winning probability")}: ${pickPct(tr, p)}${p.range ? ` (${pctText(p.range[0])}–${pctText(p.range[1])})` : ""} · ${tr("Odds")}: ${oddsText(tr, p)} · ${valueText(tr, p)}`;
   const riskLine = `${tr("Risk")}: ${riskText(tr, p)} · ${confNote(tr, p)}`;
   const srcUrl = (p.odds ?? p.historical)?.url;
   const src = srcUrl ? `${tr("Odds source")}: ${srcUrl}` : undefined;
@@ -433,8 +496,9 @@ function drawPick(pg: Pager, p: TopPick, ev: EventPicks, color: string) {
   if (best) {
     const cxr = M + pad + ring + 6, cyr = top + pad + ring + 6;
     x.lineWidth = 16; x.strokeStyle = TRACK; x.beginPath(); x.arc(cxr, cyr, ring - 8, 0, Math.PI * 2); x.stroke();
-    x.strokeStyle = color; x.beginPath(); x.arc(cxr, cyr, ring - 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.p); x.stroke(); x.lineWidth = 1;
-    x.fillStyle = INK; x.font = font(700, 24); x.textAlign = "center"; x.fillText(pctText(p.p), cxr, cyr + 9); x.textAlign = "left";
+    if (!p.noP) { x.strokeStyle = color; x.beginPath(); x.arc(cxr, cyr, ring - 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.p); x.stroke(); }
+    x.lineWidth = 1;
+    x.fillStyle = INK; x.font = font(700, 24); x.textAlign = "center"; x.fillText(p.noP ? "–" : pctText(p.p), cxr, cyr + 9); x.textAlign = "left";
   }
   pg.y = top + pad;
   x.font = font(700, 17); x.fillStyle = INK; x.fillText(rankTitle(tr, p.rank), tx, pg.y + 16);
@@ -462,10 +526,18 @@ function drawPick(pg: Pager, p: TopPick, ev: EventPicks, color: string) {
 /** V19.1: report-wide Markdown (method, closing analysis) as PDF blocks: headings, bullets, table rows and paragraphs. */
 function markdownBlocks(pg: Pager, md: string) {
   const inline = (s: string) => s.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\*([^*]+)\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1 ($2)").trim();
-  let para: string[] = [], fence = false;
-  const flush = () => { if (para.length) pg.text(inline(para.join(" ")), { size: 18, gap: 10 }); para = []; };
+  let para: string[] = [], fence = false, tbl: string[][] = [];
+  // V20.1: a Markdown table is drawn as a real table (aligned columns, repeated header), as online.
+  const flushT = () => { if (tbl.length) { const [head, ...rows] = tbl; if (rows.length) mdTable(pg, head, rows, MINT); else pg.text(head.join(" · "), { size: 16, gap: 2 }); } tbl = []; };
+  const flush = () => { flushT(); if (para.length) pg.text(inline(para.join(" ")), { size: 18, gap: 10 }); para = []; };
   for (const raw of md.split("\n")) {
     const l = raw.trim();
+    if (/^\|/.test(l) && !fence) {
+      if (para.length) { const p = para; para = []; pg.text(inline(p.join(" ")), { size: 18, gap: 10 }); }
+      if (!/^\|?[\s:|-]+$/.test(l) || !l.includes("-")) tbl.push(l.replace(/^\||\|$/g, "").split("|").map((c) => inline(c)));
+      continue;
+    }
+    flushT();
     if (/^(```|~~~)/.test(l)) { flush(); fence = !fence; continue; }
     if (fence) { pg.text(raw, { size: 15, color: MUTED, gap: 0 }); continue; }
     if (!l || /^-{3,}$/.test(l) || /^\|?\s*:?-{2,}/.test(l)) { flush(); continue; }
@@ -473,7 +545,6 @@ function markdownBlocks(pg: Pager, md: string) {
     if (hm) { flush(); pg.need(60); pg.y += 6; pg.text(inline(hm[1]), { size: 21, weight: 700, gap: 4 }); continue; }
     const li = /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(l);
     if (li) { flush(); pg.bullets([inline(li[1])], MINT); continue; }
-    if (/^\|/.test(l)) { flush(); pg.text(inline(l.replace(/^\||\|$/g, "").split("|").map((c) => c.trim()).join(" · ")), { size: 16, gap: 2 }); continue; }
     para.push(l);
   }
   flush();

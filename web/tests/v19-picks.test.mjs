@@ -70,7 +70,10 @@ test("nothing is invented: unpriced picks carry no odds or EV, an event without 
   for (const p of unpriced) { assert.equal(p.ev, undefined); assert.equal(p.implied, undefined); assert.equal(K.oddsText(tr, p), "Odds not recorded"); }
   for (const p of all.filter((x) => x.odds)) { const src = doc.events.flatMap((e) => e.prices).find((q) => q.outcome === p.selection && q.decimal === p.odds.decimal && q.book === p.odds.book); assert.ok(src, `price ${p.selection} is the report's`); assert.equal(p.p, src.probability); }
   const c = s.events.find((x) => x.e.label === "Lakers at Celtics");
-  assert.equal(c.status, "undelivered"); assert.equal(c.picks.length, 0);
+  // V20.1: a stated selection with the Swarm's reason but no probability is BEST PICK #1 at LOW confidence, with no
+  // probability, price or value invented ("Probability not stated").
+  assert.equal(c.status, "ok"); assert.equal(c.picks.length, 1);
+  assert.equal(c.picks[0].noP, true); assert.equal(c.picks[0].confidence, "LOW"); assert.equal(c.picks[0].odds, undefined); assert.equal(K.pickPct(tr, c.picks[0]), "Probability not stated");
   // A stated confidence is mapped; a missing one is derived from the stated figures and labelled as derived.
   const a = s.events.find((x) => x.e.label === "Fulham at Arsenal");
   const over = a.picks.find((p) => p.selection === "Over 1.5"); assert.equal(over.confidence, "HIGH"); assert.equal(over.confidenceDerived, false);

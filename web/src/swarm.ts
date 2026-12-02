@@ -28,7 +28,9 @@ export type MarketCall = {
 };
 export type Report = { /** V8.1: the Swarm's own imd-picks.report/3 bundle, when it delivered one. */ v3?: Bundle; /** The Swarm's own schema-2 report, when it delivered one; the fields beside it are flattened from it. */ v2?: ReportV2; /** Set when the predictions were parsed from report.md's summary table. */ recoveredFrom?: "summary-table"; generatedAt?: string; agents?: { count?: number; roles?: string[] }; games?: ReportGame[]; parlay?: { probability?: number; correlationNote?: string; weakest?: string }; strongest?: string; weakest?: string; followUp?: string };
 /** One file a delivery manifest lists, and whether its bytes match the hash the (verified) manifest declares. */
-export type Artifact = { name: string; url: string; mediaType?: string; bytes?: number; ok: boolean | null; err?: string };
+export type Artifact = { name: string; url: string; mediaType?: string; bytes?: number; ok: boolean | null; err?: string;
+  /** V20.1: an optional (unhashed) text attachment, loaded after the verified report is shown. */
+  optional?: "pending" | "loaded" | "failed" };
 /**
  * What was downloaded and what it proves. `hashOk` is about the exact bytes at the on-chain URI.
  * `jsonOk` is true only when the structured predictions shown are covered by a hash chain back to Ethereum: the
@@ -253,40 +255,69 @@ export const reportFirst = <T extends ManifestFile>(files: T[]) => {
  * missing ones are downloaded again: a retry never re-reads the manifest, never pays and never loses what it has.
  */
 async function fromManifest(files: ManifestFile[], base: Omit<Fetched, "jsonOk">, prev?: Fetched): Promise<Fetched> {
-  const artifacts: Artifact[] = [];
   const bodies: Record<string, string> = {};
   const missing: string[] = [];
   let text: string | undefined, textUrl: string | undefined, json: Report | undefined, jsonOk = false, jsonSource: Fetched["jsonSource"];
+  // V20.1 (Error 28 root cause): every text attachment used to be downloaded in series before the report returned, and
+  // an optional file without a hash could hold a verified report for its whole timeout. Required (hashed) files now
+  // download in a bounded parallel queue; optional ones are listed as pending and loaded afterwards (loadOptional).
+  const slots: { name: string; f: ManifestFile; kind: "md" | "json" | null }[] = [];
   for (const [i, f] of reportFirst(files).entries()) {
     const name = f.path ?? f.name ?? f.url ?? `file-${i}`;
     // Past the bound a hashed (required) file is reported missing, never silently dropped.
     if (i >= MANIFEST_MAX_FILES) { if (f.hash) missing.push(name); continue; }
     if (!f.url) { if (f.hash) missing.push(name); continue; }
-    const kind = /markdown|text\/plain/i.test(f.mediaType ?? "") || /\.md$/i.test(name) ? "md" : /json/i.test(f.mediaType ?? "") || /\.json$/i.test(name) ? "json" : null;
-    if (!kind) { artifacts.push({ name, url: f.url, mediaType: f.mediaType, bytes: f.bytes, ok: null }); continue; }
-    let body = prev?.bodies?.[name];
-    if (body !== undefined) artifacts.push(prev!.artifacts!.find((a) => a.name === name)!);
-    else {
-      try {
-        const d = await download(f.url, f.hash, f.hash ? archiveUrl(base.requestId, name) : undefined);
-        const ok = f.hash ? hashMatches(d.bytes, f.hash) : null;
-        artifacts.push({ name, url: d.url, mediaType: f.mediaType, bytes: d.bytes.length, ok });
-        if (ok === true) body = new TextDecoder().decode(d.bytes);
-      } catch (e) { artifacts.push({ name, url: f.url, mediaType: f.mediaType, bytes: f.bytes, ok: null, err: String((e as Error)?.message ?? e) }); }
-    }
+    slots.push({ name, f, kind: /markdown|text\/plain/i.test(f.mediaType ?? "") || /\.md$/i.test(name) ? "md" : /json/i.test(f.mediaType ?? "") || /\.json$/i.test(name) ? "json" : null });
+  }
+  const got = await queue(slots, MANIFEST_CONCURRENCY, async ({ name, f, kind }): Promise<{ a: Artifact; body?: string }> => {
+    if (!kind) return { a: { name, url: f.url!, mediaType: f.mediaType, bytes: f.bytes, ok: null } };
+    if (!f.hash) return { a: { name, url: f.url!, mediaType: f.mediaType, bytes: f.bytes, ok: null, optional: "pending" } };
+    const kept = prev?.bodies?.[name];
+    if (kept !== undefined) return { a: prev!.artifacts!.find((a) => a.name === name)!, body: kept };
+    try {
+      const d = await download(f.url!, f.hash, archiveUrl(base.requestId, name));
+      const ok = hashMatches(d.bytes, f.hash);
+      return { a: { name, url: d.url, mediaType: f.mediaType, bytes: d.bytes.length, ok }, body: ok ? new TextDecoder().decode(d.bytes) : undefined };
+    } catch (e) { return { a: { name, url: f.url!, mediaType: f.mediaType, bytes: f.bytes, ok: null, err: String((e as Error)?.message ?? e) } }; }
+  });
+  const artifacts = got.map((g) => g.a);
+  got.forEach(({ a, body }, k) => {
+    const { name, f, kind } = slots[k];
     // A required file (one the manifest hashes) that is not verified yet is missing; an unverified file is linked, never rendered.
-    if (body === undefined) { if (f.hash) missing.push(name); continue; }
+    if (body === undefined) { if (f.hash && kind) missing.push(name); return; }
     bodies[name] = body;
     if (kind === "md") {
       // The primary text is report.md (sorted first); any other Markdown is the text only when there is no report.md.
-      text ??= body; textUrl ??= artifacts[artifacts.length - 1].url;
+      text ??= body; textUrl ??= a.url;
       const j = embedded(body) ?? fromSummaryTable(body); if (j && !json) { json = j; jsonOk = true; jsonSource = "embedded"; }
     } else {
       try { const j = asReport(JSON.parse(body)); if (j) { json = j; jsonOk = true; jsonSource = "artifact"; } } catch { /* not a report */ }
     }
-  }
+  });
   return { ...base, artifacts, manifest: files, bodies, missing, text: text ?? base.text, textUrl, textOk: !!text, json, jsonOk, jsonSource };
 }
+/** V20.1: downloads in flight per delivery. */
+export const MANIFEST_CONCURRENCY = 4;
+/** Runs `f` over `items` with at most `n` at once; results keep the input order. */
+async function queue<T, R>(items: T[], n: number, f: (x: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (next < items.length) { const k = next++; out[k] = await f(items[k]); } }));
+  return out;
+}
+/**
+ * V20.1: loads the optional (unhashed) attachments of a verified delivery, three at a time, each under the per-source
+ * deadline. They are never rendered as the report (no hash covers them); only their availability is reported.
+ */
+export async function loadOptional(f: Fetched): Promise<Artifact[]> {
+  const todo = (f.artifacts ?? []).filter((a) => a.optional === "pending");
+  return queue(todo, 3, async (a): Promise<Artifact> => {
+    try { const d = await download(a.url); return { ...a, url: d.url, bytes: d.bytes.length, optional: "loaded" }; }
+    catch (e) { return { ...a, optional: "failed", err: String((e as Error)?.message ?? e) }; }
+  });
+}
+/** The same delivery with the given artifacts replaced by name (optional attachments that finished loading). */
+export const withArtifacts = (f: Fetched, list: Artifact[]): Fetched => ({ ...f, artifacts: f.artifacts?.map((a) => list.find((b) => b.name === a.name) ?? a) });
 /** Downloads again only the files a verified manifest lists that are still missing, keeping every verified one. */
 export async function retryMissing(f: Fetched): Promise<Fetched> {
   if (!f.manifest || !f.missing?.length) return f;

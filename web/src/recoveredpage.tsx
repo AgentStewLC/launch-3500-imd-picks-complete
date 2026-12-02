@@ -7,9 +7,26 @@ import { useEffect, useMemo, useState } from "react";
 import { useT } from "./i18n";
 import { ReportDashboard } from "./reportdash";
 import { downloadReportPdf } from "./reportpdf";
+import { FETCH_TIMEOUT_MS } from "./swarm";
 import { recoveredDoc, RECOVERED, sha256Hex, type RecoveryManifest } from "./recovered";
 
 type State = { st: "loading" } | { st: "missing" } | { st: "error"; why: string } | { st: "ok"; man: RecoveryManifest; md: string };
+
+/**
+ * V20.1: one recovered file under a deadline (headers and body) with its HTTP status checked, cancelled with the page.
+ * A stalled request ends in "Recovered research unavailable" with Retry instead of loading forever.
+ */
+async function fetchText(url: string, stop: AbortSignal, ms = FETCH_TIMEOUT_MS) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(new Error(`timed out after ${ms / 1000}s`)), ms);
+  const off = () => ctl.abort(stop.reason);
+  stop.addEventListener("abort", off);
+  try {
+    const r = await fetch(url, { signal: ctl.signal, cache: "no-store" });
+    if (!r.ok) throw new Error(`${url.split("/").pop()} HTTP ${r.status}`);
+    return await r.text();
+  } catch (e) { throw ctl.signal.aborted && ctl.signal.reason instanceof Error ? ctl.signal.reason : e; }
+  finally { clearTimeout(timer); stop.removeEventListener("abort", off); }
+}
 
 const save = (name: string, text: string, type: string) => {
   const a = document.createElement("a");
@@ -22,37 +39,40 @@ export function RecoveredResearch({ jobId }: { jobId: string }) {
   const t = useT();
   const id = jobId.toLowerCase();
   const [s, set] = useState<State>({ st: "loading" });
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     const entry = RECOVERED[id];
     if (!entry) { set({ st: "missing" }); return; }
     let stop = false;
+    const ctl = new AbortController();
+    set({ st: "loading" });
     (async () => {
       const base = `./recovered/${id}/`;
-      const man = (await (await fetch(`${base}manifest.json`)).json()) as RecoveryManifest;
-      const md = await (await fetch(`${base}${entry.file}`)).text();
+      const man = JSON.parse(await fetchText(`${base}manifest.json`, ctl.signal)) as RecoveryManifest;
+      const md = await fetchText(`${base}${entry.file}`, ctl.signal);
       const want = man.files[entry.file]?.sha256;
       const got = await sha256Hex(md);
       if (stop) return;
       if (!want || got !== want) set({ st: "error", why: t("The recovered file does not match its recorded SHA-256, so it is not shown.") });
       else set({ st: "ok", man, md });
     })().catch((e) => { if (!stop) set({ st: "error", why: String((e as Error)?.message ?? e) }); });
-    return () => { stop = true; };
-  }, [id]); // eslint-disable-line
+    return () => { stop = true; ctl.abort(new Error("page closed")); };
+  }, [id, tries]); // eslint-disable-line
   const doc = useMemo(() => (s.st === "ok" ? recoveredDoc(s.md, s.man) : null), [s]);
   // V19.2: the page shows a short display title; the file's own (long) title moves into Recovery details.
   const shown = useMemo(() => (doc ? { ...doc, title: undefined } : null), [doc]);
   if (s.st === "loading") return <section className="card" aria-busy="true"><p>{t("Loading recovered research…")}</p></section>;
   if (s.st === "missing") return <section className="card"><h1>{t("No recovered research")}</h1><p>{t("This build holds no recovered research for job {x}.", { x: id.slice(0, 8) })}</p><a className="btn small" href="#/mine">{t("My Research")}</a></section>;
-  if (s.st === "error") return <section className="card"><h1>{t("Recovered research unavailable")}</h1><p className="note err" role="alert">{s.why}</p></section>;
+  if (s.st === "error") return <section className="card"><h1>{t("Recovered research unavailable")}</h1><p className="note err" role="alert">{s.why}</p><button type="button" className="btn primary small" onClick={() => setTries((n) => n + 1)}>{t("Retry")}</button></section>;
   const { man } = s;
   const leagues = [...new Set(doc!.events.map((e) => e.league).filter(Boolean))].join(", ");
   const source = doc!.title ?? (leagues ? t("Recovered research · {n} events · {l}", { n: doc!.events.length, l: leagues }) : t("Recovered research · {n} events", { n: doc!.events.length }));
   const title = t("Recovered Swarm report");
   const onPdf = () => downloadReportPdf(doc!, { fileName: `IMD-PICKS-recovered-${id.slice(0, 8)}.pdf`, requestId: `job ${id}`, title, verify: t("Partial: stage-1 research recovered from IMD job {x}; bundle SHA-256 {h}. Not verified by a second stage.", { x: id.slice(0, 8), h: man.bundle.sha256.slice(0, 16) }),
-    leagues: doc!.events.map((e) => e.league), starts: doc!.events.map((e) => e.start) });
+    leagues: doc!.events.map((e) => e.league), starts: doc!.events.map((e) => e.start), preliminary: true });
   return (
     <>
-      <ReportDashboard doc={shown!} title={title} reportId={`job ${id.slice(0, 8)}`} onPdf={onPdf} printable={false}
+      <ReportDashboard doc={shown!} title={title} reportId={`job ${id.slice(0, 8)}`} onPdf={onPdf} printable={false} preliminary
         status={<span className="warn-t recovered-status">{t("Preliminary, unverified")}</span>} />
       {/* V19.1: job, integrity and original files sit under "Recovery details", after the picks, so the first phone
           screen holds the title, the preliminary status, Download PDF and BEST PICK #1. */}

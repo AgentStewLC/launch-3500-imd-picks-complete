@@ -118,7 +118,7 @@ test("f8ce70: the event's research tables are projected once; the PDF draws them
   assert.ok(mf.rows.some((r) => r[0] === "motivation" && /9th in the East/.test(r[2])));
   const pdf = readFileSync(join(here, "../src/reportpdf.ts"), "utf8");
   // V19.3: the PDF draws the whole section as ordered blocks (tables included); the tables are the same projection.
-  assert.match(pdf, /const blocks = analysisBlocks\(e\);/); assert.match(pdf, /pg\.table\(pad\(b\.head\), b\.rows\.map\(pad\), widths, color\)/);
+  assert.match(pdf, /const blocks = analysisBlocks\(e\);/); assert.match(pdf, /else if \(b\.rows\.length\) mdTable\(pg, b\.head, b\.rows, color\)/); assert.match(pdf, /pg\.table\(pad\(head\), rows\.map\(pad\), widths, color\)/);
   const bt = D.analysisBlocks(sj).filter((b) => b.kind === "table");
   assert.deepEqual(bt.map((b) => [b.title, b.head, b.rows]), tabs.map((t) => [t.title, t.head, t.rows]));
 });

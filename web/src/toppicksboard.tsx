@@ -7,7 +7,7 @@ import { useState, type CSSProperties } from "react";
 import { useT } from "./i18n";
 import { timeFmt } from "./games";
 import { colorOf } from "./reportdash";
-import { RANK_RULE, calcText, confNote, confText, label, oddsText, pctText, rankTitle, reasonText, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
+import { RANK_RULE, calcText, confNote, confText, label, oddsText, pctText, pickPct, rankTitle, reasonText, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
 
 const when = (s?: string) => (!s ? "" : Number.isNaN(Date.parse(s)) ? s : timeFmt(s));
 const confCls = (c: Conf) => `conf-${c.toLowerCase()}`;
@@ -21,14 +21,15 @@ function Hero({ x, ev }: { x: TopPick; ev: EventPicks }) {
   const t = useT();
   return (
     <div className="pk-hero">
-      <div className="pk-ring num" style={{ "--p": x.p } as CSSProperties} role="img" aria-label={t("Estimated winning probability {p}", { p: pctText(x.p) })}><span>{pctText(x.p)}</span></div>
+      {x.noP ? <div className="pk-ring num" style={{ "--p": 0 } as CSSProperties} role="img" aria-label={t("Probability not stated")}><span aria-hidden="true">–</span></div>
+        : <div className="pk-ring num" style={{ "--p": x.p } as CSSProperties} role="img" aria-label={t("Estimated winning probability {p}", { p: pctText(x.p) })}><span>{pctText(x.p)}</span></div>}
       <div className="pk-main">
         <p className="pk-rank">{rankTitle(t, 1)}</p>
         <p className="pk-label">{label(x)}</p>
         <div className="pk-badges"><ConfBadge c={x.confidence} /><span className={`risk risk-${x.risk}`}>{riskWord(t, x.risk)}</span></div>
       </div>
       <dl className="pk-fig">
-        <div><dt>{t("Winning probability")}</dt><dd className="num">{pctText(x.p)}{x.range && <span className="fine"> ({pctText(x.range[0])}–{pctText(x.range[1])})</span>}</dd></div>
+        <div><dt>{t("Winning probability")}</dt><dd className="num">{pickPct(t, x)}{x.range && <span className="fine"> ({pctText(x.range[0])}–{pctText(x.range[1])})</span>}</dd></div>
         <div><dt>{t("Odds")}</dt><dd className="num">{oddsText(t, x)}</dd></div>
         <div><dt>{t("Value")}</dt><dd className={`num ${x.ev === undefined ? "" : x.ev >= 0 ? "good-t" : "bad-t"}`}>{valueText(t, x)}</dd></div>
         <div><dt>{t("Risk")}</dt><dd>{riskText(t, x)}</dd></div>
@@ -143,7 +144,7 @@ export function CardPicks({ x }: { x?: EventPicks }) {
       {x.picks.map((p) => <li key={p.key} className={p.rank === 1 ? "is-best" : undefined}>
         <span className="fine">{rankTitle(t, p.rank)}</span>
         <span className="strong">{label(p)}</span>
-        <span className="num pk-card-p">{pctText(p.p)}</span>
+        <span className="num pk-card-p">{pickPct(t, p)}</span>
         <span className="fine num pk-card-m">{oddsText(t, p)} · <ConfBadge c={p.confidence} /> · <span className={`risk risk-${p.risk}`}>{riskWord(t, p.risk)}</span></span>
       </li>)}
     </ol>

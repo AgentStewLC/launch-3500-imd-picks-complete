@@ -9,12 +9,12 @@ import { anySent, eventsOfBody as eventsOf, fullyPaid, hasOpenHash, okField, ord
 import { Bars, Calibration, Compare, Line } from "./charts";
 import { Markdown } from "./markdown";
 import { buildDoc, type ReportDoc } from "./reportdoc";
-import { downloadReportPdf } from "./reportpdf";
-import { ReportDashboard, langName, printReport } from "./reportdash";
+import { downloadReportPdf, downloadTextPdf } from "./reportpdf";
+import { PdfButton, PdfStatus, ReportDashboard, langName, printReport, usePdfExport } from "./reportdash";
 import { recoveredHref } from "./recovered";
 import { toV2, type Event as EventV2, type Market as MarketV2 } from "./predict";
 import { refusalOf } from "./refusal";
-import { STATUS, download as fetchBytes, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, fetchReport, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
+import { STATUS, download as fetchBytes, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, fetchReport, loadOptional, withArtifacts, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
 import { fmt, useAnnounced, useWallet } from "./wallet";
 import { sessionOf, signIn } from "./session";
 import { ARCHIVE_URL } from "./config";
@@ -253,6 +253,15 @@ export function ResearchView({ requestId, block, order, owner }: { requestId: Ha
     retryMissing(repData).then((f) => setFixed({ key: k, f })).finally(() => setRetrying(false));
   };
   useEffect(() => { if (tick > 0 && repData?.missing?.length) retryFiles(); }, [tick]); // eslint-disable-line
+  // V20.1: optional (unhashed) attachments load after the verified report is shown, never in front of it.
+  const pendingOpt = !!repData?.artifacts?.some((x) => x.optional === "pending");
+  useEffect(() => {
+    if (!pendingOpt || !repData) return;
+    let live = true;
+    const k = repKey;
+    loadOptional(repData).then((list) => { if (live) setFixed((cur) => ({ key: k, f: withArtifacts(cur && cur.key === k ? cur.f : repData, list) })); });
+    return () => { live = false; };
+  }, [pendingOpt, repKey]); // eslint-disable-line
   // A report that could not be downloaded at all is tried again each minute too (original sources, then the archive).
   useEffect(() => { if (tick > 0 && rep0.err && !rep0.loading) rep0.retry(); }, [tick]); // eslint-disable-line
   const [copied, setCopied] = useState(false);
@@ -574,12 +583,17 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   const { doc, lang: docLang } = prep ?? own!;
   const visual = doc.events.length > 0;
   const pdfName = `IMD-PICKS-report-${requestId.slice(2, 10)}`;
-  const onPdf = () => downloadReportPdf(doc, { fileName: `${pdfName}.pdf`, requestId, title, verify: t(verifyNote(f)), leagues: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.league), starts: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.start),
-    langNote: docLang && docLang !== lang ? t("The Swarm wrote this report in {l}. Labels are shown in your language; the Swarm's explanations are not translated.", { l: langName(docLang, lang) }) : undefined });
   const md = textOk && (f.artifacts || !f.jsonOk) ? f.text : undefined;
+  const langNote = docLang && docLang !== lang ? t("The Swarm wrote this report in {l}. Labels are shown in your language; the Swarm's explanations are not translated.", { l: langName(docLang, lang) }) : undefined;
+  const onPdf = () => downloadReportPdf(doc, { fileName: `${pdfName}.pdf`, requestId, title, verify: t(verifyNote(f)), leagues: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.league), starts: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.start),
+    langNote, followUp: json?.followUp });
+  // V20.1: a verified text the parser cannot split into event cards still gets its PDF (the original research in order).
+  const onTextPdf = () => downloadTextPdf(md!.slice(0, 200_000), { fileName: `${pdfName}.pdf`, requestId, title, verify: t(verifyNote(f)), langNote, followUp: json?.followUp });
+  // V20.1: one export for the whole page: the header button and the one below share progress, file and retry.
+  const pdfx = usePdfExport(visual ? onPdf : md ? onTextPdf : undefined);
   return (
     <>
-      {visual && <ReportDashboard doc={doc} sent={events} reportLang={docLang} title={title} reportId={requestId} onPdf={onPdf} share={share} />}
+      {visual && <ReportDashboard doc={doc} sent={events} reportLang={docLang} title={title} reportId={requestId} pdfx={pdfx} share={share} />}
       <div className="card no-print">
         <h2>{t(visual ? "Verification and downloads" : "Swarm report")}</h2>
         {status}
@@ -588,8 +602,8 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
         {json?.agents?.count !== undefined && <p>{t("The Swarm reports {n} agents took part", { n: json.agents.count })}{json.agents.roles?.length ? `: ${json.agents.roles.join(", ")}` : ""}.</p>}
         {json?.generatedAt && <p className="fine">{t("Generated {d}", { d: stampFmt(json.generatedAt) })}</p>}
         <div className="row-actions wrap-row">
-          {visual && <button className="btn primary small" onClick={() => void onPdf()}>{t("Download PDF")}</button>}
-          {visual && <button className="btn ghost small" onClick={() => printReport(pdfName)}>{t("Print report")}</button>}
+          <PdfButton x={pdfx} at="foot" className="btn primary small" />
+          {pdfx.ready && <button className="btn ghost small" onClick={() => printReport(pdfName)}>{t("Print report")}</button>}
           {/* V16.1: the original research, byte for byte as delivered (its SHA-256 matched), separate from the PDF. */}
           {textOk && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}-original.md`, f.text!, "text/markdown")}>{t("Download original research (Markdown)")}</button>}
           {json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.json`, JSON.stringify(json, null, 2), "application/json")}>{t("Download predictions (JSON)")}</button>}
@@ -598,6 +612,7 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
           {foreign && games.length > 0 && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.${lang}.md`, localMd, "text/markdown")}>{t("Download localized summary")}</button>}
           {f.jsonOk && games.length > 0 && <button className="btn ghost small" onClick={() => shareCard(title, cardRows, requestId)}>{t("Download share card")}</button>}
         </div>
+        <PdfStatus x={pdfx} at="foot" />
         {v3.pending && (timeErr
           ? <p className="note err" role="alert">{t("Could not read the delivery time from Ethereum, so pre-event timing is not checked yet.")} {retryTime && <button className="btn ghost small" onClick={retryTime}>{t("Retry")}</button>}</p>
           : <p className="fine" role="status">{t("Reading the delivery time from Ethereum. Pre-event timing is checked once it is confirmed.")}</p>)}
@@ -609,7 +624,7 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
         </dl>}
         {json && <details className="checks"><summary>{t("Calculation checks: {e} errors, {w} warnings", { e: errs.length, w: warns.length })}</summary>
           <ul className="dots">{v2.validation.map((x, i) => <li key={i} className={x.level === "error" ? "bad-t" : ""}>{t(CHECKS[x.code] ?? x.code)} · <span className="fine">{x.where}</span></li>)}</ul></details>}
-        {!!f.artifacts?.length && <ul className="ledger">{f.artifacts.map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noreferrer">{x.name}</a><span className="fine">{x.ok === true ? t("hash verified") : x.ok === false ? t("hash does not match, not shown") : x.err ? t("not downloaded: {e}", { e: x.err }) : t("not checked")}{x.bytes ? ` · ${t("{n} bytes", { n: x.bytes.toLocaleString() })}` : ""}</span></li>)}</ul>}
+        {!!f.artifacts?.length && <ul className="ledger">{f.artifacts.map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noreferrer">{x.name}</a><span className="fine">{x.ok === true ? t("hash verified") : x.ok === false ? t("hash does not match, not shown") : x.optional === "pending" ? t("optional attachment, loading…") : x.optional === "loaded" ? t("optional attachment, downloaded; no hash declared, so not shown as the report") : x.err ? t("not downloaded: {e}", { e: x.err }) : t("not checked")}{x.bytes ? ` · ${t("{n} bytes", { n: x.bytes.toLocaleString() })}` : ""}</span></li>)}</ul>}
       </div>
       {receipt}
       {games.length > 0 && (visual
@@ -641,7 +656,7 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
       </div>}
       {md && (visual
         ? <details className="card report-text rmore no-print"><summary><h2>{t("Original report (verified text)")}</h2></summary>{foreign && <OriginalNote l={reportLang} />}<div lang={reportLang}><Markdown text={md.slice(0, 200_000)} /></div></details>
-        : <div className="card report-text">
+        : <div className="card report-text rprint">
             <h2>{t(f.artifacts ? "Report" : "Report text")}</h2>
             {(f.artifacts || f.hashOk === true) && summaryOf(md) && <p lang={reportLang}>{summaryOf(md)}</p>}
             <p className="fine">{t("This report has no event sections the visual report can read. The original research is kept unchanged below.")}</p>

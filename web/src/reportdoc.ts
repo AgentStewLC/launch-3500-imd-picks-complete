@@ -145,6 +145,13 @@ export function verdictOf(s?: string): Verdict {
   return "unknown";
 }
 
+/**
+ * V20.1: an observation time counts only when it is complete: a date, a time and a zone (Z, UTC, GMT or an offset).
+ * Anything else ("Under 0.5", "18:00", "Nov 28") is a recorded price with an unknown observation time.
+ */
+export const isStamp = (s?: string) => !!s && /\d{4}-\d{2}-\d{2}[ T]\d{1,2}:\d{2}/.test(s) && /(Z|\bUTC|\bGMT|[+-]\d{2}:?\d{2})\s*\)?$/i.test(s.trim()) && !Number.isNaN(Date.parse(s));
+/** V20.1: a whole observation-time header ("Observed (UTC)", "Time", "Timestamp"), never a word that merely contains "utc" ("Outcome"). */
+const TIME_HEAD = /^(observ|captured|recorded at|quoted? (at|time)|as of|timestamp|time\b|utc\b|\(?utc\)?$|heure|hora|время|時刻|时间|เวลา|समय)/;
 function tableAt(lines: string[], i: number) {
   const head = cells(lines[i]).map((x) => x.toLowerCase());
   const rows: string[][] = [];
@@ -154,7 +161,7 @@ function tableAt(lines: string[], i: number) {
 }
 function pricesOf(t: { head: string[]; rows: string[][] }, prop: boolean): Price[] {
   const c = (re: RegExp) => t.head.findIndex((x) => re.test(x));
-  const cm = c(/^market|^marché|^mercado|^mercato|^рынок|^市場|^市场|^ตลาด|^बाज़ार/), co = c(/outcome|selection|side|résultat|sélection|resultado|selección|esito|исход|結果|结果|ผล|परिणाम/), cp = c(/model|swarm|probab|estimate|modèle|modelo|modello|модель|モデル|模型|โมเดล|मॉडल/), cb = c(/book/), cdx = c(/decimal|décimal/), ca = c(/americ|\bus odds|moneyline odds/), cd = cdx >= 0 ? cdx : t.head.findIndex((x, k) => k !== ca && /odds|price|cote|cuota|quota|odd|коэф|オッズ|赔率|ราคา|ऑड्स/.test(x)), ci = c(/implied|impl/), ce = c(/^ev(?!id)|^expected|value|edge|valeur|valor|valore|ценность|期待値|价值|มูลค่า|मूल्य/), ct = c(/observ|utc|time|heure|hora|время|時刻|时间|เวลา|समय/);
+  const cm = c(/^market|^marché|^mercado|^mercato|^рынок|^市場|^市场|^ตลาด|^बाज़ार/), co = c(/outcome|selection|side|résultat|sélection|resultado|selección|esito|исход|結果|结果|ผล|परिणाम/), cp = c(/model|swarm|probab|estimate|modèle|modelo|modello|модель|モデル|模型|โมเดล|मॉडल/), cb = c(/book/), cdx = c(/decimal|décimal/), ca = c(/americ|\bus odds|moneyline odds/), cd = cdx >= 0 ? cdx : t.head.findIndex((x, k) => k !== ca && /odds|price|cote|cuota|quota|odd|коэф|オッズ|赔率|ราคา|ऑड्स/.test(x)), ci = c(/implied|impl/), ce = c(/^ev(?!id)|^expected|value|edge|valeur|valor|valore|ценность|期待値|价值|มูลค่า|मूल्य/), ct0 = c(TIME_HEAD), ct = ct0 === co || ct0 === cm ? -1 : ct0;
   const cper = c(/^period|^période|^periodo|^período|^scope|^half|^segment/), cl = c(/^line$|^ligne$|^línea$|^linha$|^linea$|^handicap$/), cu = c(/^unit/), cr = c(/^(?!.*split)(settle|rule|règle|regla)/), cs = c(/^source|^url|^link|^quote/), cc = c(/^confiden|^confian/), cev = c(/^evidence/), cv = c(/^verdict|^veredicto|^verdetto/), cw = c(/^why|^reason|^rationale/), csp = c(/split|win\s*\/\s*push|w\/p\/l/);
   if (co < 0 || cp < 0) return [];
   // V19.1: an explicitly decimal column is read as decimal; an American column is read as signed American odds and
@@ -170,7 +177,7 @@ function pricesOf(t: { head: string[]; rows: string[][] }, prop: boolean): Price
     const range = new RegExp(`\\(${NUM}\\s*[–-]\\s*${NUM}\\)`).exec(r[cp] ?? "");
     const dash = (s?: string) => (!s || /^[—–-]$/.test(s) ? undefined : s);
     return { market: r[cm] ?? "", outcome: r[co] ?? "", probability: pctOf(r[cp]), range: range ? [p100(range[1]), p100(range[2])] as [number, number] : undefined,
-      book: dash(r[cb]), decimal: priceOf(r), implied: pctOf(dash(r[ci])), ev: pctOf(dash(r[ce])), ...(ct >= 0 && ct !== cd && ct !== ca && dash(r[ct]) ? { at: dash(r[ct]) } : {}), prop,
+      book: dash(r[cb]), decimal: priceOf(r), implied: pctOf(dash(r[ci])), ev: pctOf(dash(r[ce])), ...(ct >= 0 && ct !== cd && ct !== ca && isStamp(dash(r[ct])) ? { at: dash(r[ct]) } : {}), prop,
       ...(cper >= 0 && dash(r[cper]) ? { period: dash(r[cper]) } : {}), ...(cl >= 0 && numOf(dash(r[cl])) !== undefined ? { line: numOf(dash(r[cl])) } : {}), ...(cu >= 0 && dash(r[cu]) ? { unit: dash(r[cu]) } : {}), ...(cr >= 0 && dash(r[cr]) ? { rule: dash(r[cr]) } : {}),
       ...(cs >= 0 && /https?:\/\//.test(r[cs] ?? "") ? { url: /(https?:\/\/[^\s)\]]+)/.exec(r[cs])![1] } : {}), ...(cc >= 0 && dash(r[cc]) ? { confidence: confLevel(dash(r[cc])) } : {}),
       // V18.2: the row's own evidence quality, market verdict and settlement distribution (push/half markets).

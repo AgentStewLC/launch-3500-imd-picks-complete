@@ -19,7 +19,7 @@
  * every recommendation needs a quote URL and a complete market-coverage audit (structured or Markdown); and only an
  * explicit event-level decision vetoes every market. Nothing missing is filled in.
  */
-import { isPrimaryPrice, periodKey, marketAudit, pushCapable, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
+import { isPrimaryPrice, isStamp, periodKey, marketAudit, pushCapable, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
 import { settleEv } from "./engine/report";
 export { pushCapable };
 
@@ -90,7 +90,7 @@ const outcomeKey = (p: Price) => p.key ?? `${marketKey(p)}|${p.outcome.toLowerCa
 /** V19.1: the exact outcome identity (structured market/outcome ids, else market, line, period, rule, unit and outcome). */
 export const outcomeKeyOf = (p: Price) => outcomeKey(p);
 export const usableQuote = (p: Price) => usable(p);
-const usable = (p: Price) => p.probability !== undefined && p.probability > 0 && p.probability < 1 && typeof p.decimal === "number" && p.decimal > 1 && !!p.book && !!p.at && !Number.isNaN(Date.parse(p.at));
+const usable = (p: Price) => p.probability !== undefined && p.probability > 0 && p.probability < 1 && typeof p.decimal === "number" && p.decimal > 1 && !!p.book && isStamp(p.at);
 
 /** Risk from the figures the report states: probability, interval width, the market's confidence and evidence quality. */
 export function riskOf(p: number, range: [number, number] | undefined, confidence?: string, evidence?: string, prop = false): { risk: Risk; why: string[] } {
