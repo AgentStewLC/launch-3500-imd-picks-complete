@@ -699,3 +699,8 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 .rproblems>summary{cursor:pointer;min-height:24px}
 .rproblems ul{margin:var(--s2) 0 0}
 .recovered-details{margin-top:var(--s4)}
+/* V19.4: report title and Download PDF on one row; the utility row sits under the picks board. */
+.rhead-top{display:flex;align-items:center;justify-content:space-between;gap:var(--s2)}
+.rhead-top .page-h{flex:1 1 auto;min-width:0;margin:0}
+.rhead-top .btn{flex:0 0 auto}
+.rutil{margin-top:var(--s2)}

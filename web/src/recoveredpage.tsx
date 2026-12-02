@@ -53,12 +53,13 @@ export function RecoveredResearch({ jobId }: { jobId: string }) {
   return (
     <>
       <ReportDashboard doc={shown!} title={title} reportId={`job ${id.slice(0, 8)}`} onPdf={onPdf} printable={false}
-        status={<p className="note warn recovered-status" role="status">{t("Preliminary research recovered. Verification did not run. No wager recommended.")}</p>} />
+        status={<span className="warn-t recovered-status">{t("Preliminary, unverified")}</span>} />
       {/* V19.1: job, integrity and original files sit under "Recovery details", after the picks, so the first phone
           screen holds the title, the preliminary status, Download PDF and BEST PICK #1. */}
       <details className="card rpanel recovered-details">
         <summary><span>{t("Recovery details")}</span></summary>
         <div className="rpanel-body">
+        <p className="note warn recovered-status" role="status">{t("Preliminary research recovered. Verification did not run. No wager recommended.")}</p>
         <p>{t("The Swarm finished the research stage, then the job stopped before its verification stage. Nothing was lost and nothing is charged again. Forecasts below are the research stage's own preliminary estimates; no wager is recommended.")}</p>
         <dl className="facts">
             <div><dt>{t("Original title")}</dt><dd className="wrap">{source}</dd></div>

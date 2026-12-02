@@ -82,8 +82,10 @@ export function selectionIdsOfBody(body: string): [Hash, Hash] | null {
   return [id(eventKey), id(timedEventKey)];
 }
 const Q_PREFIX = "Follow-up question from the customer: ";
+/** V19.4: the level-3 prefix (same question, same duplicate key; questionOf reads both). */
+const Q_PREFIX_MIN = "Customer follow-up question: ";
 /** The follow-up question carried by a job body, if any. */
-export const questionOf = (body: string) => new RegExp(`(?:^|\\n)${Q_PREFIX}(.+)`).exec(objectiveOf(body))?.[1]?.trim() ?? "";
+export const questionOf = (body: string) => new RegExp(`(?:^|\\n)(?:${Q_PREFIX}|${Q_PREFIX_MIN})(.+)`).exec(objectiveOf(body))?.[1]?.trim() ?? "";
 /** A follow-up question makes a different analysis, so it joins the duplicate key; without one the key is unchanged. */
 const questionKey = (q: string) => (q ? [`question:${keccak256(toHex(q))}`] : []);
 
@@ -158,10 +160,12 @@ export const LEGACY_JOB_OUTPUTS = [...JOB_OUTPUTS, { name: "research", path: "ar
  * false only when even level 2 breaks a limit.
  */
 export function jobBody(games: Game[], question = "", feedback = "", lang = "en", attempt = 1) {
-  const all = ([0, 1, 2] as const).map((l) => jobBodyAt(games, question, feedback, lang, l, attempt));
+  const all = ([0, 1, 2, 3, 4] as const).map((l) => jobBodyAt(games, question, feedback, lang, l, attempt));
   // Levels 0-1 as before (within the 6,500 target if possible, else the hard cap); level 2 only when neither fits the cap.
+  // V19.4: level 3 (shared wording said once, compact metadata) only when level 2 breaks the cap; level 4 (level 3
+  // without the optional calibration record) only when level 3 still does.
   const keep = all.slice(0, 2);
-  const out = keep.find((x) => x.ok && x.limits.chars <= TOTAL_TARGET) ?? keep.find((x) => x.ok) ?? all[2];
+  const out = keep.find((x) => x.ok && x.limits.chars <= TOTAL_TARGET) ?? keep.find((x) => x.ok) ?? all.slice(2).find((x) => x.ok) ?? all[4];
   const { ok, ...rest } = out;
   return { ...rest, fits: ok, attempt };
 }
@@ -187,7 +191,31 @@ export const BRIEF_TEMPLATE = [
 export const BRIEF_TEMPLATE_COMPACT = BRIEF_TEMPLATE.split("\n").filter((l) => !l.startsWith("Three stages")).map((l) =>
   l.startsWith("Use reliable current sources.") ? l.replace("agent activity;", "agent activity; never claim an agent that did not run;") : l).join("\n");
 
-function jobBodyAt(games: Game[], question: string, feedback: string, lang: string, level: 0 | 1 | 2, attempt = 1) {
+/**
+ * V19.4: the level-3 template. The ranking/parlay line moves into the stage-3 Summary/Parlay instruction (it was said in
+ * both places); every other duty is word for word the level-2 template.
+ */
+export const BRIEF_TEMPLATE_MIN = BRIEF_TEMPLATE_COMPACT.replace("Rank events strongest first with overall risk and warnings. Explain parlay correlation and risk. ", "")
+  // The settle split is defined once, by report.json's settle{win,push,halfWin,halfLoss,loss}; stage 1 asks for a URL per fact.
+  .replace("split win/halfWin/push/halfLoss/loss, ", "").replace("Use reliable current sources. ", "").replace(" (artifacts/ may be git-ignored)", "")
+  .split("\n").join(" ");
+
+/**
+ * V19.4 level-3 stage-3 wording: the same fields and duties; wording the shared brief already states (commit per event,
+ * unobserved prices) is not repeated, enum values are unquoted (each quote costs two characters once serialized) and the
+ * ranking/parlay duty dropped from the brief is stated here once.
+ */
+const minStage = (l: string) => l
+  .replace("estimate p, select per event. Research <=60% of your time; create artifacts/report.md first and fill it per event.", "estimate p, select. Research <=60% of your time; create artifacts/report.md first.")
+  .replace("Then '## Summary' (ranked, risks, warnings) and '## Parlay'.", "Then '## Summary' (events ranked strongest first, overall risk, warnings) and '## Parlay' (correlation, risk).")
+  .replace(/:"([a-z][a-z-]*(?:"\|"[a-z][a-z-]*)+)"/g, (_m, v: string) => `:${v.replace(/"\|"/g, "|")}`)
+  .replace('id:"<sport>:espn:<id>"', "id:<sport>:espn:<id>").replace(/(schema|briefVersion):"([^"]+)"/g, "$1:$2").replace('timing:"pre-event"', "timing:pre-event")
+  .replace("Price only if observed; priced outcome:", "Priced outcome:")
+  .replace(", B p .22 settle{win .22,push .2,loss .58})", ")")
+  .replace("Finish: parse report.json, check every event has a section, `git add -f artifacts/report.md artifacts/report.json`, commit, `git status` clean.", "Finish: parse report.json, check each event has a section, `git add -f` both files, commit, `git status` clean.");
+
+function jobBodyAt(games: Game[], question: string, feedback: string, lang: string, level: 0 | 1 | 2 | 3 | 4, attempt = 1) {
+  const min = level >= 3;
   const q = cleanQuestion(question);
   const sorted = [...games].sort((a, b) => (a.key < b.key ? -1 : 1));
   const lines = sorted.map((g, i) => {
@@ -199,15 +227,15 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
   const t = tierFor(Math.min(Math.max(n, 1), 14));
   const objective = [
     `IMD PICKS research request: ${n} event${n > 1 ? "s" : ""}, times UTC. ${level < 2 ? "The Swarm researches and predicts only; IMD PICKS presents, translates and builds PDFs." : "Swarm researches/predicts only; IMD PICKS presents, translates, builds PDFs."}`,
-    level < 2 ? BRIEF_TEMPLATE : BRIEF_TEMPLATE_COMPACT,
+    level < 2 ? BRIEF_TEMPLATE : min ? BRIEF_TEMPLATE_MIN : BRIEF_TEMPLATE_COMPACT,
     // V18: level 2 (very long event names) drops the per-sport checklists; the market list above still applies.
     ...(level < 2 ? protocolLines(sorted.map((g) => g.league.sport), 6) : []),
-    ...(attempt > 1 ? [`Fresh research request #${attempt}: a new, separately paid order by the same customer; research anew.`] : []),
-    `Tier ${t.tier}: customer paid ${imd(t.price)} IMD for up to 14 events.`,
-    ...(feedback ? [`Verified settled record (settled before this request; use only to correct calibration bias, never as evidence about these events): ${feedback.slice(0, level === 0 ? 240 : 160)}`] : []),
-    ...(languageLine(lang) ? [`Report language: ${REPORT_LANGS[lang]} (${lang}): report.md in it, report.json in English; names, numbers, prices, dates and links exact.`] : []),
-    ...(q ? [`${Q_PREFIX}${q}`, "Answer the follow-up question in report.md and in report.json as followUp."] : []),
-    "Events:", ...lines,
+    ...(attempt > 1 ? [min ? `Fresh research request #${attempt}: new paid order, same customer; research anew.` : `Fresh research request #${attempt}: a new, separately paid order by the same customer; research anew.`] : []),
+    min ? `Tier ${t.tier} (customer paid ${imd(t.price)} IMD, up to 14 events).` : `Tier ${t.tier}: customer paid ${imd(t.price)} IMD for up to 14 events.`,
+    ...(feedback && level < 4 ? [min ? `Verified settled record (calibration only, never evidence): ${feedback.slice(0, 100)}` : `Verified settled record (settled before this request; use only to correct calibration bias, never as evidence about these events): ${feedback.slice(0, level === 0 ? 240 : 160)}`] : []),
+    ...(languageLine(lang) ? [min ? `Report language: ${REPORT_LANGS[lang]} (${lang}): report.md in it, report.json English; names/numbers/prices/dates/links exact.` : `Report language: ${REPORT_LANGS[lang]} (${lang}): report.md in it, report.json in English; names, numbers, prices, dates and links exact.`] : []),
+    ...(q ? [`${min ? Q_PREFIX_MIN : Q_PREFIX}${q}`, min ? "Answer it in report.md and report.json followUp." : "Answer the follow-up question in report.md and in report.json as followUp."] : []),
+    ...(min ? [] : ["Events:"]), ...lines,
   ].join("\n");
   // V18.1: independent specialist assignments, then a review stage that receives their files and challenges them.
   // Specialists write their own files (never the named outputs, so no later stage overwrites a tracked file).
@@ -216,15 +244,17 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
     "Write artifacts/specialist-stats.md, '## N. <Away> vs <Home>' per event; end with '## Agent' (role, model, gaps)."
   ].join("\n");
   const markets = [
-    "Stage 2 of 3, markets specialist (own seat; ignore stage 1): per event every relevant market, marked available, unavailable or excluded with why; per available outcome line, period, settlement (push/halves), book, decimal, UTC, quote URL, movement.",
+    min ? "Stage 2 of 3, markets specialist (own seat; ignore stage 1): per event every relevant market: available, unavailable or excluded + why; per available outcome its rules (line, period, push/halves), quote fields and movement."
+      : "Stage 2 of 3, markets specialist (own seat; ignore stage 1): per event every relevant market, marked available, unavailable or excluded with why; per available outcome line, period, settlement (push/halves), book, decimal, UTC, quote URL, movement.",
     "Write artifacts/specialist-markets.md, same sections; end with '## Agent' (role, model, gaps)."
   ].join("\n");
-  const stage = [
+  const stageLines = [
     "Stage 3 of 3, risk reviewer: read both specialist files, challenge them (re-verify facts/prices; record disagreements), estimate p, select per event. Research <=60% of your time; create artifacts/report.md first and fill it per event.",
     "report.md per event, bold labels: **Primary prediction** (BEST PICK #1: market, selection, line, period), **Tier**, **Probability** (0-1, interval), **Confidence**, **Risks**, **Why** (beats other markets), **Counter-evidence**, **Markets checked** (market: status, reason, URL; ';'-separated), table Market | Selection | Period | Line | Unit | Settlement | Settle split | Swarm % | Book | Decimal | Observed UTC | Source | Confidence | Evidence | Verdict | Why, **Sources**, **Verdict** (event: BET). Then '## Summary' (ranked, risks, warnings) and '## Parlay'.",
     `artifacts/report.json: {schema:"${REPORT_SCHEMA}",briefVersion:"${BRIEF_VERSION}",reports:[per event {schema,reportId,modelVersion,createdAt,event:{id:"<sport>:espn:<id>",sport,name,start,participants:[{id,name}]},markets:[{id,kind,label,line,unit,period,settlement,outcomes:[{id,label,p,interval,why,settle?:{win,push,halfWin,halfLoss,loss},price:{decimal,book,observedAt,url},breakEven,ev}],mostLikely,bestValue,confidence,evidenceQuality,verdict:"pick"|"no-pick"|"probability-only",supporting[],opposing[],risks[]}],coverage:[{market,status:"analysed"|"unavailable"|"excluded",reason,url}],primary:{marketId,outcomeId,tier:"high-probability"|"best-value"|"best-available",why},sources:[{url,fetchedAt,kind}],agents:[{role,model,participated,summary}],timing:"pre-event",disclaimer}]}. why: this outcome's own reason. Win/lose markets: sum p to 1 (ML A .6, B .4). Settled (push/half) markets: p=settle.win per outcome; win+halfWin over outcomes plus the shared push once =1; each settle sums to 1 (DNB A p .58 settle{win .58,push .2,loss .22}, B p .22 settle{win .22,push .2,loss .58}). Price only if observed; priced outcome: breakEven=1/decimal, ev per EV rule; agents: one per stage that ran.`,
     "Finish: parse report.json, check every event has a section, `git add -f artifacts/report.md artifacts/report.json`, commit, `git status` clean.",
-  ].join("\n");
+  ];
+  const stage = (min ? stageLines.map(minStage) : stageLines).join(min ? " " : "\n");
   const body = JSON.stringify({ objective, shape: "chain", steps: [{ skill: "research-report", objective: stats }, { skill: "research-report", objective: markets }, { skill: "research-report", objective: stage }], outputs: JOB_OUTPUTS });
   const bytes = bodyBytes(body);
   const rendered = objective.length + Math.max(stats.length, markets.length, stage.length) + RENDER_MARGIN;

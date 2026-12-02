@@ -624,6 +624,7 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   }
   if (type && type !== "moneyline" && type !== "1x2") {
     if (type === "spread" || type === "total" || type === "team-total") return { result: lineSettle(type === "team-total" ? "team total" : type, g.pick.selection, g.pick.line, cs, lgx.teams, g.pick.side) ?? "manual", final };
+    if (/^(dnb|draw[-_ ]?no[-_ ]?bet)$/i.test(String(type))) return { result: lineSettle("draw no bet", g.pick.selection, 0, cs, lgx.teams, g.pick.side) ?? "manual", final };
     if (type === "btts") return { result: bttsSettle(g.pick.selection, scope === "regulation" ? { ...c, competitors: cs } : c, lgx.path) ?? "manual", final };
     return { result: "manual", final };
   }
@@ -747,8 +748,12 @@ export function lineSettle(market: string, selection: string, line: number | str
   const sc = cs.map((x) => Number(scoreOf(x)));
   if (sc.some((x) => !Number.isFinite(x))) return null;
   const m = market.toLowerCase(), sel = selection.toLowerCase();
-  const n = Number(line ?? /([+-]?\d+(?:\.\d+)?)\s*$/.exec(selection)?.[1]);
+  // V19.4: draw no bet has no line (it is a level handicap).
+  const n = /draw no bet|\bdnb\b/.test(m) ? 0 : Number(line ?? /([+-]?\d+(?:\.\d+)?)\s*$/.exec(selection)?.[1]);
   if (!Number.isFinite(n)) return null;
+  // V19.4: a quarter line (2.25, -0.75) settles as two half-stakes on the adjacent lines (half-won / half-lost), which
+  // this result format cannot record: manual settlement, never graded as one ordinary line.
+  if (Math.abs(n * 4) % 2 === 1) return null;
   // A period or partial-game market cannot be settled from the final score.
   if (/\b(1st|2nd|3rd|4th|first|second|third|fourth|half|halves|1h|2h|quarter|q[1-4]|period|p[1-3]|inning|innings|f5|first five|set|round|map|frame|overtime excluded|regulation)\b/.test(`${m} ${sel}`)) return null;
   const cmp = (a: number, b: number): Settlement => (a > b ? "won" : a < b ? "lost" : "void");
@@ -771,6 +776,12 @@ export function lineSettle(market: string, selection: string, line: number | str
     if (!dir || teamOf() !== -1) return null;
     const sum = sc[0] + sc[1];
     return dir === "over" ? cmp(sum, n) : cmp(n, sum);
+  }
+  // V19.4: draw no bet: the named side wins or loses on the score in scope; a tie refunds the stake (void).
+  if (/draw no bet|\bdnb\b/.test(m)) {
+    const i = teamOf();
+    if (i < 0) return null;
+    return cmp(sc[i], sc[1 - i]);
   }
   if (/spread|handicap|puck line|run line/.test(m)) {
     const i = teamOf();

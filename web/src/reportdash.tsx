@@ -9,9 +9,9 @@ import { leagueByName, pct, timeFmt } from "./games";
 import { Markdown } from "./markdown";
 import { combine, condText, freshness, jointBounds, winningCondition } from "./conditions";
 import { SPORTS20 } from "./sports";
-import { reportPicks, pctText, type EventPicks } from "./toppicks";
+import { reportPicks, pctText, primaryQuote, utcText, HISTORICAL_NOTE, type EventPicks } from "./toppicks";
 import { CardPicks, PicksBoard } from "./toppicksboard";
-import { alternatives, american, decText, marketLabel, methodText, primaryPrice, unverifiedPrimaryQuotes, sameEvent, specOf, type DocEvent, type Price, type ReportDoc, type Verdict } from "./reportdoc";
+import { alternatives, american, customerText, decText, marketLabel, methodText, unverifiedPrimaryQuotes, sameEvent, specOf, type DocEvent, type Price, type ReportDoc, type Verdict } from "./reportdoc";
 
 /** One colour per sport; DESIGN.md lists them. Unknown leagues use the brand mint. */
 export const SPORT_COLOR: Record<string, string> = { ...Object.fromEntries(SPORTS20.map((s) => [s.name, s.color])), NHL: "#38BDF8", NBA: "#FB923C", NFL: "#A78BFA", MLB: "#F87171", UFC: "#FACC15", Football: "#84CC16", Tennis: "#E879F9", Cricket: "#2DD4BF" };
@@ -107,14 +107,17 @@ function PriceTable({ list, name }: { list: Price[]; name: string }) {
   );
 }
 
+const hostOf = (u: string) => { try { return new URL(u).host.replace(/^www\./, ""); } catch { return u; } };
+
 function MatchCard({ e, sent, lang, foreign, active, doc, picks }: { e: DocEvent; sent?: Sent; lang: string; foreign: boolean; active: boolean; doc: ReportDoc; picks?: EventPicks }) {
   const t = useT();
   const league = e.league ?? sent?.league;
   const color = colorOf(league);
   const sport = sportOf(league);
   const logos = useLogos(sent?.path, e.espnId ?? sent?.espnId);
-  const price = primaryPrice(e);
-  const loose = price ? [] : unverifiedPrimaryQuotes(e);
+  // V19.4: the same price window as the ranked cards: a stale observation is labelled historical and gets no value.
+  const pq = primaryQuote(e, doc.cutoff), price = pq.price, hist = pq.historical;
+  const loose = price || hist ? [] : unverifiedPrimaryQuotes(e);
   const alts = alternatives(e);
   const games = e.prices.filter((p) => !p.prop), props = e.prices.filter((p) => p.prop);
   const books = new Set(e.prices.map((p) => p.book).filter(Boolean));
@@ -181,7 +184,10 @@ function MatchCard({ e, sent, lang, foreign, active, doc, picks }: { e: DocEvent
       </div>
 
       <div className="odds-row">
-        {price ? <><dl className="odds">
+        {!price && hist ? <><dl className="odds">
+          <div><dt>{hist.book ?? t("Bookmaker")}</dt><dd className="num strong">{decText(hist.decimal)} <span className="muted">({american(hist.decimal)})</span></dd></div>
+          <div><dt>{t("Value")}</dt><dd className="num">{t(HISTORICAL_NOTE)}</dd></div>
+        </dl><p className="fine num odds-at">{t("Historical price, observed {d}", { d: utcText(hist.at!) })}</p></> : price ? <><dl className="odds">
           <div><dt>{price.book ?? t("Bookmaker")}</dt><dd className="num strong">{decText(price.decimal)} <span className="muted">({american(price.decimal)})</span></dd></div>
           <div><dt>{t("Implied")}</dt><dd className="num">{price.implied !== undefined ? pct(price.implied, 1) : "–"}</dd></div>
           <div><dt>{t("Value")}</dt><dd className={`num ${price.ev === undefined ? "" : price.ev >= 0 ? "good-t" : "bad-t"}`}>{evText(price.ev)}</dd></div>
@@ -222,7 +228,10 @@ function MatchCard({ e, sent, lang, foreign, active, doc, picks }: { e: DocEvent
           {e.explanation && <p lang={lang}>{e.explanation}</p>}
           {!e.explanation && e.md === "" && <p className="fine">{t("This report states no written analysis for this event beyond the figures above.")}</p>}
           {extra.map((x, i) => <div key={i} className="note-block" lang={lang}><h4>{x.label}</h4><p>{x.text}</p></div>)}
-          {e.md && <details className="sub"><summary>{t("Full section as delivered")}</summary><div className="report-text" lang={lang}><Markdown text={e.md.replace(/<\/?(details|summary)>/gi, "")} /></div></details>}
+          {!!e.coverage?.length && <><h4>{t("Markets checked")}</h4><div className="tbl-wrap"><table className="ptable"><caption className="sr">{`${t("Markets checked")} · ${e.label}`}</caption>
+            <thead><tr><th scope="col">{t("Market")}</th><th scope="col">{t("Status")}</th><th scope="col">{t("Reason")}</th><th scope="col">{t("Source")}</th></tr></thead>
+            <tbody>{e.coverage.map((c, i) => <tr key={i}><td>{c.market}</td><td>{t(c.status || "not stated")}</td><td lang={lang}>{c.reason ?? "–"}</td><td>{c.url ? <a href={c.url} target="_blank" rel="noreferrer">{hostOf(c.url)}</a> : "–"}</td></tr>)}</tbody></table></div></>}
+          {e.md && <details className="sub"><summary>{t("Full section as delivered")}</summary><div className="report-text" lang={lang}><Markdown text={customerText(e.md).replace(/<\/?(details|summary)>/gi, "")} /></div></details>}
         </Panel>
         {!!doc.gaps?.length && <Panel title={t("Research gaps stated by the Swarm")} n={doc.gaps.length}><Said list={doc.gaps} lang={lang} /></Panel>}
         {(e.sources.length + reportSources.length) > 0 && <Panel title={t("Sources")} n={e.sources.length + reportSources.length}><ul className="srcs">{[...e.sources, ...reportSources].map((s) => <li key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.label}</a>{s.at && <span className="fine num"> · {s.at}</span>}{s.scope === "report" && <span className="fine"> · {t("Report-wide source")}</span>}</li>)}</ul></Panel>}
@@ -256,9 +265,9 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
   // V16 overview: approximate combined odds of the primary forecasts (only when every one has a verified price) and
   // the Fréchet bounds on all of them winning; the independence product is shown as a labelled assumption.
   const combo = useMemo(() => {
-    const legs = ev.map((e) => { const p = primaryPrice(e); return { decimal: p?.decimal ?? null, book: p?.book ?? null, probability: e.primary?.probability ?? null }; });
+    const legs = ev.map((e) => { const p = primaryQuote(e, doc.cutoff).price; return { decimal: p?.decimal ?? null, book: p?.book ?? null, probability: e.primary?.probability ?? null }; });
     return { c: combine(legs), j: jointBounds(legs.map((l) => l.probability)) };
-  }, [ev]);
+  }, [ev, doc.cutoff]);
   // V19: BEST PICK #1 and two ranked alternatives per event, strongest event first (toppicks.ts; the PDF uses the same).
   const pk = useMemo(() => reportPicks(doc), [doc]);
   const picksOf = (n: number) => pk.events.find((x) => x.e.n === n);
@@ -271,20 +280,23 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
     <div className="rdash" ref={root}>
       <div className="print-head" aria-hidden="true"><span className="logo-word">IMD <span className="logo-accent">PICKS</span></span><span className="fine">{t("Swarm report")}{reportId ? ` · ${reportId.slice(0, 10)}…` : ""}{doc.prepared ? ` · ${doc.prepared}` : ""}</span></div>
       <header className="rhead">
-        <h1 id="rs-h" className="page-h">{doc.title ?? title ?? t("Swarm report")}</h1>
-        <p className="fine">{t("{n} events", { n: ev.length })}{doc.prepared ? ` · ${t("Prepared {d}", { d: Number.isNaN(Date.parse(doc.prepared)) ? doc.prepared : timeFmt(doc.prepared) })}` : ""}{stats.sports.length ? ` · ${stats.sports.map((s) => t(s)).join(", ")}` : ""}</p>
-        {status}
-        <div className="row-actions wrap-row no-print">
-          {onPdf && <button className="btn primary small" onClick={makePdf} disabled={pdf === "busy"} aria-busy={pdf === "busy"}>{t(pdf === "busy" ? "Preparing PDF…" : "Download PDF")}</button>}
-          {share}
-          <button className="btn ghost small" onClick={toggleAll} aria-pressed={allOpen}>{t(allOpen ? "Collapse all" : "Expand all")}</button>
+        {/* V19.4: the short title and Download PDF share one row; the meta line carries a compact delivery status, so
+            BEST PICK #1 and its selection follow directly on the first phone screen (320 x 700 and up). */}
+        <div className="rhead-top">
+          <h1 id="rs-h" className="page-h">{doc.title ?? title ?? t("Swarm report")}</h1>
+          {onPdf && <button className="btn primary small no-print" onClick={makePdf} disabled={pdf === "busy"} aria-busy={pdf === "busy"}>{t(pdf === "busy" ? "Preparing PDF…" : "Download PDF")}</button>}
         </div>
+        <p className="fine">{t("{n} events", { n: ev.length })}{doc.prepared ? ` · ${t("Prepared {d}", { d: Number.isNaN(Date.parse(doc.prepared)) ? doc.prepared : timeFmt(doc.prepared) })}` : ""}{stats.sports.length ? ` · ${stats.sports.map((s) => t(s)).join(", ")}` : ""}{status ? <> · {status}</> : null}</p>
         {pdf === "err" && <p className="note err" role="alert">{printable ? t("The PDF could not be prepared in this browser. Use Print report under Verification and downloads.") : t("The PDF could not be prepared. Try Download PDF again.")}</p>}
         {/* V19.1: reading problems stay one tap away, so BEST PICK #1 and the PDF action share the first phone screen. */}
         {partial && <p className="note warn" role="status">{t("Analysis delivered for {d} of {p} purchased events. Still missing: {m}.", { d: doc.delivered!, p: doc.purchased!, m: ev.filter((e) => e.missing).map((e) => e.label).join(", ") })}</p>}
         {!!problems.length && <details className="note err rproblems" role="note"><summary className="strong">{t("The report could not be read completely:")} <span className="num">{problems.length}</span></summary><ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul><p className="fine">{t("Nothing missing is filled in. The original research stays available below, and recovery is free.")}</p></details>}
       </header>
       <PicksBoard s={pk} onGo={go} />
+      <div className="row-actions wrap-row no-print rutil">
+        {share}
+        <button className="btn ghost small" onClick={toggleAll} aria-pressed={allOpen}>{t(allOpen ? "Collapse all" : "Expand all")}</button>
+      </div>
       {ev.length > 1 && <nav className="mnavr no-print" aria-label={t("Matches in this report")}><ol>{ev.map((e, i) => {
         const c = colorOf(e.league ?? sentOf(e, i)?.league);
         return <li key={e.n}><button className={`mchip${active === e.n ? " on" : ""}`} style={{ "--c": c } as CSSProperties} aria-current={active === e.n ? "true" : undefined} onClick={() => go(e.n)}>

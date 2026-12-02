@@ -6,10 +6,10 @@
  */
 import { tr } from "./i18n";
 import { pct, timeFmt } from "./games";
-import { alternatives, american, decText, marketLabel, methodText, primaryPrice, analysisBlocks, type DocEvent, type Link, type Price, type ReportDoc } from "./reportdoc";
+import { alternatives, american, decText, marketLabel, methodText, analysisBlocks, type DocEvent, type Link, type Price, type ReportDoc } from "./reportdoc";
 import { combine, condText, jointBounds, winningCondition } from "./conditions";
 import { colorOf, evText, lineCell, marketText, specRest } from "./reportdash";
-import { RANK_RULE, calcText, confNote, confText, label as pickText, oddsText, pctText, rankTitle, reasonText, reportPicks, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
+import { RANK_RULE, HISTORICAL_NOTE, primaryQuote, utcText, calcText, confNote, confText, label as pickText, oddsText, pctText, rankTitle, reasonText, reportPicks, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
 import type { Risk } from "./bestbet";
 import { V32_KEYS } from "./i18n-ui/v32";
 import { V33_KEYS } from "./i18n-ui/v33";
@@ -50,7 +50,13 @@ class Pager {
     for (const l of wrap(this.x, s, w)) { this.need(lh); this.x.font = font(o.weight ?? 400, size); this.x.fillStyle = o.color ?? INK; this.x.fillText(l, x0, this.y + size); this.y += lh; }
     this.y += o.gap ?? 6;
   }
-  heading(s: string, color = INK) { this.need(60); this.y += 10; this.text(s, { size: 23, weight: 700, color, gap: 4 }); }
+  /** V19.4: heading text is always INK on white (contrast); the sport or semantic colour is a marker bar beside it. */
+  heading(s: string, color = INK) { this.need(60); this.y += 10; this.marked(s, 23, color, 4); }
+  marked(s: string, size: number, color: string, gap: number) {
+    const x0 = this.y; const p0 = this.page;
+    this.text(s, { size, weight: 700, color: INK, x: M + 16, gap });
+    if (color !== INK && this.page === p0) { this.x.fillStyle = color; this.x.fillRect(M, x0 + 2, 6, Math.max(size, this.y - x0 - gap - 4)); }
+  }
   /** `all` keeps repeated items (a delivered list is drawn exactly as written); topic lists are de-duplicated. */
   bullets(list: string[], color: string, all = false) { for (const s of all ? list : [...new Set(list)]) { this.need(30); this.x.fillStyle = color; this.x.beginPath(); this.x.arc(M + 6, this.y + 14, 4, 0, 7); this.x.fill(); this.text(s, { x: M + 22, size: 19, color: INK, gap: 4 }); } }
   /** Table with wrapped cells: each row is as tall as its tallest wrapped cell; the header repeats after a page break. */
@@ -62,15 +68,25 @@ class Pager {
     const drawHead = () => { x.fillStyle = color + "26"; x.fillRect(M, this.y, tw, hh); x.fillStyle = INK; x.font = font(600, 16); let cx = M + 8; hc.forEach((c, i) => { c.forEach((l, k) => x.fillText(l, cx, this.y + 17 + k * lh)); cx += cw[i]; }); this.y += hh; };
     const first = rows[0] ? Math.max(...cells(rows[0], 400).map((c) => c.length || 1)) * lh + pad : 0;
     this.need(hh + first); drawHead();
+    const limit = H - FOOT - 10;
     rows.forEach((r, k) => {
-      const rc = cells(r, 400), rh = Math.max(...rc.map((c) => c.length || 1)) * lh + pad;
-      if (this.y + rh > H - FOOT - 10) { this.next(); drawHead(); }
-      if (k % 2) { x.fillStyle = "#F3F6FA"; x.fillRect(M, this.y, tw, rh); }
-      x.font = font(400, 16); let cx = M + 8;
-      rc.forEach((c, i) => { const v = r[i]; x.fillStyle = /^\+/.test(v) && i === r.length - 1 ? "#0B8A5E" : /^[-−]/.test(v) && i === r.length - 1 ? "#C92A2A" : INK; c.forEach((l, q) => x.fillText(l, cx, this.y + 17 + q * lh)); cx += cw[i]; });
-      const url = links?.urls[k];
-      if (links && url) this.links.push({ page: this.page, x: M + cw.slice(0, links.col).reduce((a, b) => a + b, 0), y: this.y, w: cw[links.col], h: rh, url });
-      this.y += rh;
+      const rc = cells(r, 400), nl = Math.max(...rc.map((c) => c.length || 1)), rh = nl * lh + pad;
+      // A row that fits on a fresh page moves there whole; a taller row is split by wrapped lines across pages, each
+      // segment under a repeated header, with its cells aligned and its source link on every segment.
+      if (this.y + rh > limit && hh + rh <= limit - (56 + 36)) { this.next(); drawHead(); }
+      let from = 0;
+      while (from < nl) {
+        let fit = Math.floor((limit - this.y - pad) / lh);
+        if (fit < 1) { this.next(); drawHead(); fit = Math.floor((limit - this.y - pad) / lh); }
+        const take = Math.min(fit, nl - from), sh = take * lh + pad;
+        if (k % 2) { x.fillStyle = "#F3F6FA"; x.fillRect(M, this.y, tw, sh); }
+        x.font = font(400, 16); let cx = M + 8;
+        rc.forEach((c, i) => { const v = r[i]; x.fillStyle = /^\+/.test(v) && i === r.length - 1 ? "#0B8A5E" : /^[-−]/.test(v) && i === r.length - 1 ? "#C92A2A" : INK; c.slice(from, from + take).forEach((l, q) => x.fillText(l, cx, this.y + 17 + q * lh)); cx += cw[i]; });
+        const url = links?.urls[k];
+        if (links && url) this.links.push({ page: this.page, x: M + cw.slice(0, links.col).reduce((a, b) => a + b, 0), y: this.y, w: cw[links.col], h: sh, url });
+        this.y += sh; from += take;
+        if (from < nl) { this.next(); drawHead(); }
+      }
     });
     this.y += 10;
   }
@@ -97,8 +113,8 @@ const mlab = (p: Parameters<typeof marketLabel>[0]) => marketLabel(p, (m) => mar
 const priceRows = (list: Price[]) => list.map((p) => [`${mlab(p)}\n${specRest(tr, p)}`, p.outcome, p.probability !== undefined ? pct(p.probability, 1) : "–", p.book ? `${p.book}${p.at && !Number.isNaN(Date.parse(p.at)) ? `\n${new Date(p.at).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}` : "–", decText(p.decimal) ?? "–", american(p.decimal) ?? "–", p.implied !== undefined ? pct(p.implied, 1) : "–", evText(p.ev)]);
 const PRICE_HEAD = () => [tr("Market"), tr("Outcome"), tr("Swarm"), tr("Bookmaker"), tr("Decimal"), tr("American"), tr("Implied"), tr("Value")];
 
-function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, unc?: boolean, gaps?: string[], wide: Link[] = [], picks?: EventPicks) {
-  const x = pg.x, color = colorOf(league), price = primaryPrice(e);
+function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, unc?: boolean, gaps?: string[], wide: Link[] = [], picks?: EventPicks, cutoff?: string) {
+  const x = pg.x, color = colorOf(league), pq = primaryQuote(e, cutoff), price = pq.price, hist = pq.historical;
   pg.need(470);
   // Card header in the sport colour.
   const top = pg.y; x.fillStyle = color + "2E"; x.fillRect(M, top, W - 2 * M, 112); x.fillStyle = color; x.fillRect(M, top, 10, 112);
@@ -124,13 +140,14 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
     // V16: the winning condition, in the same words as the web card.
     if (e.primary.settlement) pg.text(`${tr("How it wins")}: ${e.primary.settlement}`, { size: 18, color: INK }); else pg.text(`${tr("How it wins")}: ${condText(winningCondition(e.primary.market, e.primary.selection, { line: e.primary.line, sport: league, kind: e.primary.kind, settlement: e.primary.settlement }), tr)}`, { size: 18, color: INK });
   } else pg.text(tr("No primary prediction is stated for this event."), { color: MUTED });
-  pg.text(price ? `${price.book ?? tr("Bookmaker")} ${decText(price.decimal)} (${american(price.decimal)}) · ${tr("Implied")} ${price.implied !== undefined ? pct(price.implied, 1) : "–"} · ${tr("Value")} ${evText(price.ev)}` : `${tr("Bookmaker odds unavailable")} · ${e.prices.some((p) => p.unavailable) ? tr("The report observed no price for this selection ({w}).", { w: e.prices.find((p) => p.unavailable)!.unavailable! }) : tr("No verified price for this selection in the report.")}`, { size: 20, weight: price ? 600 : 400, color: price ? INK : MUTED });
+  if (!price && hist) pg.text(`${hist.book ?? tr("Bookmaker")} ${decText(hist.decimal)} (${american(hist.decimal)}) · ${tr("Historical price, observed {d}", { d: utcText(hist.at!) })} · ${tr(HISTORICAL_NOTE)}`, { size: 19, weight: 600, color: INK });
+  else pg.text(price ? `${price.book ?? tr("Bookmaker")} ${decText(price.decimal)} (${american(price.decimal)}) · ${tr("Implied")} ${price.implied !== undefined ? pct(price.implied, 1) : "–"} · ${tr("Value")} ${evText(price.ev)}` : `${tr("Bookmaker odds unavailable")} · ${e.prices.some((p) => p.unavailable) ? tr("The report observed no price for this selection ({w}).", { w: e.prices.find((p) => p.unavailable)!.unavailable! }) : tr("No verified price for this selection in the report.")}`, { size: 20, weight: price ? 600 : 400, color: price ? INK : MUTED });
   // V16.4 revision: text taken from the English report.json because the localized report had none is labelled in the
   // export too ("En anglais" in French), next to the text it covers. Picks, probabilities, lines and rules are unchanged.
   const en = (f: NonNullable<DocEvent["enFields"]>[number]) => !!e.enFields?.includes(f);
   const enTag = (f: NonNullable<DocEvent["enFields"]>[number]) => (en(f) ? ` (${tr("In English")})` : "");
-  if (e.explanation) { pg.text(e.explanation, { size: 20, gap: en("explanation") ? 0 : 6 }); if (en("explanation")) pg.text(tr("In English: the report has no translation of this text"), { size: 16, weight: 600, color: "#B26A00" }); }
-  else if (e.topics.support[0]) { pg.text(e.topics.support[0], { size: 20, gap: en("support") ? 0 : 6 }); if (en("support")) pg.text(tr("In English: the report has no translation of this text"), { size: 16, weight: 600, color: "#B26A00" }); }
+  if (e.explanation) { pg.text(e.explanation, { size: 20, gap: en("explanation") ? 0 : 6 }); if (en("explanation")) pg.text(tr("In English: the report has no translation of this text"), { size: 16, weight: 600, color: "#7A4A00" }); }
+  else if (e.topics.support[0]) { pg.text(e.topics.support[0], { size: 20, gap: en("support") ? 0 : 6 }); if (en("support")) pg.text(tr("In English: the report has no translation of this text"), { size: 16, weight: 600, color: "#7A4A00" }); }
   const alts = alternatives(e).slice(0, 8);
   if (alts.length) { pg.heading(tr("Alternative predictions")); pg.table([tr("Outcome"), tr("Market"), tr("Swarm")], alts.map((p) => [p.outcome, `${mlab(p)}\n${specRest(tr, p)}${p.book ? `\n${p.book}${p.at ? ` ${p.at}` : ""}` : ""}`, pct(p.probability, 1)]), [3, 3, 1], color); }
   const games = e.prices.filter((p) => !p.prop), props = e.prices.filter((p) => p.prop);
@@ -149,7 +166,14 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
   const blocks = analysisBlocks(e);
   if (notes.length || blocks.length) pg.heading(tr("Complete Swarm analysis"));
   for (const n of notes) { pg.need(56); pg.text(n.label, { size: 19, weight: 700, gap: 0 }); pg.text(n.text, { size: 19 }); }
-  if (blocks.length) { pg.need(80); pg.text(tr("Full section as delivered"), { size: 20, weight: 700, color, gap: 6 }); }
+  // V19.4: structured coverage as delivered (unavailable and excluded markets with reasons and sources), as online.
+  const cov = e.coverage ?? [];
+  if (cov.length) {
+    if (!notes.length && !blocks.length) pg.heading(tr("Complete Swarm analysis"));
+    pg.need(80); pg.marked(tr("Markets checked"), 20, color, 6);
+    pg.table([tr("Market"), tr("Status"), tr("Reason"), tr("Source")], cov.map((c) => [c.market, tr(c.status || "not stated"), c.reason ?? "–", c.url ?? "–"]), [2, 1.2, 3.4, 2.4], color, { col: 3, urls: cov.map((c) => c.url) });
+  }
+  if (blocks.length) { pg.need(80); pg.marked(tr("Full section as delivered"), 20, color, 6); }
   for (const b of blocks) {
     if (b.kind === "heading") { pg.need(90); pg.y += 4; pg.text(b.text, { size: 20, weight: 700, gap: 4 }); }
     else if (b.kind === "para") { if (b.label) { pg.need(56); pg.text(b.label, { size: 18, weight: 700, color: MUTED, gap: 0 }); } pg.text(b.text, { size: 18 }); }
@@ -247,14 +271,14 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   probabilityChart(pg, pk);
   // V16: combined odds and supported bounds, same rules as the web overview.
   if (doc.events.length > 1) {
-    const legs = doc.events.map((e) => { const p = primaryPrice(e); return { decimal: p?.decimal ?? null, book: p?.book ?? null, probability: e.primary?.probability ?? null }; });
+    const legs = doc.events.map((e) => { const p = primaryQuote(e, doc.cutoff).price; return { decimal: p?.decimal ?? null, book: p?.book ?? null, probability: e.primary?.probability ?? null }; });
     const c = combine(legs), j = jointBounds(legs.map((l) => l.probability));
     pg.text(`${tr("Approximate combined odds")}: ${c.decimal !== null ? `${c.decimal.toFixed(2)} (${c.american})` : "–"} · ${tr("Chance all forecasts win")}: ${j ? `${pct(j.lower, 1)}–${pct(j.upper, 1)}` : "–"}`, { size: 18, weight: 600, color: INK });
     pg.text([c.missing > 0 ? tr("{n} of {m} selections have no verified price, so the combined total is incomplete.", { n: c.missing, m: legs.length }) : "", c.crossBook ? tr("Cross-book product: theoretical, not an executable offer.") : "", j && j.independent !== null ? tr("If the events were independent (an assumption, not a forecast): {p}.", { p: pct(j.independent, 1) }) : "", tr("Probabilities are uncalibrated estimates unless the report cites a settled track record.")].filter(Boolean).join(" "), { size: 16, color: MUTED });
   }
   // V18: best bets ranked strongest first, HIGH PROBABILITY / BEST VALUE / NO BET, with the warnings (same rules as the page).
   warnings(pg, pk);
-  doc.events.forEach((e, i) => { if (i === 0) pg.y += 10; eventBlock(pg, e, e.league ?? o.leagues[i], e.start ?? o.starts[i], doc.uncalibrated, doc.gaps, doc.sources, picksOf(e)); });
+  doc.events.forEach((e, i) => { if (i === 0) pg.y += 10; eventBlock(pg, e, e.league ?? o.leagues[i], e.start ?? o.starts[i], doc.uncalibrated, doc.gaps, doc.sources, picksOf(e), doc.cutoff); });
   // V19.1: the report-wide research method and closing analysis, the same text as the web panel (methodText).
   const method = methodText(doc);
   if (method) { pg.need(160); pg.heading(tr("How the Swarm researched this report"), INK); markdownBlocks(pg, method); }

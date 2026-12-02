@@ -1318,3 +1318,23 @@ Commands run on the final source and their results:
 - `npx tsc --noEmit` and `npx tsc --noEmit -p server/tsconfig.json`: no errors. `node scripts/i18n-check.mjs`: PASS, 607 strings in 9 languages.
 - `npm run build`: OK. `dist/` was rebuilt after the last source change.
 - Not run this round: the taste probe and browser rendering. Playwright installed, but Chromium could not start on this machine (`libglib-2.0.so.0` missing), so no screenshot or rendered observation is claimed. Layout and CSS are unchanged from the accepted round; only status text and buttons in the escrow views changed.
+
+## V19.4 revision (10 review findings)
+
+| Command | Result |
+|---|---|
+| `cd web && npm run build` (tsc --noEmit + vite build) | pass. dist/index.html → `./assets/index-qTIGQaE2.js`, `./assets/index-B_nyfFeM.css`, one entry JS and one CSS, no stale copies |
+| `cd web && node --test --experimental-strip-types --import ./tests/ts-resolve.mjs tests/*.test.mjs server/indexer.test.mjs` | 284 tests: 283 pass, 0 fail, 1 skipped (the same skip as before) |
+| `cd web && node --test tests/v17.test.mjs tests/v171-revision.test.mjs` | 10 pass |
+| `cd web && node --test --experimental-strip-types worker/test/*.test.mjs` | 35 pass (Worker untouched) |
+| `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` (Playwright 1.60 with the cached Chromium headless shell) | all 16 checks pass (render, layout, targets, contrast, casing, tracking, eyebrows, type-sizes, type-faces, glyphs, slogans, repetition, copy-budget, chrome, motion, share) |
+| Chromium on the built dist, `/#/recovered/2ca87b37…`, scroll 0 | 320×700: Download PDF y=144–180, BEST PICK #1 y=373–397, selection y=401–480. 390×844: selection y=401–453. No horizontal overflow, no console errors. Download PDF gives a 25-page, 6.9 MB `%PDF-1.4` file |
+
+`web/tests/v194-revision.test.mjs` has one test per finding: mobile order, PDF heading ink, 14-event prompt cap (EN/HI, follow-up, repeat order), outcome-only reasons, tall-row PDF pagination, structured coverage, historical primary price, Forecast only, DNB/quarter-line grading and the analysed-market count. The answers are in `.imd-responses.json`.
+
+Payment, wallet, checkout, pricing and Worker files are byte-identical to V19.2 (`tests/frozen-v192.json`). `web/src/swarm.ts` is now pinned up to its result grader (`#transport`), and only the grader changed: draw no bet and quarter lines.
+
+Limitations:
+- Quarter lines settle as Manual, not half-won or half-lost: the Settlement format has no half states.
+- 14 events with 84-character names, all in one long-named league, plus a follow-up of 200+ characters can still exceed 6,999. Checkout keeps the cap and asks the customer to remove an event.
+- This job does not publish. The publisher pins the committed dist/ to the existing preview name after the job, so the hosted preview was not opened from here. Real payment testing is out of scope.

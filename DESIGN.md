@@ -346,3 +346,11 @@ No colour, type, spacing or breakpoint token changed. Both states reuse existing
   - Below it, the existing V15.1 `ReportDashboard` (event cards, probability bars, NO BET verdicts, PDF). The heading is the research file's own title. V17.1 changes the fallback title to "Recovered research · {n} events · {leagues}", taken from the events, not a fixed sport.
 - **How It Works payment terms** (V17.1): the checkout list item ends after the V14 checkout contract link. The internal payment split is no longer shown.
 - **Responsive behaviour:** inherited. At 390 and 1440 the recovered page had 0 px horizontal overflow in English and Hindi (Chromium render, see README V17.1).
+
+## V19.4 additions
+
+- **Report header** (`.rhead-top`, styles.css): a flex row with the report title (`.page-h` at `--t-l`, `--t-xl` from 900px) and the primary small Download PDF button, gap `--s2`. The meta line (`.fine`) ends with the compact status (for recovered research, `.warn-t` "Preliminary, unverified"). Share and Expand all sit in `.rutil` under the picks board.
+- **Picks board**: the leading event's BEST PICK #1 card (`.pk-list.pk-lead`) comes first. The summary line, then the confidence filter chips (3+ events), then the remaining events follow it. The board heading is a screen-reader `h2`.
+- **Markets checked table** (Complete Swarm analysis): `.ptable` inside `.tbl-wrap` with the columns Market, Status, Reason and Source (host link), shown for structured coverage.
+- **PDF headings**: INK `#0B1220` text. The sport or semantic colour is a 6px marker bar at the left margin, and the heading text is indented 16px. Tall table rows continue across pages under a repeated header.
+- **Responsive**: at 320–390px wide the title row wraps only the title; the button keeps its size. BEST PICK #1 and its selection sit above the fold at 320×700 and 390×844.

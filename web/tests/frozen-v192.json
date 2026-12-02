@@ -39,7 +39,6 @@
  "web/src/session.ts": "82da511da81efb440aa42f85d7367ccdadef7d5f40ca1061c6e1d45dbea3d83c",
  "web/src/sports.ts": "aca83fa87d203515639c01097a611ab7fda6ceb2215a0f5c18c1b9690679bfef",
  "web/src/swap.tsx": "5952d0691e4ff8e52b34b12887046d27c2e9f230d8ba35cc7c2c8919d65f7c1c",
- "web/src/swarm.ts": "8ca2fc89c01c9b29146bef7da39b816ace865f0dd29cc1e480cf607b60128018",
  "web/src/tiers.tsx": "81ef5b403acaec9ae4079891d4e98ff445df5e1b5a151980f50bc06c7d5d383c",
  "web/src/wallet.tsx": "681f596d5e4b2f4538a472f2f81ddac6099dd6b33d1c0e71843c84329ff90dbf",
  "web/worker/src/chain.ts": "eeb08de22a8453a5a3e6b2d071c37d252eaebc72495d37e0a49ad096b64ed22e",
@@ -48,5 +47,6 @@
  "web/worker/src/keeper.ts": "10521842afe42810cbd53a4bf0208f872e614faec8750d388a5a0741ef9f133a",
  "web/worker/src/providers.ts": "2e56c18e95b83905dadea460fb6856a8dc126886bfc67217de4521e74b67729b",
  "web/worker/src/schedule.ts": "04434771d8ed73491bbedae39dd4cb8b106d82a20b431f563b81aa8e5c611c2b",
- "web/worker/src/store.ts": "f6846ea9fe08c9862e45922f3fa28074c3c5ad8a526f6725afec67f08e31d90e"
+ "web/worker/src/store.ts": "f6846ea9fe08c9862e45922f3fa28074c3c5ad8a526f6725afec67f08e31d90e",
+ "web/src/swarm.ts#transport": "ba9afe4457ccb50750856b872cd46210b2e83917ad9955b7c9d2ef59fc000917"
 }

@@ -93,19 +93,23 @@ type Filter = "all" | Conf;
 export function PicksBoard({ s, onGo }: { s: PicksSummary; onGo?: (n: number) => void }) {
   const t = useT();
   const [f, setF] = useState<Filter>("all");
-  const list = f === "all" ? s.events : s.events.filter((x) => x.picks[0]?.confidence === f);
+  // V19.4: the leading BEST PICK #1 comes first (directly under the report title and Download PDF); the board summary
+  // and the confidence filters follow it and filter the remaining events.
+  const lead = s.events[0];
+  const list = (f === "all" ? s.events : s.events.filter((x) => x.picks[0]?.confidence === f)).filter((x) => x !== lead);
   const n = s.events.length;
   const counts: [Filter, number][] = [["all", n], ["HIGH", s.conf.HIGH], ["MODERATE", s.conf.MODERATE], ["LOW", s.conf.LOW]];
   return (
     <section className="pboard" aria-labelledby="pk-h">
+      <h2 id="pk-h" className="sr">{t("Swarm picks")}</h2>
+      {lead && <ol className="pk-list pk-lead"><EventPicksCard x={lead} onGo={onGo} /></ol>}
       <div className="bb-top">
-        <h2 id="pk-h">{t("Swarm picks")}</h2>
         <p className="fine">{t("{b} of {n} events have a BEST PICK #1.", { b: s.withPick, n })} {t("{n} markets analysed", { n: s.marketsAnalysed })}</p>
       </div>
-      {n > 1 && <div className="chips bb-filter no-print" role="group" aria-label={t("Filter picks by confidence")}>
+      {n > 2 && <div className="chips bb-filter no-print" role="group" aria-label={t("Filter picks by confidence")}>
         {counts.map(([k, c]) => <button key={k} type="button" className="chip" aria-pressed={f === k} onClick={() => setF(k)}>{k === "all" ? t("All") : <><span className="chip-long">{confText(t, k)}</span><span className="chip-short">{t(k === "HIGH" ? "High" : k === "MODERATE" ? "Moderate" : "Low")}</span></>} <span className="count num">{c}</span></button>)}
       </div>}
-      {list.length ? <ol className="pk-list">{list.map((x) => <EventPicksCard key={x.e.n} x={x} onGo={onGo} />)}</ol> : <p className="muted">{t("No events at this confidence.")}</p>}
+      {list.length ? <ol className="pk-list">{list.map((x) => <EventPicksCard key={x.e.n} x={x} onGo={onGo} />)}</ol> : n > 1 && f !== "all" ? <p className="muted">{t("No events at this confidence.")}</p> : null}
       <dl className="pk-sum">
         <div><dt>{t("Average BEST PICK #1 probability")}</dt><dd className="num">{s.averageP !== null ? pctText(s.averageP) : "–"}</dd></div>
         <div><dt>{t("Confidence mix")}</dt><dd className="pk-mix">{(["HIGH", "MODERATE", "LOW"] as const).map((c) => <span key={c} className={`cbadge ${confCls(c)}`}>{c === "HIGH" ? t("HIGH") : c === "MODERATE" ? t("MODERATE") : t("LOW")} <span className="num">{s.conf[c]}</span></span>)}</dd></div>

@@ -562,3 +562,31 @@ The three review findings were reproduced in Chromium on the V16.8.1 export (`do
 Build and typecheck: exit 0. Full web tests: 211 pass, 0 fail, 1 skipped. Worker tests: 35 pass. i18n: PASS. Design probe: 16/16.
 
 Better Interface review: the six domains were not re-reviewed in a browser beyond the probe and the replay screenshots. This revision changes no markup, CSS, copy or tokens. The coverage-gap note and the View-only and "Time to be confirmed" labels are the existing components, re-checked at 390 wide in the r1 and r3 screenshots (`test/scratch`, not committed). DESIGN.md is unchanged because the design source is unchanged.
+
+## V19.4 revision (10 review findings)
+
+| Command | Result |
+|---|---|
+| `cd web && npm run build` (tsc --noEmit + vite build) | pass. dist/index.html → `./assets/index-qTIGQaE2.js`, `./assets/index-B_nyfFeM.css`, one entry JS and one CSS, no stale copies |
+| `cd web && node --test --experimental-strip-types --import ./tests/ts-resolve.mjs tests/*.test.mjs server/indexer.test.mjs` | 284 tests: 283 pass, 0 fail, 1 skipped (the same skip as before) |
+| `cd web && node --test tests/v17.test.mjs tests/v171-revision.test.mjs` | 10 pass |
+| `cd web && node --test --experimental-strip-types worker/test/*.test.mjs` | 35 pass (Worker untouched) |
+| `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` (Playwright 1.60 with the cached Chromium headless shell) | all 16 checks pass (render, layout, targets, contrast, casing, tracking, eyebrows, type-sizes, type-faces, glyphs, slogans, repetition, copy-budget, chrome, motion, share) |
+| Chromium on the built dist, `/#/recovered/2ca87b37…`, scroll 0 | 320×700: Download PDF y=144–180, BEST PICK #1 y=373–397, selection y=401–480. 390×844: selection y=401–453. No horizontal overflow, no console errors. Download PDF gives a 25-page, 6.9 MB `%PDF-1.4` file |
+
+`web/tests/v194-revision.test.mjs` has one test per finding: mobile order, PDF heading ink, 14-event prompt cap (EN/HI, follow-up, repeat order), outcome-only reasons, tall-row PDF pagination, structured coverage, historical primary price, Forecast only, DNB/quarter-line grading and the analysed-market count. The answers are in `.imd-responses.json`.
+
+Payment, wallet, checkout, pricing and Worker files are byte-identical to V19.2 (`tests/frozen-v192.json`). `web/src/swarm.ts` is now pinned up to its result grader (`#transport`), and only the grader changed: draw no bet and quarter lines.
+
+Limitations:
+- Quarter lines settle as Manual, not half-won or half-lost: the Settlement format has no half states.
+- 14 events with 84-character names, all in one long-named league, plus a follow-up of 200+ characters can still exceed 6,999. Checkout keeps the cap and asks the customer to remove an event.
+- This job does not publish. The publisher pins the committed dist/ to the existing preview name after the job, so the hosted preview was not opened from here. Real payment testing is out of scope.
+
+Better Interface review (V19.4 changes):
+- Layout/UI: the first phone screen holds the title, Download PDF and the leading BEST PICK #1 with its selection (reportdash.tsx header, toppicksboard.tsx lead). Measured above.
+- Accessibility: the board keeps its h2 as a screen-reader heading. The coverage table has a caption and scope=col headers. Source links open in a new tab with rel=noreferrer.
+- Colors: PDF headings are INK on white, with colour carried by a marker bar. The amber note text is darker (#7A4A00).
+- Writing: "Forecast only" replaces the legacy NO BET label. "Preliminary, unverified" is the short status, with the full notice in Recovery details.
+- Typography: no new sizes. Existing tokens only (.rhead-top reuses --s2 and --t-l).
+- Not performed: a screen-reader pass, and contrast measured on the PDF raster (the colours were set from the INK token).

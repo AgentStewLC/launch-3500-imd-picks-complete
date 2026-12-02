@@ -124,7 +124,14 @@ test("14-event orders fit the 6,999-character cap in English and Hindi, with eve
 const FROZEN = JSON.parse(readFileSync(join(here, "frozen-v192.json"), "utf8"));
 test("payment, wallet, checkout, pricing and Swarm integration files are unchanged from V19.2", () => {
   assert.ok(Object.keys(FROZEN).length >= 10);
-  for (const [p, h] of Object.entries(FROZEN)) assert.equal(createHash("sha256").update(readFileSync(join(here, "../..", p))).digest("hex"), h, p);
+  // V19.4: swarm.ts is pinned up to its result grader ("#transport": the Swarm connection, intake and order reading);
+  // the grader below that marker was corrected for draw-no-bet and quarter lines (see v194-revision.test.mjs).
+  const MARK = "/* ---------- Automatic result verification against ESPN finals ---------- */";
+  for (const [p, h] of Object.entries(FROZEN)) {
+    const [file, part] = p.split("#"), raw = readFileSync(join(here, "../..", file));
+    const bytes = part === "transport" ? raw.toString("utf8").slice(0, raw.toString("utf8").indexOf(MARK)) : raw;
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), h, p);
+  }
 });
 
 test("dist/ is the build of this source: relative assets, one JS and one CSS entry, V19.3 code present", { skip: !existsSync(join(here, "../../dist/index.html")) }, () => {

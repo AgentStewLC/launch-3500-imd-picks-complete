@@ -40,7 +40,16 @@ export type DocEvent = {
   /** V18.1: structured reports must record market coverage and quote URLs before a recommendation is ranked. V18.2: and the analysed market ids/labels. */ audit?: { strict: boolean; gaps: string[]; analysed?: string[] };
   /** V18.2: the explicit event-level decision (structured: primary.decision / primary.tier; Markdown: the event's Verdict line). */ decision?: Verdict;
   /** V18.2: the Markdown "Markets checked" entries, as written (URLs kept). */ marketsChecked?: string[];
+  /** V19.4: the structured report's coverage entries as delivered (market, status, reason, source URL). */ coverage?: CoverageEntry[];
 };
+export type CoverageEntry = { market: string; status: string; reason?: string; url?: string };
+/**
+ * V19.4: delivered text as customers see it. Paying customers never see a "NO BET" label: a legacy event verdict is shown
+ * as "Forecast only" with the Swarm's stated reason kept. The original downloadable report keeps its exact bytes.
+ */
+export const customerText = (s: string) => s
+  .replace(/(\bverdict\b[*_]*\s*[:：]?\s*[*_]*\s*)no[- ]bet\b/gi, "$1Forecast only")
+  .replace(/\bNO[- ]BET\b/g, "Forecast only");
 export type ReportDoc = { title?: string; prepared?: string; intro: string; tail: string; events: DocEvent[]; disclaimer?: string; structured: boolean;
   /** V16.1: the report says its probabilities are uncalibrated. */ uncalibrated?: boolean;
   /** V16.1: research the report says did not run or was not checked, quoted. */ gaps?: string[];
@@ -528,7 +537,7 @@ export type AnalysisBlock =
 /** V19.3: report text as the web Markdown reader shows it: bold, links, code and *italic* markers removed. */
 const flat = (s: string) => plain(s).replace(/(^|[^*\p{L}\p{N}])\*([^*\s][^*]*?)\*(?![\p{L}\p{N}*])/gu, "$1$2");
 export function analysisBlocks(e: Pick<DocEvent, "md">): AnalysisBlock[] {
-  const lines = e.md.replace(/\r\n/g, "\n").replace(/<\/?(details|summary)>/gi, "").split("\n"), out: AnalysisBlock[] = [];
+  const lines = customerText(e.md).replace(/\r\n/g, "\n").replace(/<\/?(details|summary)>/gi, "").split("\n"), out: AnalysisBlock[] = [];
   let title: string | undefined;
   for (let i = /^#{1,6}\s/.test(lines[0] ?? "") ? 1 : 0; i < lines.length; i++) {
     const tl = lines[i].trim();
@@ -709,6 +718,9 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
       ...base, n: i + 1, label: base.label || label, sides: r.event.participants?.length === 2 ? r.event.participants.map((p) => p.name) : base.sides.length ? base.sides : splitSides(label),
       league: base.league ?? r.event.sport, start: r.event.start ?? base.start, espnId: espnIdOf(r.event.id) ?? base.espnId ?? String(r.event.id).split(":").pop(), eventId: r.event.id, sport: String(r.event.id).split(":")[0] || base.sport,
       audit: { strict: true, gaps: auditGaps(r as Report), analysed: analysedMarkets(r as Report) },
+      // V19.4: every coverage entry as delivered (unavailable and excluded markets with their reasons and sources too).
+      coverage: (Array.isArray((r as Report).coverage) ? (r as Report).coverage! : []).filter((c) => c && typeof c.market === "string" && c.market.trim())
+        .map((c) => ({ market: c.market.trim(), status: String(c.status ?? ""), reason: typeof c.reason === "string" && c.reason.trim() ? c.reason.trim() : undefined, url: typeof c.url === "string" && /^https?:\/\//.test(c.url) ? c.url : undefined })),
       // V18.2: only primary.decision / primary.tier are event-level decisions; the primary market's own verdict is not.
       decision: insufficient ? "insufficient" : tierWord(decl?.tier) === "no-bet" ? "no-pick" : "unknown",
       primary: declared && !o ? undefined : primary, explanation, tier: tierWord(decl?.tier) ?? base.tier, enFields: enFields.length ? [...enFields] : undefined,

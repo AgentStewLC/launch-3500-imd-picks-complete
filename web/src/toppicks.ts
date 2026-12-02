@@ -14,7 +14,7 @@
  * so both formats show exactly the same picks, figures and reasons.
  */
 import { candidatesOf, currentQuotes, outcomeKeyOf, usableQuote, riskOf, PENALTY, RULES, pickLabel, isWinnerMarket, type Candidate, type Risk } from "./bestbet";
-import { american, decText, isPrimaryPrice, nestedReasons, norm, sentences, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
+import { american, decText, isPrimaryPrice, primaryPrice, nestedReasons, norm, sentences, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
 import { familyOf } from "./engine/report";
 
 export type Conf = "HIGH" | "MODERATE" | "LOW";
@@ -134,7 +134,9 @@ export function poolOf(e: DocEvent, cutoff?: string): TopPick[] {
     else if (c && c.ev < 0) cautions.push({ k: "At the recorded price this pick has negative expected value ({ev}); a better price is needed for value.", v: { ev: signed(c.ev) } });
     if (src && declined(src.mverdict)) cautions.push({ k: "The Swarm did not recommend this market on its own." });
     if (c?.blocked === "no quote source URL") cautions.push({ k: "The recorded price has no source link." });
-    const why = [src?.why ?? c?.support ?? src?.support, primary ? firstSentences(e.explanation, 2) : undefined, ...nested.filter((n) => norm(n.outcome) === norm(selection)).flatMap((n) => n.reasons), ...(e.audit?.strict ? [] : citedReasons(e, market, selection))].filter((x): x is string => !!x && !!x.trim());
+    // V19.4: only this outcome's own reason (structured why, or a table Why matched to this outcome). A market-level
+    // supporting argument is shared by every outcome of the market, so it stays in the event evidence, never here.
+    const why = [src?.why, primary ? firstSentences(e.explanation, 2) : undefined, ...nested.filter((n) => norm(n.outcome) === norm(selection)).flatMap((n) => n.reasons), ...(e.audit?.strict ? [] : citedReasons(e, market, selection))].filter((x): x is string => !!x && !!x.trim());
     const ev = c?.ev;
     const qualifying = !!c && c.tier !== "no-bet" && !eventCaution;
     const score = p - PENALTY[risk] + (ev !== undefined ? 1.5 * Math.max(-RULES.evCap, Math.min(ev, RULES.evCap)) : -NO_PRICE_PENALTY) - (src && declined(src.mverdict) ? DECLINED_PENALTY : 0);
@@ -167,7 +169,10 @@ export function poolOf(e: DocEvent, cutoff?: string): TopPick[] {
 export function eventPicks(e: DocEvent, cutoff?: string): EventPicks {
   // V19.2: one count per exact market (structured market id, else market, line, period, settlement and unit), however
   // many outcomes and book observations it has.
-  const markets = new Set(e.prices.filter((p) => p.market.trim() || p.key).map((p) => exactMarket(outcomeKeyOf(p)))).size || (e.primary?.market ? 1 : 0);
+  // V19.4: only markets the Swarm analysed: the delivered coverage's analysed entries when stated, else markets with
+  // at least one outcome probability. Rows stating an unavailable or excluded market stay in the quote table only.
+  const analysedCov = (e.coverage ?? []).filter((c) => c.status === "analysed").length;
+  const markets = analysedCov || new Set(e.prices.filter((p) => (p.market.trim() || p.key) && p.probability !== undefined).map((p) => exactMarket(outcomeKeyOf(p)))).size || (e.primary?.market ? 1 : 0);
   if (e.missing) return { e, picks: [], status: "undelivered", markets: 0, outcomes: 0 };
   const pool = poolOf(e, cutoff);
   if (!pool.length) return { e, picks: [], status: "undelivered", markets, outcomes: 0 };
@@ -233,3 +238,25 @@ export function calcText(t: Tr, x: TopPick, ev: EventPicks): string[] {
 /** Both lists, reasons first (tests and plain-text exports). */
 export const whyText = (t: Tr, x: TopPick, ev: EventPicks) => [...reasonText(t, x), ...calcText(t, x, ev)];
 export const RANK_RULE = "Ranking: picks that clear the value rules come first, then the Swarm probability plus 1.5 × expected value (capped at 20%) minus a risk penalty. Alternatives come from other markets and need at least 40% Swarm probability. Every probability is the Swarm's; odds are as recorded in the report.";
+
+/**
+ * V19.4: the primary forecast's price under the same time window as the ranked cards: a current quote (inside the
+ * window, newest per book, sourced first) or, failing that, the newest real observation outside it, labelled historical.
+ * The primary block, the PDF and the combined odds use this; a historical price never gets a value or joins the combination.
+ */
+export function primaryQuote(e: DocEvent, cutoff?: string): { price?: Price; historical?: Price } {
+  const P = e.primary;
+  if (!P || !primaryPrice(e)) return {};
+  const same = (q: Price) => (P.key && q.key ? q.key === P.key : isPrimaryPrice(e, q));
+  const startMs = Date.parse(e.start ?? ""), cutMs = Date.parse(cutoff ?? ""), ref = Number.isFinite(cutMs) ? cutMs : startMs;
+  const cands = e.prices.filter((q) => same(q) && typeof q.decimal === "number" && q.decimal > 1);
+  const timed = cands.filter((q) => !!q.at && !Number.isNaN(Date.parse(q.at))), untimed = cands.filter((q) => !timed.includes(q));
+  const late = (q: Price) => (Number.isFinite(startMs) && Date.parse(q.at!) >= startMs) || (Number.isFinite(cutMs) && Date.parse(q.at!) > cutMs);
+  const stale = (q: Price) => Number.isFinite(ref) && Date.parse(q.at!) < ref - RULES.maxQuoteAgeHours * 3600e3;
+  const cur = timed.filter((q) => !late(q) && !stale(q)).sort((a, b) => Number(!!b.url) - Number(!!a.url) || b.decimal! - a.decimal! || Date.parse(b.at!) - Date.parse(a.at!))[0];
+  if (cur) return { price: cur };
+  const old = timed.filter((q) => !late(q) && stale(q)).sort((a, b) => Number(!!b.url) - Number(!!a.url) || Date.parse(b.at!) - Date.parse(a.at!))[0];
+  if (old) return { historical: old };
+  // A quote without a usable observation time cannot be placed in the window: shown as recorded, as before.
+  return untimed[0] ? { price: untimed[0] } : {};
+}
