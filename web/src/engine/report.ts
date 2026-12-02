@@ -143,6 +143,8 @@ export function derive(m: Market): Market {
 }
 
 const near = (a: number, b: number, tol = 1e-6) => Math.abs(a - b) <= tol;
+/** V21: a stated confidence word as low / medium / high (case-insensitive; "moderate" = medium), else undefined. */
+export const confKey = (c: unknown): "low" | "medium" | "high" | undefined => { const x = String(c ?? "").trim().toLowerCase(); return x === "low" ? "low" : x === "medium" || x === "moderate" ? "medium" : x === "high" ? "high" : undefined; };
 export function validate(r: Report): string[] {
   const e: string[] = [];
   if (!KNOWN_SCHEMAS.includes(r.schema)) e.push(`schema must be ${REPORT_SCHEMA} (or ${REPORT_SCHEMA_V4} / ${REPORT_SCHEMA_V3} for older jobs)`);
@@ -167,7 +169,9 @@ export function validate(r: Report): string[] {
     if (!m || typeof m !== "object") { e.push("no market analysis: a market entry is not an object"); continue; }
     if (!Array.isArray(m.outcomes) || m.outcomes.length < 2) { e.push(`${m.id}: no market analysis: a market needs at least two outcomes with probabilities`); continue; }
     if (!["pick", "lean", "no-pick", "probability-only"].includes(m.verdict)) e.push(`${m.id}: verdict must be pick, lean, no-pick or probability-only`);
-    if (!["low", "medium", "high"].includes(m.confidence)) e.push(`${m.id}: confidence must be low, medium or high`);
+    // V21: confidence is matched case-insensitively and "moderate" is the same level as "medium" (the Swarm writes
+    // "LOW" / "MODERATE"); the delivered word is kept as written for display.
+    if (!confKey(m.confidence)) e.push(`${m.id}: confidence must be low, medium or high`);
     if (!Array.isArray(m.risks)) e.push(`${m.id}: risks must be listed (an empty list when none)`);
     for (const o of m.outcomes) if (o?.settle) {
       const st = o.settle; const xs = [st.win, st.halfWin ?? 0, st.push ?? 0, st.halfLoss ?? 0, st.loss];
@@ -201,7 +205,9 @@ export function validate(r: Report): string[] {
     if (top && m.mostLikely !== top.id) e.push(`${m.id}: mostLikely must be the highest probability`);
     if (m.verdict === "pick") {
       const bv = m.outcomes.find((o) => o.id === m.bestValue);
-      if (!bv || bv.ev === undefined || bv.ev <= 0) e.push(`${m.id}: a pick needs a priced outcome with positive EV`);
+      // V21: a Swarm pick at negative EV is the Swarm's original conclusion: it is shown as delivered with a
+      // negative-value flag (never rejected, replaced or reranked), the pick verdict is not a validity rule.
+      void bv;
       if (m.evidenceQuality === "weak") e.push(`${m.id}: no pick on weak evidence`);
     }
     if (m.outcomes.every((o) => !o.price) && (m.verdict === "pick" || m.verdict === "lean")) e.push(`${m.id}: unpriced market can only be no-pick or probability-only`);
@@ -295,7 +301,9 @@ export const leakFree = <T extends { recordedAt: number; knownAt?: number }>(row
  * reportedAt), never the time the report claims for itself: a report confirmed at or after its event's start, or after
  * the order's escrow deadline, must say timing "late" and is never pre-event.
  */
-export type Bundle = { schema: ReportSchema; requestId?: string; reports: Report[] };
+export type Bundle = { schema: ReportSchema; requestId?: string; reports: Report[];
+  /** V21: report-wide fields as delivered (never recomputed): the Swarm's event ranking, warnings, parlay disclosure and method. */
+  summary?: { rankedEventIds?: string[]; warning?: string }; parlay?: Record<string, unknown>; methodology?: Record<string, unknown>; delivery?: string; researchCutoff?: string; briefVersion?: string };
 export function parseBundle(v: unknown): Bundle | null {
   if (!v || typeof v !== "object") return null;
   const x = v as Partial<Bundle> & Partial<Report>;

@@ -343,7 +343,8 @@ export function DeadlineBasis() {
   const lat = useLatency();
   const l = leadFor(1, lat);
   const n = lat?.samples.length ?? 0;
-  return <p className="fine">{t("Research locks 30 minutes before the start, or earlier when the estimated delivery would finish after it: 1–3 events {a} min, 4–7 events {b} min, 8–14 events {c} min before the start. Rechecked before you pay.", { a: leadFor(1, lat).leadMin, b: leadFor(TIERS[1].maxEvents, lat).leadMin, c: leadFor(14, lat).leadMin })} {l.basis === "unvalidated-fallback" && n < 20 ? t("Delivery estimates use the current targets until enough Swarm deliveries are measured.") : t("Deadlines are set from {n} measured Swarm deliveries.", { n })}</p>;
+  // V21: a measured delivery estimate in plain words; the cutoff rules sit in a tooltip next to it.
+  return <p className="fine">{t("Measured delivery: about {m} min for 1–4 events.", { m: leadFor(1, lat).estimatedDeliveryMin })} <span className="tip"><button type="button" className="tip-btn" aria-label={t("Research cutoff details")}>i</button><span className="tip-box" role="tooltip">{t("Research locks 30 minutes before the start, or earlier when the estimated delivery would finish after it: 1–3 events {a} min, 4–7 events {b} min, 8–14 events {c} min before the start. Rechecked before you pay.", { a: leadFor(1, lat).leadMin, b: leadFor(TIERS[1].maxEvents, lat).leadMin, c: leadFor(14, lat).leadMin })} {l.basis === "unvalidated-fallback" && n < 20 ? t("Delivery estimates use the current targets until enough Swarm deliveries are measured.") : t("Deadlines are set from {n} measured Swarm deliveries.", { n })}</span></span></p>;
 }
 const sideProb = (g: Game, c: Competitor) => { const nv = noVig(g.odds); return nv && c.side ? (c.side === "home" ? nv.home : nv.away) : undefined; };
 
@@ -564,7 +565,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
           </div>
         </div>
       )}
-      <p className="hint" role="status">{hint ?? t("Tap an event to add it. Select 1 to {n} events from any sports.", { n: MAX_GAMES })}</p>
+      <p className="hint" role="status">{hint ?? t("Select 1–14 events across your favorite sports.")}</p>
       {!compact && filtered && <p className="reset-row"><button className="btn small ghost" onClick={reset}>{t("Reset filters")}</button> <span className="fine">{t("{n} events shown", { n: shown.length })}</span></p>}
       {!compact && <DeadlineBasis />}
       {!compact && sport === "MLB" && data && MLB_ENABLED && <MlbBoard listed={inSport.length} pending={data.pending.length > 0} />}

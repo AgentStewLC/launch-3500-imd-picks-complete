@@ -180,15 +180,15 @@ export function jobBody(games: Game[], question = "", feedback = "", lang = "en"
   return { ...rest, fits: ok, attempt };
 }
 
-/** The owner's template, adapted to native IMD conventions (customer-selected events, report files). V19: BEST PICK #1 plus two ranked alternatives; never NO BET. */
+/** The owner's template, adapted to native IMD conventions. V21: primary forecast plus up to two supported alternatives; NO BET on negative EV, insufficient evidence or no odds (forecasts kept); native artifact submission, no git commits. */
 export const BRIEF_TEMPLATE = [
-  "Goal: per event (1-14) BEST PICK #1, strongest bet in any market, not just the winner; Alternative #2 and #3 from other markets when supported. Quality over quantity.",
-  "Three stages, each a separate Swarm assignment: specialist 1 (stats/history, form, H2H, matchups, injuries, lineups), specialist 2 (every market, odds, movement), then a risk reviewer who challenges both and computes p/EV. Record each stage that ran (role, model, findings, disagreements); never claim an agent that did not run.",
-  "Use reliable current sources. Never fabricate information, odds, stats or agent activity; never bypass geo, login or paywalls; unobserved price = \"not observed\". Commit after each event with `git add -f` (artifacts/ may be git-ignored).",
-  "Analyse every market with reliable data and an observed price: winner, double chance, draw no bet, handicap/spread, totals, team totals, BTTS, periods/halves, sets/games, rounds/duration, player props.",
-  "Per outcome: p (interval), decimal odds, book, UTC time, quote URL, implied 1/odds, EV=p*odds-1; push/half markets (DNB, Asian, whole/quarter lines): split win/halfWin/push/halfLoss/loss, EV=win*(odds-1)+halfWin*(odds-1)/2-halfLoss/2-loss, else no EV/BET. Rank picks by high p, +EV and controlled risk; never default to the winner.",
-  "Per pick: p, odds, confidence HIGH/MODERATE/LOW, risk, why. Never answer NO BET: without value, BEST PICK #1 = strongest available outcome, real risk. Tier: HIGH PROBABILITY (p>=0.65, EV>=+1%), BEST VALUE (EV>=+3%, p>=0.40), else BEST AVAILABLE.",
-  "Rank events strongest first with overall risk and warnings. Explain parlay correlation and risk. Never guarantee outcomes or profits.",
+  "Goal: per event (1-14) one meaningful primary forecast in any widely available market, not just the winner, plus up to two supported alternatives; never force a selection. Quality over speed.",
+  "Three roles: statistics and market specialists (concurrent if native orchestration allows), then a final reviewer who validates evidence, challenges assumptions and decides forecasts, alternatives and verdicts. Share verified research; no duplicate searches, irrelevant markets or oversized output. Record each role that ran; never claim an agent that did not run.",
+  "Use reliable current sources. Never fabricate information, odds, stats or agent activity; never bypass geo, login or paywalls; unobserved price = \"not observed\". No git commits: native artifact submission at unique paths, supported checkpoints, bounded retries; reserve 20% of time for validation and submission.",
+  "Prioritize widely available markets per sport: NHL moneyline, puck line, totals, team totals, player goals/assists/points/shots; soccer winner, handicaps, totals, BTTS, scorers; UFC winner, method, rounds, distance; NFL/NBA winner, spreads, totals, player props; tennis winner, sets, handicaps, games; baseball winner, run line, totals, props. Avoid obscure markets (e.g. NHL BTTS) unless requested and verified.",
+  "Per outcome: p (interval), decimal odds, book, UTC time, quote URL, implied 1/odds, EV=p*odds-1; push/half markets (DNB, Asian, whole/quarter lines): split win/halfWin/push/halfLoss/loss, EV=win*(odds-1)+halfWin*(odds-1)/2-halfLoss/2-loss, else no EV/BET. Verify price, availability and settlement rules.",
+  "Per pick: p, odds, confidence HIGH/MODERATE/LOW, risk, why. Probability, confidence, risk and value differ; high p is not value. Negative EV, insufficient evidence or no odds: event verdict NO BET, forecasts kept. Tier: HIGH PROBABILITY (p>=0.65, EV>=+1%), BEST VALUE (EV>=+3%, p>=0.40), else NO BET.",
+  "Rank events strongest first with overall risk and warnings. Explain parlay correlation and uncertainty; never force parlays or present cross-book odds as executable. Never guarantee outcomes or profits.",
 ].join("\n");
 
 /**
@@ -198,7 +198,7 @@ export const BRIEF_TEMPLATE = [
  * run" duty moves into the no-fabrication line (stage 3 already records disagreements and one agents entry per stage that
  * ran). The opening line is worded tighter at this level. Every other instruction is kept word for word.
  */
-export const BRIEF_TEMPLATE_COMPACT = BRIEF_TEMPLATE.split("\n").filter((l) => !l.startsWith("Three stages")).map((l) =>
+export const BRIEF_TEMPLATE_COMPACT = BRIEF_TEMPLATE.split("\n").filter((l) => !l.startsWith("Three roles")).map((l) =>
   l.startsWith("Use reliable current sources.") ? l.replace("agent activity;", "agent activity; never claim an agent that did not run;") : l).join("\n");
 
 /**
@@ -222,7 +222,7 @@ const minStage = (l: string) => l
   .replace('id:"<sport>:espn:<id>"', "id:<sport>:espn:<id>").replace(/(schema|briefVersion):"([^"]+)"/g, "$1:$2").replace('timing:"pre-event"', "timing:pre-event")
   .replace("Price only if observed; priced outcome:", "Priced outcome:")
   .replace(", B p .22 settle{win .22,push .2,loss .58})", ")")
-  .replace("Finish: parse report.json, check every event has a section, `git add -f artifacts/report.md artifacts/report.json`, commit, `git status` clean.", "Finish: parse report.json, check each event has a section, `git add -f` both files, commit, `git status` clean.");
+  .replace("Finish: parse report.json, check every event has a section, submit both files as native artifacts (no git commit). Bounded retries; never resubmit accepted work.", "Finish: parse report.json, check each event has a section, submit both as native artifacts (no git commit).");
 
 function jobBodyAt(games: Game[], question: string, feedback: string, lang: string, level: 0 | 1 | 2 | 3 | 4, attempt = 1) {
   const min = level >= 3;
@@ -256,7 +256,7 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
   // V18.1: independent specialist assignments, then a review stage that receives their files and challenges them.
   // Specialists write their own files (never the named outputs, so no later stage overwrites a tracked file).
   const stats = [
-    "Stage 1 of 3, stats specialist (own seat, no pricing): per event form, H2H, matchups, injuries/lineups, schedule, stats; URL and UTC per fact.",
+    "Stage 1 of 3, statistics specialist (own seat, no pricing): per event stats, form, injuries, lineups, matchups, rest, advanced metrics, weather, relevant news; URL and UTC per fact; concise.",
     "Write artifacts/specialist-stats.md, '## N. <Away> vs <Home>' per event; end with '## Agent' (role, model, gaps)."
   ].join("\n");
   const markets = [
@@ -265,10 +265,10 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
     "Write artifacts/specialist-markets.md, same sections; end with '## Agent' (role, model, gaps)."
   ].join("\n");
   const stageLines = [
-    "Stage 3 of 3, risk reviewer: read both specialist files, challenge them (re-verify facts/prices; record disagreements), estimate p, select per event. Research <=60% of your time; create artifacts/report.md first and fill it per event.",
-    "report.md per event, bold labels: **Primary prediction** (BEST PICK #1: market, selection, line, period), **Tier**, **Probability** (0-1, interval), **Confidence**, **Risks**, **Why** (beats other markets), **Counter-evidence**, **Markets checked** (market: status, reason, URL; ';'-separated), table Market | Selection | Period | Line | Unit | Settlement | Settle split | Swarm % | Book | Decimal | Observed UTC | Source | Confidence | Evidence | Verdict | Why, **Sources**, **Verdict** (event: BET). Then '## Summary' (ranked, risks, warnings) and '## Parlay'.",
-    `artifacts/report.json: {schema:"${REPORT_SCHEMA}",briefVersion:"${BRIEF_VERSION}",reports:[per event {schema,reportId,modelVersion,createdAt,event:{id:"<sport>:espn:<id>",sport,name,start,participants:[{id,name}]},markets:[{id,kind,label,line,unit,period,settlement,outcomes:[{id,label,p,interval,why,settle?:{win,push,halfWin,halfLoss,loss},price:{decimal,book,observedAt,url},breakEven,ev}],mostLikely,bestValue,confidence,evidenceQuality,verdict:"pick"|"no-pick"|"probability-only",supporting[],opposing[],risks[]}],coverage:[{market,status:"analysed"|"unavailable"|"excluded",reason,url}],primary:{marketId,outcomeId,tier:"high-probability"|"best-value"|"best-available",why},sources:[{url,fetchedAt,kind}],agents:[{role,model,participated,summary}],timing:"pre-event",disclaimer}]}. why: this outcome's own reason. Win/lose markets: sum p to 1 (ML A .6, B .4). Settled (push/half) markets: p=settle.win per outcome; win+halfWin over outcomes plus the shared push once =1; each settle sums to 1 (DNB A p .58 settle{win .58,push .2,loss .22}, B p .22 settle{win .22,push .2,loss .58}). Price only if observed; priced outcome: breakEven=1/decimal, ev per EV rule; agents: one per stage that ran.`,
-    "Finish: parse report.json, check every event has a section, `git add -f artifacts/report.md artifacts/report.json`, commit, `git status` clean.",
+    "Stage 3 of 3, final intelligence reviewer: read both specialist files, validate evidence, challenge assumptions (re-verify key facts/prices; record disagreements), estimate p, decide forecasts and verdicts. Research <=60% of your time, keep 20% for validation and submission; create artifacts/report.md first and fill it per event.",
+    "report.md per event, bold labels: **Primary prediction** (BEST PICK #1: market, selection, line, period), **Tier**, **Probability** (0-1, interval), **Confidence**, **Risks**, **Why** (beats other markets), **Counter-evidence**, **Markets checked** (market: status, reason, URL; ';'-separated), table Market | Selection | Period | Line | Unit | Settlement | Settle split | Swarm % | Book | Decimal | Observed UTC | Source | Confidence | Evidence | Verdict | Why, **Sources**, **Verdict** (event: BET|NO BET). Then '## Summary' (ranked, risks, warnings) and '## Parlay'.",
+    `artifacts/report.json: {schema:"${REPORT_SCHEMA}",briefVersion:"${BRIEF_VERSION}",reports:[per event {schema,reportId,modelVersion,createdAt,event:{id:"<sport>:espn:<id>",sport,name,start,participants:[{id,name}]},markets:[{id,kind,label,line,unit,period,settlement,outcomes:[{id,label,p,interval,why,settle?:{win,push,halfWin,halfLoss,loss},price:{decimal,book,observedAt,url},breakEven,ev}],mostLikely,bestValue,confidence,evidenceQuality,verdict:"pick"|"no-pick"|"probability-only",supporting[],opposing[],risks[]}],coverage:[{market,status:"analysed"|"unavailable"|"excluded",reason,url}],primary:{marketId,outcomeId,tier:"high-probability"|"best-value"|"no-bet",why},alternatives:[{rank,marketId,outcomeId,tier,why}],eventVerdict:"BET"|"NO BET",overallRisk,sources:[{url,fetchedAt,kind}],agents:[{role,model,participated,summary}],timing:"pre-event",disclaimer}]}. why: this outcome's own reason. Win/lose markets: sum p to 1 (ML A .6, B .4). Settled (push/half) markets: p=settle.win per outcome; win+halfWin over outcomes plus the shared push once =1; each settle sums to 1 (DNB A p .58 settle{win .58,push .2,loss .22}, B p .22 settle{win .22,push .2,loss .58}). Price only if observed; priced outcome: breakEven=1/decimal, ev per EV rule; agents: one per stage that ran.`,
+    "Finish: parse report.json, check every event has a section, submit both files as native artifacts (no git commit). Bounded retries; never resubmit accepted work.",
   ];
   const stage = (min ? stageLines.map(minStage) : stageLines).join(min ? " " : "\n");
   const body = JSON.stringify({ objective, shape: "chain", steps: [{ skill: "research-report", objective: stats }, { skill: "research-report", objective: markets }, { skill: "research-report", objective: stage }], outputs: JOB_OUTPUTS });

@@ -39,7 +39,7 @@ export type Artifact = { name: string; url: string; mediaType?: string; bytes?: 
  * as unverified and never enters the Track Record.
  */
 export type Fetched = {
-  json?: Report; text?: string; url: string; hashOk: boolean | null; jsonSource?: "hashed" | "embedded" | "sibling" | "artifact"; jsonOk: boolean; siblingUrl?: string;
+  json?: Report; /** V21: the structured artifact exactly as delivered (unchanged text), for the Original JSON download. */ jsonRaw?: string; text?: string; url: string; hashOk: boolean | null; jsonSource?: "hashed" | "embedded" | "sibling" | "artifact"; jsonOk: boolean; siblingUrl?: string;
   /** Set when the on-chain URI is a delivery manifest: the files it lists, as checked. */
   artifacts?: Artifact[]; textUrl?: string; textOk?: boolean;
   /** The Swarm request this report belongs to: the archive (VITE_IMD_ARCHIVE_URL) is looked up by it. */
@@ -257,7 +257,7 @@ export const reportFirst = <T extends ManifestFile>(files: T[]) => {
 async function fromManifest(files: ManifestFile[], base: Omit<Fetched, "jsonOk">, prev?: Fetched): Promise<Fetched> {
   const bodies: Record<string, string> = {};
   const missing: string[] = [];
-  let text: string | undefined, textUrl: string | undefined, json: Report | undefined, jsonOk = false, jsonSource: Fetched["jsonSource"];
+  let jsonRaw: string | undefined, text: string | undefined, textUrl: string | undefined, json: Report | undefined, jsonOk = false, jsonSource: Fetched["jsonSource"];
   // V20.1 (Error 28 root cause): every text attachment used to be downloaded in series before the report returned, and
   // an optional file without a hash could hold a verified report for its whole timeout. Required (hashed) files now
   // download in a bounded parallel queue; optional ones are listed as pending and loaded afterwards (loadOptional).
@@ -291,10 +291,10 @@ async function fromManifest(files: ManifestFile[], base: Omit<Fetched, "jsonOk">
       text ??= body; textUrl ??= a.url;
       const j = embedded(body) ?? fromSummaryTable(body); if (j && !json) { json = j; jsonOk = true; jsonSource = "embedded"; }
     } else {
-      try { const j = asReport(JSON.parse(body)); if (j) { json = j; jsonOk = true; jsonSource = "artifact"; } } catch { /* not a report */ }
+      try { const j = asReport(JSON.parse(body)); if (j) { json = j; jsonRaw = body; jsonOk = true; jsonSource = "artifact"; } } catch { /* not a report */ }
     }
   });
-  return { ...base, artifacts, manifest: files, bodies, missing, text: text ?? base.text, textUrl, textOk: !!text, json, jsonOk, jsonSource };
+  return { ...base, artifacts, manifest: files, bodies, missing, text: text ?? base.text, textUrl, textOk: !!text, json, jsonRaw, jsonOk, jsonSource };
 }
 /** V20.1: downloads in flight per delivery. */
 export const MANIFEST_CONCURRENCY = 4;
@@ -337,7 +337,7 @@ export async function fetchReport(uri: string, resultHash?: Hash, requestId?: st
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch { /* not JSON */ }
   const j = asReport(parsed);
-  if (j) return { json: j, url, hashOk, jsonSource: "hashed", jsonOk: hashOk === true };
+  if (j) return { json: j, jsonRaw: text, url, hashOk, jsonSource: "hashed", jsonOk: hashOk === true };
   const files = asManifest(parsed);
   const jobId = (parsed as { jobId?: unknown } | undefined)?.jobId;
   if (files && hashOk === true) return fromManifest(files, { url, hashOk, text, requestId, jobId: typeof jobId === "string" && UUID_RE.test(jobId) ? jobId.toLowerCase() : undefined });

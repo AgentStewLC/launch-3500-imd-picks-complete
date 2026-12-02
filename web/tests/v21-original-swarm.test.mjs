@@ -1,0 +1,65 @@
+// V21 regression: the Swarm's ORIGINAL forecasts of job 0189caff-f743-4159-a176-3dbe5b2ff83d (artifact sha256
+// 5cdb006c…/cdaaa8d0…, fixtures copied unchanged from api.imd.fun/artifacts) are shown exactly: same primary, odds,
+// EV, confidence, alternatives and event order; no site reranking. Run from web/: node --test tests/v21-original-swarm.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+const here = dirname(fileURLToPath(import.meta.url)); const dir = mkdtempSync(join(tmpdir(), "imd-v21-"));
+const out = await build({ stdin: { contents: `export { buildDoc } from "./src/reportdoc"; export { bundlesFromText, validate } from "./src/engine/report"; export { reportPicks, signed } from "./src/toppicks"; export { jobBody } from "./src/orders";`, resolveDir: join(here, ".."), loader: "ts" },
+  bundle: true, format: "esm", platform: "node", write: false, logLevel: "error", loader: { ".woff2": "empty", ".webp": "empty", ".jpg": "empty", ".css": "empty" } });
+const f = join(dir, "b.mjs"); writeFileSync(f, out.outputFiles[0].text); const m = await import(pathToFileURL(f).href);
+const json = readFileSync(join(here, "fixtures/job-0189caff/report.json"), "utf8"), md = readFileSync(join(here, "fixtures/job-0189caff/report.md"), "utf8");
+const sha = (s) => createHash("sha256").update(s).digest("hex");
+const doc = m.buildDoc(md, [], { v3: m.bundlesFromText(json)[0], deliveredAtMs: Date.parse("2026-12-02T22:40:00Z") });
+const s = m.reportPicks(doc);
+const byId = (id) => s.events.find((x) => x.e.eventId === id);
+
+test("fixtures are the delivered artifacts, byte for byte", () => {
+  assert.equal(sha(readFileSync(join(here, "fixtures/job-0189caff/report.json"))), "5cdb006ce3e0d28e3bade7bf45e7a683f548a0a4ca53d904b2880a068bcf31b8");
+  assert.equal(sha(readFileSync(join(here, "fixtures/job-0189caff/report.md"))), "cdaaa8d0a3adf695f53b2b49e9b8e073fcbef4f7b835639fc0dfa95266182b48");
+});
+test("every structured report validates (uppercase confidence, negative-EV pick)", () => {
+  for (const r of m.bundlesFromText(json)[0].reports) assert.deepEqual(m.validate(r).filter((x) => !/deliveredAt/.test(x)), []);
+  assert.equal(doc.problems, undefined);
+});
+test("St. Louis moneyline 60%, 1.740741, EV +4.44%, with the Swarm's two alternatives in order", () => {
+  const x = byId("nhl:espn:401892841"), [p, a2, a3] = x.picks;
+  assert.equal(p.selection, "St. Louis Blues"); assert.equal(p.market, "Two-way moneyline"); assert.equal(p.p, 0.6);
+  assert.equal(p.odds.decimal.toFixed(6), "1.740741"); assert.equal(p.odds.book, "DraftKings"); assert.equal(p.odds.at, "2026-12-02T22:26:41Z");
+  assert.equal((p.ev * 100).toFixed(2), "4.44"); assert.equal(p.confidence, "MODERATE"); assert.equal(p.tierStated, "best-value");
+  assert.equal(a2.key, "dnb/home"); assert.equal(a2.p, 0.49); assert.equal((a2.ev * 100).toFixed(2), "3.67");
+  assert.equal(a3.key, "regulation/home"); assert.equal(a3.odds.decimal, 2.15);
+  assert.ok(!x.picks.some((q) => /both teams/i.test(q.market)), "no BTTS substitution");
+});
+test("Tampa/Montreal under 6.5 66%, 1.55, EV +2.30%, no invented alternatives", () => {
+  const x = byId("nhl:espn:401892840"), p = x.picks[0];
+  assert.equal(p.key, "total-6.5/under"); assert.equal(p.selection, "Under 6.5"); assert.equal(p.p, 0.66); assert.equal(p.odds.decimal, 1.55);
+  assert.equal((p.ev * 100).toFixed(2), "2.30"); assert.equal(p.confidence, "LOW"); assert.equal(x.picks.length, 1);
+});
+test("Utah +1.5 76%, 1.289017, EV -2.03% shown as delivered with a negative-value caution", () => {
+  const x = byId("nhl:espn:401892842"), p = x.picks[0];
+  assert.equal(p.key, "alternate-puck-line/home-plus"); assert.equal(p.p, 0.76); assert.equal(p.odds.decimal.toFixed(6), "1.289017");
+  assert.equal((p.ev * 100).toFixed(2), "-2.03"); assert.equal(m.signed(p.ev), "−2.0%"); assert.ok(p.cautions.some((c) => /negative expected value/.test(c.k)));
+  assert.equal(x.e.canon.eventVerdict, "BET");
+});
+test("events keep the Swarm's own ranking (summary.rankedEventIds)", () => {
+  assert.deepEqual(s.events.map((x) => x.e.eventId), ["nhl:espn:401892841", "nhl:espn:401892840", "nhl:espn:401892842"]);
+});
+test("research fields beyond the core schema are recovered as labelled notes", () => {
+  const e = byId("nhl:espn:401892841").e;
+  for (const l of ["Statistics and form", "Goaltending", "Injuries and availability", "Counter-evidence", "Price movement", "Reviewer challenges"]) assert.ok(e.notes.some((n) => n.label === l), l);
+  assert.ok(doc.swarm.parlay && doc.swarm.parlay.observedPrice === null);
+});
+test("brief v8: no git commits, NO BET rule, alternatives in schema, within limits for 1-14 events", () => {
+  const mk = (i) => ({ key: `hockey/nhl:${i}`, label: `Team A${i} at Team B${i}`, start: "2026-12-10T00:30:00Z", espnId: String(400000 + i), league: { name: "NHL", path: "hockey/nhl", sport: "hockey" } });
+  for (const n of [1, 4, 9, 14]) {
+    const r = m.jobBody(Array.from({ length: n }, (_, i) => mk(i)));
+    assert.ok(r.fits, `fits ${n}`); assert.ok(r.limits.chars <= 6999);
+    assert.ok(!/git add|commit,/.test(r.body), "no git commit duty"); assert.match(r.body, /native artifact/); assert.match(r.body, /alternatives/); assert.match(r.body, /NO BET/);
+  }
+});

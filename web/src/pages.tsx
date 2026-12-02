@@ -591,6 +591,9 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   const onTextPdf = () => downloadTextPdf(md!.slice(0, 200_000), { fileName: `${pdfName}.pdf`, requestId, title, verify: t(verifyNote(f)), langNote, followUp: json?.followUp });
   // V20.1: one export for the whole page: the header button and the one below share progress, file and retry.
   const pdfx = usePdfExport(visual ? onPdf : md ? onTextPdf : undefined);
+  // V21: the Full Research PDF: the complete verified research text (methodology, statistics, sources) next to the premium PDF.
+  const onFullPdf = () => downloadTextPdf(f.text!.slice(0, 200_000), { fileName: `${pdfName}-full-research.pdf`, requestId, title, verify: t(verifyNote(f)), langNote, followUp: json?.followUp });
+  const fullx = usePdfExport(visual && textOk ? onFullPdf : undefined);
   return (
     <>
       {visual && <ReportDashboard doc={doc} sent={events} reportLang={docLang} title={title} reportId={requestId} pdfx={pdfx} share={share} />}
@@ -604,8 +607,11 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
         <div className="row-actions wrap-row">
           <PdfButton x={pdfx} at="foot" className="btn primary small" />
           {pdfx.ready && <button className="btn ghost small" onClick={() => printReport(pdfName)}>{t("Print report")}</button>}
+          {visual && textOk && <button className="btn ghost small" onClick={() => fullx.run("full")} disabled={fullx.state === "busy"} aria-busy={fullx.state === "busy"}>{t(fullx.state === "busy" ? "Preparing PDF…" : "Full Research PDF")}</button>}
           {/* V16.1: the original research, byte for byte as delivered (its SHA-256 matched), separate from the PDF. */}
           {textOk && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}-original.md`, f.text!, "text/markdown")}>{t("Download original research (Markdown)")}</button>}
+          {/* V21: the Swarm's structured artifact byte for byte as delivered (no reformatting, no added fields). */}
+          {json && f.jsonRaw && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}-original.json`, f.jsonRaw!, "application/json")}>{t("Download original JSON (unchanged)")}</button>}
           {json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.json`, JSON.stringify(json, null, 2), "application/json")}>{t("Download predictions (JSON)")}</button>}
           {json?.v3 ? <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.v3.json`, JSON.stringify({ ...json!.v3, reports: v3.reports, validation: v3.pending ? "pending: delivery time on Ethereum not read yet" : v3.errors }, null, 2), "application/json")}>{t("Download structured report (schema 3)")}</button>
             : json && <button className="btn ghost small" onClick={() => download(`imd-picks-${requestId.slice(2, 10)}.v2.json`, JSON.stringify(v2, null, 2), "application/json")}>{t("Download structured report (schema 2)")}</button>}
@@ -613,6 +619,7 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
           {f.jsonOk && games.length > 0 && <button className="btn ghost small" onClick={() => shareCard(title, cardRows, requestId)}>{t("Download share card")}</button>}
         </div>
         <PdfStatus x={pdfx} at="foot" />
+        {visual && textOk && <PdfStatus x={fullx} at="full" />}
         {v3.pending && (timeErr
           ? <p className="note err" role="alert">{t("Could not read the delivery time from Ethereum, so pre-event timing is not checked yet.")} {retryTime && <button className="btn ghost small" onClick={retryTime}>{t("Retry")}</button>}</p>
           : <p className="fine" role="status">{t("Reading the delivery time from Ethereum. Pre-event timing is checked once it is confirmed.")}</p>)}

@@ -47,6 +47,8 @@ export type TopPick = {
   primary: boolean; winnerMarket: boolean; prop: boolean;
   /** The Swarm's own reasoning for this exact pick (sentences as delivered); empty when the report gives none. */
   why: string[];
+  /** V21: an original Swarm forecast copied verbatim (no site ranking); its stated tier and the event's stated risk. */
+  canonical?: boolean; tierStated?: string; riskStated?: string;
   /** Plain cautions shown with the pick (no price, negative value, the Swarm's own reservation). */
   cautions: Caution[];
   score: number;
@@ -217,6 +219,35 @@ export function qualitativePick(e: DocEvent): TopPick | undefined {
   };
 }
 
+/** V21: an event risk word the Swarm stated ("MODERATE–HIGH") as a risk class; the stated word is shown as written. */
+export const riskClass = (s?: string): Risk | undefined => (!s ? undefined : /high/i.test(s) ? "high" : /moderate|medium/i.test(s) ? "moderate" : /low/i.test(s) ? "low" : undefined);
+/**
+ * V21: the Swarm's ORIGINAL primary forecast and alternatives, in the Swarm's own order, with its own probability,
+ * price, bookmaker, observation time, EV, confidence and tier. Used whenever a validated structured report declares
+ * them; the site never reranks, replaces or recomputes them. Value flags (negative EV, no price) are added as cautions.
+ */
+export function canonPicks(e: DocEvent): TopPick[] {
+  const c = e.canon;
+  if (!c) return [];
+  const stated = riskClass(c.overallRisk);
+  return c.picks.map((x, i): TopPick => {
+    const r0 = riskOf(x.p, x.range, x.confidence, x.evidence, false);
+    const risk = stated ?? r0.risk;
+    const conf = confOf(x.confidence, x.p, x.range, risk);
+    const cautions: Caution[] = [];
+    if (x.decimal === undefined) cautions.push({ k: "Odds not recorded in the report, so value cannot be computed." });
+    else if (x.ev !== undefined && x.ev < 0) cautions.push({ k: "At the recorded price this pick has negative expected value ({ev}); a better price is needed for value.", v: { ev: signed(x.ev) } });
+    return {
+      rank: i + 1, key: x.key, market: x.market, selection: x.selection, line: x.line, period: x.period, rule: x.rule, unit: x.unit, p: x.p, range: x.range,
+      odds: x.decimal !== undefined ? { decimal: x.decimal, book: x.book ?? "", at: x.at ?? "", url: x.url } : undefined, implied: x.implied, ev: x.ev,
+      confidence: conf.c, confidenceDerived: conf.derived, risk, riskWhy: stated ? [] : r0.why, qualifying: x.ev !== undefined && x.ev > 0,
+      primary: i === 0, winnerMarket: isWinnerMarket(x.market), prop: /player|prop/i.test(x.market),
+      why: [...new Set([x.why, x.outcomeWhy].filter((w): w is string => !!w))], cautions, score: 0,
+      canonical: true, tierStated: x.tier, riskStated: c.overallRisk,
+    };
+  });
+}
+
 /** BEST PICK #1 plus up to two alternatives from other markets (another market family first, then another line). */
 export function eventPicks(e: DocEvent, cutoff?: string): EventPicks {
   // V19.2: one count per exact market (structured market id, else market, line, period, settlement and unit), however
@@ -230,6 +261,8 @@ export function eventPicks(e: DocEvent, cutoff?: string): EventPicks {
   const analysedCov = new Set((e.coverage ?? []).filter((c) => c.status === "analysed").map((c) => identity(c.market))).size;
   const markets = analysedCov || new Set(e.prices.filter((p) => (p.market.trim() || p.key) && p.probability !== undefined).map((p) => exactMarket(outcomeKeyOf(p)))).size || (e.primary?.market ? 1 : 0);
   if (e.missing) return { e, picks: [], status: "undelivered", markets: 0, outcomes: 0 };
+  const outcomesAll = new Set(e.prices.filter((p) => p.probability !== undefined).map((p) => outcomeKeyOf(p))).size;
+  if (e.canon?.picks.length) return { e, picks: canonPicks(e), status: "ok", markets, outcomes: outcomesAll };
   const pool = poolOf(e, cutoff);
   if (!pool.length) {
     const q = qualitativePick(e);
@@ -248,9 +281,13 @@ export function eventPicks(e: DocEvent, cutoff?: string): EventPicks {
 }
 
 /** Every event of the report, strongest BEST PICK #1 first; events without a delivered probability last. */
-export function reportPicks(doc: Pick<ReportDoc, "events"> & { cutoff?: string }): PicksSummary {
+export function reportPicks(doc: Pick<ReportDoc, "events"> & { cutoff?: string; swarm?: ReportDoc["swarm"] }): PicksSummary {
   const all = doc.events.map((e) => eventPicks(e, doc.cutoff));
-  const ok = all.filter((x) => x.status === "ok").sort((a, b) => Number(b.picks[0].qualifying) - Number(a.picks[0].qualifying) || b.picks[0].score - a.picks[0].score).map((x, i) => ({ ...x, rank: i + 1 }));
+  // V21: the Swarm's own event ranking (summary.rankedEventIds) when delivered; otherwise a report of original Swarm
+  // forecasts keeps its delivered order. Only legacy reports without declared forecasts use the site's score.
+  const order = doc.swarm?.rankedEventIds ?? [], at = (x: EventPicks) => { const k = order.findIndex((id) => id.toLowerCase() === (x.e.eventId ?? "").toLowerCase()); return k < 0 ? order.length + x.e.n : k; };
+  const canonical = all.some((x) => x.picks[0]?.canonical);
+  const ok = all.filter((x) => x.status === "ok").sort((a, b) => (canonical ? at(a) - at(b) : Number(b.picks[0].qualifying) - Number(a.picks[0].qualifying) || b.picks[0].score - a.picks[0].score)).map((x, i) => ({ ...x, rank: i + 1 }));
   const none = all.filter((x) => x.status !== "ok");
   const conf: Record<Conf, number> = { HIGH: 0, MODERATE: 0, LOW: 0 }, risk: Record<Risk, number> = { low: 0, moderate: 0, high: 0 };
   for (const x of ok) { conf[x.picks[0].confidence]++; risk[x.picks[0].risk]++; }
@@ -265,7 +302,8 @@ export function reportPicks(doc: Pick<ReportDoc, "events"> & { cutoff?: string }
 
 // ---- Shared text: the web report and the PDF format every figure with these, so both read identically. ----
 type Tr = (k: string, v?: Record<string, string | number>) => string;
-export const signed = (x: number) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(1)}%`;
+/** V21: a signed percentage with a true minus sign (U+2212), so negative EV never reads as a hyphen. */
+export const signed = (x: number) => `${x >= 0 ? "+" : "\u2212"}${Math.abs(x * 100).toFixed(1)}%`;
 export const pctText = (p: number) => `${(p * 100).toFixed(1)}%`;
 /** V20.1: a pick's probability as shown in both formats; a qualitative pick reads "Probability not stated". */
 export const pickPct = (t: Tr, x: Pick<TopPick, "p" | "noP">) => (x.noP ? t("Probability not stated") : pctText(x.p));
@@ -296,11 +334,12 @@ export function calcText(t: Tr, x: TopPick, ev: EventPicks): string[] {
   const lead = x.noP ? t("The Swarm gives no probability for this pick; it is its stated primary selection.") : x.odds && x.ev !== undefined
     ? t("The Swarm estimates {p} against {i} implied by odds of {d} at {b}: expected value {ev}.", { p: pctText(x.p), i: pctText(x.implied!), d: decText(x.odds.decimal)!, b: x.odds.book, ev: signed(x.ev) })
     : t("The Swarm estimates a {p} chance this pick wins.", { p: pctText(x.p) });
-  const rankLine = x.rank === 1 ? t("Strongest of {n} outcomes the Swarm estimated across {m} markets.", { n: ev.outcomes, m: ev.markets }) : undefined;
+  const rankLine = x.canonical ? (x.rank === 1 ? t("The Swarm's original primary forecast, chosen from {n} outcomes across {m} markets.", { n: ev.outcomes, m: ev.markets }) : t("The Swarm's original alternative #{n}.", { n: x.rank })) : x.rank === 1 ? t("Strongest of {n} outcomes the Swarm estimated across {m} markets.", { n: ev.outcomes, m: ev.markets }) : undefined;
   return [lead, ...(rankLine ? [rankLine] : []), ...x.cautions.map((c) => t(c.k, c.v))];
 }
 /** Both lists, reasons first (tests and plain-text exports). */
 export const whyText = (t: Tr, x: TopPick, ev: EventPicks) => [...reasonText(t, x), ...calcText(t, x, ev)];
+export const CANON_RULE = "Forecasts, alternatives, probabilities, odds, EV, confidence and verdicts are the Swarm's original conclusions, shown unchanged and in the Swarm's own order. Implied probability is 1 ÷ decimal odds.";
 export const RANK_RULE = "Ranking: picks that clear the value rules come first, then the Swarm probability plus 1.5 × expected value (capped at 20%) minus a risk penalty. Alternatives come from other markets and need at least 40% Swarm probability. Every probability is the Swarm's; odds are as recorded in the report.";
 
 /**
