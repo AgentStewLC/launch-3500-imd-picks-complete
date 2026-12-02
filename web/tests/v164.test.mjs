@@ -1,3 +1,5 @@
+// V17: the two-stage brief these tests pin is now legacyJobBody (kept for the old-versus-new comparison); the sent
+// single-stage brief is covered by tests/v17.test.mjs.
 // V16.4 regressions: the deterministic research-request generator (6,999-character hard cap on the serialized payload,
 // 6,500 target), shared + selected-sport protocols once each, the refused 14-event body of block 26530964, repeats.
 // Run from web/: node --test tests/v164.test.mjs
@@ -25,7 +27,7 @@ const FEEDBACK = "value picks 3 won, 2 lost, 25 void or no pick; most-probable-w
 test("V16.4: 1/4/7/10/14 mixed events (Baseball, Cricket, Boxing, Volleyball, Golf, Motorsports, ...) fit the 6,999 hard cap on the serialized payload, in every language", () => {
   for (const lang of ["en", "fr", "hi", "ja"]) for (const n of [1, 4, 7, 10, 14]) {
     const games = Array.from({ length: n }, (_, i) => mk(i));
-    const j = O.jobBody(games, "", FEEDBACK, lang);
+    const j = O.legacyJobBody(games, "", FEEDBACK, lang);
     assert.ok(j.fits, `${lang}/${n} fits (${JSON.stringify(j.limits)})`);
     assert.ok([...j.body].length <= 6999, `${lang}/${n}: serialized ${[...j.body].length}`);
     assert.equal(j.limits.chars, [...j.body].length, "the cap is measured on the exact serialized payload");
@@ -51,7 +53,7 @@ test("V16.4: sport-specific research the brief names is in the request", () => {
   const want = { NHL: ["GSAx", "xG", "special teams", "goalies"], Football: ["pressing", "set pieces", "xG"], NBA: ["pace", "usage"], NFL: ["EPA", "QB", "pressure"], Tennis: ["surface", "Elo", "serve/return"],
     MMA: ["grappling", "reach", "cardio", "weight"], Boxing: ["striking", "reach", "cardio"], MLB: ["pitchers", "FIP", "bullpen", "splits"], Cricket: ["format", "pitch", "toss", "batting", "bowling"],
     Volleyball: ["attack", "reception"], Golf: ["strokes gained"], Motorsports: ["pace", "tyres", "reliability"] };
-  const j = O.jobBody(Array.from({ length: 12 }, (_, i) => mk(i)), "", FEEDBACK, "en");
+  const j = O.legacyJobBody(Array.from({ length: 12 }, (_, i) => mk(i)), "", FEEDBACK, "en");
   for (const [s, words] of Object.entries(want)) for (const w of words) assert.ok(j.body.includes(w), `${s}: ${w}`);
 });
 
@@ -61,13 +63,13 @@ test("V16.4: the 14-event body refused at block 26530964 (11,115 bytes) is block
   assert.notEqual(O.validatePayload(old), null, "the oversized legacy body would be refused before payment");
   const ev = eventsOf(old); assert.equal(ev.length, 14);
   const games = ev.map((e, i) => ({ key: `${e.path}:${e.espnId}`, label: e.label, league: { name: e.league, path: e.path, sport: "MMA" }, start: e.start, espnId: e.espnId, competitors: [] }));
-  const j = O.jobBody(games, "", FEEDBACK, "en");
+  const j = O.legacyJobBody(games, "", FEEDBACK, "en");
   assert.ok(j.fits && j.limits.chars <= 6999, JSON.stringify(j.limits));
   assert.equal(O.validatePayload(j.body, 14), null);
 });
 
 test("V16.4: an oversized payload is blocked with the measured size; malformed payloads never pass", () => {
-  const j = O.jobBody([mk(0)], "", "", "en");
+  const j = O.legacyJobBody([mk(0)], "", "", "en");
   const big = JSON.parse(j.body); big.objective += "\n" + "x".repeat(7000);
   assert.match(O.validatePayload(JSON.stringify(big)), /limit is 6999/);
   assert.notEqual(O.validatePayload("not json"), null);
@@ -75,14 +77,14 @@ test("V16.4: an oversized payload is blocked with the measured size; malformed p
   assert.notEqual(O.validatePayload(j.body, 2), null, "event count must equal the selection");
   // A pathological slip (14 events, 12 sports, very long names, Hindi) is blocked rather than sent over the cap.
   const long = Array.from({ length: 14 }, (_, i) => ({ ...mk(i), label: `${"Very Long Team Name ".repeat(4)}${i} vs ${"Another Long Team Name ".repeat(4)}${i}` }));
-  const jl = O.jobBody(long, "", FEEDBACK, "hi");
+  const jl = O.legacyJobBody(long, "", FEEDBACK, "hi");
   assert.equal(jl.fits, false); assert.ok(jl.limits.chars > 6999);
 });
 
 test("V16.4: identical selections in other wallets and intentional fresh research by the same wallet; duplicate clicks share one id", () => {
   const g = [mk(1), mk(2), mk(5)];
-  assert.equal(O.jobBody(g).slipId, O.jobBody(g).slipId);
-  assert.notEqual(O.jobBody(g, "", "", "en", 2).slipId, O.jobBody(g).slipId);
-  assert.equal(O.selectionIdOfBody(O.jobBody(g, "", "", "en", 2).body), O.jobBody(g, "", "", "en", 2).slipId);
-  assert.match(JSON.parse(O.jobBody(g, "", "", "en", 2).body).objective, /Fresh research request #2/);
+  assert.equal(O.legacyJobBody(g).slipId, O.legacyJobBody(g).slipId);
+  assert.notEqual(O.legacyJobBody(g, "", "", "en", 2).slipId, O.legacyJobBody(g).slipId);
+  assert.equal(O.selectionIdOfBody(O.legacyJobBody(g, "", "", "en", 2).body), O.legacyJobBody(g, "", "", "en", 2).slipId);
+  assert.match(JSON.parse(O.legacyJobBody(g, "", "", "en", 2).body).objective, /Fresh research request #2/);
 });

@@ -31,9 +31,9 @@ export async function resolveJobId(tx: string, requestId: string, fetcher: typeo
   return (await intakeStatus(tx, requestId, fetcher, intake)).jobId;
 }
 
-export type JobNode = { key: string; state: string; attempt?: number; seat?: string; agent?: string; model?: string; updatedAt?: string };
+export type JobNode = { key: string; state: string; failureReason?: string; attempt?: number; seat?: string; agent?: string; model?: string; updatedAt?: string };
 /** state is undefined when the job API names no state: that is "status unavailable", never "researching". */
-export type JobInfo = { id: string; state?: string; createdAt?: string; updatedAt?: string; nodes: JobNode[]; reviews: number; reviewAgents: string[] };
+export type JobInfo = { id: string; state?: string; /** V17: the job API's own reason when it is blocked. */ blockedReason?: string; createdAt?: string; updatedAt?: string; nodes: JobNode[]; reviews: number; reviewAgents: string[] };
 const s = (x: unknown) => (typeof x === "string" && x.trim() ? x : typeof x === "number" ? String(x) : undefined);
 /** The job's public status, reduced to the fields the API exposes. */
 export async function jobInfo(jobId: string, fetcher: typeof fetch = fetch): Promise<JobInfo> {
@@ -43,10 +43,10 @@ export async function jobInfo(jobId: string, fetcher: typeof fetch = fetch): Pro
   const j = (await r.json()) as Record<string, unknown>;
   const nodes = (Array.isArray(j.nodes) ? j.nodes : []).map((n: Record<string, unknown>): JobNode => {
     const seat = (n.seat ?? {}) as Record<string, unknown>;
-    return { key: s(n.key) ?? "?", state: s(n.state) ?? "unknown", attempt: typeof n.attempt === "number" ? n.attempt : undefined, seat: s(seat.tokenId), agent: s(seat.agentId), model: s(n.model) ?? s(seat.model), updatedAt: s(n.updatedAt) };
+    return { key: s(n.key) ?? "?", state: s(n.state) ?? "unknown", failureReason: s(n.failureReason), attempt: typeof n.attempt === "number" ? n.attempt : undefined, seat: s(seat.tokenId), agent: s(seat.agentId), model: s(n.model) ?? s(seat.model), updatedAt: s(n.updatedAt) };
   });
   const entries = (Array.isArray(j.reviews) ? j.reviews : []).flatMap((x: { entries?: { agentId?: unknown }[] }) => (Array.isArray(x?.entries) ? x.entries : []));
-  return { id: jobId, state: s(j.state), createdAt: s(j.createdAt), updatedAt: s(j.updatedAt), nodes, reviews: entries.length, reviewAgents: [...new Set(entries.map((e) => s(e.agentId)).filter(Boolean) as string[])] };
+  return { id: jobId, state: s(j.state), blockedReason: s(j.blockedReason), createdAt: s(j.createdAt), updatedAt: s(j.updatedAt), nodes, reviews: entries.length, reviewAgents: [...new Set(entries.map((e) => s(e.agentId)).filter(Boolean) as string[])] };
 }
 export const terminal = (state?: string) => !!state && /^(completed|failed|cancelled|canceled|refused|blocked)$/i.test(state);
 /**

@@ -1,3 +1,5 @@
+// V17: the two-stage brief these tests pin is now legacyJobBody (kept for the old-versus-new comparison); the sent
+// single-stage brief is covered by tests/v17.test.mjs.
 // V16.3 regressions: request length (1/4/7/10/14 mixed), repeat purchases, runtime switch file, Worker events selectable,
 // priority feed parsers (boxing never wrestling), outage vs empty. Run: node --test --experimental-strip-types tests/v163.test.mjs
 import test from "node:test";
@@ -9,7 +11,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url)); const dir = mkdtempSync(join(tmpdir(), "imd-v163-"));
 const load = async (rel) => { const out = await build({ entryPoints: [join(here, rel)], bundle: true, format: "esm", platform: "node", write: false, logLevel: "error", define: { "import.meta.env": "{}" }, jsx: "automatic" }); const f = join(dir, rel.replace(/\W+/g, "_") + ".mjs"); writeFileSync(f, out.outputFiles[0].text); return import(pathToFileURL(f).href); };
-const { jobBody, selectionIdOfBody, TOTAL_TARGET, TOTAL_MAX, admissionDecision } = await load("../src/orders.ts");
+const { legacyJobBody: jobBody, selectionIdOfBody, TOTAL_TARGET, TOTAL_MAX, admissionDecision } = await load("../src/orders.ts");
 const { parseRuntime } = await load("../src/config.ts");
 const P = await import("../worker/src/providers.ts");
 const L = [["UFC", "mma/ufc", "MMA"], ["NBA", "basketball/nba", "NBA"], ["Premier League", "soccer/eng.1", "Football"], ["ATP", "tennis/atp", "Tennis"], ["NHL", "hockey/nhl", "NHL"], ["IPL", "bbs/cricket", "Cricket"], ["NPB", "oddsapi/baseball", "MLB"], ["WBO Heavyweight title", "openboxing/boxing", "Boxing"]];

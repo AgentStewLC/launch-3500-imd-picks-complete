@@ -12,8 +12,16 @@ export const REPORT_SCHEMA_V3 = "imd-picks.report/3";
  * gap reason), all sixteen master factors keyed by id, and an explicit primary: a declared market/outcome pair, or a
  * documented insufficient-evidence decision (then markets may be empty). Schema 3 keeps its own rules for old jobs.
  */
-export const REPORT_SCHEMA = "imd-picks.report/4";
-export type ReportSchema = typeof REPORT_SCHEMA | typeof REPORT_SCHEMA_V3;
+export const REPORT_SCHEMA_V4 = "imd-picks.report/4";
+/**
+ * V17: schema 5, written by every new single-stage job. Same markets, primary, sources and agents rules as schema 4;
+ * the per-event research attempts table and the sixteen-factor table become optional (validated only when delivered).
+ * They were the largest part of the old two-stage brief and the failed job 2ca87b37 spent its run producing them.
+ */
+export const REPORT_SCHEMA = "imd-picks.report/5";
+export type ReportSchema = typeof REPORT_SCHEMA | typeof REPORT_SCHEMA_V4 | typeof REPORT_SCHEMA_V3;
+/** Every schema this site reads: 5 for new jobs, 4 and 3 for jobs delivered before V17. */
+export const KNOWN_SCHEMAS: readonly string[] = [REPORT_SCHEMA, REPORT_SCHEMA_V4, REPORT_SCHEMA_V3];
 export const FACTOR_IDS = ["playing-style", "momentum", "recent-form", "injuries-health", "opponent-quality", "competition-level", "experience", "tactics", "fatigue", "recovery-schedule", "coaching", "motivation", "travel", "weather", "news", "overlooked-context"] as const;
 export const ATTEMPT_KINDS = ["odds", "news", "injuries-lineups", "sport-stats"] as const;
 export type Attempt = { kind: string; source: string; url?: string; at: string; result: "found" | "partial" | "not-found" | "blocked" | "failed"; reason?: string };
@@ -62,10 +70,11 @@ export function derive(m: Market): Market {
 const near = (a: number, b: number, tol = 1e-6) => Math.abs(a - b) <= tol;
 export function validate(r: Report): string[] {
   const e: string[] = [];
-  if (r.schema !== REPORT_SCHEMA && r.schema !== REPORT_SCHEMA_V3) e.push(`schema must be ${REPORT_SCHEMA} (or ${REPORT_SCHEMA_V3} for older jobs)`);
-  const v4 = r.schema === REPORT_SCHEMA;
+  if (!KNOWN_SCHEMAS.includes(r.schema)) e.push(`schema must be ${REPORT_SCHEMA} (or ${REPORT_SCHEMA_V4} / ${REPORT_SCHEMA_V3} for older jobs)`);
+  const v4 = r.schema === REPORT_SCHEMA_V4 || r.schema === REPORT_SCHEMA;
   const insufficient = v4 && r.primary?.decision === "insufficient-evidence";
-  if (v4) e.push(...v4Errors(r));
+  if (r.schema === REPORT_SCHEMA_V4) e.push(...v4Errors(r));
+  else if (r.schema === REPORT_SCHEMA) e.push(...v5Errors(r));
   if (!r.event?.id || !r.event.participants?.every((p) => p.id)) e.push("event and participant ids are required");
   if (!r.modelVersion) e.push("modelVersion is required");
   if (r.deliveredAt && Date.parse(r.deliveredAt) >= Date.parse(r.event.start) && r.timing !== "late") e.push("a report delivered at or after the start must be labelled late");
@@ -116,6 +125,11 @@ export function validate(r: Report): string[] {
   return e;
 }
 
+/** Schema-5 checks: the schema-4 rules, except that attempts and factors are optional and checked only when present. */
+export function v5Errors(r: Report): string[] {
+  const hasA = Array.isArray(r.attempts), hasF = Array.isArray(r.factors);
+  return v4Errors(r).filter((x) => !(x.startsWith("attempts") && (!hasA || x.startsWith("attempts: no "))) && !(x.startsWith("factors") && (!hasF || / missing$/.test(x))));
+}
 const isoUtc = (s: unknown) => typeof s === "string" && /(Z|[+-]00:?00)$/.test(s) && !Number.isNaN(Date.parse(s));
 /** Schema-4 research checks. Each is a delivered field, never inferred from prose. */
 export function v4Errors(r: Report): string[] {
@@ -195,9 +209,9 @@ export type Bundle = { schema: ReportSchema; requestId?: string; reports: Report
 export function parseBundle(v: unknown): Bundle | null {
   if (!v || typeof v !== "object") return null;
   const x = v as Partial<Bundle> & Partial<Report>;
-  if (x.schema !== REPORT_SCHEMA && x.schema !== REPORT_SCHEMA_V3) return null;
+  if (!KNOWN_SCHEMAS.includes(x.schema as string)) return null;
   if (Array.isArray(x.reports)) return x as Bundle;
-  if (x.event && Array.isArray(x.markets)) return { schema: x.schema, reports: [x as Report] };
+  if (x.event && Array.isArray(x.markets)) return { schema: x.schema as ReportSchema, reports: [x as Report] };
   return null;
 }
 /**

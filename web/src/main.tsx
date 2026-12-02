@@ -15,6 +15,7 @@ import { Admin, Dashboard, HomePerformance, How, MyResearch, ReadFailed, Record,
 import { scanAnalyses, type Analysis } from "./swarm";
 import { sportFor } from "./sports";
 import { HeaderBell } from "./notify";
+import { RecoveredResearch } from "./recoveredpage";
 import { AccountControl, WalletProvider } from "./wallet";
 
 const NAV = [
@@ -178,7 +179,8 @@ function App() {
   const [pay, setPay] = useState(false);
   const mine = /^#\/research\/(0x[0-9a-fA-F]{64})$/.exec(hash)?.[1];
   const pub = /^#\/r\/(0x[0-9a-fA-F]{64})\/(\d+)$/.exec(hash);
-  const page = mine || pub ? "#/research" : /^#\/sports\/[^/]+$/.test(hash) ? "#/sports" : HIDDEN.includes(hash) ? hash : NAV.find((n) => n.hash === hash)?.hash ?? "#/";
+  const rec = /^#\/recovered\/([0-9a-fA-F-]{36})$/.exec(hash)?.[1];
+  const page = mine || pub || rec ? "#/research" : /^#\/sports\/[^/]+$/.test(hash) ? "#/sports" : HIDDEN.includes(hash) ? hash : NAV.find((n) => n.hash === hash)?.hash ?? "#/";
   // V16.7.1: the control that opened checkout (the dock's button, a panel button) stays mounted while the sheet is open
   // and gets focus back when it closes, after the nested wallet chooser has returned focus to its own opener.
   const opener = useRef<HTMLElement | null>(null);
@@ -212,7 +214,7 @@ function App() {
         {page === "#/" && <Home onCheckout={checkout} />}
         {page === "#/sports" && (<><h1 className="page-h">{t("Sports")}</h1><div className="layout"><GamesList /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={checkout} /></aside></div></>)}
         {page === "#/picks" && <Picks onCheckout={checkout} />}
-        {page === "#/research" && (mine ? <MyResearch slipId={mine} /> : pub ? <PrivateResearch requestId={pub[1] as `0x${string}`} block={BigInt(pub[2])} /> : <Dashboard />)}
+        {page === "#/research" && (rec ? <RecoveredResearch jobId={rec} /> : mine ? <MyResearch slipId={mine} /> : pub ? <PrivateResearch requestId={pub[1] as `0x${string}`} block={BigInt(pub[2])} /> : <Dashboard />)}
         {page === "#/mine" && <Dashboard />}
         {page === "#/record" && <Record />}
         {page === "#/swap" && (<><h1 className="page-h">{t("Swap")}</h1><p className="muted lede-s">{t("Swap between ETH, IMD, USDC and USDT from your own wallet. Quotes from the KyberSwap aggregator, with no platform fee.")}</p><div className="swap-wrap"><Swap /></div></>)}

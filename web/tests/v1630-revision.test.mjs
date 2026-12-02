@@ -1,3 +1,5 @@
+// V17: the two-stage brief these tests pin is now legacyJobBody (kept for the old-versus-new comparison); the sent
+// single-stage brief is covered by tests/v17.test.mjs.
 // V16.3 revision regression tests: one block per reviewer finding (reproduction first, then the fixed behaviour).
 // Run from web/: node --test --experimental-strip-types tests/v1630-revision.test.mjs
 import test from "node:test";
@@ -150,7 +152,7 @@ test("bea242f4: every sport keeps its protocol clause and the verified feedback 
   const fb = "Settled 12: 7 correct. Over-confident on favourites.";
   for (const n of [1, 4, 7, 10, 14]) {
     const games = Array.from({ length: n }, (_, i) => { const L = cyc[i % 7]; return { key: `${L.path}:${i}`, league: L, label: `Team Alpha ${i} vs Team Bravo ${i}`, title: "", start: new Date(Date.parse("2026-12-05T18:00:00Z") + i * 3600e3).toISOString(), competitors: [{ name: `Team Alpha ${i}`, side: "away" }, { name: `Team Bravo ${i}`, side: "home" }], espnId: String(1000 + i), odds: { provider: "DraftKings", home: -150, away: 130, details: "X -1.5", overUnder: 5.5 } }; });
-    const j = O.jobBody(games, "", fb, "fr", 2);
+    const j = O.legacyJobBody(games, "", fb, "fr", 2);
     const obj = JSON.parse(j.body).objective;
     assert.ok(j.fits && j.limits.total <= 7000, `n=${n} total ${j.limits.total}`);
     console.log(`n=${n} level=${j.level} total=${j.limits.total} bytes=${j.bytes}`);
@@ -165,7 +167,7 @@ test("6ee951cd: the 14-event mixed French repeat order with feedback fits the 6,
   const cyc = [lg("NBA", "NBA", "basketball/nba"), lg("Football", "Premier League", "soccer/eng.1"), lg("Tennis", "ATP", "tennis/atp", false), lg("NHL", "NHL", "hockey/nhl"), lg("Cricket", "Indian Premier League", "cricket/8048"), lg("MLB", "NPB", "oddsapi/baseball"), lg("Boxing", "WBO Heavyweight title", "openboxing/boxing", false)];
   for (const [lang, fb, attempt] of [["fr", "Settled 12: 7 correct. Over-confident on favourites.", 2], ["en", "", 1]]) for (const n of [1, 4, 7, 10, 14]) {
     const games = Array.from({ length: n }, (_, i) => { const L = cyc[i % 7]; return { key: `${L.path}:${i}`, league: L, label: `Team Alpha ${i} vs Team Bravo ${i}`, title: "", start: new Date(Date.parse("2026-12-05T18:00:00Z") + i * 3600e3).toISOString(), competitors: [{ name: `Team Alpha ${i}`, side: "away" }, { name: `Team Bravo ${i}`, side: "home" }], espnId: String(1000 + i), odds: { provider: "DraftKings", home: -150, away: 130, details: "X -1.5", overUnder: 5.5 } }; });
-    const j = O.jobBody(games, "", fb, lang, attempt);
+    const j = O.legacyJobBody(games, "", fb, lang, attempt);
     console.log(`${lang} n=${n} level=${j.level} total=${j.limits.total} bytes=${j.bytes}`);
     assert.ok(j.fits, `${lang} n=${n} fits`); assert.ok(j.limits.total <= 6500, `${lang} n=${n} total ${j.limits.total} <= 6500`);
     const obj = JSON.parse(j.body).objective;

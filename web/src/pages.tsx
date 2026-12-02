@@ -11,6 +11,7 @@ import { Markdown } from "./markdown";
 import { buildDoc, type ReportDoc } from "./reportdoc";
 import { downloadReportPdf } from "./reportpdf";
 import { ReportDashboard, langName, printReport } from "./reportdash";
+import { recoveredHref } from "./recovered";
 import { toV2, type Event as EventV2, type Market as MarketV2 } from "./predict";
 import { refusalOf } from "./refusal";
 import { STATUS, download as fetchBytes, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, eventsOf, fetchReport, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
@@ -382,6 +383,13 @@ export function SwarmJob({ tx, requestId, fallbackJobId, live = false }: { tx?: 
       {info && <div><dt>{t("Stages and seats")}</dt><dd>{info.nodes.length ? <ul className="dots">{info.nodes.map((n) => <li key={n.key}>{n.key} · {n.state}{n.attempt ? ` · ${t("attempt {n}", { n: n.attempt })}` : ""}{n.seat ? ` · ${t("seat {s}", { s: n.seat })}` : ""}{n.agent ? ` · ${t("agent {a}", { a: n.agent })}` : ""}{n.model ? ` · ${n.model}` : ""}</li>)}</ul> : t("No stage assigned yet.")}
         {info.nodes.length === 1 && <span className="fine block">{t("One seat took part in this job; roles named inside its report are perspectives of that seat, not independent agents.")}</span>}
         {!info.nodes.some((n) => n.model) && <span className="fine block">{t("Models are not exposed by the job API.")}</span>}</dd></div>}
+      {info && /^(blocked|failed|refused|cancel+ed)$/i.test(info.state ?? "") && <div><dt>{t("Delivery problem")}</dt><dd>
+        <span className="note err block" role="alert">{t("The Swarm stopped this job before delivering a report. It is not shown as complete.")}</span>
+        {(info.blockedReason || info.nodes.find((n) => n.failureReason)?.failureReason) && <span className="fine block wrap">{info.blockedReason ?? info.nodes.find((n) => n.failureReason)?.failureReason}</span>}
+        {info.nodes.some((n) => /^accepted$/i.test(n.state)) && <span className="fine block">{t("Research stages accepted before the stop are kept by the Swarm and can be recovered without paying again.")}</span>}
+        {recoveredHref(info.id) ? <a className="btn small primary" href={recoveredHref(info.id)!}>{t("Open recovered research")}</a>
+          : <span className="fine block">{t("Retry path: the operator re-opens the unfinished stage from the saved research for this same request, free of charge. Quote job {x}.", { x: info.id.slice(0, 8) })}</span>}
+      </dd></div>}
       {info && <div><dt>{t("Submissions reviewed")}</dt><dd className="num">{info.reviews}</dd></div>}
       {!info && id && (infoErr ? <div><dt>{t("Job status")}</dt><dd>{t("Agent activity unavailable")}</dd></div> : null)}
     </dl>

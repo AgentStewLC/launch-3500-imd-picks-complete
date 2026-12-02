@@ -136,30 +136,104 @@ export const FORECAST_RULE = "Per event: compare plausible markets under their e
 export const attemptOf = (objective: string) => { const m = /Fresh research request #(\d+)/.exec(objective); return m ? Math.max(1, Number(m[1])) : 1; };
 /** The 16 master factors every event report records, each checked, not applicable or not checked with a reason. */
 export const MASTER_FACTORS = ["playing-style", "momentum", "recent-form", "injuries-health", "opponent-quality", "competition-level", "experience", "tactics", "fatigue", "recovery-schedule", "coaching", "motivation", "travel", "weather", "news", "context"] as const;
-/** Named outputs the job declares, so the delivery manifest lists them as separate hashed files. */
+/**
+ * V17: named outputs of the single-stage job, so the delivery manifest lists them as separate hashed files. Only the one
+ * stage writes them. The pre-V17 body also declared artifacts/research.md for a two-stage chain: stage 1 committed it,
+ * so stage 2's plan was refused ("named output would overwrite a tracked file"), which is how job 2ca87b37 was lost.
+ */
 export const JOB_OUTPUTS = [
   { name: "report", path: "artifacts/report.md", mediaType: "text/markdown" },
   { name: "bundle", path: "artifacts/report.json", mediaType: "application/json" },
-  { name: "research", path: "artifacts/research.md", mediaType: "text/markdown" },
 ];
+/** The pre-V17 outputs (kept only so legacyJobBody, used for the old-versus-new comparison, is reproduced exactly). */
+export const LEGACY_JOB_OUTPUTS = [...JOB_OUTPUTS, { name: "research", path: "artifacts/research.md", mediaType: "text/markdown" }];
 
 /**
- * V16.1.1: the job body. A two-stage chain (research, then a separate verification stage that writes the final report)
+ * V17: the customer research brief. ONE native IMD research-report stage (a chain of one step, admitted by
+ * api.imd.fun/requests/check as kind "report" with a one-stage plan) writing artifacts/report.md and
+ * artifacts/report.json. The objective carries the owner's concise template; the stage objective carries only what the
+ * native workflow needs: time budget, progressive saving, the force-add that a git-ignored artifacts/ requires, the
+ * report format the site parses and the delivery check. Two levels: level 0 includes the provider odds hint per event,
+ * level 1 drops it (14-event mixed slips). `fits` is false only when even level 1 breaks a limit.
+ */
+export function jobBody(games: Game[], question = "", feedback = "", lang = "en", attempt = 1) {
+  const all = ([0, 1] as const).map((l) => jobBodyAt(games, question, feedback, lang, l, attempt));
+  const out = all.find((x) => x.ok && x.limits.chars <= TOTAL_TARGET) ?? all.find((x) => x.ok) ?? all[all.length - 1];
+  const { ok, ...rest } = out;
+  return { ...rest, fits: ok, attempt };
+}
+
+/** The owner's template, adapted to native IMD conventions (customer-selected events, report files, BET / NO BET). */
+export const BRIEF_TEMPLATE = [
+  "Research the customer-selected events below (1-14) in the customer's timeframe. Quality over quantity: rank them by strength of evidence and finish the strongest first.",
+  "Verify schedules, statistics, recent form, injuries, lineups, opponent strength, home advantage, fatigue and relevant sport-specific factors.",
+  "Use reliable current sources and appropriate statistical methods. Compare supporting and opposing evidence. Never fabricate information.",
+  "Evaluate promising markets: winners, spreads, handicaps, totals, player props, scorers, tennis sets and UFC methods/rounds.",
+  "For each event provide: sport, participants and start time; primary prediction and probability; best market and up to two alternatives; confidence, risk and reasoning; supporting and opposing factors; verified odds, fair odds and expected value when available; source URLs and timestamps; BET or NO BET verdict.",
+  "Always provide meaningful forecasts even when NO BET is recommended. Never invent odds or force selections.",
+  "Rank predictions by evidence, uncertainty and value. Explain parlay correlation and risk. Never guarantee outcomes.",
+].join("\n");
+
+function jobBodyAt(games: Game[], question: string, feedback: string, lang: string, level: 0 | 1, attempt = 1) {
+  const q = cleanQuestion(question);
+  const sorted = [...games].sort((a, b) => (a.key < b.key ? -1 : 1));
+  const lines = sorted.map((g, i) => {
+    const o = g.odds;
+    const book = level === 0 && o && o.home !== undefined && o.away !== undefined ? ` | feed odds ${o.provider}: away ${o.away > 0 ? "+" : ""}${o.away} home ${o.home > 0 ? "+" : ""}${o.home}${o.draw !== undefined ? ` draw ${o.draw > 0 ? "+" : ""}${o.draw}` : ""} (re-verify)` : "";
+    return `${i + 1}. [${g.league.name}] ${g.label} | starts ${new Date(g.start).toISOString().replace(":00.000Z", "Z")} | espn ${g.league.path} ${g.espnId}${book}`;
+  });
+  const n = sorted.length;
+  const t = tierFor(Math.min(Math.max(n, 1), 14));
+  const objective = [
+    `IMD PICKS research request: ${n} event${n > 1 ? "s" : ""}, times UTC. The Swarm researches and predicts only; IMD PICKS presents, translates and builds PDFs.`,
+    BRIEF_TEMPLATE,
+    ...protocolLines(sorted.map((g) => g.league.sport), 6),
+    ...(attempt > 1 ? [`Fresh research request #${attempt}: a new, separately paid order by the same customer; research anew.`] : []),
+    `Tier ${t.tier}: customer paid ${imd(t.price)} IMD for up to 14 events.`,
+    ...(feedback ? [`Verified settled record (settled before this request; use only to correct calibration bias, never as evidence about these events): ${feedback.slice(0, level === 0 ? 240 : 160)}`] : []),
+    ...(languageLine(lang) ? [`Report language: ${REPORT_LANGS[lang]} (${lang}): report.md in it, report.json in English; names, numbers, prices, dates and links exact.`] : []),
+    ...(q ? [`${Q_PREFIX}${q}`, "Answer the follow-up question in report.md and in report.json as followUp."] : []),
+    "Events:", ...lines,
+  ].join("\n");
+  const stage = [
+    "One stage, one seat. Spend at most ~70% of your time researching; reserve at least 20% for writing, checking and committing. A smaller complete report beats exhaustive research that is never submitted.",
+    "Reuse facts shared by several events (league tables, injury reports, schedules) and fetch independent sources in parallel where your tools allow. Verify each key fact once; do not repeat verification. Never bypass geo, login or paywalls; an unobserved price is \"not observed\".",
+    "Save progressively: first create artifacts/report.md with one '## N. <Away> vs <Home>' section per event in listed order (marked pending), fill each section as soon as that event is done, and commit after each event. artifacts/ may be git-ignored on your machine: always `git add -f artifacts/report.md artifacts/report.json` before committing, or the task has no changes.",
+    "report.md per event, bold labels: **Primary prediction** (market, selection, line, period), **Probability** (0-1, interval), **Confidence**, **Risks**, **Why** (2-3 sentences), **Facts** (supporting), **Counter-evidence** (opposing), **Alternatives** (up to two, with probability), **Odds** (book, decimal, UTC time, or not observed), **Fair odds and EV**, **Sources** (URL and UTC time), **Verdict** (BET or NO BET). Then '## Summary' ranking all events by evidence, uncertainty and value, and '## Parlay' on correlation and risk (combined probability only from a defensible joint model).",
+    `artifacts/report.json: {schema:"${REPORT_SCHEMA}",briefVersion:"${BRIEF_VERSION}",reports:[per event {schema,reportId,modelVersion,createdAt,event:{id:"<sport>:espn:<id>",sport,name,start,participants:[{id,name}]},markets:[{id,kind,label,line,settlement,outcomes:[{id,label,p,interval,price:{decimal,book,observedAt}}],mostLikely,bestValue,confidence,evidenceQuality,verdict:"pick"|"no-pick"|"probability-only",supporting[],opposing[],risks[]}],primary:{marketId,outcomeId,why},sources:[{url,fetchedAt,kind}],agents:[{role,model,participated}],timing:"pre-event",disclaimer}]}. p sums to 1 per market; price only if observed; pick (BET) needs a priced outcome with positive EV.`,
+    "Before finishing: parse report.json, confirm every listed event has a section, commit both files and confirm `git status` is clean. If time runs out, commit the verified events and mark the rest 'not researched' rather than submitting nothing.",
+  ].join("\n");
+  const body = JSON.stringify({ objective, shape: "chain", steps: [{ skill: "research-report", objective: stage }], outputs: JOB_OUTPUTS });
+  const bytes = bodyBytes(body);
+  const rendered = objective.length + stage.length + RENDER_MARGIN;
+  const total = charCount(objective) + charCount(stage);
+  const chars = charCount(body);
+  const limits = { objective: objective.length, research: stage.length, verify: 0, rendered, bytes, total, chars };
+  const ok = objective.length <= OBJECTIVE_MAX && rendered <= OBJECTIVE_MAX && stage.length <= STEP_OBJECTIVE_MAX && bytes <= MAX_BODY_BYTES && total <= TOTAL_MAX && chars <= PAYLOAD_MAX;
+  const extra = [...questionKey(q), ...(attempt > 1 ? [`attempt:${attempt}`] : [])];
+  // slipId: the stable duplicate-payment key (provider fixture ids + explicit attempt), unchanged from V16.
+  const slipId = selectionId([...sorted.map((g) => eventKey(g.league.path, g.espnId)), ...extra]);
+  const legacySlipIds = [selectionId([...sorted.map((g) => timedEventKey(g.league.path, g.espnId, g.start)), ...extra])];
+  return { body, bytes, level, limits, ok, slipId, legacySlipIds, question: q, legacyId: keccak256(toHex(body)), games: sorted.map((g) => ({ key: g.key, label: g.label, league: g.league.name, start: g.start })) };
+}
+
+/**
+ * Pre-V17 job body, kept ONLY for the old-versus-new comparison test (never sent). V16.1.1: a two-stage chain (research, then a separate verification stage that writes the final report)
  * with named outputs report.md, report.json and research.md. The admission API limits the shared objective to 8,000
  * characters and each stage objective to 3,000, and the Intake limits the whole body to 16,384 bytes; detail is
  * shed level by level until all three hold. `fits` is false only when even the most compact form breaks one (the UI
  * blocks payment), and `limits` says which.
  */
-export function jobBody(games: Game[], question = "", feedback = "", lang = "en", attempt = 1) {
+export function legacyJobBody(games: Game[], question = "", feedback = "", lang = "en", attempt = 1) {
   const levels = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
-  const all = levels.map((l) => jobBodyAt(games, question, feedback, lang, l, attempt));
+  const all = levels.map((l) => legacyJobBodyAt(games, question, feedback, lang, l, attempt));
   // V16.4: the target and the hard cap apply to the serialized payload (limits.chars), the strictest measure.
   const out = all.find((x) => x.ok && x.limits.chars <= TOTAL_TARGET) ?? [...all].filter((x) => x.ok).sort((a, b) => a.limits.chars - b.limits.chars)[0] ?? all[all.length - 1];
   const { ok, ...rest } = out;
   return { ...rest, fits: ok, attempt };
 }
 
-function jobBodyAt(games: Game[], question: string, feedback: string, lang: string, level: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9, attempt = 1) {
+function legacyJobBodyAt(games: Game[], question: string, feedback: string, lang: string, level: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9, attempt = 1) {
   const q = cleanQuestion(question);
   // V16.3 revision 2: level 7 keeps every duty, sport clause and the feedback line but words the shared boilerplate
   // tightly and drops the seconds from event times, so a 14-event mixed request fits the 6,500 target.
@@ -245,7 +319,7 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
     `Write artifacts/report.json: ${compactShape(c, `{schema:"${REPORT_SCHEMA}", briefVersion:"${BRIEF_VERSION}", reports:[per event {schema, reportId, modelVersion, createdAt, event:{id:"<sport>:espn:<id>", sport, name, start, participants:[{id, name}]}, markets:[{id, kind, label, line, unit, period, settlement, outcomes:[{id, label, p, interval, price:{decimal, book, observedAt}}], mostLikely, bestValue, confidence, evidenceQuality, verdict:"pick"|"lean"|"no-pick"|"probability-only", supporting[], opposing[], risks[]}], primary:{marketId, outcomeId, why}, factors:[16 x {id, status, finding, reason}], attempts:[{kind, source, url, at, result, reason}], sources:[{url, fetchedAt, kind}], agents:[{role, model, stage, participated, summary}], timing:"pre-event", disclaimer}]}`)}. Outcomes of a market sum p to 1; a price only when observed; a pick needs a priced outcome with positive EV and moderate+ evidence.`,
     "End report.md with the same JSON as ONE fenced ```json block.",
   ].join("\n");
-  const body = JSON.stringify({ objective, shape: "chain", steps: [{ skill: "research-report", objective: research }, { skill: "research-report", objective: verify }], outputs: JOB_OUTPUTS });
+  const body = JSON.stringify({ objective, shape: "chain", steps: [{ skill: "research-report", objective: research }, { skill: "research-report", objective: verify }], outputs: LEGACY_JOB_OUTPUTS });
   const bytes = bodyBytes(body);
   const rendered = objective.length + Math.max(research.length, verify.length) + RENDER_MARGIN;
   const total = charCount(objective) + charCount(research) + charCount(verify);
@@ -269,7 +343,8 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
 export function validatePayload(body: string, expectedEvents?: number): string | null {
   let j: { objective?: unknown; shape?: unknown; steps?: { objective?: unknown }[] };
   try { j = JSON.parse(body); } catch { return "The research request is not valid JSON. Nothing was charged."; }
-  if (typeof j?.objective !== "string" || j.shape !== "chain" || !Array.isArray(j.steps) || j.steps.length !== 2 || j.steps.some((x) => typeof x?.objective !== "string"))
+  // V17: one native research stage (the pre-V17 two-stage chain is still recognised for orders built before it).
+  if (typeof j?.objective !== "string" || j.shape !== "chain" || !Array.isArray(j.steps) || j.steps.length < 1 || j.steps.length > 2 || j.steps.some((x) => typeof x?.objective !== "string"))
     return "The research request is malformed. Nothing was charged.";
   const ev = eventsOf(body).length;
   if (ev < 1 || ev > 14 || (expectedEvents !== undefined && ev !== expectedEvents)) return `The research request lists ${ev} events instead of ${expectedEvents ?? "1-14"}. Nothing was charged.`;

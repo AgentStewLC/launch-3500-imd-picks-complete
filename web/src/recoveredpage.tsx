@@ -1,0 +1,68 @@
+/**
+ * V17: the recovered-research page (#/recovered/<jobId>). Shows paid research a Swarm job produced before it stopped,
+ * through the same report dashboard and PDF as a delivered report, under a clear "partial" status. The file is fetched
+ * from this build, re-hashed and compared with its manifest; on a mismatch nothing is parsed or shown as a report.
+ */
+import { useEffect, useMemo, useState } from "react";
+import { useT } from "./i18n";
+import { ReportDashboard } from "./reportdash";
+import { downloadReportPdf } from "./reportpdf";
+import { recoveredDoc, RECOVERED, sha256Hex, type RecoveryManifest } from "./recovered";
+
+type State = { st: "loading" } | { st: "missing" } | { st: "error"; why: string } | { st: "ok"; man: RecoveryManifest; md: string };
+
+const save = (name: string, text: string, type: string) => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+export function RecoveredResearch({ jobId }: { jobId: string }) {
+  const t = useT();
+  const id = jobId.toLowerCase();
+  const [s, set] = useState<State>({ st: "loading" });
+  useEffect(() => {
+    const entry = RECOVERED[id];
+    if (!entry) { set({ st: "missing" }); return; }
+    let stop = false;
+    (async () => {
+      const base = `./recovered/${id}/`;
+      const man = (await (await fetch(`${base}manifest.json`)).json()) as RecoveryManifest;
+      const md = await (await fetch(`${base}${entry.file}`)).text();
+      const want = man.files[entry.file]?.sha256;
+      const got = await sha256Hex(md);
+      if (stop) return;
+      if (!want || got !== want) set({ st: "error", why: t("The recovered file does not match its recorded SHA-256, so it is not shown.") });
+      else set({ st: "ok", man, md });
+    })().catch((e) => { if (!stop) set({ st: "error", why: String((e as Error)?.message ?? e) }); });
+    return () => { stop = true; };
+  }, [id]); // eslint-disable-line
+  const doc = useMemo(() => (s.st === "ok" ? recoveredDoc(s.md, s.man) : null), [s]);
+  if (s.st === "loading") return <section className="card" aria-busy="true"><p>{t("Loading recovered research…")}</p></section>;
+  if (s.st === "missing") return <section className="card"><h1>{t("No recovered research")}</h1><p>{t("This build holds no recovered research for job {x}.", { x: id.slice(0, 8) })}</p><a className="btn small" href="#/mine">{t("My Research")}</a></section>;
+  if (s.st === "error") return <section className="card"><h1>{t("Recovered research unavailable")}</h1><p className="note err" role="alert">{s.why}</p></section>;
+  const { man } = s;
+  const title = t("Recovered research · {n} NHL games", { n: doc!.events.length });
+  const onPdf = () => downloadReportPdf(doc!, { fileName: `IMD-PICKS-recovered-${id.slice(0, 8)}.pdf`, requestId: `job ${id}`, title, verify: t("Partial: stage-1 research recovered from IMD job {x}; bundle SHA-256 {h}. Not verified by a second stage.", { x: id.slice(0, 8), h: man.bundle.sha256.slice(0, 16) }),
+    leagues: doc!.events.map((e) => e.league), starts: doc!.events.map((e) => e.start) }).then(() => undefined);
+  return (
+    <>
+      <section className="card recovered-status" aria-labelledby="rec-h">
+        <h1 id="rec-h">{t("Partial report: paid research recovered")}</h1>
+        <p className="note warn" role="status">{t("The Swarm finished the research stage, then the job stopped before its verification stage. Nothing was lost and nothing is charged again. Forecasts below are the research stage's own preliminary estimates; no wager is recommended.")}</p>
+        <dl className="facts">
+          <div><dt>{t("Job")}</dt><dd><a href={man.explorer} target="_blank" rel="noreferrer">{id}</a></dd></div>
+          <div><dt>{t("Job status")}</dt><dd>{man.jobState} · {t("research stage accepted (attempt {n}); verification stage did not start", { n: man.stage.attempt })}</dd></div>
+          <div><dt>{t("Why it stopped")}</dt><dd className="wrap">{man.blockedReason}</dd></div>
+          <div><dt>{t("Integrity")}</dt><dd className="wrap">{t("Bundle SHA-256 {h} matches the IMD record; file hash re-checked in your browser.", { h: man.bundle.sha256.slice(0, 16) + "…" })}</dd></div>
+        </dl>
+        <div className="row-actions no-print">
+          <button className="btn small" onClick={() => save(`IMD-PICKS-recovered-${id.slice(0, 8)}.json`, JSON.stringify({ manifest: man, events: doc!.events.map(({ md, ...e }) => e) }, null, 2), "application/json")}>{t("Download JSON")}</button>
+          <button className="btn small" onClick={() => save(`IMD-PICKS-research-${id.slice(0, 8)}.md`, s.md, "text/markdown")}>{t("Original research file")}</button>
+        </div>
+      </section>
+      <ReportDashboard doc={doc!} title={title} reportId={`job ${id.slice(0, 8)}`} onPdf={onPdf} />
+    </>
+  );
+}
