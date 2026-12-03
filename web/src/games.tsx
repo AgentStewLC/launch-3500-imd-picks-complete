@@ -90,24 +90,15 @@ export function noVig(o?: Pick<Odds, "home" | "away" | "draw">) {
 export const pct = (p?: number | null, d = 0) => (p === undefined || p === null || Number.isNaN(p) ? "n/a" : `${(p * 100).toFixed(d)}%`);
 export const american = (a?: number) => (a === undefined ? "n/a" : a > 0 ? `+${a}` : `${a}`);
 
-const ESPN = "https://site.api.espn.com/apis/site/v2/sports";
+const ESPN = "https://imd-picks-sports.shytoshisotama.workers.dev";
 async function loadLeague(lg: League, signal: AbortSignal): Promise<{ games: Game[]; gaps: DayGap[] }> {
   const days = lg.teams ? 7 : 30;
   const now = new Date();
   // V21.1: a range request that loses its connection (rejected fetch, unreadable body) falls back to the bounded daily
   // reads exactly like a rejected range (HTTP 400); only the caller's own abort stops the read.
-  let r: Response | undefined;
-  try {
-    r = await fetch(`${ESPN}/${lg.path}/scoreboard?dates=${ymd(now)}-${ymd(new Date(now.getTime() + days * 864e5))}&limit=300`, { signal });
-    if (r.ok) return { games: parse(await r.json(), lg, new Date().toISOString()), gaps: [] };
-  } catch (e) { if (signal.aborted) throw e; r = undefined; }
-  if (r && r.status !== 400 && !(lg.optional && r.status === 404)) throw new Error(`${lg.name} ${r.status}`);
-  // Some leagues reject a date range (400; ESPN cricket answers 404): read the week day by day instead.
-  // V16.1.2: every day keeps its own status. A failed day is a dated coverage gap, never an empty day; when every
-  // day fails the league is unreadable (the caller lists it as "Schedule unavailable" with a retry).
-  const dayKeys = Array.from({ length: 7 }, (_, i) => ymd(new Date(now.getTime() + i * 864e5)));
+  const dayKeys = Array.from({ length: days }, (_, i) => ymd(new Date(now.getTime() + i * 864e5)));
   const each = await Promise.all(dayKeys.map((day) =>
-    fetch(`${ESPN}/${lg.path}/scoreboard?dates=${day}&limit=300`, { signal })
+    fetch(`${ESPN}/scoreboard?league=${encodeURIComponent(lg.path)}&date=${day}`, { signal })
       .then(async (x) => (x.ok ? { day, json: await x.json(), at: new Date().toISOString() } : { day, status: x.status }), (e) => ({ day, status: String((e as Error)?.name ?? "network") }))));
   const gaps: DayGap[] = each.filter((x): x is { day: string; status: number | string } => "status" in x).map((x) => ({ league: lg.name, day: x.day, status: x.status }));
   if (gaps.length === each.length) throw new Error(`${lg.name} ${gaps.map((g) => g.status).join("/")}`);
