@@ -1,0 +1,4 @@
+
+/web/public/recovered/** -text
+/web/tests/fixtures/job-0189caff/** -text
+/dist/recovered/** -text

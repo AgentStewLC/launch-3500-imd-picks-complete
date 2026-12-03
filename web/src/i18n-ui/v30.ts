@@ -501,7 +501,7 @@ const PCM = [
   "Di Swarm main pick no pass di mark; dis na di strongest market wey qualify for Swarm own figures.",
   "HIGH PROBABILITY",
   "BEST VALUE",
-  "NO BET",
+  "NO PLACE BET",
   "Low risk",
   "Medium risk",
   "High risk",
