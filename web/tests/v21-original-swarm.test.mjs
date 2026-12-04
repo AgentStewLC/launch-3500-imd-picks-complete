@@ -89,3 +89,19 @@ test("explicitly withheld EV keeps the structured forecast and quoted odds", () 
   outcome.ev = 0.99;
   assert.ok(m.validate(report).includes(market.id + "/" + outcome.id + ": EV wrong"));
 });
+
+test("structured evidence claims are projected as text for report cards and PDF", () => {
+  const bundle = m.bundlesFromText(json)[0];
+  const report = bundle.reports.find((entry) => entry.event.id === "nhl:espn:401892840");
+  const market = report.markets.find((entry) => entry.id === report.primary.marketId);
+  market.supporting = [{ claim: "Observed support", url: "https://example.com/" }, "Legacy support"];
+  market.opposing = [{ claim: "Reviewer counter-evidence", urls: ["https://example.com/"] }];
+  market.risks = [{ claim: "Named risk" }];
+  const updated = m.buildDoc(undefined, [], { v3: bundle, deliveredAtMs: Date.parse("2026-12-02T22:40:00Z") });
+  assert.equal(updated.problems, undefined);
+  const event = m.reportPicks(updated).events.find((entry) => entry.e.eventId === report.event.id);
+  assert.deepEqual(event.e.topics.support, ["Observed support", "Legacy support"]);
+  assert.deepEqual(event.e.topics.against, ["Reviewer counter-evidence"]);
+  assert.deepEqual(event.e.topics.risks, ["Named risk"]);
+  assert.equal(event.picks[0].selection, "Under 6.5");
+});

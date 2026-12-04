@@ -789,32 +789,45 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
       problems.push(`Event ${i + 1} (${label}): the structured report failed validation (${errs.slice(0, 3).join("; ")}${errs.length > 3 ? "; …" : ""}). Its numbers are not shown; the original research stays available.`);
       return { ...base, n: i + 1, label: base.label || label, eventId: base.eventId, primary: md ? base.primary : undefined, prices: md ? base.prices : [] };
     }
+    // Recent reports attach source metadata to each claim. The report views consume text.
+    const evidenceText = (items: unknown): string[] => Array.isArray(items)
+      ? items.flatMap((item) => {
+        const claim = typeof item === "string" ? item : item?.claim;
+        return typeof claim === "string" && claim.trim() ? [claim.trim()] : [];
+      })
+      : [];
+    const markets = r.markets.map((market) => ({
+      ...market,
+      supporting: evidenceText(market.supporting),
+      opposing: evidenceText(market.opposing),
+      risks: evidenceText(market.risks),
+    }));
     // V16.1.2: a declared primary {marketId, outcomeId, why} is rendered exactly, with its own explanation; a declared
     // pair that is not in the markets shows no primary (never another market's). Only an undeclared legacy report
     // falls back to the heuristic, and then a free-standing "why" is attached only when there is one market to own it.
     const decl = (r as Report).primary;
     const insufficient = decl?.decision === "insufficient-evidence";
     const declared = !!decl?.marketId;
-    const heur = r.markets.find((m) => m.verdict === "pick") ?? r.markets.find((m) => m.verdict === "lean") ?? r.markets.find((m) => ["moneyline", "1x2", "winner"].includes(m.kind)) ?? r.markets[0];
-    const designated = insufficient ? undefined : declared ? r.markets.find((m) => m.id === decl!.marketId) : heur;
+    const heur = markets.find((m) => m.verdict === "pick") ?? markets.find((m) => m.verdict === "lean") ?? markets.find((m) => ["moneyline", "1x2", "winner"].includes(m.kind)) ?? markets[0];
+    const designated = insufficient ? undefined : declared ? markets.find((m) => m.id === decl!.marketId) : heur;
     const oid = declared ? decl!.outcomeId : designated && (designated.verdict === "pick" || designated.verdict === "lean") ? designated.bestValue ?? designated.mostLikely : designated?.mostLikely;
     const o = designated?.outcomes.find((x) => x.id === oid);
     if (declared && !o) problems.push(`Event ${i + 1} (${label}): the declared primary ${String(decl!.marketId)}/${String(decl!.outcomeId)} is not among the delivered markets, so no primary is shown; check the original research.`);
-    const spec = (m: (typeof r.markets)[number]) => { const x = m as { unit?: unknown; period?: unknown }; return { unit: str(x.unit), period: str(x.period), rule: m.settlement || undefined }; };
+    const spec = (m: (typeof markets)[number]) => { const x = m as { unit?: unknown; period?: unknown }; return { unit: str(x.unit), period: str(x.period), rule: m.settlement || undefined }; };
     // V19.2: the Swarm's reason for one outcome: a structured outcome why first, else the Markdown table row's Why when
     // that row and this outcome match each other uniquely (market, line, period, unit, settlement and outcome).
     const mdRows = (md?.prices ?? []).filter((p) => !!p.why);
-    const matches = (p: Price, m: (typeof r.markets)[number], x: (typeof r.markets)[number]["outcomes"][number]) => { const sp = spec(m); return sameSpec(p, { market: m.label, line: lineOf(m.line), period: sp.period, unit: sp.unit, rule: sp.rule }) && norm(p.outcome) === norm(x.label); };
-    const outcomeWhy = (m: (typeof r.markets)[number], x: (typeof r.markets)[number]["outcomes"][number]): string | undefined => {
+    const matches = (p: Price, m: (typeof markets)[number], x: (typeof markets)[number]["outcomes"][number]) => { const sp = spec(m); return sameSpec(p, { market: m.label, line: lineOf(m.line), period: sp.period, unit: sp.unit, rule: sp.rule }) && norm(p.outcome) === norm(x.label); };
+    const outcomeWhy = (m: (typeof markets)[number], x: (typeof markets)[number]["outcomes"][number]): string | undefined => {
       const own = typeof x.why === "string" && x.why.trim() ? x.why.trim() : undefined;
       if (own) return own;
-      const hits = mdRows.filter((p) => matches(p, m, x) && r.markets.flatMap((mm) => mm.outcomes.map((xx) => [mm, xx] as const)).filter(([mm, xx]) => matches(p, mm, xx)).length === 1);
+      const hits = mdRows.filter((p) => matches(p, m, x) && markets.flatMap((mm) => mm.outcomes.map((xx) => [mm, xx] as const)).filter(([mm, xx]) => matches(p, mm, xx)).length === 1);
       const ws = [...new Set(hits.map((p) => p.why!))];
       return ws.length === 1 ? ws[0] : undefined;
     };
     // One row per verified observation: the outcome's price plus any further comparable observations (prices[]).
     // A price is attached only when it is usable (finite decimal above 1, named book, parseable observation time).
-    const prices: Price[] = r.markets.flatMap((m) => m.outcomes.flatMap((x) => {
+    const prices: Price[] = markets.flatMap((m) => m.outcomes.flatMap((x) => {
       const obs = [x.price, ...(((x as { prices?: unknown }).prices as typeof x.price[] | undefined) ?? [])].filter((q, k, a) => q && usablePrice(q) && a.findIndex((y) => y && y.book === q.book && y.decimal === q.decimal && y.observedAt === q.observedAt) === k);
       const row = (pr?: typeof x.price): Price => { const evx = pr ? outcomeEv(m, x, pr.decimal) : undefined; return { market: m.label, line: lineOf(m.line), ...spec(m), outcome: x.label, key: `${m.id}/${x.id}`, probability: x.p, range: x.interval, book: pr?.book, decimal: pr?.decimal, at: pr?.observedAt,
         implied: pr ? 1 / pr.decimal : undefined, ev: evx, prop: /player|prop/i.test(m.kind),
@@ -822,16 +835,16 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
         url: pr?.url, confidence: m.confidence, evidence: m.evidenceQuality, mverdict: m.verdict, support: m.supporting?.[0], why: outcomeWhy(m, x), settle: x.settle, settleMissing: !!pr && evx === undefined }; };
       return obs.length ? obs.map(row) : [row(undefined)];
     }));
-    const winM = r.markets.find((m) => ["moneyline", "1x2", "winner"].includes(m.kind));
+    const winM = markets.find((m) => ["moneyline", "1x2", "winner"].includes(m.kind));
     const winO = winM?.outcomes.find((x) => x.id === winM.mostLikely);
     const verdict: Verdict = insufficient ? "insufficient" : !designated || (declared && !o) ? "unknown" : designated.verdict === "probability-only" ? "no-pick" : designated.verdict;
-    const others = r.markets.filter((m) => m !== designated && (m.supporting.length || m.opposing.length || m.risks.length));
+    const others = markets.filter((m) => m !== designated && (m.supporting.length || m.opposing.length || m.risks.length));
     const primary: Primary | undefined = designated && o ? { selection: o.label, market: designated.label, line: lineOf(designated.line), ...(({ unit, period, rule }) => ({ unit, period, settlement: rule }))(spec(designated)), key: `${designated.id}/${o.id}`, probability: o.p, range: o.interval, confidence: designated.confidence, kind: designated.kind, evidence: designated.evidenceQuality } : undefined;
     // V21: the Swarm's original declared forecasts, verbatim. The primary first, then alternatives[] in the Swarm's own
     // rank order; a declared pair that is not among the delivered markets is reported, never replaced by another outcome.
     const canonOf = (rank: number, d: { marketId?: unknown; outcomeId?: unknown; tier?: unknown; why?: unknown } | undefined): CanonPick | undefined => {
       if (!d || !d.marketId) return undefined;
-      const cm = r.markets.find((m) => m.id === d.marketId), cx = cm?.outcomes.find((x) => x.id === d.outcomeId);
+      const cm = markets.find((m) => m.id === d.marketId), cx = cm?.outcomes.find((x) => x.id === d.outcomeId);
       if (!cm || !cx) { if (rank > 1) problems.push(`Event ${i + 1} (${label}): the Swarm's alternative ${String(d.marketId)}/${String(d.outcomeId)} is not among the delivered markets, so it is not shown.`); return undefined; }
       const pr = cx.price && usablePrice(cx.price) ? cx.price : undefined;
       // V21.1: a price the structured artifact lacks is recovered from the verified Markdown only when exactly one of its
@@ -868,7 +881,7 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     if (md?.primary && primary && sameName(md.primary.selection, primary.selection) && !samePick(md.primary, primary)) problems.push(`Event ${i + 1} (${label}): the Markdown states “${md.primary.selection}” for a different market, line or period than the verified structured report; the structured value is shown without the Markdown explanation. Check the original research.`);
     if (md?.primary && primary && !sameName(md.primary.selection, primary.selection)) problems.push(`Event ${i + 1} (${label}): the Markdown states “${md.primary.selection}” as the primary forecast but the verified structured report states “${primary.selection}”. The structured value is shown; check the original research.`);
     if (!md && mdDoc.events.length) problems.push(`Event ${i + 1} (${label}): no Markdown section matches event ${r.event.id}, so only the structured fields are shown.`);
-    const why = (declared && o) || insufficient || r.markets.length === 1 ? decl?.why : undefined;
+    const why = (declared && o) || insufficient || markets.length === 1 ? decl?.why : undefined;
     // V16.4 revision: when the verified Markdown section states the same primary pick, its (localized) reasoning and
     // risk text are used; the numbers, pick and odds stay the validated JSON's. A field that has to come from report.json
     // (always English) is listed in enFields so the report labels it as English.
