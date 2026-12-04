@@ -63,3 +63,29 @@ test("brief v8: no git commits, NO BET rule, alternatives in schema, within limi
     assert.ok(!/git add|commit,/.test(r.body), "no git commit duty"); assert.match(r.body, /native artifact/); assert.match(r.body, /alternatives/); assert.match(r.body, /NO BET/);
   }
 });
+
+test("explicitly withheld EV keeps the structured forecast and quoted odds", () => {
+  const bundle = m.bundlesFromText(json)[0];
+  const report = bundle.reports.find((entry) => entry.event.id === "nhl:espn:401892840");
+  const market = report.markets.find((entry) => entry.id === report.primary.marketId);
+  for (const outcome of market.outcomes) {
+    delete outcome.settle;
+    outcome.ev = null;
+    outcome.evUnavailableReason = "The quoted midpoint settlement is unresolved.";
+  }
+  assert.deepEqual(m.validate(report).filter((error) => !/deliveredAt/.test(error)), []);
+  const updated = m.buildDoc(md, [], { v3: bundle, deliveredAtMs: Date.parse("2026-12-02T22:40:00Z") });
+  assert.equal(updated.problems, undefined);
+  const event = m.reportPicks(updated).events.find((entry) => entry.e.eventId === report.event.id);
+  assert.equal(event.picks[0].p, 0.66);
+  assert.equal(event.picks[0].odds.decimal, 1.55);
+  assert.equal(event.picks[0].ev, undefined);
+  assert.ok(event.e.prices.filter((price) => price.key?.startsWith(market.id + "/")).every((price) => price.ev === undefined && price.settleMissing));
+
+  const outcome = market.outcomes[0];
+  delete outcome.evUnavailableReason;
+  assert.ok(m.validate(report).includes(market.id + "/" + outcome.id + ": EV wrong"));
+  outcome.evUnavailableReason = "The quoted midpoint settlement is unresolved.";
+  outcome.ev = 0.99;
+  assert.ok(m.validate(report).includes(market.id + "/" + outcome.id + ": EV wrong"));
+});

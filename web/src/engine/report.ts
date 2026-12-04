@@ -37,7 +37,7 @@ export type Settle = { win: number; halfWin?: number; push?: number; halfLoss?: 
 /** V18.1: one market the Swarm checked for an event, with its status and the reason when it was not analysed. */
 export type Coverage = { market: string; status: "analysed" | "unavailable" | "excluded"; reason?: string; url?: string };
 /** `prices`: further comparable observations of the identical market, line, period and settlement (optional). */
-export type Outcome = { id: string; label: string; /** V19.2: the Swarm's own reason for this outcome (optional). */ why?: string; p: number; interval: [number, number]; settle?: Settle; price?: Price; prices?: Price[]; noVig?: number; breakEven?: number; ev?: number; edge?: number };
+export type Outcome = { id: string; label: string; /** V19.2: the Swarm's own reason for this outcome (optional). */ why?: string; p: number; interval: [number, number]; settle?: Settle; price?: Price; prices?: Price[]; noVig?: number; breakEven?: number; ev?: number | null; evUnavailableReason?: string; edge?: number };
 export type Market = {
   id: string; kind: string; label: string; line?: number; period?: string; unit?: string; settlement: string; outcomes: Outcome[];
   mostLikely: string; bestValue: string | null; confidence: "low" | "medium" | "high"; evidenceQuality: "weak" | "moderate" | "strong";
@@ -69,7 +69,11 @@ export const settleEv = (s: Settle, decimal: number) => s.win * (decimal - 1) + 
  * EV of one priced outcome: the settlement sum when the outcome states its settlement probabilities, p × decimal − 1 for
  * a market that settles win/lose only, and undefined (withheld) for a push-capable market without them.
  */
-export function outcomeEv(m: Parameters<typeof canPush>[0], o: { p: number; settle?: Settle }, decimal: number): number | undefined {
+export const evWithheld = (o: Pick<Outcome, "ev" | "evUnavailableReason" | "settle">) =>
+  !o.settle && o.ev == null && typeof o.evUnavailableReason === "string" && !!o.evUnavailableReason.trim();
+
+export function outcomeEv(m: Parameters<typeof canPush>[0], o: Pick<Outcome, "p" | "ev" | "evUnavailableReason" | "settle">, decimal: number): number | undefined {
+  if (evWithheld(o)) return undefined;
   if (o.settle) return settleEv(o.settle, decimal);
   return canPush(m) ? undefined : ev(o.p, decimal);
 }
@@ -196,10 +200,10 @@ export function validate(r: Report): string[] {
         // V18.1: settled outcomes use the settlement sum; a push-capable market without settle may omit EV (withheld) or
         // carry the legacy binary figure, which the site never uses for a recommendation.
         const want = outcomeEv(m, o, o.price.decimal);
-        if (want !== undefined ? o.ev === undefined || !near(o.ev, want) : o.ev !== undefined && !near(o.ev, o.p * o.price.decimal - 1)) e.push(`${m.id}/${o.id}: EV wrong`);
+        if (!evWithheld(o) && (want !== undefined ? typeof o.ev !== "number" || !near(o.ev, want) : o.ev !== undefined && (typeof o.ev !== "number" || !near(o.ev, o.p * o.price.decimal - 1)))) e.push(`${m.id}/${o.id}: EV wrong`);
         for (const q of [o.price, ...(o.prices ?? [])]) if (q?.url !== undefined && !/^https?:\/\/\S+$/.test(q.url)) e.push(`${m.id}/${o.id}: price url must be http(s)`);
         if (o.noVig !== undefined && (!nv || !near(o.noVig, nv[i]))) e.push(`${m.id}/${o.id}: no-vig must come from the same market, book and time`);
-      } else if (o.ev !== undefined || o.noVig !== undefined || o.edge !== undefined) e.push(`${m.id}/${o.id}: EV/no-vig without a price`);
+      } else if ((o.ev !== undefined && !evWithheld(o)) || o.noVig !== undefined || o.edge !== undefined) e.push(`${m.id}/${o.id}: EV/no-vig without a price`);
     });
     const top = [...m.outcomes].sort((a, b) => b.p - a.p)[0];
     if (top && m.mostLikely !== top.id) e.push(`${m.id}: mostLikely must be the highest probability`);
