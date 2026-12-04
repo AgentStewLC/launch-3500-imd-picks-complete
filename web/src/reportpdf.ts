@@ -10,7 +10,7 @@ import { alternatives, american, customerNote, decText, marketLabel, methodText,
 import { combine, condText, jointBounds, winningCondition } from "./conditions";
 import { colorOf, eventMeta, evText, lineCell, marketText, specRest, sportOf } from "./reportdash";
 import { V38_KEYS } from "./i18n-ui/v38";
-import { CANON_RULE, evText as pickEv, RANK_RULE, HISTORICAL_NOTE, primaryQuote, utcText, isStamp, calcText, confNote, confText, label as pickText, oddsText, pctText, pickPct, rankTitle, reasonText, reportPicks, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
+import { CANON_RULE, evText as pickEv, RANK_RULE, HISTORICAL_NOTE, primaryQuote, utcText, isStamp, calcText, confNote, confText, label as pickText, oddsText, pctText, pickPct, rankTitle, forecastOnly, settlementText, reasonText, reportPicks, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
 import type { Risk } from "./bestbet";
 import { V32_KEYS } from "./i18n-ui/v32";
 import { V33_KEYS } from "./i18n-ui/v33";
@@ -538,7 +538,9 @@ function drawPick(pg: Pager, p: TopPick, ev: EventPicks, color: string) {
   const srcUrl = (p.odds ?? p.historical ?? p.untimed)?.url;
   const src = srcUrl ? `${tr("Odds source")}: ${srcUrl}` : undefined;
   const labelW = tw - (best ? 0 : 120);
-  const h0 = pad + 24 + tall(pickText(p), best ? 28 : 22, 700, labelW, 6) + (best ? 0 : 20) + 36 + tall(fig, 18, 600, tw, 2) + tall(riskLine, 16, 400, tw, 6)
+  const settlement = settlementText(p);
+  const title = forecastOnly(ev, p) ? (best ? tr("NO BET") : `${rankTitle(tr, p.rank)} · ${tr("NO BET")}`) : rankTitle(tr, p.rank);
+  const h0 = pad + 24 + tall(pickText(p), best ? 28 : 22, 700, labelW, 6) + (settlement ? tall(settlement, 15, 400, labelW, 6) : 0) + (best ? 0 : 20) + 36 + tall(fig, 18, 600, tw, 2) + tall(riskLine, 16, 400, tw, 6)
     + tall(tr("Why the Swarm selected this pick"), 17, 700, tw, 2) + reasons.reduce((n, w) => n + tall(w, 17, 400, tw - 18, 2), 0)
     + tall(tr("Ranking calculation"), 17, 700, tw, 2) + calc.reduce((n, w) => n + tall(w, 17, 400, tw - 18, 2), 0)
     + (src ? tall(src, 15, 400, tw, 2) : 0) + pad;
@@ -552,7 +554,7 @@ function drawPick(pg: Pager, p: TopPick, ev: EventPicks, color: string) {
   // Continuation: tint for the rest of the card and the event and rank labels repeated.
   pg.cont = () => {
     const y = pg.y, hh = Math.min(left + 40, bottom - y); left -= hh - 40; tint(y, hh);
-    x.font = font(700, 16); x.fillStyle = INK; x.fillText(clip(x, `${ev.e.label} · ${rankTitle(tr, p.rank)} (${tr("continued")})`, W - 2 * M - 2 * pad), tx, y + 24); pg.y = y + 40;
+    x.font = font(700, 16); x.fillStyle = INK; x.fillText(clip(x, `${ev.e.label} · ${title} (${tr("continued")})`, W - 2 * M - 2 * pad), tx, y + 24); pg.y = y + 40;
   };
   if (best) {
     const cxr = M + pad + ring + 6, cyr = top + pad + ring + 6;
@@ -562,10 +564,11 @@ function drawPick(pg: Pager, p: TopPick, ev: EventPicks, color: string) {
     x.fillStyle = INK; x.font = font(700, 24); x.textAlign = "center"; x.fillText(p.noP ? "–" : pctText(p.p), cxr, cyr + 9); x.textAlign = "left";
   }
   pg.y = top + pad;
-  x.font = font(700, 17); x.fillStyle = INK; x.fillText(rankTitle(tr, p.rank), tx, pg.y + 16);
+  x.font = font(700, 17); x.fillStyle = INK; x.fillText(title, tx, pg.y + 16);
   if (!best) { x.font = font(700, 22); x.fillStyle = INK; x.textAlign = "right"; x.fillText(pctText(p.p), W - M - pad, pg.y + 20); x.textAlign = "left"; }
   pg.y += 24;
   pg.text(pickText(p), { size: best ? 28 : 22, weight: 700, x: tx, w: labelW, gap: 6 });
+  if (settlement) pg.text(settlement, { size: 15, color: MUTED, x: tx, w: labelW, gap: 6 });
   if (!best) { pg.need(20); x.fillStyle = TRACK; x.fillRect(tx, pg.y, tw, 10); x.fillStyle = color; x.fillRect(tx, pg.y, tw * p.p, 10); pg.y += 20; }
   // Confidence and risk pills: tinted fill with a coloured edge, INK text.
   pg.need(36); let px = tx;

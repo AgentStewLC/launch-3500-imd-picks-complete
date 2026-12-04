@@ -8,7 +8,7 @@ import { useT } from "./i18n";
 import { timeFmt } from "./games";
 import { colorOf } from "./reportdash";
 import type { SwarmMeta } from "./reportdoc";
-import { CANON_RULE, RANK_RULE, MARKET_GROUPS, MARKET_GROUP_LABEL, evText, marketGroup, signed, calcText, confNote, confText, label, oddsText, pctText, pickPct, rankTitle, reasonText, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
+import { CANON_RULE, RANK_RULE, MARKET_GROUPS, MARKET_GROUP_LABEL, evText, forecastOnly, settlementText, marketGroup, signed, calcText, confNote, confText, label, oddsText, pctText, pickPct, rankTitle, reasonText, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
 
 const when = (s?: string) => (!s ? "" : Number.isNaN(Date.parse(s)) ? s : timeFmt(s));
 const confCls = (c: Conf) => `conf-${c.toLowerCase()}`;
@@ -25,8 +25,10 @@ function Hero({ x, ev }: { x: TopPick; ev: EventPicks }) {
       {x.noP ? <div className="pk-ring num" style={{ "--p": 0 } as CSSProperties} role="img" aria-label={t("Probability not stated")}><span aria-hidden="true">–</span></div>
         : <div className="pk-ring num" style={{ "--p": x.p } as CSSProperties} role="img" aria-label={t("Estimated winning probability {p}", { p: pctText(x.p) })}><span>{pctText(x.p)}</span></div>}
       <div className="pk-main">
-        <p className="pk-rank">{rankTitle(t, 1)}</p>
+        <p className="pk-rank">{forecastOnly(ev, x) ? <span className="vchip vchip-no">{t("NO BET")}</span> : rankTitle(t, 1)}</p>
         <p className="pk-label">{label(x)}</p>
+        {forecastOnly(ev, x) && <p className="fine">{t("Primary Swarm prediction")}</p>}
+        {settlementText(x) && <p className="fine">{settlementText(x)}</p>}
         <div className="pk-badges"><ConfBadge c={x.confidence} /><span className={`risk risk-${x.risk}`}>{x.riskStated ? `${t("Risk")}: ${x.riskStated}` : riskWord(t, x.risk)}</span><VerdictChip e={ev.e} />{x.tierStated && <span className="tchip">{x.tierStated.replace(/-/g, " ").toUpperCase()}</span>}</div>
         <Compare x={x} />
       </div>
@@ -53,7 +55,7 @@ function Alt({ x, ev, color }: { x: TopPick; ev: EventPicks; color: string }) {
     <li className="pk-alt">
       <div className="pk-alt-head">
         <span className="pk-alt-n num" aria-hidden="true">{x.rank}</span>
-        <div className="pk-alt-t"><p className="fine">{rankTitle(t, x.rank)}</p><p className="strong">{label(x)}</p></div>
+        <div className="pk-alt-t"><p className="fine">{rankTitle(t, x.rank)}{forecastOnly(ev, x) && <> · {t("NO BET")}</>}</p><p className="strong">{label(x)}</p></div>
         <span className="pk-alt-p num">{pctText(x.p)}</span>
       </div>
       <div className="pbar" role="img" aria-label={t("Estimated winning probability {p}", { p: pctText(x.p) })} style={{ "--c": color, "--p": x.p } as CSSProperties}><span className="pbar-fill" /></div>
@@ -82,7 +84,7 @@ export function EventPicksCard({ x, onGo, heading = true }: { x: EventPicks; onG
       </> : best ? <>
         <Hero x={best} ev={x} />
         {alts.length > 0 ? <ol className="pk-alts" aria-label={t("Ranked alternatives")}>{alts.map((a) => <Alt key={a.key} x={a} ev={x} color={color} />)}</ol>
-          : <p className="fine">{t(best.canonical ? "The Swarm named no supported alternative for this event." : "No other market reached the 40% Swarm probability needed for a supported alternative.")}</p>}
+          : <p className="fine">{t("The Swarm named no supported alternative for this event.")}</p>}
       </> : <UnavailableNote missing={!!x.e.missing} gap={x.gap} />}
       {onGo && <button type="button" className="btn ghost small no-print" onClick={() => onGo(x.e.n)}>{t("View full analysis")}</button>}
     </li>

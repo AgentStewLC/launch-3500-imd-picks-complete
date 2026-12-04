@@ -283,7 +283,7 @@ export function eventPicks(e: DocEvent, cutoff?: string): EventPicks {
   }
   const picks: TopPick[] = [pool[0]];
   const fam = (x: TopPick) => familyOf(`${x.market} ${x.period ?? ""}`);
-  const ok = (x: TopPick) => x.p >= ALT_MIN_P && !x.cautions.some((c) => c.k === "The Swarm did not recommend this market on its own.") && !picks.some((y) => exactMarket(y.key) === exactMarket(x.key));
+  const ok = (x: TopPick) => x.why.length > 0 && !picks.some((y) => exactMarket(y.key) === exactMarket(x.key));
   for (const pass of [0, 1]) for (const x of pool.slice(1)) {
     if (picks.length >= 3) break;
     if (picks.includes(x) || !ok(x)) continue;
@@ -353,7 +353,12 @@ export const evText = (x: Pick<TopPick, "ev" | "canonical">) => (x.ev === undefi
 export const pctText = (p: number) => `${(p * 100).toFixed(1)}%`;
 /** V20.1: a pick's probability as shown in both formats; a qualitative pick reads "Probability not stated". */
 export const pickPct = (t: Tr, x: Pick<TopPick, "p" | "noP">) => (x.noP ? t("Probability not stated") : pctText(x.p));
-export const label = pickLabel;
+export const label = (pick: TopPick) => pickLabel({ ...pick, period: undefined, rule: undefined, unit: undefined });
+export const settlementText = (pick: TopPick) => pick.rule || pick.period;
+export const forecastOnly = (ev: EventPicks, pick: TopPick) => !pick.qualifying
+  || pick.ev === undefined || pick.ev <= 0 || /no[ -_]?bet|no[ -_]?pick/i.test(ev.e.canon?.eventVerdict ?? "")
+  || ev.e.tier === "no-bet" || !!ev.noBet
+  || pick.cautions.some((c) => c.k === "The Swarm did not recommend this market on its own.");
 export const rankTitle = (t: Tr, r: number) => (r === 1 ? t("BEST PICK #1") : t("Alternative #{n}", { n: r }));
 export const confText = (t: Tr, c: Conf) => (c === "HIGH" ? t("HIGH confidence") : c === "MODERATE" ? t("MODERATE confidence") : t("LOW confidence"));
 export const riskWord = (t: Tr, r: Risk) => (r === "low" ? t("Low risk") : r === "moderate" ? t("Moderate risk") : t("High risk"));
