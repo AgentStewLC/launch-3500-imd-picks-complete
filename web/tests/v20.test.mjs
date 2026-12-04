@@ -36,7 +36,7 @@ const out = await build({ stdin: { contents: `
   export * as R from "./src/engine/report.ts";
   export { recoveredDoc } from "./src/recovered.ts";
   export * as P from "./src/swarm.ts";
-  export { downloadReportPdf } from "./src/reportpdf.ts";
+  export { downloadReportPdf, downloadTextPdf } from "./src/reportpdf.ts";
   export * as V from "./src/verdict.ts";
   export { setLang } from "./src/i18n.ts";
   export { settle } from "./src/swarm.ts";
@@ -44,13 +44,28 @@ const out = await build({ stdin: { contents: `
   export const dashPdfHtml = (doc) => renderToStaticMarkup(h(ReportDashboard, { doc, onPdf: async () => {} }));`, resolveDir: join(here, ".."), loader: "tsx" },
   bundle: true, format: "esm", platform: "node", write: false, logLevel: "error", define: { "import.meta.env": "{}" }, jsx: "automatic", loader: { ".woff2": "empty", ".css": "empty" } });
 const f = join(dir, "r.mjs"); writeFileSync(f, out.outputFiles[0].text);
-const { K, P, V, recoveredDoc, downloadReportPdf, dashHtml } = await import(pathToFileURL(f).href);
+const { K, P, V, recoveredDoc, downloadReportPdf, downloadTextPdf, dashHtml } = await import(pathToFileURL(f).href);
 
 const htmlText = (h) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/<!-- -->/g, "");
 const squash = (s) => s.replace(/\s+/g, "");
 const MD = readFileSync(join(here, "../public/recovered/2ca87b37-1f36-4fad-a9c5-abc236b42cdf/research.md"), "utf8"), MAN = JSON.parse(readFileSync(join(here, "../public/recovered/2ca87b37-1f36-4fad-a9c5-abc236b42cdf/manifest.json"), "utf8"));
 const opts = (doc) => ({ fileName: "r.pdf", requestId: "0x" + "ab".repeat(32), title: "Report", verify: "verified", leagues: doc.events.map((e) => e.league), starts: doc.events.map((e) => e.start) });
 const pdf = async (doc) => { draws.length = 0; rec.length = 0; const file = await downloadReportPdf(doc, opts(doc)); return { file, text: draws.join(" ") }; };
+
+test("full research PDF retains the last section of a report over 200,000 characters", async () => {
+  const paragraph = "The original research gives the supporting statistics and sources for this prediction.\n\n";
+  const longWord = "x".repeat(3500);
+  const report = paragraph.repeat(2400) + longWord + "\n\n## Final source notes";
+  assert.ok(report.length > 200_000);
+  draws.length = 0;
+  const result = await downloadTextPdf(report, { fileName: "full.pdf", requestId: "test", title: "Research", verify: "Verified" });
+  assert.ok(result.pages > 1 && result.bytes > 0);
+  assert.ok(draws.includes("Final source notes"));
+  assert.equal(draws.filter(s => /^x+$/.test(s)).join(""), longWord);
+  const view = readFileSync(join(here, "../src/pages.tsx"), "utf8");
+  assert.doesNotMatch(view, /downloadTextPdf\([^,]*\.slice\(/);
+  URL.revokeObjectURL(result.url);
+});
 
 test("timeout fix: a gateway that stalls forever is abandoned and the next gateway serves the report", async () => {
   const body = new TextEncoder().encode("# report");

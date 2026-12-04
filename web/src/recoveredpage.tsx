@@ -5,8 +5,9 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { useT } from "./i18n";
-import { ReportDashboard } from "./reportdash";
-import { downloadReportPdf } from "./reportpdf";
+import { PdfStatus, ReportDashboard, usePdfExport } from "./reportdash";
+import { reportPicks } from "./toppicks";
+import { downloadReportPdf, downloadTextPdf } from "./reportpdf";
 import { FETCH_TIMEOUT_MS } from "./swarm";
 import { recoveredDoc, RECOVERED, sha256Hex, type RecoveryManifest } from "./recovered";
 
@@ -61,18 +62,23 @@ export function RecoveredResearch({ jobId }: { jobId: string }) {
   const doc = useMemo(() => (s.st === "ok" ? recoveredDoc(s.md, s.man) : null), [s]);
   // V19.2: the page shows a short display title; the file's own (long) title moves into Recovery details.
   const shown = useMemo(() => (doc ? { ...doc, title: undefined } : null), [doc]);
+  const title = t("Recovered Swarm report");
+  const verify = s.st === "ok" ? t("Partial: stage-1 research recovered from IMD job {x}; bundle SHA-256 {h}. Not verified by a second stage.", { x: id.slice(0, 8), h: s.man.bundle.sha256.slice(0, 16) }) : "";
+  const full = usePdfExport(s.st === "ok" && doc ? () => downloadTextPdf(s.md, {
+    fileName: `IMD-PICKS-recovered-${id.slice(0, 8)}-full-research.pdf`, requestId: `job ${id}`, title, verify, summary: reportPicks(doc),
+  }) : undefined);
   if (s.st === "loading") return <section className="card" aria-busy="true"><p>{t("Loading recovered research…")}</p></section>;
   if (s.st === "missing") return <section className="card"><h1>{t("No recovered research")}</h1><p>{t("This build holds no recovered research for job {x}.", { x: id.slice(0, 8) })}</p><a className="btn small" href="#/mine">{t("My Research")}</a></section>;
   if (s.st === "error") return <section className="card"><h1>{t("Recovered research unavailable")}</h1><p className="note err" role="alert">{s.why}</p><button type="button" className="btn primary small" onClick={() => setTries((n) => n + 1)}>{t("Retry")}</button></section>;
   const { man } = s;
   const leagues = [...new Set(doc!.events.map((e) => e.league).filter(Boolean))].join(", ");
   const source = doc!.title ?? (leagues ? t("Recovered research · {n} events · {l}", { n: doc!.events.length, l: leagues }) : t("Recovered research · {n} events", { n: doc!.events.length }));
-  const title = t("Recovered Swarm report");
-  const onPdf = () => downloadReportPdf(doc!, { fileName: `IMD-PICKS-recovered-${id.slice(0, 8)}.pdf`, requestId: `job ${id}`, title, verify: t("Partial: stage-1 research recovered from IMD job {x}; bundle SHA-256 {h}. Not verified by a second stage.", { x: id.slice(0, 8), h: man.bundle.sha256.slice(0, 16) }),
+  const onPdf = () => downloadReportPdf(doc!, { fileName: `IMD-PICKS-recovered-${id.slice(0, 8)}.pdf`, requestId: `job ${id}`, title, verify,
     leagues: doc!.events.map((e) => e.league), starts: doc!.events.map((e) => e.start), preliminary: true });
   return (
     <>
       <ReportDashboard doc={shown!} title={title} reportId={`job ${id.slice(0, 8)}`} onPdf={onPdf} printable={false} preliminary
+        share={<div className="no-print"><button className="btn ghost small" disabled={full.state === "busy"} aria-busy={full.state === "busy"} onClick={() => full.run("full")}>{t(full.state === "busy" ? "Preparing PDF…" : "Full Research PDF")}</button><PdfStatus x={full} at="full" printable={false} /></div>}
         status={<span className="warn-t recovered-status">{t("Preliminary, unverified")}</span>} />
       {/* V19.1: job, integrity and original files sit under "Recovery details", after the picks, so the first phone
           screen holds the title, the preliminary status, Download PDF and BEST PICK #1. */}

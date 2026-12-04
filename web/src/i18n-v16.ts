@@ -105,6 +105,7 @@ const HI_CORE: Record<string, string> = {
 };
 
 /** V16.1: Hindi now covers every interface string (HI_ALL), and every language gains the V16.1 rows (V161_DICTS). */
+const moreEvents: Record<string, string> = {"fr":"Afficher plus d’événements","es":"Mostrar más eventos","pt":"Mostrar mais eventos","it":"Mostra altri eventi","ru":"Показать ещё события","ja":"さらに試合を表示","zh":"显示更多赛事","th":"แสดงการแข่งขันเพิ่มเติม","pcm":"Show more games","hi":"और इवेंट देखें"};
 export const V16_DICTS: Record<string, Record<string, string>> = Object.fromEntries(
-  Object.entries(ROWS).map(([l, row]) => [l, { ...(l === "hi" ? { ...HI_ALL, ...HI_CORE } : {}), ...V161_DICTS[l], ...Object.fromEntries(V16_KEYS.map((k, i) => [k, row[i]])), ...V1611_DICTS[l], ...FUNDING_STRINGS[l] }]),
+  Object.entries(ROWS).map(([l, row]) => [l, { ...(l === "hi" ? { ...HI_ALL, ...HI_CORE } : {}), ...V161_DICTS[l], ...Object.fromEntries(V16_KEYS.map((k, i) => [k, row[i]])), ...V1611_DICTS[l], ...FUNDING_STRINGS[l], "Show more events": moreEvents[l] }]),
 );

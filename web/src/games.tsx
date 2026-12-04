@@ -6,7 +6,7 @@ import { LOCALES, getLang, useT } from "./i18n";
 import { formScore, lineLabels, summaryOf, type Summary } from "./insight";
 import { QUESTION_MAX, setQuestion, toggleFavorite, useFavorites, useQuestion } from "./prefs";
 import { TierTable, priceText } from "./tiers";
-import { dedupe, search, suggest } from "./search";
+import { compareScheduleDates, dedupe, eventDay, inScheduleWindow, search, suggest } from "./search";
 import { loadWorker, type WorkerRead } from "./coveragepanel";
 import { SPORTS20 } from "./sports";
 import { countdownBand } from "./conditions";
@@ -308,12 +308,7 @@ export const stampFmt = (v: string | number) => new Date(v).toLocaleString(local
 export const dateFmt = (v: string | number) => new Date(v).toLocaleDateString(locale());
 
 const DAYS = [{ id: "any", label: "Any day" }, { id: "today", label: "Today" }, { id: "tomorrow", label: "Tomorrow" }, { id: "week", label: "Next 7 days" }, { id: "fortnight", label: "Next 14 days" }];
-const dayStart = (offset: number) => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() + offset * 864e5; };
-const inDay = (g: Game, f: string) => {
-  // V16.8 revision: a date-only MLB fixture is filtered by its published calendar date (local midnight of that date).
-  const t = g.mlb && g.dateOnly && g.startDate ? new Date(`${g.startDate}T00:00:00`).getTime() : new Date(g.start).getTime();
-  return f === "any" || (f === "today" && t < dayStart(1)) || (f === "tomorrow" && t >= dayStart(1) && t < dayStart(2)) || (f === "week" && t < dayStart(7)) || (f === "fortnight" && t < dayStart(14));
-};
+const PAGE_SIZE = 160;
 /** When research closes for an event in the current selection size (dynamic deadline, not a fixed cutoff). */
 export const closesAt = (g: { start: string }, n = Math.max(1, slip.length)) => new Date(new Date(g.start).getTime() - leadMs(n)).toISOString();
 /** A live countdown to a deadline, re-rendered every 15 seconds. */
@@ -512,11 +507,14 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
   const countries = [...new Set(inSport.map((g) => g.country).filter((x): x is string => !!x))].sort();
   const filtered = league !== "all" || country !== "all" || day !== "any" || q !== "";
   const reset = () => { setLeague("all"); setCountry("all"); setDay("any"); setQ(""); };
-  const shown = useMemo(() => {
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  useEffect(() => { setVisibleCount(PAGE_SIZE); }, [sport, league, country, day, q]);
+  const matchingGames = useMemo(() => {
     const base = (all ?? []).filter((g) => (sport === "All" || sport === "Favorites" || g.league.sport === sport) && (sport !== "Favorites" || g.competitors.some((c) => favs.includes(c.name)))
-      && (league === "all" || g.league.name === league) && (country === "all" || g.country === country) && inDay(g, day));
-    return search(base, q).slice(0, limit ?? 160);
-  }, [all, sport, league, country, q, day, limit, favs]);
+      && (league === "all" || g.league.name === league) && (country === "all" || g.country === country) && inScheduleWindow(g, day));
+    return search(base, q).sort(compareScheduleDates);
+  }, [all, sport, league, country, q, day, favs]);
+  const shown = matchingGames.slice(0, limit ?? visibleCount);
   const sugg = useMemo(() => suggest(all ?? [], q), [all, q]);
   // V16.3: a sport tab shows only when it has at least one selectable upcoming event (not closed, not unconfirmed);
   // it returns by itself when fixtures do. The count is the selectable events.
@@ -540,7 +538,6 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
     const r = toggle(g);
     setHint(r === "full" ? t("You can select at most {n} events. Remove one to add this.", { n: MAX_GAMES }) : r === "too-soon" ? t("This event is past its research deadline for a selection of this size.") : r === "unconfirmed" ? t(g.mlbOnly ? "Listed by the MLB Stats API. Research opens when ESPN lists this game." : g.mlbHold ? "ESPN's start time does not match the MLB Stats API yet. Research opens when both sources agree." : g.dateOnly ? "Start time not published yet. Selection opens when the source confirms it." : "Field and tee times not published yet. Selection opens when ESPN publishes them.") : r === "added" ? t("Added {x}.", { x: g.label }) : t("Removed {x}.", { x: g.label }));
   };
-  let dayHead = "";
   return (
     <section aria-labelledby="games-h" className="games">
       <h2 id="games-h" className={compact ? "" : "sr"}>{t("Upcoming events")}</h2>
@@ -581,12 +578,13 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
       {all && sport === "MLB" && !!data?.pending.length && shown.length === 0 && <p className="muted pad" role="status">{t("Loading the MLB schedule…")}</p>}
       {all && shown.length === 0 && !viewDown && !(sport === "Favorites" && favs.length === 0) && !(sport === "MLB" && data?.pending.length) && <p className="muted pad">{t(q ? "No upcoming {s}events match that search." : "No upcoming {s}events in this window.", { s: sport === "All" ? "" : `${t(sport)} ` })} {t("Team sports list the next 7 days, UFC and tennis the next 30.")}</p>}
       <ul className="grid">
-        {shown.flatMap((g) => {
-          const d = cardDay(g);
-          const head = !compact && d !== dayHead ? ((dayHead = d), <li key={`d-${d}`} className="day"><h3>{d}</h3></li>) : null;
+        {shown.flatMap((g, i) => {
+          const dayKey = eventDay(g);
+          const head = !compact && (!i || eventDay(shown[i - 1]) !== dayKey) ? <li key={`d-${dayKey}`} className="day"><h3>{cardDay(g)}</h3></li> : null;
           return [head, <li key={g.key}><GameCard g={g} on={picked.has(g.key)} onPick={onPick} /></li>];
         })}
       </ul>
+      {limit === undefined && shown.length < matchingGames.length && <button type="button" className="btn ghost" onClick={() => setVisibleCount(n => n + PAGE_SIZE)}>{t("Show more events")} ({shown.length}/{matchingGames.length})</button>}
     </section>
   );
 }
