@@ -411,6 +411,51 @@ export function roleOf(cell?: string): number | undefined {
 const pctNum = (s?: string) => { if (!s) return undefined; const x = Number(s.replace("\u2212", "-").replace(/^\+/, "")); return Number.isFinite(x) ? x / 100 : undefined; };
 /** V21.1: a stated decimal that refines a rounded table decimal ("1.740741" for "1.7407"); otherwise the table's figure stays. */
 const refine = (table: number | undefined, stated: number | undefined) => (table !== undefined && stated !== undefined && Math.abs(table - stated) < 0.00051 ? stated : table ?? stated);
+
+/** Some Swarm reports put the model estimate in labelled prose and use the table for bookmaker prices only. */
+function proseForecasts(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
+  const fields = e.md.split(/\r?\n/).map((line) => plain(line.trim().replace(/^[-*]\s+/, "")).trim());
+  const field = (label: string) => {
+    const pattern = new RegExp(`^(?:${label})\\s*(?:[:\\u2013\\u2014-]\\s*(.*)|$)$`, "i");
+    const index = fields.findIndex((line) => pattern.test(line));
+    return index < 0 ? undefined : pattern.exec(fields[index])?.[1]?.trim() || fields.slice(index + 1).find(Boolean);
+  };
+  const primaryText = field("Primary (?:prediction|forecast)");
+  const declared = /^BEST PICK\s*#?1[.:]?\s*Market:\s*(.+?)\.\s*Selection:\s*(.+?)\.(?=\s*(?:Line:|Period:|$))(?:\s*Line:\s*(.+?)(?:\.(?=\s*(?:Period:|$))|$))?(?:\s*Period:\s*(.+))?$/i.exec(primaryText ?? "");
+  if (!declared) return undefined;
+  const verdict = field("(?:Wagering )?Verdict"), tier = field("Tier");
+  const confidence = field("Confidence"), risk = /\b(?:event )?risk:\s*([a-z]+)/i.exec(confidence ?? "")?.[1];
+  const estimate = (value?: string) => {
+    if (!value || !/^\d/.test(value)) return undefined;
+    return probOf(value.replace(/\(judgmental interval\s+/i, "(interval "));
+  };
+  const signedName = (label: string) => norm(label.replace(/([+\u2212-])(?=\d)/g, (sign) => sign === "+" ? " plus " : " minus "));
+  const scope = (period: string) => /^(?:ft|full time)\b/.test(norm(period)) ? "full time" : norm(period);
+  const make = (rank: number, market: string, selection: string, line?: number, period?: string, model?: ReturnType<typeof probOf>): CanonPick | undefined => {
+    const matches = e.prices.filter((row) => signedName(row.market) === signedName(market) && signedName(row.outcome) === signedName(selection) && (line === undefined || row.line === line || (row.line === undefined && Number(/[+\u2212-]?\d+(?:\.\d+)?$/.exec(selection)?.[0]?.replace("\u2212", "-")) === line)));
+    const valid = matches.filter((row) => period && row.period && scope(row.period) === scope(period));
+    const row = valid.length === 1 ? valid[0] : !valid.length && matches.length === 1 && (!period || !matches[0].period) ? matches[0] : undefined;
+    const p = model?.p ?? row?.probability;
+    if (p === undefined || p <= 0 || p >= 1) return undefined;
+    const quote = row && row.book && isStamp(row.at) && row.decimal && row.decimal > 1 ? row : undefined;
+    return { rank, key: `prose:${signedName(market)}|${line ?? ""}|${norm(period ?? "")}/${signedName(selection)}`, market, selection, line: line ?? row?.line,
+      period: period ?? row?.period, rule: row?.rule, unit: row?.unit, p, range: model?.range ?? row?.range,
+      decimal: quote?.decimal, book: quote?.book, at: quote?.at, url: quote?.url, implied: quote?.implied, ev: quote?.ev, evStated: quote?.ev !== undefined,
+      confidence: rank === 1 ? confidence?.split(/[.;]/)[0] : row?.confidence, tier: rank === 1 ? tier : undefined,
+      why: rank === 1 ? field("Why|Reasoning|Rationale") : row?.why };
+  };
+  const primary = make(1, declared[1], declared[2], lineOf(declared[3]), declared[4]?.replace(/\.$/, ""), estimate(field("Probability")));
+  if (!primary) return undefined;
+  const picks = [primary];
+  for (const n of [1, 2]) {
+    const alt = /^([^,;]+),\s*([^,;]+)[,;]\s*(.*)$/i.exec(field(`Alternative\\s*#${n}`) ?? "");
+    if (!alt) continue;
+    const p = /\bp\s*=\s*(\d[^;]*)/i.exec(alt[3]);
+    const candidate = make(n + 1, alt[2].trim(), alt[1].trim(), undefined, undefined, estimate(p?.[1]));
+    if (candidate && !picks.some((pick) => pick.key === candidate.key)) picks.push(candidate);
+  }
+  return { picks, source: "markdown", eventVerdict: verdict ?? tier, overallRisk: risk };
+}
 /**
  * V21.1: the Swarm's ORIGINAL forecasts from a verified Markdown report: the "**Primary prediction** — **BEST PICK #1:
  * Market, Selection; …**" line resolved to the one outcome-table row declared "BEST PICK #1" for that market and
@@ -420,6 +465,8 @@ const refine = (table: number | undefined, stated: number | undefined) => (table
  */
 export function mdCanon(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
   const md = e.md;
+  const prose = proseForecasts(e);
+  if (prose) return prose;
   const pl = /\*\*(?:primary (?:prediction|forecast))\*\*\s*[—–:-]\s*\*\*(?:BEST PICK\s*#?1\s*:\s*)?([^*]+?)\*\*/i.exec(md);
   const listed = /^\*\*Primary (?:prediction|forecast)\*\*\s*[:\u2013\u2014-]\s*\*\*BEST PICK\s*#?1:\*\*\s*([^;\r\n]+);\s*([^;\r\n]+);\s*line\s+([^;\r\n]+);/im.exec(md);
   const roles = e.prices.filter((p) => p.vrank !== undefined);

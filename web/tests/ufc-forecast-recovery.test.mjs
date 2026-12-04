@@ -41,3 +41,27 @@ test("an unmatched declared selection cannot be replaced by a different table ou
   assert.equal(reportPicks(doc).events[0].picks.length, 0);
   assert.match(doc.problems.join(" "), /could not be matched/);
 });
+
+test("a narrative Swarm forecast renders when the odds table has no Swarm probabilities", () => {
+  const doc = buildDoc([
+    "# IMD PICKS", "## 1. Brighton & Hove Albion at Nottingham Forest",
+    "- **Primary prediction:** BEST PICK #1. Market: Goal handicap (home +0.5). Selection: Nottingham Forest +0.5. Line: 0.5. Period: full time (90 min + stoppage).",
+    "- **Tier:** NO BET",
+    "- **Probability:** 0.593 (judgmental interval 0.55–0.63)",
+    "- **Confidence:** MODERATE. Event risk: HIGH.",
+    "- **Why:** Forest win or draw agrees with the market model. A better price is needed.",
+    "- **Verdict:** NO BET",
+    "**Alternative #1** - Under 2.5, Total goals 2.5; p=0.51.",
+    header,
+    "| Goal handicap (home +0.5) | Nottingham Forest +0.5 | FT | 0.5 | - | DraftKings | 1.571 | 2026-12-04T20:47:00Z | - | - | - | - |",
+    "| Total goals 2.5 | Under 2.5 | FT | 2.5 | - | DraftKings | 1.952 | 2026-12-04T20:47:00Z | - | - | - | Tight projected scoring. |",
+  ].join("\n"), []);
+  const event = reportPicks(doc).events[0];
+  assert.equal(event.status, "ok");
+  assert.deepEqual(event.picks.map(({ selection, p }) => [selection, p]), [["Nottingham Forest +0.5", 0.593], ["Under 2.5", 0.51]]);
+  assert.deepEqual(event.picks[0].range, [0.55, 0.63]);
+  assert.equal(event.picks[0].odds.decimal, 1.571);
+  assert.equal(event.picks[0].tierStated, "NO BET");
+  assert.match(event.picks[0].why[0], /better price/);
+  assert.equal(event.picks[1].why[0], "Tight projected scoring.");
+});
