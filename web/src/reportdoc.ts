@@ -7,7 +7,7 @@
  * Only call it with verified inputs: the caller passes text whose hash matched and structured data whose hash matched.
  */
 import type { ReportGame } from "./swarm";
-import { auditGaps, analysedMarkets, canPush, espnIdOf, familyOf, outcomeEv, prefixFits, settleEv, validate, validateBundle, type Bundle, type Report, type Settle } from "./engine/report";
+import { auditGaps, analysedMarkets, canPush, espnIdOf, evWithheld, familyOf, outcomeEv, prefixFits, settleEv, validate, validateBundle, type Bundle, type Report, type Settle } from "./engine/report";
 
 export type Price = { market: string; line?: number; /** V16.1.1 market specification, as stated */ unit?: string; period?: string; rule?: string; outcome: string; key?: string; probability?: number; range?: [number, number]; book?: string; decimal?: number; at?: string; implied?: number; ev?: number; prop: boolean; /** V16.1: the report's own words when it observed no price ("not observed"). */ unavailable?: string;
   /** V18.1: the quote's source page, its own market's confidence, evidence, verdict and first supporting reason. */
@@ -841,12 +841,12 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
       const evS = typeof cx.ev === "number" && Number.isFinite(cx.ev) ? cx.ev : undefined;
       const be = typeof cx.breakEven === "number" && Number.isFinite(cx.breakEven) ? cx.breakEven : undefined;
       const dec = pr?.decimal ?? rec?.decimal;
-      const ev = dec === undefined ? undefined : evS ?? (pr ? undefined : rec?.ev) ?? outcomeEv(cm, cx, dec);
+      const ev = dec === undefined || evWithheld(cx) ? undefined : evS ?? (pr ? undefined : rec?.ev) ?? outcomeEv(cm, cx, dec);
       return { rank, key: `${cm.id}/${cx.id}`, kind: str(cm.kind), market: cm.label, selection: cx.label, line: lineOf(cm.line), ...(({ unit, period, rule }) => ({ unit, period, rule }))(spec(cm)),
         p: cx.p, range: cx.interval, decimal: dec, book: pr?.book ?? rec?.book, at: pr?.observedAt ?? rec?.at, url: pr?.url ?? rec?.url,
         implied: dec !== undefined ? be ?? 1 / dec : undefined, ev, evStated: dec !== undefined && (evS !== undefined || (!pr && rec?.evStated === true)),
         confidence: str(cm.confidence), evidence: str(cm.evidenceQuality), tier: str(d.tier), why: str(typeof d.why === "string" ? d.why.trim() : undefined), outcomeWhy: str(typeof cx.why === "string" ? cx.why.trim() : undefined),
-        recovered: rec ? ["odds", "bookmaker", "observation time", ...(evS === undefined && rec.ev !== undefined ? ["EV"] : [])] : undefined };
+        recovered: rec ? ["odds", "bookmaker", "observation time", ...(ev !== undefined && evS === undefined && rec.ev !== undefined ? ["EV"] : [])] : undefined };
     };
     const altDecl = Array.isArray((r as { alternatives?: unknown }).alternatives) ? ((r as unknown as { alternatives: { rank?: unknown; marketId?: unknown; outcomeId?: unknown; tier?: unknown; why?: unknown }[] }).alternatives) : [];
     const altSorted = altDecl.map((a, k) => ({ a, k })).sort((x, y) => (Number(x.a?.rank) || 99 + x.k) - (Number(y.a?.rank) || 99 + y.k)).map((x) => x.a);
