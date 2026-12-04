@@ -8,7 +8,7 @@ import { useT } from "./i18n";
 import { timeFmt } from "./games";
 import { colorOf } from "./reportdash";
 import type { SwarmMeta } from "./reportdoc";
-import { CANON_RULE, RANK_RULE, MARKET_GROUPS, MARKET_GROUP_LABEL, evText, forecastOnly, settlementText, marketGroup, signed, calcText, confNote, confText, label, oddsText, pctText, pickPct, rankTitle, reasonText, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
+import { CANON_RULE, RANK_RULE, MARKET_GROUPS, MARKET_GROUP_LABEL, evText, forecastStatus, settlementText, marketGroup, signed, calcText, confNote, confText, label, oddsText, pctText, pickPct, rankTitle, reasonText, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
 
 const when = (s?: string) => (!s ? "" : Number.isNaN(Date.parse(s)) ? s : timeFmt(s));
 const confCls = (c: Conf) => `conf-${c.toLowerCase()}`;
@@ -25,11 +25,10 @@ function Hero({ x, ev }: { x: TopPick; ev: EventPicks }) {
       {x.noP ? <div className="pk-ring num" style={{ "--p": 0 } as CSSProperties} role="img" aria-label={t("Probability not stated")}><span aria-hidden="true">–</span></div>
         : <div className="pk-ring num" style={{ "--p": x.p } as CSSProperties} role="img" aria-label={t("Estimated winning probability {p}", { p: pctText(x.p) })}><span>{pctText(x.p)}</span></div>}
       <div className="pk-main">
-        <p className="pk-rank">{forecastOnly(ev, x) ? <span className="vchip vchip-no">{t("NO BET")}</span> : rankTitle(t, 1)}</p>
+        <p className="pk-rank">{t("Primary Swarm prediction")}</p>
         <p className="pk-label">{label(x)}</p>
-        {forecastOnly(ev, x) && <p className="fine">{t("Primary Swarm prediction")}</p>}
         {settlementText(x) && <p className="fine">{settlementText(x)}</p>}
-        <div className="pk-badges"><ConfBadge c={x.confidence} /><span className={`risk risk-${x.risk}`}>{x.riskStated ? `${t("Risk")}: ${x.riskStated}` : riskWord(t, x.risk)}</span><VerdictChip e={ev.e} />{x.tierStated && <span className="tchip">{x.tierStated.replace(/-/g, " ").toUpperCase()}</span>}</div>
+        <div className="pk-badges"><ConfBadge c={x.confidence} /><span className={`risk risk-${x.risk}`}>{x.riskStated ? `${t("Risk")}: ${x.riskStated}` : riskWord(t, x.risk)}</span></div>
         <Compare x={x} />
       </div>
       <dl className="pk-fig">
@@ -38,6 +37,7 @@ function Hero({ x, ev }: { x: TopPick; ev: EventPicks }) {
         <div><dt>{t("Value")}</dt><dd className={`num ${x.ev === undefined ? "" : x.ev >= 0 ? "good-t" : "bad-t"}`}>{valueText(t, x)}</dd></div>
         <div><dt>{t("Risk")}</dt><dd>{riskText(t, x)}</dd></div>
       </dl>
+      {forecastStatus(t, ev, x) && <p className="fine">{forecastStatus(t, ev, x)}</p>}
       <div className="pk-why">
         <h4>{t("Why the Swarm selected this pick")}</h4>
         <ul className={x.why.length ? undefined : "muted"}>{reasonText(t, x).map((w, i) => <li key={i}>{w}</li>)}</ul>
@@ -55,11 +55,11 @@ function Alt({ x, ev, color }: { x: TopPick; ev: EventPicks; color: string }) {
     <li className="pk-alt">
       <div className="pk-alt-head">
         <span className="pk-alt-n num" aria-hidden="true">{x.rank}</span>
-        <div className="pk-alt-t"><p className="fine">{rankTitle(t, x.rank)}{forecastOnly(ev, x) && <> · {t("NO BET")}</>}</p><p className="strong">{label(x)}</p></div>
+        <div className="pk-alt-t"><p className="fine">{rankTitle(t, x.rank)}</p><p className="strong">{label(x)}</p></div>
         <span className="pk-alt-p num">{pctText(x.p)}</span>
       </div>
       <div className="pbar" role="img" aria-label={t("Estimated winning probability {p}", { p: pctText(x.p) })} style={{ "--c": color, "--p": x.p } as CSSProperties}><span className="pbar-fill" /></div>
-      <p className="fine num">{oddsText(t, x)} · {valueText(t, x)} · <ConfBadge c={x.confidence} /> · <span className={`risk risk-${x.risk}`}>{riskWord(t, x.risk)}</span></p>
+      <p className="fine num">{forecastStatus(t, ev, x) && <>{forecastStatus(t, ev, x)} · </>}{oddsText(t, x)} · {valueText(t, x)} · <ConfBadge c={x.confidence} /> · <span className={`risk risk-${x.risk}`}>{riskWord(t, x.risk)}</span></p>
       <p className="pk-alt-h">{t("Why the Swarm selected this pick")}</p>
       <ul className={`pk-alt-why${x.why.length ? "" : " muted"}`}>{reasonText(t, x).map((w, i) => <li key={i}>{w}</li>)}</ul>
       <p className="pk-alt-h">{t(x.canonical ? "The numbers behind it" : "Ranking calculation")}</p>
