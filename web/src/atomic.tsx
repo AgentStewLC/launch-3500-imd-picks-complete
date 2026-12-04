@@ -18,6 +18,7 @@ import { admissionCheck, jobBody, outcomeOf, selectionIdOfBody, validatePayload,
 import { fmt, useDialog, useWallet } from "./wallet";
 import { getLang, useT } from "./i18n";
 import { imd, priceFor } from "./engine/pricing";
+import { OrderFunding } from "./orderFunding";
 import { TierTable, priceText } from "./tiers";
 import { refreshLive, useCheckoutLive } from "./live";
 import { bundleIsCurrent, watchRequest } from "./notify";
@@ -152,18 +153,45 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
   const operatorOpen = PAID_RESEARCH_OPEN && capacityOpen(cap);
   const readAt = slip.map((g) => g.odds?.readAt).filter((x): x is string => !!x).sort().pop();
 
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const readVersion = useRef(0);
   const load = async () => {
-    if (!address || !open || n === 0) return;
+    const version = ++readVersion.current;
+    if (!address || chainId !== CHAIN_ID || !open || n === 0) return;
     const got = await co.quote(publicClient as never, address as Address, n, job.slipId, job.legacySlipIds, { idOfBody: selectionIdOfBody });
+    if (version !== readVersion.current) return;
+    setQuoteError(null);
     setQ(got);
     if (got.existing && paid?.requestId !== got.existing) {
       const orders = await co.ordersOf(publicClient as never, address as Address).catch(() => []);
       const o = orders.find((x) => x.requestId === got.existing);
       const pu = o ? await co.purchaseOf(publicClient as never, o.requestId, o.paidAt).catch(() => null) : null;
+      if (version !== readVersion.current) return;
       setPaid({ requestId: got.existing, block: pu?.block ?? null, tx: pu?.tx ?? null });
     }
   };
-  useEffect(() => { setQ(null); load().catch((e) => setMsg(errText(e))); }, [address, open, job.slipId, n]); // eslint-disable-line
+  const refreshOrder = () => {
+    const pending = load();
+    const version = readVersion.current;
+    pending.catch((e) => { if (version === readVersion.current) { setQ(null); setQuoteError(errText(e)); } });
+  };
+  useEffect(() => {
+    setQ(null); setQuoteError(null);
+    refreshOrder();
+    return () => { readVersion.current++; };
+  }, [address, chainId, open, job.slipId, n]); // eslint-disable-line
+  useEffect(() => { setPaid(null); setMsg(null); }, [address]);
+  // The wallet already polls IMD. Recheck the contract quote when a conversion changes that balance.
+  useEffect(() => {
+    if (q && !q.enough && balance != null && balance !== q.balance) refreshOrder();
+  }, [balance]); // eslint-disable-line
+  useEffect(() => {
+    if (!q || q.enough || paid || chainId !== CHAIN_ID) return;
+    const onReturn = () => { if (document.visibilityState === "visible") refresh(); };
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
+    return () => { document.removeEventListener("visibilitychange", onReturn); window.removeEventListener("focus", onReturn); };
+  }, [q?.enough, paid, chainId, refresh]);
   useEffect(() => { let stop = false; setAdm(null); if (n > 0) admit(job).then((r) => { if (!stop) setAdm(r); }); return () => { stop = true; }; }, [job.body]); // eslint-disable-line
   // V16.7: Escape belongs to the top dialog only. While the wallet chooser is open over checkout, its own handler closes it
   // (focus returns to "Connect a wallet to pay"); a second Escape then closes checkout.
@@ -182,7 +210,8 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
     try { await fn(); } catch (e) { setMsg(errText(e)); } finally { setBusy(null); refresh(); await load().catch(() => {}); }
   };
   const s = co.shares(Math.min(Math.max(n, 1), 14));
-  const canPay = operatorOpen && job.fits && !!adm?.ok && adm.live && acked && (open && !!q && q.intakeOk && q.recipientOk && q.enough && !q.existing && adult && n > 0 && n <= co.MAX_EVENTS && !paid);
+  const orderReady = operatorOpen && open && job.fits && adm?.ok && adm.live && acked && adult && !!q && q.intakeOk && q.recipientOk && !q.existing && n > 0 && n <= co.MAX_EVENTS && !paid;
+  const canPay = orderReady && !!q?.enough;
   const due = deliverByFor(slip);
 
   /**
@@ -262,10 +291,13 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
             {switchErr && <p className="note err" role="alert">{/declined|4001|reject|denied/i.test(switchErr) ? t("Request declined in the wallet. Switch to Ethereum to continue.") : switchErr}</p>}
           </>
           : <>
-            {open && !q && <p className="note" role="status">{t("Checking your order on Ethereum…")}</p>}
-            {q && !q.enough && <p className="note err">{t("You need {x} IMD.", { x: formatEther(q.price - q.balance) })} <a className="btn small primary" href="#/swap" onClick={onClose}>{t("Buy IMD")}</a></p>}
+            {open && !q && quoteError && <div className="note err" role="alert">{t(quoteError)} <button className="btn ghost small" type="button" onClick={refreshOrder}>{t("Retry")}</button></div>}
+            {open && !q && !quoteError && <p className="note" role="status">{t("Checking your order on Ethereum…")}</p>}
             <label className="check"><input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> {t("I am of legal age where I live and understand the report is analysis, not a guarantee.")}</label>
-            {q?.needsApproval
+            {q && !q.enough && (orderReady
+              ? <OrderFunding missing={q.price - q.balance} refresh={refreshOrder} />
+              : <p className="fine">{t("You need {x} IMD.", { x: formatEther(q.price - q.balance) })}</p>)}
+            {q?.enough !== false && (q?.needsApproval
               ? <>
                 {/* V16.4 revision: network, full spender and exact allowance stay in view right above the approval. */}
                 <dl className="facts approve-facts" aria-label={t("What this approval allows")}>
@@ -275,7 +307,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
                 </dl>
                 <button className="btn primary block" disabled={!canPay || !!busy} onClick={approve}>{t(busy === "approve" ? "Waiting for your wallet…" : "Allow exactly {p} IMD for this payment", { p: imd(q.price) })}</button>
               </>
-              : <button className="btn primary block" disabled={!canPay || !!busy} onClick={pay}>{t(busy === "pay" ? "Waiting for your wallet…" : "Pay {p} IMD and start the Swarm", { p: priceText(n) })}</button>}
+              : <button className="btn primary block" disabled={!canPay || !!busy} onClick={pay}>{t(busy === "pay" ? "Waiting for your wallet…" : "Pay {p} IMD and start the Swarm", { p: priceText(n) })}</button>)}
           </>}
         {revised && <p className="note err" role="alert">{t("Your selection changed while checkout was open (start times, prices or research deadlines). Review the revised selection above, then confirm again.")}</p>}
         {msg && <p className="note err" role="alert">{t(msg)}</p>}
