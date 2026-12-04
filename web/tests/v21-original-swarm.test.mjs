@@ -105,3 +105,25 @@ test("structured evidence claims are projected as text for report cards and PDF"
   assert.deepEqual(event.e.topics.risks, ["Named risk"]);
   assert.equal(event.picks[0].selection, "Under 6.5");
 });
+
+test("four-decimal report arithmetic and unpriced nulls keep declared forecasts visible", () => {
+  const bundle = m.bundlesFromText(json)[0];
+  const r = bundle.reports.find(r => r.event.id === "nhl:espn:401892841");
+  const market = r.markets.find(market => market.id === r.primary.marketId);
+  const priced = market.outcomes.find(o => o.id === r.primary.outcomeId);
+  priced.breakEven = Number((1 / priced.price.decimal).toFixed(4));
+  priced.ev = Number((priced.p * priced.price.decimal - 1).toFixed(4));
+  const unpriced = market.outcomes.find(o => o.id !== priced.id);
+  Object.assign(unpriced, { price: null, prices: [], ev: null, noVig: null, edge: null });
+  for (const o of market.outcomes) delete o.noVig;
+  const doc = m.buildDoc(undefined, [], { v3: bundle, deliveredAtMs: Date.parse("2026-12-02T22:40:00Z") });
+  assert.equal(doc.problems, undefined);
+  assert.deepEqual(m.reportPicks(doc).events.find(e => e.e.eventId === r.event.id).picks.map(p => p.rank), [1, 2, 3]);
+  priced.breakEven += 0.0001;
+  priced.ev -= 0.0001;
+  unpriced.ev = 0;
+  const errors = m.validate(r);
+  for (const message of ["break-even wrong", "EV wrong", "EV/no-vig without a price"]) {
+    assert.ok(errors.some(e => e.includes(message)), message);
+  }
+});

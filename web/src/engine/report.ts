@@ -147,6 +147,13 @@ export function derive(m: Market): Market {
 }
 
 const near = (a: number, b: number, tol = 1e-6) => Math.abs(a - b) <= tol;
+// Published reports may round unit EV and break-even probability to four decimal places.
+function matchesDerived(stated: unknown, expected: number): boolean {
+  if (typeof stated !== "number" || !Number.isFinite(stated) || !Number.isFinite(expected)) return false;
+  if (near(stated, expected)) return true;
+  const rounded = Number(stated.toFixed(4)) === stated;
+  return rounded && near(stated, expected, 0.00005 + Number.EPSILON);
+}
 /** V21: a stated confidence word as low / medium / high (case-insensitive; "moderate" = medium), else undefined. */
 export const confKey = (c: unknown): "low" | "medium" | "high" | undefined => { const x = String(c ?? "").trim().toLowerCase(); return x === "low" ? "low" : x === "medium" || x === "moderate" ? "medium" : x === "high" ? "high" : undefined; };
 export function validate(r: Report): string[] {
@@ -196,14 +203,15 @@ export function validate(r: Report): string[] {
         if (Number.isNaN(Date.parse(q.observedAt ?? ""))) e.push(`${m.id}/${o.id}: price needs a valid observation time`);
       }
       if (o.price) {
-        if (o.breakEven === undefined || !near(o.breakEven, 1 / o.price.decimal)) e.push(`${m.id}/${o.id}: break-even wrong`);
+        if (!matchesDerived(o.breakEven, 1 / o.price.decimal)) e.push(`${m.id}/${o.id}: break-even wrong`);
         // V18.1: settled outcomes use the settlement sum; a push-capable market without settle may omit EV (withheld) or
         // carry the legacy binary figure, which the site never uses for a recommendation.
         const want = outcomeEv(m, o, o.price.decimal);
-        if (!evWithheld(o) && (want !== undefined ? typeof o.ev !== "number" || !near(o.ev, want) : o.ev !== undefined && (typeof o.ev !== "number" || !near(o.ev, o.p * o.price.decimal - 1)))) e.push(`${m.id}/${o.id}: EV wrong`);
+        if (!evWithheld(o) && (want !== undefined || o.ev !== undefined)
+            && !matchesDerived(o.ev, want ?? ev(o.p, o.price.decimal))) e.push(`${m.id}/${o.id}: EV wrong`);
         for (const q of [o.price, ...(o.prices ?? [])]) if (q?.url !== undefined && !/^https?:\/\/\S+$/.test(q.url)) e.push(`${m.id}/${o.id}: price url must be http(s)`);
         if (o.noVig !== undefined && (!nv || !near(o.noVig, nv[i]))) e.push(`${m.id}/${o.id}: no-vig must come from the same market, book and time`);
-      } else if ((o.ev !== undefined && !evWithheld(o)) || o.noVig !== undefined || o.edge !== undefined) e.push(`${m.id}/${o.id}: EV/no-vig without a price`);
+      } else if (o.ev != null || o.noVig != null || o.edge != null) e.push(`${m.id}/${o.id}: EV/no-vig without a price`);
     });
     const top = [...m.outcomes].sort((a, b) => b.p - a.p)[0];
     if (top && m.mostLikely !== top.id) e.push(`${m.id}: mostLikely must be the highest probability`);
