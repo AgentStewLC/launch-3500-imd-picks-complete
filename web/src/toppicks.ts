@@ -355,10 +355,15 @@ export const pctText = (p: number) => `${(p * 100).toFixed(1)}%`;
 export const pickPct = (t: Tr, x: Pick<TopPick, "p" | "noP">) => (x.noP ? t("Probability not stated") : pctText(x.p));
 export const label = (pick: TopPick) => pickLabel({ ...pick, period: undefined, rule: undefined, unit: undefined });
 export const settlementText = (pick: TopPick) => pick.rule || pick.period;
-export const forecastOnly = (ev: EventPicks, pick: TopPick) => !pick.qualifying
-  || pick.ev === undefined || pick.ev <= 0 || /no[ -_]?bet|no[ -_]?pick/i.test(ev.e.canon?.eventVerdict ?? "")
-  || ev.e.tier === "no-bet" || !!ev.noBet
-  || pick.cautions.some((c) => c.k === "The Swarm did not recommend this market on its own.");
+export function forecastStatus(t: Tr, ev: EventPicks, pick: TopPick): string | undefined {
+  const declined = /no[ -_]?bet|no[ -_]?pick/i;
+  if (ev.noBet || declined.test(ev.e.canon?.eventVerdict ?? "") || declined.test(pick.tierStated ?? "")
+    || ev.e.tier === "no-bet" || (ev.e.decision ?? ev.e.verdict) === "no-pick") return t("NO BET");
+  if (!pick.qualifying || pick.ev === undefined || pick.ev <= 0) return t("Forecast only");
+  return undefined;
+}
+export const forecastTitle = (t: Tr, pick: TopPick) =>
+  t(pick.primary || pick.canonical ? "Primary Swarm prediction" : "Best supported pick");
 export const rankTitle = (t: Tr, r: number) => (r === 1 ? t("BEST PICK #1") : t("Alternative #{n}", { n: r }));
 export const confText = (t: Tr, c: Conf) => (c === "HIGH" ? t("HIGH confidence") : c === "MODERATE" ? t("MODERATE confidence") : t("LOW confidence"));
 export const riskWord = (t: Tr, r: Risk) => (r === "low" ? t("Low risk") : r === "moderate" ? t("Moderate risk") : t("High risk"));

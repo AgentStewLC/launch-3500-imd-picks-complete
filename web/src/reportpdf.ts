@@ -10,7 +10,7 @@ import { alternatives, american, customerNote, decText, marketLabel, methodText,
 import { combine, condText, jointBounds, winningCondition } from "./conditions";
 import { colorOf, eventMeta, evText, lineCell, marketText, specRest, sportOf } from "./reportdash";
 import { V38_KEYS } from "./i18n-ui/v38";
-import { CANON_RULE, evText as pickEv, RANK_RULE, HISTORICAL_NOTE, primaryQuote, utcText, isStamp, calcText, confNote, confText, label as pickText, oddsText, pctText, pickPct, rankTitle, forecastOnly, settlementText, reasonText, reportPicks, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
+import { CANON_RULE, evText as pickEv, RANK_RULE, HISTORICAL_NOTE, primaryQuote, utcText, isStamp, calcText, confNote, confText, label as pickText, oddsText, pctText, pickPct, rankTitle, forecastStatus, forecastTitle, settlementText, reasonText, reportPicks, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
 import type { Risk } from "./bestbet";
 import { V32_KEYS } from "./i18n-ui/v32";
 import { V33_KEYS } from "./i18n-ui/v33";
@@ -539,8 +539,9 @@ function drawPick(pg: Pager, p: TopPick, ev: EventPicks, color: string) {
   const src = srcUrl ? `${tr("Odds source")}: ${srcUrl}` : undefined;
   const labelW = tw - (best ? 0 : 120);
   const settlement = settlementText(p);
-  const title = forecastOnly(ev, p) ? (best ? tr("NO BET") : `${rankTitle(tr, p.rank)} · ${tr("NO BET")}`) : rankTitle(tr, p.rank);
-  const h0 = pad + 24 + tall(pickText(p), best ? 28 : 22, 700, labelW, 6) + (settlement ? tall(settlement, 15, 400, labelW, 6) : 0) + (best ? 0 : 20) + 36 + tall(fig, 18, 600, tw, 2) + tall(riskLine, 16, 400, tw, 6)
+  const title = best ? forecastTitle(tr, p) : rankTitle(tr, p.rank);
+  const status = forecastStatus(tr, ev, p);
+  const h0 = pad + 24 + tall(pickText(p), best ? 28 : 22, 700, labelW, 6) + (settlement ? tall(settlement, 15, 400, labelW, 6) : 0) + (best ? 0 : 20) + 36 + tall(fig, 18, 600, tw, 2) + tall(riskLine, 16, 400, tw, 6) + (status ? tall(status, 16, 600, tw, 6) : 0)
     + tall(tr("Why the Swarm selected this pick"), 17, 700, tw, 2) + reasons.reduce((n, w) => n + tall(w, 17, 400, tw - 18, 2), 0)
     + tall(tr("Ranking calculation"), 17, 700, tw, 2) + calc.reduce((n, w) => n + tall(w, 17, 400, tw - 18, 2), 0)
     + (src ? tall(src, 15, 400, tw, 2) : 0) + pad;
@@ -577,6 +578,7 @@ function drawPick(pg: Pager, p: TopPick, ev: EventPicks, color: string) {
   }
   pg.y += 36;
   pg.text(fig, { size: 18, weight: 600, x: tx, w: tw, gap: 2 });
+  if (status) pg.text(status, { size: 16, weight: 600, color: MUTED, x: tx, w: tw, gap: 6 });
   pg.text(riskLine, { size: 16, color: MUTED, x: tx, w: tw, gap: 6 });
   const list = (items: string[], muted: boolean) => { for (const w of items) { pg.need(lh(17)); x.fillStyle = muted ? MUTED : color; x.beginPath(); x.arc(tx + 5, pg.y + 12, 3.5, 0, 7); x.fill(); pg.text(w, { size: 17, x: tx + 18, w: tw - 18, gap: 2, color: muted ? MUTED : INK }); } };
   pg.text(tr("Why the Swarm selected this pick"), { size: 17, weight: 700, x: tx, w: tw, gap: 2 });
