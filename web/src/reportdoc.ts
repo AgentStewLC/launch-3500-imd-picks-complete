@@ -197,7 +197,10 @@ function pricesOf(t: { head: string[]; rows: string[][] }, prop: boolean): Price
   return t.rows.map((r) => {
     const range = new RegExp(`\\(${NUM}\\s*[–-]\\s*${NUM}\\)`).exec(r[cp] ?? "");
     const dash = (s?: string) => (!s || /^[—–-]$/.test(s) ? undefined : s);
-    return { market: r[cm] ?? "", outcome: r[co] ?? "", probability: pctOf(r[cp]), range: range ? [p100(range[1]), p100(range[2])] as [number, number] : probOf(r[cp])?.range,
+    const probabilityCell = r[cp];
+    const probability = /%/.test(t.head[cp] ?? "") && /^\d+(?:[.,]\d+)?$/.test(probabilityCell ?? "")
+      ? p100(probabilityCell.replace(",", ".")) : pctOf(probabilityCell);
+    return { market: r[cm] ?? "", outcome: r[co] ?? "", probability, range: range ? [p100(range[1]), p100(range[2])] as [number, number] : probOf(r[cp])?.range,
       book: dash(r[cb]), decimal: priceOf(r), implied: pctOf(dash(r[ci])), ev: pctOf(dash(r[ce])), ...(ct >= 0 && ct !== cd && ct !== ca && isStamp(dash(r[ct])) ? { at: dash(r[ct]) } : {}), prop,
       ...(cper >= 0 && dash(r[cper]) ? { period: dash(r[cper]) } : {}), ...(cl >= 0 && numOf(dash(r[cl])) !== undefined ? { line: numOf(dash(r[cl])) } : {}), ...(cu >= 0 && dash(r[cu]) ? { unit: dash(r[cu]) } : {}), ...(cr >= 0 && dash(r[cr]) ? { rule: dash(r[cr]) } : {}),
       ...(cs >= 0 && /https?:\/\//.test(r[cs] ?? "") ? { url: /(https?:\/\/[^\s)\]]+)/.exec(r[cs])![1] } : {}), ...(cc >= 0 && dash(r[cc]) ? { confidence: confLevel(dash(r[cc])) } : {}),
@@ -438,15 +441,26 @@ function proseForecasts(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
     const p = model?.p ?? row?.probability;
     if (p === undefined || p <= 0 || p >= 1) return undefined;
     const quote = row && row.book && isStamp(row.at) && row.decimal && row.decimal > 1 ? row : undefined;
-    return { rank, key: `prose:${signedName(market)}|${line ?? ""}|${norm(period ?? "")}/${signedName(selection)}`, market, selection, line: line ?? row?.line,
+    const ev = quote ? quote.ev ?? (!pushCapable(quote) ? pctNum(/\bEV\s*([+\u2212-]?\d+(?:\.\d+)?)%/i.exec(quote.why ?? "")?.[1]) : undefined) : undefined;
+    return { rank, key: `prose:${signedName(market)}|${line ?? row?.line ?? ""}|${norm(period ?? row?.period ?? "")}/${signedName(selection)}`, market, selection, line: line ?? row?.line,
       period: period ?? row?.period, rule: row?.rule, unit: row?.unit, p, range: model?.range ?? row?.range,
-      decimal: quote?.decimal, book: quote?.book, at: quote?.at, url: quote?.url, implied: quote?.implied, ev: quote?.ev, evStated: quote?.ev !== undefined,
-      confidence: rank === 1 ? confidence?.split(/[.;]/)[0] : row?.confidence, tier: rank === 1 ? tier : undefined,
+      decimal: quote?.decimal, book: quote?.book, at: quote?.at, url: quote?.url, implied: quote?.implied ?? (quote?.decimal ? 1 / quote.decimal : undefined), ev, evStated: ev !== undefined,
+      confidence: rank === 1 ? confidence?.split(/[.;]/)[0] : row?.confidence, tier: rank === 1 ? tier : row?.mverdict === "no-pick" ? "NO BET" : undefined,
       why: rank === 1 ? field("Why|Reasoning|Rationale") : row?.why };
   };
   const primary = make(1, declared[1], declared[2], lineOf(declared[3]), declared[4]?.replace(/\.$/, ""), estimate(field("Probability")));
   if (!primary) return undefined;
   const picks = [primary];
+  const grouped = field("Alternatives\\s*\\([^)]*\\)") ?? "";
+  for (const alt of grouped.matchAll(/\(([12])\)\s*([^:\r\n]+):\s*p\s*=?\s*(\d+(?:\.\d+)?%?)/gi)) {
+    const model = estimate(alt[3]);
+    const selection = alt[2].trim();
+    const matches = e.prices.filter((row) => signedName(row.outcome) === signedName(selection) && row.probability !== undefined && model && Math.abs(row.probability - model.p) <= 0.00051);
+    if (matches.length !== 1) continue;
+    const row = matches[0];
+    const candidate = make(Number(alt[1]) + 1, row.market, selection, row.line, row.period, model);
+    if (candidate && !picks.some((pick) => pick.key === candidate.key)) picks.push(candidate);
+  }
   for (const n of [1, 2]) {
     const alt = /^([^,;]+),\s*([^,;]+)[,;]\s*(.*)$/i.exec(field(`Alternative\\s*#${n}`) ?? "");
     if (!alt) continue;

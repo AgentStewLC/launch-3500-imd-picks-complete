@@ -51,10 +51,10 @@ test("a narrative Swarm forecast renders when the odds table has no Swarm probab
     "- **Confidence:** MODERATE. Event risk: HIGH.",
     "- **Why:** Forest win or draw agrees with the market model. A better price is needed.",
     "- **Verdict:** NO BET",
-    "**Alternative #1** - Under 2.5, Total goals 2.5; p=0.51.",
+    "Alternatives (forecasts only, all NO BET): (1) Under 2.5: p 0.51, 1.952 DraftKings.",
     header,
     "| Goal handicap (home +0.5) | Nottingham Forest +0.5 | FT | 0.5 | - | DraftKings | 1.571 | 2026-12-04T20:47:00Z | - | - | - | - |",
-    "| Total goals 2.5 | Under 2.5 | FT | 2.5 | - | DraftKings | 1.952 | 2026-12-04T20:47:00Z | - | - | - | Tight projected scoring. |",
+    "| Total goals 2.5 | Under 2.5 | FT | 2.5 | 51.0 | DraftKings | 1.952 | 2026-12-04T20:47:00Z | - | - | - | Tight projected scoring. |",
   ].join("\n"), []);
   const event = reportPicks(doc).events[0];
   assert.equal(event.status, "ok");
