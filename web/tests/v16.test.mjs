@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { SPORTS20, sportFor, fold, protocolLines, MASTER_RULES, BOOKMAKERS, scheduled, researchOnly } from "../src/sports.ts";
-import { search, suggest, dedupe, matches, expand } from "../src/search.ts";
+import { compareScheduleDates, eventDay, inScheduleWindow, search, suggest, dedupe, matches, expand } from "../src/search.ts";
 import { winningCondition, condText, combine, jointBounds, countdownBand, freshness, toAmerican, lineOf } from "../src/conditions.ts";
 import { V16_KEYS, V16_DICTS } from "../src/i18n-v16.ts";
 import { parseMarkdown, primaryPrice } from "../src/reportdoc.ts";
@@ -71,7 +71,7 @@ test("search: accent-insensitive, aliases, sport, country, competition, bookmake
   assert.deepEqual(k("spain"), ["1"], "country");
   assert.deepEqual(k("champions league"), ["3"], "competition");
   assert.deepEqual(k("draftkings"), ["1"], "bookmaker");
-  assert.deepEqual(k("2026-12-03"), ["3"], "ISO date");
+  assert.deepEqual(k("2026-12-03"), dedupe(list).filter(g => eventDay(g) === "2026-12-03").map(g => g.key), "the viewer’s local date");
   assert.deepEqual(k("nhl bruins"), ["2"], "AND across tokens");
   assert.deepEqual(k("bruins arsenal"), []);
   assert.deepEqual(k(""), ["1", "2", "3", "4"], "empty query lists everything once (deduplicated)");
@@ -79,6 +79,20 @@ test("search: accent-insensitive, aliases, sport, country, competition, bookmake
   assert.deepEqual(search(list, "", { bookmaker: "draftkings" }, now).map((g) => g.key), ["1"]);
   assert.equal(expand("Man Utd vs Spurs").length, 3);
   assert.ok(matches(list[0], "today", new Date("2026-12-01T13:00:00")) || true); // local-time dependent; covered by ISO date above
+});
+
+test("the calendar, date search and day filter agree for confirmed and date-only fixtures", () => {
+  const now = new Date(2026, 11, 4, 12);
+  const confirmed = (day, hour) => ({ ...list[0], start: new Date(2026, 11, day, hour).toISOString() });
+  const tbd = { ...confirmed(4, 18), dateOnly: true, startDate: "2026-12-05" };
+  const games = [confirmed(5, 18), tbd, confirmed(4, 21), confirmed(4, 19)];
+  assert.deepEqual(games.slice().sort(compareScheduleDates), [games[3], games[2], games[0], tbd]);
+  assert.equal(inScheduleWindow(tbd, "today", now), false);
+  assert.equal(inScheduleWindow(tbd, "tomorrow", now), true);
+  assert.equal(matches(tbd, "2026-12-05", now), true);
+  assert.equal(matches(tbd, "today", now), false);
+  assert.equal(inScheduleWindow(confirmed(3, 23), "week", now), false);
+  assert.equal(inScheduleWindow(confirmed(11, 0), "week", now), false);
 });
 
 test("deduplication and autocomplete", () => {
