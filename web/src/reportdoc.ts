@@ -197,7 +197,7 @@ function pricesOf(t: { head: string[]; rows: string[][] }, prop: boolean): Price
   return t.rows.map((r) => {
     const range = new RegExp(`\\(${NUM}\\s*[–-]\\s*${NUM}\\)`).exec(r[cp] ?? "");
     const dash = (s?: string) => (!s || /^[—–-]$/.test(s) ? undefined : s);
-    return { market: r[cm] ?? "", outcome: r[co] ?? "", probability: pctOf(r[cp]), range: range ? [p100(range[1]), p100(range[2])] as [number, number] : undefined,
+    return { market: r[cm] ?? "", outcome: r[co] ?? "", probability: pctOf(r[cp]), range: range ? [p100(range[1]), p100(range[2])] as [number, number] : probOf(r[cp])?.range,
       book: dash(r[cb]), decimal: priceOf(r), implied: pctOf(dash(r[ci])), ev: pctOf(dash(r[ce])), ...(ct >= 0 && ct !== cd && ct !== ca && isStamp(dash(r[ct])) ? { at: dash(r[ct]) } : {}), prop,
       ...(cper >= 0 && dash(r[cper]) ? { period: dash(r[cper]) } : {}), ...(cl >= 0 && numOf(dash(r[cl])) !== undefined ? { line: numOf(dash(r[cl])) } : {}), ...(cu >= 0 && dash(r[cu]) ? { unit: dash(r[cu]) } : {}), ...(cr >= 0 && dash(r[cr]) ? { rule: dash(r[cr]) } : {}),
       ...(cs >= 0 && /https?:\/\//.test(r[cs] ?? "") ? { url: /(https?:\/\/[^\s)\]]+)/.exec(r[cs])![1] } : {}), ...(cc >= 0 && dash(r[cc]) ? { confidence: confLevel(dash(r[cc])) } : {}),
@@ -421,8 +421,9 @@ const refine = (table: number | undefined, stated: number | undefined) => (table
 export function mdCanon(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
   const md = e.md;
   const pl = /\*\*(?:primary (?:prediction|forecast))\*\*\s*[—–:-]\s*\*\*(?:BEST PICK\s*#?1\s*:\s*)?([^*]+?)\*\*/i.exec(md);
+  const listed = /^\*\*Primary (?:prediction|forecast)\*\*\s*[:\u2013\u2014-]\s*\*\*BEST PICK\s*#?1:\*\*\s*([^;\r\n]+);\s*([^;\r\n]+);\s*line\s+([^;\r\n]+);/im.exec(md);
   const roles = e.prices.filter((p) => p.vrank !== undefined);
-  if (!pl && !roles.length) return undefined;
+  if (!pl && !listed && !roles.length) return undefined;
   const verdictM = /\*\*Verdict\*\*\s*[—–:-]\s*(?:event\s*\d+\s*:\s*)?\*\*([^*]+?)\*\*\s*,?\s*([^;.]*)/i.exec(md);
   const eventVerdict = verdictM?.[1].trim();
   const tierAfter = verdictM?.[2]?.trim() || undefined;
@@ -444,6 +445,29 @@ export function mdCanon(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
       confidence: stated.confidence ?? p.confidence, evidence: p.evidence, tier: stated.tier, why: stated.why ?? whyOf(p) };
   };
   const base = { eventVerdict, overallRisk, source: "markdown" as const };
+  if (listed) {
+    const match = (market: string, selection: string, line?: string) => {
+      const rows = e.prices.filter((p) => same(p.market, market) && same(p.outcome, selection)
+        && Number.isFinite(p.probability) && p.probability! > 0 && p.probability! < 1
+        && (!line || lineOf(line.trim()) === p.line));
+      return rows.length === 1 ? rows[0] : undefined;
+    };
+    const row = match(listed[1], listed[2], listed[3]);
+    if (!row) return { ...base, picks: [], gap: "The declared primary forecast could not be matched to exactly one outcome." };
+    const make = (rank: number, price: Price) => {
+      const quoted = price.book?.trim() && price.url && isStamp(price.at);
+      const forecast = pick(rank, quoted ? price : { ...price, decimal: undefined }, {
+        tier: price.mverdict === "no-pick" ? "no-bet" : undefined,
+      });
+      return { ...forecast, ev: quoted ? price.ev : undefined, settle: price.settle };
+    };
+    const picks = [make(1, row)];
+    for (const alt of md.matchAll(/^\*\*Alternative\s*#([12])\*\*\s*[:\u2013\u2014-]\s*([^,\r\n]+),\s*([^,;\r\n]+)[,;]/gim)) {
+      const alternative = match(alt[3], alt[2]);
+      if (alternative && !picks.some((p) => p.key === keyOf(alternative))) picks.push(make(Number(alt[1]) + 1, alternative));
+    }
+    return { ...base, eventVerdict: eventVerdict ?? (row.mverdict === "no-pick" ? "NO BET" : undefined), picks };
+  }
   // The primary: the row declared BEST PICK #1 that names the stated market and selection (or the only declared row).
   const declared1 = roles.filter((p) => p.vrank === 1 && p.probability !== undefined);
   const named = pm ? declared1.filter((p) => same(p.market, pm) && same(p.outcome, ps)) : ps ? declared1.filter((p) => same(p.outcome, ps)) : declared1;
