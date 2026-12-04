@@ -362,6 +362,8 @@ export function forecastStatus(t: Tr, ev: EventPicks, pick: TopPick): string | u
   if (!pick.qualifying || pick.ev === undefined || pick.ev <= 0) return t("Forecast only");
   return undefined;
 }
+export const forecastTitle = (t: Tr, pick: TopPick) =>
+  t(pick.primary || pick.canonical ? "Primary Swarm prediction" : "Best supported pick");
 export const rankTitle = (t: Tr, r: number) => (r === 1 ? t("BEST PICK #1") : t("Alternative #{n}", { n: r }));
 export const confText = (t: Tr, c: Conf) => (c === "HIGH" ? t("HIGH confidence") : c === "MODERATE" ? t("MODERATE confidence") : t("LOW confidence"));
 export const riskWord = (t: Tr, r: Risk) => (r === "low" ? t("Low risk") : r === "moderate" ? t("Moderate risk") : t("High risk"));
