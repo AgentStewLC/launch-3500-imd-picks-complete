@@ -169,7 +169,15 @@ function wrap(x: CanvasRenderingContext2D, s: string, w: number) {
       if (x.measureText(tryL).width <= w) { line = tryL; continue; }
       if (line.trim()) out.push(line.trimEnd());
       line = word.trimStart();
-      while (x.measureText(line).width > w) { let k = line.length; while (k > 1 && x.measureText(line.slice(0, k)).width > w) k--; out.push(line.slice(0, k)); line = line.slice(k); }
+      if (x.measureText(line).width > w) {
+        // Long URLs and scripts without spaces must wrap without repeatedly measuring the entire remaining paragraph.
+        let piece = "";
+        for (const char of line) {
+          if (piece && x.measureText(piece + char).width > w) { out.push(piece); piece = ""; }
+          piece += char;
+        }
+        line = piece;
+      }
     }
     if (line.trim()) out.push(line.trimEnd());
   }

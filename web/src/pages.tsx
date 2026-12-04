@@ -584,17 +584,18 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   const { doc, lang: docLang } = prep ?? own!;
   const visual = doc.events.length > 0;
   const pdfName = `IMD-PICKS-report-${requestId.slice(2, 10)}`;
+  const [showOriginal, setShowOriginal] = useState(false);
   const md = textOk && (f.artifacts || !f.jsonOk) ? f.text : undefined;
   const langNote = docLang && docLang !== lang ? t("The Swarm wrote this report in {l}. Labels are shown in your language; the Swarm's explanations are not translated.", { l: langName(docLang, lang) }) : undefined;
   const onPdf = () => downloadReportPdf(doc, { fileName: `${pdfName}.pdf`, requestId, title, verify: t(verifyNote(f)), leagues: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.league), starts: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.start),
     langNote, followUp: json?.followUp });
   // V20.1: a verified text the parser cannot split into event cards still gets its PDF (the original research in order).
-  const onTextPdf = () => downloadTextPdf(md!.slice(0, 200_000), { fileName: `${pdfName}.pdf`, requestId, title, verify: t(verifyNote(f)), langNote, followUp: json?.followUp });
+  const onTextPdf = () => downloadTextPdf(md!, { fileName: `${pdfName}.pdf`, requestId, title, verify: t(verifyNote(f)), langNote, followUp: json?.followUp });
   // V20.1: one export for the whole page: the header button and the one below share progress, file and retry.
   const pdfx = usePdfExport(visual ? onPdf : md ? onTextPdf : undefined);
   // V21: the Full Research PDF: the complete verified research text (methodology, statistics, sources) next to the premium PDF.
   // V21.1: it opens with the same canonical forecast summary (verdicts, odds, EV) as the web report and Premium PDF.
-  const onFullPdf = () => downloadTextPdf(f.text!.slice(0, 200_000), { fileName: `${pdfName}-full-research.pdf`, requestId, title, verify: t(verifyNote(f)), langNote, followUp: json?.followUp, summary: reportPicks(doc) });
+  const onFullPdf = () => downloadTextPdf(f.text!, { fileName: `${pdfName}-full-research.pdf`, requestId, title, verify: t(verifyNote(f)), langNote, followUp: json?.followUp, summary: reportPicks(doc) });
   const fullx = usePdfExport(visual && textOk ? onFullPdf : undefined);
   return (
     <>
@@ -664,12 +665,12 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
         {localRows.some((r) => r.sources.length) && <details><summary>{t("Sources")}</summary><ul className="dots">{[...new Set(localRows.flatMap((r) => r.sources))].map((u) => <li key={u} lang="en"><span className="fine">{u}</span></li>)}</ul></details>}
       </div>}
       {md && (visual
-        ? <details className="card report-text rmore no-print"><summary><h2>{t("Original report (verified text)")}</h2></summary>{foreign && <OriginalNote l={reportLang} />}<div lang={reportLang}><Markdown text={md.slice(0, 200_000)} /></div></details>
+        ? <details className="card report-text rmore no-print" onToggle={e => setShowOriginal(e.currentTarget.open)}><summary><h2>{t("Original report (verified text)")}</h2></summary>{foreign && <OriginalNote l={reportLang} />}<div lang={reportLang}>{showOriginal && <Markdown text={md} />}</div></details>
         : <div className="card report-text rprint">
             <h2>{t(f.artifacts ? "Report" : "Report text")}</h2>
             {(f.artifacts || f.hashOk === true) && summaryOf(md) && <p lang={reportLang}>{summaryOf(md)}</p>}
             <p className="fine">{t("This report has no event sections the visual report can read. The original research is kept unchanged below.")}</p>
-            <details className="rpanel"><summary><span>{t("Original report (verified text)")}</span></summary><div className="rpanel-body">{foreign && <OriginalNote l={reportLang} />}<div lang={reportLang}>{f.artifacts || f.hashOk === true ? <Markdown text={md.slice(0, 200_000)} /> : <div className="pre">{md.slice(0, 60_000)}</div>}</div></div></details>
+            <details className="rpanel" onToggle={e => setShowOriginal(e.currentTarget.open)}><summary><span>{t("Original report (verified text)")}</span></summary><div className="rpanel-body">{foreign && <OriginalNote l={reportLang} />}<div lang={reportLang}>{f.artifacts || f.hashOk === true ? showOriginal && <Markdown text={md} /> : <div className="pre">{md.slice(0, 60_000)}</div>}</div></div></details>
           </div>)}
     </>
   );

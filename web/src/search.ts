@@ -10,7 +10,7 @@ export type Searchable = { country?: string;
   key: string; label: string; title: string; start: string; espnId?: string;
   league: { name: string; sport: string; path: string };
   competitors: { name: string }[]; odds?: { provider?: string }; venue?: string;
-  /** V16.8 revision: a date-only MLB fixture is dated by its published calendar date, not its placeholder instant. */
+  /** V16.8 revision: a date-only fixture is dated by its published calendar date, not its placeholder instant. */
   dateOnly?: boolean; startDate?: string; mlb?: unknown;
 };
 
@@ -66,13 +66,32 @@ export function expand(q: string): string[][] {
 }
 
 const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-/** The day an event is listed under: the viewer's local start day, or a date-only MLB fixture's published date. */
-export const eventDay = (g: Searchable) => (g.mlb && g.dateOnly && g.startDate && /^\d{4}-\d{2}-\d{2}$/.test(g.startDate) ? g.startDate : dayKey(new Date(g.start)));
+/** The day an event is listed under: the viewer's local start day, or a date-only fixture's published date. */
+type ScheduleDate = Pick<Searchable, "start" | "dateOnly" | "startDate">;
+export const eventDay = (g: ScheduleDate) => (g.dateOnly && g.startDate && /^\d{4}-\d{2}-\d{2}$/.test(g.startDate) ? g.startDate : dayKey(new Date(g.start)));
+/** Calendar arithmetic follows local midnights across daylight-saving transitions. */
+function localDayOffset(now: Date, offset: number) {
+  const d = new Date(now);
+  d.setDate(d.getDate() + offset);
+  return dayKey(d);
+}
+export function inScheduleWindow(g: ScheduleDate, filter: string, now = new Date()) {
+  if (filter === "any") return true;
+  const day = eventDay(g), today = dayKey(now);
+  if (filter === "today") return day === today;
+  if (filter === "tomorrow") return day === localDayOffset(now, 1);
+  return day >= today && day < localDayOffset(now, filter === "week" ? 7 : 14);
+}
+/** List each calendar day once, with confirmed times before date-only events. */
+export function compareScheduleDates(a: ScheduleDate, b: ScheduleDate) {
+  return eventDay(a).localeCompare(eventDay(b)) || Number(!!a.dateOnly) - Number(!!b.dateOnly)
+    || Date.parse(a.start) - Date.parse(b.start);
+}
 /** "today", "tomorrow", "aujourd'hui", a yyyy-mm-dd date: matched against the event's local start day. */
 function dateToken(tok: string, now: Date): string | null {
   if (/^\d{4}-\d{2}-\d{2}$/.test(tok)) return tok;
   if (["today", "hoy", "hoje", "oggi", "aujourdhui", "aujourd hui", "сегодня", "oggi", "วันนี้", "今日", "今天", "आज"].includes(tok)) return dayKey(now);
-  if (["tomorrow", "manana", "amanha", "domani", "demain", "завтра", "明日", "明天", "कल"].includes(tok)) return dayKey(new Date(now.getTime() + 864e5));
+  if (["tomorrow", "manana", "amanha", "domani", "demain", "завтра", "明日", "明天", "कल"].includes(tok)) return localDayOffset(now, 1);
   return null;
 }
 
