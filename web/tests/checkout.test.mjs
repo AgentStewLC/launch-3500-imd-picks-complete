@@ -131,3 +131,28 @@ test("SIMULATED end to end on a Mainnet fork: deploy, pay, real Intake job, deli
   assert.equal(mine.length, 1); assert.equal(mine[0].requestId, b.requestId); assert.equal(mine[0].events, 14);
   assert.equal(await co.purchaseBlock(pc, b.requestId, mine[0].paidAt), b.block, "report route block recovered from storage + one log read");
 });
+
+test("order funding uses the exact uncovered part of each tier and a supported Ethereum token", async () => {
+  const { orderFundingUrl } = await bundle("src/orderFunding.tsx");
+  const tokens = {
+    ETH: "ETH",
+    USDC: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    USDT: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+  };
+  for (let events = 1; events <= 14; events++) {
+    const price = co.shares(events).price;
+    const due = events <= 4 ? "0.75" : events <= 9 ? "1.25" : "1.75";
+    for (const [symbol, currency] of Object.entries(tokens)) {
+      const link = new URL(orderFundingUrl(symbol, price - E / 4n));
+      assert.equal(link.origin + link.pathname, "https://app.uniswap.org/swap");
+      assert.deepEqual(Object.fromEntries(link.searchParams), {
+        chain: "mainnet", inputCurrency: currency, outputCurrency: "0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7",
+        field: "output", value: due,
+      });
+    }
+  }
+  assert.equal(new URL(orderFundingUrl("ETH", 1n)).searchParams.get("value"), "0.000000000000000001");
+  assert.equal(orderFundingUrl("ETH", 0n), undefined);
+  assert.equal(orderFundingUrl("ETH", -1n), undefined);
+  assert.equal(orderFundingUrl("IMD", E), undefined);
+});
