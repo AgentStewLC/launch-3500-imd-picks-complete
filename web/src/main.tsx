@@ -8,7 +8,7 @@ import { useCheckoutLive } from "./live";
 import { usePaidGate } from "./gate";
 import { AtomicCheckout } from "./atomic";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
-import { GameCard, GamesList, Matchup, RemovePick, Slip, SPORTS, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
+import { GameCard, GamesList, Matchup, RemovePick, Slip, SPORTS, type Game, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
 import { priceText } from "./tiers";
 import { Swap } from "./swap";
 import { Admin, Dashboard, HomePerformance, How, MyResearch, ReadFailed, Record, PrivateResearch } from "./pages";
@@ -136,15 +136,44 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
   );
 }
 
+function MobilePick({ game }: { game: Game }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const id = `picked-match-${game.key}`;
+  return <li className="mobile-pick">
+    <div className="mobile-pick-row">
+      <button className="pick-disclosure" type="button" aria-expanded={open} aria-controls={id}
+        aria-label={`${t(open ? "Hide" : "Compare")} · ${game.label}`} onClick={() => setOpen(!open)}>
+        <span className="league">{game.league.name}</span>
+        <span className="pick-name">{game.label}</span>
+      </button>
+      <RemovePick g={game} />
+    </div>
+    <div id={id} hidden={!open}>{open && <Matchup g={game} />}</div>
+  </li>;
+}
+
 function Picks({ onCheckout }: { onCheckout: () => void }) {
   const t = useT();
   const slip = useSlip();
+  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 699px)").matches);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 699px)");
+    const update = () => setCompact(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
   return (
     <>
       <h1 className="page-h">{t("My Picks")}</h1>
       <div className="layout">
         <div className="stack">
-          {slip.length === 0 ? <div className="card empty"><p>{t("No events selected yet.")}</p><a className="btn primary" href="#/sports">{t("Browse sports")}</a></div> : (
+          {slip.length === 0 ? <div className="card empty"><p>{t("No events selected yet.")}</p><a className="btn primary" href="#/sports">{t("Browse sports")}</a></div> : compact ? (
+            <ul className="mobile-picks" aria-label={t("Your selection")}>
+              {slip.map(game => <MobilePick key={game.key} game={game} />)}
+            </ul>
+          ) : (
             <ul className="grid">{slip.map((g) => {
               const nv = noVig(g.odds);
               return <li key={g.key} className="card">
@@ -228,7 +257,7 @@ function App() {
                   e.currentTarget.querySelector("summary")?.focus();
                 }
               }}>
-                <summary>{t("{n} selected · review", { n: slip.length })}</summary>
+                <summary>{t("Edit picks")} <span className="num">{slip.length}</span></summary>
                 <div className="dock-selection">
                   <h2>{t("Your selection")}</h2>
                   <ul className="slip-list">{slip.map(g => <li key={g.key} className="slip-game">

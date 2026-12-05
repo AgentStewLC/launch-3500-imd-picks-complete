@@ -127,3 +127,43 @@ test("four-decimal report arithmetic and unpriced nulls keep declared forecasts 
     assert.ok(errors.some(e => e.includes(message)), message);
   }
 });
+
+test("display recovers declared NHL forecasts when only price arithmetic fails", () => {
+  const bundle = m.bundlesFromText(json)[0];
+  const deliveredAtMs = Date.parse("2026-12-02T22:40:00Z");
+  const headings = bundle.reports.map((r, i) => `## ${i + 1}. ${r.event.name} — ${r.event.start}\n\nResearch notes.\n`).join("\n");
+  for (const r of bundle.reports) {
+    for (const market of r.markets) for (const o of market.outcomes) {
+      if (!o.price) continue;
+      o.breakEven = 99;
+      if (typeof o.ev === "number") o.ev = 9;
+    }
+  }
+  const original = JSON.stringify(bundle);
+  const before = m.buildDoc(headings);
+  assert.equal(before.problems.filter(p => p.includes("no primary prediction")).length, bundle.reports.length);
+  const updated = m.buildDoc(headings, [], { v3: bundle, deliveredAtMs });
+  assert.deepEqual(updated.problems, undefined);
+  for (const e of updated.events) {
+    const r = bundle.reports.find(r => r.event.id === e.eventId);
+    const market = r.markets.find(x => x.id === r.primary.marketId);
+    const o = market.outcomes.find(x => x.id === r.primary.outcomeId);
+    const primary = e.canon.picks[0];
+    assert.equal(primary.selection, o.label);
+    assert.equal(primary.p, o.p);
+    assert.equal(primary.implied, 1 / o.price.decimal);
+    assert.equal(primary.evStated, false);
+    assert.ok(Math.abs(primary.ev - (o.p * o.price.decimal - 1)) < 0.000001);
+    assert.ok(e.notes.some(n => n.label === "Price calculations"));
+    assert.ok(m.validate(r).some(err => err.endsWith(": break-even wrong")));
+  }
+  assert.equal(JSON.stringify(bundle), original);
+  const bad = bundle.reports[0];
+  bad.markets[0].outcomes[0].p = 2;
+  const invalid = m.buildDoc(undefined, [], { v3: bundle, deliveredAtMs });
+  assert.ok(invalid.problems.some(p => p.includes("failed validation")));
+  assert.equal(invalid.events.find(e => e.label === bad.event.name).primary, undefined);
+  const wrongPurchase = m.buildDoc(undefined, [], { v3: bundle, deliveredAtMs, known: [{ label: "Other game", espnId: "unrelated", path: "hockey/nhl" }] });
+  assert.ok(wrongPurchase.problems.some(p => p.includes("failed validation")));
+  assert.ok(wrongPurchase.events.every(e => !e.primary));
+});
