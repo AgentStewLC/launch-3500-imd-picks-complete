@@ -273,6 +273,7 @@ function App() {
       )}
       <footer className="foot wrap">
         <div className="foot-brand"><Brand /><p className="strong">{t("Beyond the Odds.")}</p><p className="fine">{t("Research, not betting advice. No profit is guaranteed. 18+ or the legal age where you live. Help: 1-800-GAMBLER.")}</p></div>
+        <div><a className="btn ghost" href="https://t.me/+b0j27hAiXshiNGYx" target="_blank" rel="noopener noreferrer">{t("Get support on Telegram")}</a></div>
         <p className="fine">{t("1 IMD for 1–4 events, 1.5 IMD for 5–9, 2 IMD for 10–14, plus gas.")} {t("Paid in the IMD token {token} on Ethereum Mainnet. Every payment is public on Etherscan.", { token: short(IMD) })} <a href={etherscan("token", IMD)} target="_blank" rel="noreferrer">Etherscan</a> · <a href="#/how">{t("Payment terms and disclosures")}</a> · <a href="./photo-credits.html">{t("Photo credits")}</a></p>
       </footer>
       {/* V14: every new order goes through the atomic checkout contract (one transaction: Swarm job, burn, rewards). */}
