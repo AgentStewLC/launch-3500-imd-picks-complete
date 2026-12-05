@@ -5,6 +5,7 @@
  */
 export const PHOTO_NOTE = "Photos for cricket, golf, motorsports and the other added sports come from Wikimedia Commons contributors under CC BY, CC BY-SA or public-domain terms.";
 export const V161_KEYS = [
+  "Get support on Telegram",
   "Edit picks",
   "This selection is too long for one Swarm job. Remove an event and try again.",
   "fresh", "recent", "stale", "Research locked", "Delivery risk",
@@ -33,6 +34,7 @@ export const V161_KEYS = [
 
 const ROWS: Record<string, string[]> = {
   fr: [
+    "Obtenir de l’aide sur Telegram",
     "Modifier",
     "Cette sélection est trop longue pour une seule tâche Swarm. Retirez un événement et réessayez.",
     "récente", "assez récente", "ancienne", "Analyse verrouillée", "Risque de livraison",
@@ -60,6 +62,7 @@ const ROWS: Record<string, string[]> = {
     "Les photos du cricket, du golf, des sports mécaniques et des autres sports ajoutés proviennent de contributeurs de Wikimedia Commons, sous CC BY, CC BY-SA ou domaine public.",
   ],
   es: [
+    "Obtener ayuda en Telegram",
     "Editar selección",
     "Esta selección es demasiado larga para un solo trabajo del Swarm. Quita un evento e inténtalo de nuevo.",
     "reciente", "algo reciente", "antigua", "Investigación bloqueada", "Riesgo de entrega",
@@ -87,6 +90,7 @@ const ROWS: Record<string, string[]> = {
     "Las fotos de críquet, golf, motor y los demás deportes añadidos proceden de colaboradores de Wikimedia Commons, bajo CC BY, CC BY-SA o dominio público.",
   ],
   pt: [
+    "Obter ajuda no Telegram",
     "Editar seleção",
     "Esta seleção é longa demais para um único trabalho do Swarm. Remova um evento e tente novamente.",
     "recente", "pouco recente", "antiga", "Pesquisa bloqueada", "Risco de entrega",
@@ -114,6 +118,7 @@ const ROWS: Record<string, string[]> = {
     "As fotos de críquete, golfe, automobilismo e dos outros esportes adicionados vêm de colaboradores do Wikimedia Commons, sob CC BY, CC BY-SA ou domínio público.",
   ],
   it: [
+    "Ricevi assistenza su Telegram",
     "Modifica scelte",
     "Questa selezione è troppo lunga per un solo lavoro dello Swarm. Rimuovi un evento e riprova.",
     "recente", "abbastanza recente", "datata", "Ricerca bloccata", "Rischio di consegna",
@@ -141,6 +146,7 @@ const ROWS: Record<string, string[]> = {
     "Le foto di cricket, golf, motorsport e degli altri sport aggiunti provengono da collaboratori di Wikimedia Commons, con licenza CC BY, CC BY-SA o di pubblico dominio.",
   ],
   ru: [
+    "Поддержка в Telegram",
     "Изменить выбор",
     "Этот выбор слишком велик для одного задания Swarm. Уберите событие и попробуйте снова.",
     "свежие", "недавние", "устаревшие", "Анализ закрыт", "Риск доставки",
@@ -168,6 +174,7 @@ const ROWS: Record<string, string[]> = {
     "Фото крикета, гольфа, автоспорта и других добавленных видов спорта взяты у авторов Wikimedia Commons по лицензиям CC BY, CC BY-SA или как общественное достояние.",
   ],
   ja: [
+    "Telegramでサポートを受ける",
     "選択を編集",
     "この選択は1件のSwarmジョブには長すぎます。イベントを1つ外してもう一度お試しください。",
     "最新", "やや新しい", "古い", "リサーチ締切", "配信リスク",
@@ -195,6 +202,7 @@ const ROWS: Record<string, string[]> = {
     "クリケット、ゴルフ、モータースポーツなど追加スポーツの写真は、Wikimedia Commonsの投稿者によるもので、CC BY、CC BY-SA、またはパブリックドメインです。",
   ],
   zh: [
+    "通过 Telegram 获取帮助",
     "编辑所选",
     "此选择对单个 Swarm 任务来说过长。请移除一个赛事后重试。",
     "最新", "较新", "过时", "研究已锁定", "交付风险",
@@ -222,6 +230,7 @@ const ROWS: Record<string, string[]> = {
     "板球、高尔夫、赛车及其他新增运动的照片来自 Wikimedia Commons 贡献者，采用 CC BY、CC BY-SA 或公有领域许可。",
   ],
   th: [
+    "รับความช่วยเหลือทาง Telegram",
     "แก้ไขรายการ",
     "รายการที่เลือกนี้ยาวเกินไปสำหรับงาน Swarm เดียว โปรดนำรายการออกหนึ่งรายการแล้วลองอีกครั้ง",
     "ล่าสุด", "ค่อนข้างใหม่", "เก่า", "ปิดการวิเคราะห์แล้ว", "ความเสี่ยงการส่งมอบ",
@@ -249,6 +258,7 @@ const ROWS: Record<string, string[]> = {
     "ภาพคริกเก็ต กอล์ฟ มอเตอร์สปอร์ต และกีฬาอื่นที่เพิ่มเข้ามา มาจากผู้ร่วมให้ข้อมูลใน Wikimedia Commons ภายใต้ CC BY, CC BY-SA หรือสาธารณสมบัติ",
   ],
   pcm: [
+    "Get help for Telegram",
     "Edit picks",
     "Dis selection too long for one Swarm job. Comot one event and try again.",
     "fresh", "e never too old", "e don old", "Research don lock", "Delivery risk",
@@ -276,6 +286,7 @@ const ROWS: Record<string, string[]> = {
     "Photos for cricket, golf, motorsports and di oda sports wey we add come from Wikimedia Commons contributors under CC BY, CC BY-SA or public-domain terms.",
   ],
   hi: [
+    "Telegram पर सहायता पाएँ",
     "चयन बदलें",
     "यह चयन एक Swarm जॉब के लिए बहुत लंबा है। एक इवेंट हटाएँ और फिर से प्रयास करें।",
     "ताज़ा", "हाल का", "पुराना", "शोध लॉक", "डिलीवरी जोखिम",
