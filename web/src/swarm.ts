@@ -216,7 +216,7 @@ export function attachEvents<G extends ReportGame>(games: G[], events: { label: 
 /** An IMD PICKS order body: the current "IMD PICKS research request:" prefix or the pre-V17 "IMD PICKS slip" marker. */
 export const isPicksBody = (body: string) => body.includes("IMD PICKS slip") || /(?:^|"objective":")IMD PICKS research request: \d+ events?\b/.test(body);
 /** V21.2: a structured market kind as the settlement grader's market type (unknown kinds are graded manually, never guessed). */
-const typeOfKind = (k: string): MarketType => (/^(moneyline|winner)$/.test(k) ? "moneyline" : k === "1x2" ? "1x2" : /^(handicap|spread|puck-?line|run-?line|asian-handicap)$/.test(k) ? "spread"
+export const typeOfKind = (k: string): MarketType => (/^(moneyline|winner)$/.test(k) ? "moneyline" : k === "1x2" ? "1x2" : /^(handicap|spread|puck-?line|run-?line|asian-handicap)$/.test(k) ? "spread"
   : k === "total" ? "total" : k === "team-total" ? "team-total" : k === "btts" ? "btts" : k === "method" ? "method" : k === "round" ? "round" : k === "duration" || k === "distance" ? "distance" : /player|prop/.test(k) ? "player" : "other");
 /**
  * The Swarm's original declared primary forecast of one structured report, exactly as delivered: its market, outcome,
@@ -242,7 +242,7 @@ export function canonicalGame(r: Bundle["reports"][number]): ReportGame | undefi
  */
 const legacyFromV3 = (b: Bundle): Report => ({ v3: b, generatedAt: b.reports[0]?.createdAt, agents: { count: undefined, roles: [...new Set(b.reports.flatMap((r) => r.agents.filter((a) => a.participated).map((a) => a.role)))] },
   games: b.reports.map((r) => {
-    const w = r.markets.find((m) => ["moneyline", "1x2", "winner"].includes(m.kind)) ?? r.markets[0];
+    const w = r.markets.find((m) => ["moneyline", "1x2", "winner"].includes(m.kind));
     const top = w?.outcomes.find((x) => x.id === w.mostLikely);
     const canon = canonicalGame(r);
     if (canon) return { ...canon, likelyWinner: top?.label, winnerProbability: top?.p };
@@ -610,7 +610,7 @@ const WINNER_MARKETS = new Set(["moneyline", "money line", "ml", "h2h", "head to
 export const winnerMarket = (m?: string) => WINNER_MARKETS.has((m ?? "moneyline").toLowerCase().replace(/\(.*?\)/g, "").replace(/[_\s]+/g, " ").trim());
 export type Settlement = "won" | "lost" | "void" | "pending" | "manual";
 type EspnCompetitor = { winner?: boolean; score?: string | { displayValue?: string }; homeAway?: string; team?: { displayName?: string }; athlete?: { displayName?: string }; linescores?: { value?: number | string | null }[] };
-type EspnCompetition = { id?: string; status?: { period?: number; type?: { completed?: boolean; name?: string; detail?: string } }; competitors?: EspnCompetitor[] };
+type EspnCompetition = { id?: string; status?: { summary?: string; period?: number; type?: { completed?: boolean; state?: string; name?: string; detail?: string; description?: string } }; competitors?: EspnCompetitor[] };
 import { providerCompetition } from "./results";
 const ESPN = "https://site.api.espn.com/apis/site/v2/sports";
 const ymd = (t: number) => new Date(t).toISOString().slice(0, 10).replace(/-/g, "");
@@ -656,6 +656,24 @@ async function readCompetition(path: string, espnId: string, teams: boolean, sta
 }
 const nameOf = (x: EspnCompetitor) => x.team?.displayName ?? x.athlete?.displayName ?? "";
 const scoreOf = (x: EspnCompetitor) => (typeof x.score === "object" ? x.score?.displayValue : x.score) ?? (x.linescores?.length ? x.linescores.map((l) => l.value).join("-") : "");
+/** Cricket scorecards publish a post state and can encode both winner flags as strings. */
+export function cricketWinner(c: EspnCompetition, pick: NonNullable<ReportGame["pick"]>): { result: Settlement; final?: string } {
+  const status = c.status?.type;
+  if (status?.completed !== true && status?.state !== "post") return { result: "pending" };
+  const final = c.status?.summary || c.competitors?.map(x => [nameOf(x), scoreOf(x)].filter(Boolean).join(" ")).join(" · ");
+  const manual = { result: "manual" as const, final };
+  if ((pick.type && pick.type !== "moneyline") || !/^(?:moneyline|match (?:winner|result)|winner|to win|match odds)$/i.test((pick.market || "moneyline").trim())) return manual;
+  if (pick.period && !/^(?:full (?:game|match)|match|game|ft)$/i.test(pick.period.trim())) return manual;
+  if (pick.rule && ruleScope(pick.rule) !== "final" && !/^(?:official match result|match winner|full match)(?: \(DLS (?:included|if applied)\))?$/i.test(pick.rule.trim())) return manual;
+  if (/abandoned|no result|wash(?:ed)?[ -]?out/i.test([c.status?.summary, status?.description, status?.detail].join(" "))) return { result: "void", final };
+  const sides = c.competitors ?? [];
+  const winners = sides.filter(x => String(x.winner) === "true");
+  const selection = (pick.selection || "").trim().replace(/\s+to win$/i, "").toLowerCase();
+  const selected = sides.find(x => selection && selection === nameOf(x).toLowerCase());
+  if (sides.length !== 2 || winners.length !== 1 || !selected || !sides.every(x => ["true", "false"].includes(String(x.winner)))) return manual;
+  return { result: winners[0] === selected ? "won" : "lost", final };
+}
+
 /** Settles a winner (moneyline) pick from ESPN's final result. Other markets are listed as needing manual settlement, never guessed. */
 export async function settle(g: ReportGame, path?: string, start?: string): Promise<{ result: Settlement; final?: string }> {
   const lg = path ? LEAGUES.find((l) => l.path === path) : g.league ? leagueByName(g.league) : undefined;
@@ -670,6 +688,7 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   if (!c) return { result: "pending" };
   const st = c.status?.type;
   if (/POSTPONED|CANCELED|CANCELLED/i.test(st?.name ?? "")) return { result: "void" };
+  if (lgx.path.startsWith("cricket/")) return cricketWinner(c, g.pick);
   if (!st?.completed || !c.competitors) return { result: "pending" };
   const w = c.competitors.find((x) => x.winner), l = c.competitors.find((x) => x !== w);
   // Fights and matches read "Winner def. Loser 6-1, 6-2"; team games list each side's score.

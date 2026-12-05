@@ -14,7 +14,7 @@ import { PdfButton, PdfStatus, ReportDashboard, langName, printReport, usePdfExp
 import { recoveredHref } from "./recovered";
 import { toV2, type Event as EventV2, type Market as MarketV2 } from "./predict";
 import { refusalOf } from "./refusal";
-import { STATUS, download as fetchBytes, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, fetchReport, loadOptional, withArtifacts, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
+import { STATUS, download as fetchBytes, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, fetchReport, loadOptional, withArtifacts, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, typeOfKind, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
 import { fmt, useAnnounced, useWallet } from "./wallet";
 import { sessionOf, signIn } from "./session";
 import { ARCHIVE_URL } from "./config";
@@ -828,10 +828,20 @@ async function loadRecord() {
     // on-chain deadline AND before the start; earlier orders (no escrow deadline) keep the start-time rule.
     const eo = ESCROW ? await sdk.orderOfRequest(publicClient, ESCROW, a.requestId).catch(() => null) : null;
     const escrowLate = !!eo && (eo.status === "Late" || !/^0x0{64}$/.test(eo.lateResultHash) || (eo.reportedAt > 0 && eo.reportedAt > eo.deliverBy));
-    // The primary forecast: the stated primary (legacy Markdown), else the value pick, else the most probable winner.
-    // V16.2.2: the primary keeps its exact typed market, line, unit, period and rule, so it is graded under the same scope it was forecast on.
-    type Prim = { selection: string; market: string; probability?: number; confidence?: string; pick: NonNullable<ReportGame["pick"]> };
-    const prim = games.map((g): Prim | undefined => { const x = (g as unknown as { _primary?: { selection: string; market: string; line?: number; period?: string; rule?: string; probability?: number; confidence?: string } })._primary; return x ? { ...x, pick: { market: x.market, selection: x.selection, side: null, line: x.line, period: x.period, rule: x.rule } } : (g.pick?.selection ? { selection: g.pick.selection, market: g.pick.market ?? "", probability: (g as { probability?: number }).probability, confidence: g.confidence as string | undefined, pick: g.pick } : g.likelyWinner ? { selection: g.likelyWinner, market: "moneyline", probability: (g as { winnerProbability?: number }).winnerProbability, confidence: g.confidence as string | undefined, pick: { market: "moneyline", selection: g.likelyWinner, side: null } } : undefined); });
+    // Count the validated primary displayed on the report card, including a forecast-only decision.
+    // The independent likely-winner and the alternatives have separate meanings.
+    const verifiedDoc = legacyDoc ?? reportDocOf(f, ev, "en", reportLangOf(a.body), recordedAt || undefined).doc;
+    const cardEvents = reportPicks(verifiedDoc).events;
+    const prim = games.map(g => {
+      const matches = cardEvents.filter(row => g.espnId ? row.e.espnId === g.espnId : row.e.label === g.label);
+      const row = matches.length === 1 ? matches[0] : undefined;
+      const main = row?.status === "ok" ? row.picks.find(p => p.rank === 1) : undefined;
+      if (!main) return undefined;
+      const pick = { market: main.market, selection: main.selection, line: main.line, unit: main.unit,
+        period: main.period, rule: main.rule, type: main.kind ? typeOfKind(main.kind) : undefined };
+      return { selection: main.selection, market: main.market, probability: main.noP ? undefined : main.p,
+        confidence: main.confidence, pick };
+    });
     const primRes = await Promise.all(games.map((g, i) => prim[i] ? settle({ ...g, verdict: "pick", pick: prim[i]!.pick }, sent(g)?.path, sent(g)?.start).then((x) => x.result, () => "pending" as Settlement) : Promise.resolve("pending" as Settlement)));
     games.forEach((g, i) => {
       const start = Date.parse(sent(g)?.start ?? "");
@@ -926,9 +936,11 @@ export function feedbackLine(preds: Settled[]) {
   const s = summarize(preds);
   const w = winnerCalls(preds);
   const b = brier(w.filter((x) => x.p !== undefined).map((x) => ({ p: x.p!, hit: x.hit })));
-  if (!s.settled.length && !w.length) return "";
-  const meanP = s.settled.filter((p) => p.g.probability !== undefined);
-  return [`value picks ${s.won} won, ${s.lost} lost, ${s.voids} void or no pick`, meanP.length ? `mean stated probability ${pct(meanP.reduce((a, p) => a + p.g.probability!, 0) / meanP.length, 1)} vs hit rate ${pct(s.won / Math.max(1, s.settled.length), 1)}` : "",
+  const prim = preds.filter(p => p.before === true && (p.primary?.result === "won" || p.primary?.result === "lost") && typeof p.primary.probability === "number" && Number.isFinite(p.primary.probability) && p.primary.probability >= 0 && p.primary.probability <= 1);
+  if (!s.settled.length && !w.length && !prim.length) return "";
+  const primaryCalibration = prim.length ? `Main picks n=${prim.length}, hit ${pct(prim.filter(p => p.primary!.result === "won").length / prim.length, 1)}, forecast ${pct(prim.reduce((sum, p) => sum + p.primary!.probability!, 0) / prim.length, 1)}` : "";
+  const meanP = s.settled.filter(p => typeof p.g.probability === "number" && Number.isFinite(p.g.probability) && p.g.probability >= 0 && p.g.probability <= 1);
+  return [primaryCalibration, `value picks ${s.won} won, ${s.lost} lost, ${s.voids} void or no pick`, meanP.length ? `mean stated probability ${pct(meanP.reduce((a, p) => a + p.g.probability!, 0) / meanP.length, 1)} vs hit rate ${pct(meanP.filter(p => p.result === "won").length / meanP.length, 1)}` : "",
     w.length ? `most-probable-winner calls ${w.filter((x) => x.hit).length}/${w.length}` : "", b !== null ? `Brier ${b.toFixed(3)}` : ""].filter(Boolean).join("; ") + ".";
 }
 /** The performance figures: only picks recorded on Ethereum before their event started, settled won or lost. */
@@ -946,20 +958,19 @@ export function summarize(preds: Settled[]) {
 
 /** V16.1: block times are milliseconds (swarm.ts blockTime); an older seconds value is converted, never multiplied twice. */
 export const msOf = (t: number) => (t > 0 && t < 1e11 ? t * 1000 : t);
-/** V16.1: accuracy percentages stay in the expandable details until this many primary forecasts have settled. */
+/** Label the observed hit rate as an early sample below this count. */
 export const LAUNCH_MIN_SETTLED = 100;
 /** Primary-forecast counts (pre-event only), kept apart from the wagering results. */
 export function primaryCounts(preds: { primary?: { result: string }; before: boolean | null }[]) {
   const rows = preds.filter((p) => p.primary && p.before === true);
   const n = (r: string) => rows.filter((p) => p.primary!.result === r).length;
   const won = n("won"), lost = n("lost");
-  return { total: rows.length, won, lost, voids: n("void"), pending: rows.length - won - lost - n("void"), settled: won + lost, launch: won + lost < LAUNCH_MIN_SETTLED };
+  return { total: rows.length, won, lost, voids: n("void"), pending: n("pending"), manual: n("manual"), settled: won + lost, launch: won + lost < LAUNCH_MIN_SETTLED };
 }
 /** Home's Verified performance: the same eligible wins, losses and accuracy as the Track Record. */
 export function HomePerformance() {
   const t = useT();
   const r = useRecord();
-  const s = summarize(r.data?.preds ?? []);
   return (
     <div className="card">
       <div className="sec-head"><h2>{t("Verified performance")}</h2><a href="#/record">{t("Track Record")}</a></div>
@@ -972,9 +983,10 @@ export function HomePerformance() {
           <div><dt>{t("Wins")}</dt><dd className="num">{pc.won}</dd></div>
           <div><dt>{t("Losses")}</dt><dd className="num">{pc.lost}</dd></div>
           <div><dt>{t("Pending")}</dt><dd className="num">{pc.pending}</dd></div>
-          {!pc.launch && <div><dt>{t("Single-pick accuracy")}</dt><dd className="num">{s.accuracy !== null ? pct(s.accuracy, 1) : t("n/a")}</dd></div>}
+          {pc.manual > 0 && <div><dt>{t("Needs verification")}</dt><dd className="num">{pc.manual}</dd></div>}
+          {pc.settled > 0 && <div><dt>{t("Primary forecast accuracy")}</dt><dd className="num">{pct(pc.won / pc.settled, 1)} · {pc.won}/{pc.settled}</dd></div>}
         </dl>
-        {pc.launch && <p className="fine">{t("Accuracy percentages are shown after {n} settled primary forecasts; until then the counts are the record.", { n: LAUNCH_MIN_SETTLED })}</p>}
+        {pc.launch && <p className="fine">{t("Early results. The percentage will change as more forecasts settle.")}</p>}
       </>; })()}
       <p className="fine">{t("Losses are never hidden. Picks recorded after the start, or with unknown timing, are listed on the Track Record and left out.")}</p>
     </div>
@@ -1012,27 +1024,30 @@ export function Record() {
   }, [settled]);
   const par = (r.data?.parlays ?? []).filter((p) => p.eligible);
   const parSettled = par.filter((p) => p.legs.every((l) => l === "won" || l === "lost" || l === "void"));
-  const parWon = parSettled.filter((p) => p.legs.every((l) => l !== "lost")).length;
+  const decidedParlays = parSettled.filter(p => p.legs.some(l => l === "won" || l === "lost"));
+  const parWon = decidedParlays.filter(p => p.legs.every(l => l !== "lost")).length;
   const v = (x: string) => (r.data ? x : r.err ? t("Unknown") : "…");
   return (
     <>
       <h1 className="page-h">{t("Track Record")}</h1>
-      <p className="muted lede-s">{t("Every verified prediction the Swarm delivered for IMD PICKS since the Intake was deployed, settled automatically against ESPN final scores. Losses stay listed. Only picks recorded on Ethereum before their event started count toward performance; later ones are listed as ineligible.")}</p>
+      <p className="muted lede-s">{t("The success rate is wins divided by wins plus losses for verified main picks recorded before the event. Pending, void and unverified results are counted separately.")}</p>
       {r.loading && !r.data && <p className="muted" role="status">{t("Reading reports from Ethereum and settling them against ESPN…")}</p>}
       {r.err && <ReadFailed what={t("The Track Record")} err={r.err} retry={r.retry} />}
       {r.data && (() => { const pc = primaryCounts(preds); return <section className="card" aria-labelledby="launch-h">
         <h2 id="launch-h">{t("Building our performance history")}</h2>
-        <p className="fine">{t("Verified on Ethereum and settled against ESPN finals. Every record is listed below, losses included. This is not yet evidence of proven performance.")}</p>
+        <p className="fine">{t("Scores come from the results provider for each sport. An alternative never replaces the original main pick in this record.")}</p>
         <dl className="facts">
           <div><dt>{t("Analyses delivered")}</dt><dd className="num">{r.data.analyses}</dd></div>
+          {pc.settled > 0 && <div><dt>{t("Primary forecast accuracy")}</dt><dd className="num">{pct(pc.won / pc.settled, 1)} · {pc.won}/{pc.settled}</dd></div>}
           <div><dt>{t("Primary forecasts, pre-event")}</dt><dd className="num">{pc.total}</dd></div>
           <div><dt>{t("Wins")}</dt><dd className="num">{pc.won}</dd></div>
           <div><dt>{t("Losses")}</dt><dd className="num">{pc.lost}</dd></div>
           <div><dt>{t("Pending")}</dt><dd className="num">{pc.pending}</dd></div>
+          {pc.manual > 0 && <div><dt>{t("Needs verification")}</dt><dd className="num">{pc.manual}</dd></div>}
           <div><dt>{t("Voids")}</dt><dd className="num">{pc.voids}</dd></div>
           <div><dt>{t("Abstentions (no-pick verdicts)")}</dt><dd className="num">{abstentions}</dd></div>
         </dl>
-        {pc.launch && <p className="fine">{t("Accuracy percentages are shown after {n} settled primary forecasts; until then the counts are the record.", { n: LAUNCH_MIN_SETTLED })} {t("Sample: {n} settled.", { n: pc.settled })}</p>}
+        {pc.launch && <p className="fine">{t("Early results. The percentage will change as more forecasts settle.")} {t("Sample: {n} settled.", { n: pc.settled })}</p>}
       </section>; })()}
       <details className="card rpanel"><summary><span>{t("Advanced metrics and sample sizes")}</span></summary><div className="rpanel-body">
       <h3>{t("Primary forecast accuracy")}</h3>
@@ -1049,7 +1064,7 @@ export function Record() {
         <Stat k={t("Voids")} v={v(String(voidOnly))} />
         <Stat k={t("Abstentions (no-pick verdicts)")} v={v(String(abstentions))} />
         <Stat k={t("Single-pick accuracy")} v={r.data ? (settled.length ? pct(won / settled.length, 1) : t("n/a")) : v("")} />
-        <Stat k={t("Parlays won")} v={r.data ? (parSettled.length ? `${parWon}/${parSettled.length}` : t("n/a")) : v("")} />
+        <Stat k={t("Parlays won")} v={r.data ? (decidedParlays.length ? `${parWon}/${decidedParlays.length}` : t("n/a")) : v("")} />
         <Stat k={t("Hypothetical ROI, 1 unit per price-verified pick ({n} of {m} settled have a recorded price)", { n: roi.priced, m: roi.settled })} v={r.data ? (roi.roi !== null ? `${roi.roi >= 0 ? "+" : ""}${(roi.roi * 100).toFixed(1)}%` : t("n/a")) : v("")} />
         <Stat k={t("Hypothetical net profit, units")} v={r.data ? (roi.priced ? `${roi.net >= 0 ? "+" : ""}${roi.net.toFixed(2)} u / ${roi.stake} u` : t("n/a")) : v("")} />
         <Stat k={t("Ineligible: recorded after start or timing unknown")} v={v(String(late))} />

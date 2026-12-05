@@ -4,6 +4,15 @@
  * source text, as in i18n.ts; `{x}` placeholders are filled by tr().
  */
 export const FR_FLOW: Record<string, string> = {
+  "Check main pick result": "Vérifier le résultat du pronostic principal",
+  "Main pick result": "Résultat du pronostic principal",
+  "The score could not be checked.": "Le score n’a pas pu être vérifié.",
+  "Final result pending": "En attente du résultat final",
+  "Cricket fixtures cover the next 14 days.": "Le calendrier de cricket couvre les 14 prochains jours.",
+  "Needs verification": "À vérifier",
+  "Early results. The percentage will change as more forecasts settle.": "Premiers résultats. Le pourcentage évoluera à mesure que les pronostics seront vérifiés.",
+  "The success rate is wins divided by wins plus losses for verified main picks recorded before the event. Pending, void and unverified results are counted separately.": "Le taux de réussite correspond aux pronostics principaux gagnés sur le total des gagnés et perdus. Seuls les pronostics vérifiés et enregistrés avant le match comptent. Les résultats en attente, annulés et à vérifier sont comptés séparément.",
+  "Scores come from the results provider for each sport. An alternative never replaces the original main pick in this record.": "Le score provient de la source de résultats de chaque sport. Le bilan retient le pronostic principal annoncé avant le match, même si son alternative a gagné.",
   // shared
   "Close": "Fermer", "Unknown": "Inconnu", "Retry": "Réessayer", "n/a": "n.d.", "book": "bookmaker", "or": "ou",
   "1 event": "1 événement", "{n} events": "{n} événements",

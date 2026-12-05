@@ -182,7 +182,7 @@ export function jobBody(games: Game[], question = "", feedback = "", lang = "en"
 
 /** The owner's template, adapted to native IMD conventions. V21: primary forecast plus one supported alternative; NO BET on negative EV, insufficient evidence or no odds (forecasts kept); native artifact submission, no git commits. */
 export const BRIEF_TEMPLATE = [
-  "Goal: per event (1-14) one meaningful primary forecast in any widely available market, not just the winner, plus one distinct supported alternative; never force a selection. Give two short sentences: key evidence and limitation.",
+  "Goal: per event (1-14) one meaningful primary forecast in any widely available market, not just the winner, plus one distinct supported alternative (runner-up); never force a selection. Give two short sentences: key evidence and limitation.",
   "Three roles: statistics and market specialists (concurrent if native orchestration allows), then a final reviewer who validates evidence, challenges assumptions and decides forecasts, alternatives and verdicts. Share verified research; no duplicate searches, irrelevant markets or oversized output. Record each role that ran; never claim an agent that did not run.",
   "Use reliable current sources. Never fabricate information, odds, stats or agent activity; never bypass geo, login or paywalls; unobserved price = \"not observed\". No git commits: native artifact submission at unique paths, supported checkpoints, bounded retries; reserve 20% of time for validation and submission.",
   "Prioritize widely available markets per sport: NHL moneyline, puck line, totals, team totals, player goals/assists/points/shots; soccer winner, handicaps, totals, BTTS, scorers; UFC winner, method, rounds, distance; NFL/NBA winner, spreads, totals, player props; tennis winner, sets, handicaps, games; baseball winner, run line, totals, props. Avoid obscure markets (e.g. NHL BTTS) unless requested and verified.",
@@ -228,6 +228,7 @@ const MIN_MARKETS: Record<string, string> = {
   football: "soccer winner, handicaps, totals, BTTS, scorers",
   mma: "UFC winner, method, rounds, distance",
   boxing: "boxing winner, method, rounds, distance",
+  cricket: "cricket match winner, innings runs, wickets",
   "american-football": "NFL winner, spreads, totals, touchdowns, yards",
   basketball: "NBA winner, spreads, totals, points, rebounds, assists",
   tennis: "tennis winner, sets, handicaps, total games",
@@ -283,10 +284,12 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
   const n = sorted.length;
   const t = tierFor(Math.min(Math.max(n, 1), 14));
   const objective = [
-    `IMD PICKS research request: ${n} event${n > 1 ? "s" : ""}, times UTC. ${level < 2 ? "The Swarm researches and predicts only; IMD PICKS presents, translates and builds PDFs." : min ? "Swarm researches/predicts; IMD PICKS presents." : "Swarm researches/predicts only; IMD PICKS presents, translates, builds PDFs."}`,
+    `IMD PICKS research request: ${n} event${n > 1 ? "s" : ""}, times UTC. ${level < 2 ? "The Swarm researches and predicts only; IMD PICKS presents, translates and builds PDFs." : min ? "Swarm forecasts." : "Swarm researches/predicts only; IMD PICKS presents, translates, builds PDFs."}`,
     level < 2 ? BRIEF_TEMPLATE : min ? briefMin(sorted.map((g) => g.league.sport), level >= 4) : BRIEF_TEMPLATE_COMPACT,
     // V18: level 2 (very long event names) drops the per-sport checklists; the market list above still applies.
-    ...(level < 2 ? protocolLines(sorted.map((g) => g.league.sport), 6) : []),
+    ...(level < 2 ? protocolLines(sorted.map((g) => g.league.sport), 6).map(line =>
+      line.startsWith("Cricket:") ? line + " Use Cricsheet for form in the same format."
+        : line.startsWith("Boxing:") ? line + " Check OpenBoxing title history and layoffs." : line) : []),
     ...(attempt > 1 ? [min ? `Fresh research request #${attempt}: ${level >= 4 ? "new paid order" : "new paid order, same customer"}; research anew.` : `Fresh research request #${attempt}: a new, separately paid order by the same customer; research anew.`] : []),
     min ? `Tier ${t.tier} (customer paid ${imd(t.price)} IMD, up to 14 events).` : `Tier ${t.tier}: customer paid ${imd(t.price)} IMD for up to 14 events.`,
     ...(feedback && level < 4 ? [min ? `Verified settled record (calibration only, never evidence): ${feedback.slice(0, 100)}` : `Verified settled record (settled before this request; use only to correct calibration bias, never as evidence about these events): ${feedback.slice(0, level === 0 ? 240 : 160)}`] : []),
@@ -297,25 +300,25 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
   // V18.1: independent specialist assignments, then a review stage that receives their files and challenges them.
   // Specialists write their own files (never the named outputs, so no later stage overwrites a tracked file).
   const stats = [
-    "Stage 1 of 3, statistics specialist (own seat, no pricing): estimate from season baseline before seeing odds; adjust for opponent strength, form, injuries, lineups, rest, matchup and relevant weather. Shrink small samples toward baseline. URL and UTC per fact.",
+    "Stage 1 of 3, statistics specialist: estimate from season baseline before seeing odds; adjust for opponent, form, injuries, lineups, rest, matchup and weather. Shrink small samples toward baseline. URL and UTC per fact.",
     "Write artifacts/specialist-stats.md, '## N. <Away> vs <Home>' per event; end with '## Agent' (role, model, gaps)."
   ].join("\n");
   const markets = [
     level >= 4 ? "Stage 2 of 3, independent markets specialist: log coverage, rules, quotes and movement."
       : min ? "Stage 2 of 3, markets specialist (own seat; ignore stage 1): per event every relevant market: available, unavailable or excluded + why; per available outcome its rules (line, period, push/halves), quote fields and movement."
       : "Stage 2 of 3, markets specialist (own seat; ignore stage 1): per event every relevant market, marked available, unavailable or excluded with why; per available outcome line, period, settlement (push/halves), book, decimal, UTC, quote URL, movement.",
-    "Write artifacts/specialist-markets.md, same sections; end with '## Agent' (role, model, gaps)."
+    "Write artifacts/specialist-markets.md, same sections and Agent details."
   ].join("\n");
   const stageLines = [
     "Stage 3 of 3, final intelligence reviewer: read both specialist files, re-verify key facts/prices and record disagreements. Compare one distinct alternative; include it only with event-specific evidence. Give the matchup factor and uncertainty in two sentences per pick. For complete same-book win/lose markets compare p to margin-free probabilities; flag edges lost at the interval low end. Decide forecasts and verdicts. Research <=60% of your time, keep 20% for validation and submission; create artifacts/report.md first and fill it per event.",
-    "report.md per event, bold labels: **Primary prediction** (BEST PICK #1: market, selection, line, period), **Tier**, **Probability** (0-1, interval), **Confidence**, **Risks**, **Why** (beats other markets), **Counter-evidence**, **Markets checked** (market: status, reason, URL; ';'-separated), table Market | Selection | Period | Line | Unit | Settlement | Settle split | Swarm % | Book | Decimal | Observed UTC | Source | Confidence | Evidence | Verdict | Why, **Sources**, **Verdict** (event: BET|NO BET). Then '## Summary' (ranked, risks, warnings) and '## Parlay'.",
+    "report.md per event, bold labels: **Primary prediction** (BEST PICK #1: market, selection, line, period), **Alternative** (runner-up + reason, or gap), **Tier**, **Probability** (0-1, interval), **Confidence**, **Risks**, **Why** (beats other markets), **Counter-evidence**, **Markets checked** (market: status, reason, URL; ';'-separated), table Market | Selection | Period | Line | Unit | Settlement | Settle split | Swarm % | Book | Decimal | Observed UTC | Source | Confidence | Evidence | Verdict | Why, **Sources**, **Verdict** (event: BET|NO BET). Then '## Summary' (ranked, risks, warnings) and '## Parlay'.",
     `artifacts/report.json: {schema:"${REPORT_SCHEMA}",briefVersion:"${BRIEF_VERSION}",reports:[per event {schema:"${REPORT_SCHEMA}",reportId,modelVersion,createdAt,event:{id:"<sport>:espn:<id>",sport,name,start,participants:[{id,name}]},markets:[{id,kind,label,line,unit,period,settlement,outcomes:[{id,label,p,interval,why,settle?:{win,push,halfWin,halfLoss,loss},price:{decimal,book,observedAt,url},breakEven,ev}],mostLikely,bestValue,confidence,evidenceQuality,verdict:"pick"|"no-pick"|"probability-only",supporting[],opposing[],risks[]}],coverage:[{market,status:"analysed"|"unavailable"|"excluded",reason,url}],primary:{marketId,outcomeId,tier:"high-probability"|"best-value"|"no-bet",why},alternatives:[{rank,marketId,outcomeId,tier,why}],eventVerdict:"BET"|"NO BET",overallRisk,sources:[{url,fetchedAt,kind}],agents:[{role,model,participated,summary}],timing:"pre-event",disclaimer}]}. why: this outcome's own reason. Win/lose markets: sum p to 1 (ML A .6, B .4). Settled (push/half) markets: p=settle.win per outcome; win+halfWin over outcomes plus the shared push once =1; each settle sums to 1 (DNB A p .58 settle{win .58,push .2,loss .22}, B p .22 settle{win .22,push .2,loss .58}). Price only if observed; priced outcome: breakEven=1/decimal, ev per EV rule; agents: one per stage that ran.`,
     "Finish: parse report.json, check every event has a section, submit both files as native artifacts (no git commit). Bounded retries; never resubmit accepted work.",
   ];
   // V21.2: level 4 (last resort) states the report.md market table and the checked-markets list by reference to the
   // report.json fields, which carry them in full (settlement, unit, period, evidence, coverage); labels are kept.
   const tightStage = (l: string) => level < 4 ? l : l
-    .replace("re-verify key facts/prices and record disagreements. Compare one distinct alternative; include it only with event-specific evidence. Give the matchup factor and uncertainty in two sentences per pick. For complete same-book win/lose markets compare p to margin-free probabilities; flag edges lost at the interval low end. Decide forecasts and verdicts.", "check facts/prices, record disagreements; compare p to same-book margin-free probabilities (complete win/lose markets); stress-test interval low.")
+    .replace("re-verify key facts/prices and record disagreements. Compare one distinct alternative; include it only with event-specific evidence. Give the matchup factor and uncertainty in two sentences per pick. For complete same-book win/lose markets compare p to margin-free probabilities; flag edges lost at the interval low end. Decide forecasts and verdicts.", "check prices, record disagreements; compare p to same-book margin-free probabilities on complete markets; test low p.")
     .replace("Research <=60% of time; reserve 20% for validation and submission; write artifacts/report.md first.", "Research <=60%; 20% for validation and submission. Write report.md first.")
     .replace("**Markets checked** (market: status, reason, URL; ';'-separated)", "**Markets checked** (as coverage)")
     .replace("table Market | Selection | Period | Line | Unit | Settlement | Settle split | Swarm % | Book | Decimal | Observed UTC | Source | Confidence | Evidence | Verdict | Why", "table Market | Selection | Line | Swarm % | Book | Decimal | Observed UTC | Source | Verdict | Why");
