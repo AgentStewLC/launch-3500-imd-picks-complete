@@ -202,5 +202,5 @@ test("48956442: a postponed last fixture does not hide the latest final", async 
 
 test("71e75a04: Next up leaves out MLB fixtures that are not selectable", () => {
   const src = readFileSync(join(here, "../src/main.tsx"), "utf8");
-  assert.match(src, /const open = \(data\?\.events \?\? \[\]\)\.filter\(\(g\) => !tooSoon\(g\) && !\(g\.mlb && g\.unconfirmed\)\);/);
+  assert.match(src, /const open = \(data\?\.events \?\? \[\]\)\.filter\(\(g\) => !tooSoon\(g\) && !g\.unconfirmed\);/);
 });
