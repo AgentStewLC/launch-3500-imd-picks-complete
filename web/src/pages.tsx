@@ -984,6 +984,7 @@ export function HomePerformance() {
           <div><dt>{t("Losses")}</dt><dd className="num">{pc.lost}</dd></div>
           <div><dt>{t("Pending")}</dt><dd className="num">{pc.pending}</dd></div>
           {pc.manual > 0 && <div><dt>{t("Needs verification")}</dt><dd className="num">{pc.manual}</dd></div>}
+          {pc.total > 0 && <div><dt>{t("Results verified")}</dt><dd className="num">{pc.settled + pc.voids}/{pc.total} · {pct((pc.settled + pc.voids) / pc.total, 1)}</dd></div>}
           {pc.settled > 0 && <div><dt>{t("Primary forecast accuracy")}</dt><dd className="num">{pct(pc.won / pc.settled, 1)} · {pc.won}/{pc.settled}</dd></div>}
         </dl>
         {pc.launch && <p className="fine">{t("Early results. The percentage will change as more forecasts settle.")}</p>}
@@ -1044,6 +1045,7 @@ export function Record() {
           <div><dt>{t("Losses")}</dt><dd className="num">{pc.lost}</dd></div>
           <div><dt>{t("Pending")}</dt><dd className="num">{pc.pending}</dd></div>
           {pc.manual > 0 && <div><dt>{t("Needs verification")}</dt><dd className="num">{pc.manual}</dd></div>}
+          {pc.total > 0 && <div><dt>{t("Results verified")}</dt><dd className="num">{pc.settled + pc.voids}/{pc.total} · {pct((pc.settled + pc.voids) / pc.total, 1)}</dd></div>}
           <div><dt>{t("Voids")}</dt><dd className="num">{pc.voids}</dd></div>
           <div><dt>{t("Abstentions (no-pick verdicts)")}</dt><dd className="num">{abstentions}</dd></div>
         </dl>

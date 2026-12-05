@@ -8,7 +8,7 @@ import { useCheckoutLive } from "./live";
 import { usePaidGate } from "./gate";
 import { AtomicCheckout } from "./atomic";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
-import { GameCard, GamesList, Matchup, Slip, SPORTS, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
+import { GameCard, GamesList, Matchup, RemovePick, Slip, SPORTS, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
 import { priceText } from "./tiers";
 import { Swap } from "./swap";
 import { Admin, Dashboard, HomePerformance, How, MyResearch, ReadFailed, Record, PrivateResearch } from "./pages";
@@ -148,14 +148,13 @@ function Picks({ onCheckout }: { onCheckout: () => void }) {
             <ul className="grid">{slip.map((g) => {
               const nv = noVig(g.odds);
               return <li key={g.key} className="card">
-                <span className="league">{g.league.name}</span><h3>{g.label}</h3>
+                <div className="pick-row"><div><span className="league">{g.league.name}</span><h3>{g.label}</h3></div><RemovePick g={g} /></div>
                 <Matchup g={g} />
                 <dl className="facts sr">
                   {g.competitors.map((c) => <div key={c.name}><dt>{c.name}{c.record ? ` (${c.record})` : ""}</dt><dd className="num">{nv && c.side ? `${t("book")} ${pct(c.side === "home" ? nv.home : nv.away, 1)}` : t("no line")}</dd></div>)}
                   {nv?.draw !== undefined && <div><dt>{t("Draw")}</dt><dd className="num">{t("book")} {pct(nv.draw, 1)}</dd></div>}
                   {nv && <div><dt>{t("Bookmaker margin")}</dt><dd className="num">{pct(nv.margin, 1)}</dd></div>}
                 </dl>
-                <button className="btn ghost small" onClick={() => toggle(g)}>{t("Remove")}</button>
               </li>;
             })}</ul>
           )}
@@ -222,7 +221,24 @@ function App() {
       {slip.length > 0 && (
         <div className="dock" role="region" aria-label={t("Selection")} hidden={pay}>
           {page === "#/picks" ? <button className="dock-l linkish plain" onClick={() => document.getElementById("picks-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{t("{n} selected · save", { n: slip.length })}</button>
-            : <a href="#/picks" className="dock-l">{t("{n} selected · review", { n: slip.length })}</a>}
+            : page === "#/sports" || page === "#/" ? (
+              <details className="dock-edit" onKeyDown={e => {
+                if (e.key === "Escape" && e.currentTarget.open) {
+                  e.currentTarget.open = false;
+                  e.currentTarget.querySelector("summary")?.focus();
+                }
+              }}>
+                <summary>{t("{n} selected · review", { n: slip.length })}</summary>
+                <div className="dock-selection">
+                  <h2>{t("Your selection")}</h2>
+                  <ul className="slip-list">{slip.map(g => <li key={g.key} className="slip-game">
+                    <span><span className="league">{g.league.name}</span><span className="block">{g.label}</span></span>
+                    <RemovePick g={g} />
+                  </li>)}</ul>
+                  <a href="#/picks">{t("My Picks")}</a>
+                </div>
+              </details>
+            ) : <a href="#/picks" className="dock-l">{t("{n} selected · review", { n: slip.length })}</a>}
           <button className="btn primary small" onClick={checkout} disabled={!liveSlip(slip).length}>{gate ? t("Research for {p} IMD", { p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>
         </div>
       )}

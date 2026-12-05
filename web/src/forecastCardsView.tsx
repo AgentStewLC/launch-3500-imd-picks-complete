@@ -32,7 +32,7 @@ export function ForecastCards({ picks, cutoff, sent = [] }: { picks: PicksSummar
   const t = useT();
   const { legs, total, note, breakEven } = forecastCards(t, picks, cutoff);
   return <section className="forecast-cards" aria-label={t("Your forecasts at a glance")}>
-    <ol>{legs.map(({ id, event, league, primary, alternative, missing }, i) => {
+    <ol>{legs.map(({ id, event, league, primary, alternative, missing, riskNote }, i) => {
       const row = picks.events[i];
       const pick = primary && row.picks.find(p => p.rank === 1);
       const fixtures = sent.filter(s => row.e.espnId ? s.espnId === row.e.espnId : s.label === row.e.label);
@@ -59,7 +59,9 @@ export function ForecastCards({ picks, cutoff, sent = [] }: { picks: PicksSummar
           </div>
           <p className="forecast-quote"><b>{t("Odds")}</b> {primary.price}</p>
           {primary.settlement && <details className="forecast-rule"><summary>{t("Rule")}</summary><p>{primary.settlement}</p></details>}
-          <div className="forecast-answer"><h4>{t("Why the Swarm chose this")}</h4><p>{primary.why}</p></div>
+          <div className="forecast-answer"><h4>{t("Why the Swarm chose this")}</h4><p>{primary.why}</p>
+            {riskNote && <p className="forecast-risk"><strong>{t("Risks and uncertainty")}</strong> · {riskNote}</p>}
+          </div>
         </> : <p className="forecast-missing">{missing}</p>}
         {alternative ? <div className="forecast-alt">
           <h4>{t("Alternative #{n}", { n: 1 })}</h4>

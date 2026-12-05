@@ -47,6 +47,8 @@ test("F a6f78d65: 14 long-named events fit 6,999 in Hindi with a full follow-up,
     assert.equal(m.eventsOfBody(j.body).length, 14);
     for (const s of ["Report language: Hindi (hi)", "event verdict NO BET, forecasts kept", "native artifacts (no git commit)", "EV=p*odds-1", "HIGH PROBABILITY", "BEST VALUE", "BTTS", "unless requested and verified"]) assert.ok(all.includes(s), `${epl} ${s}`);
     assert.ok(!all.includes("Never answer NO BET"));
+    assert.match(b.steps[2].objective, /lower.bound.*full.win/i);
+    assert.match(b.steps[2].objective, /positive conservative EV|conservative EV>0/i);
   }
 });
 

@@ -31,6 +31,7 @@ export function forecastCards(t: Translate, summary: PicksSummary, cutoff?: stri
     const primary = event.status === "ok" ? event.picks.find(p => p.rank === 1) : undefined;
     const alt = event.picks.filter(p => p.rank > 1 && p.key !== primary?.key).sort((a, b) => a.rank - b.rank)[0];
     const price = primary?.odds;
+    const riskNote = event.e.topics?.risks?.flatMap(sentences).find(text => text.trim() && !primary?.why.some(reason => reason.includes(text)));
     // A consensus feed may name its publisher while explicitly withholding the bookmaker.
     const unnamedBook = /consensus|unidentified|not (?:identified|stated|named)|unknown book/i.test(price?.book ?? "");
     const quote = price?.url && !unnamedBook ? currentQuotes({ ...event.e, prices: event.e.prices.filter(q => q.book === price.book) }, { cutoff }).prices.find(q =>
@@ -38,7 +39,7 @@ export function forecastCards(t: Translate, summary: PicksSummary, cutoff?: stri
     const missing = event.noBet?.reason || t(event.noBet ? "The Swarm found insufficient evidence for a primary forecast on this event."
       : event.gap ? "Original forecast could not be recovered" : "Analysis unavailable");
     return { id: event.e.n, event: event.e.label, league: event.e.league ?? event.e.sport,
-      primary: primary && cardPick(t, event, primary), alternative: alt && cardPick(t, event, alt), missing, quote, binary: !!primary && !canPush({ kind: primary.kind, label: primary.market, line: primary.line }) && (!quote?.settle || !(quote.settle.push || quote.settle.halfWin || quote.settle.halfLoss)) };
+      primary: primary && cardPick(t, event, primary), alternative: alt && cardPick(t, event, alt), missing, riskNote, quote, binary: !!primary && !canPush({ kind: primary.kind, label: primary.market, line: primary.line }) && (!quote?.settle || !(quote.settle.push || quote.settle.halfWin || quote.settle.halfLoss)) };
   });
   const combined = combine(legs.map(l => ({ decimal: l.quote?.decimal, book: l.quote?.book })));
   const total = combined.decimal !== null ? combined.decimal.toFixed(2) + " (" + combined.american + ")" : t("Incomplete");
