@@ -587,7 +587,7 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   const [showOriginal, setShowOriginal] = useState(false);
   const md = textOk && (f.artifacts || !f.jsonOk) ? f.text : undefined;
   const langNote = docLang && docLang !== lang ? t("The Swarm wrote this report in {l}. Labels are shown in your language; the Swarm's explanations are not translated.", { l: langName(docLang, lang) }) : undefined;
-  const onPdf = () => downloadReportPdf(doc, { fileName: `${pdfName}.pdf`, requestId, title, verify: t(verifyNote(f)), leagues: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.league), starts: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.start),
+  const onPdf = () => downloadReportPdf(doc, { compact: true, fileName: `${pdfName}.pdf`, requestId, title, verify: t(verifyNote(f)), leagues: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.league), starts: doc.events.map((e) => events.find((s) => s.espnId && s.espnId === e.espnId)?.start),
     langNote, followUp: json?.followUp });
   // V20.1: a verified text the parser cannot split into event cards still gets its PDF (the original research in order).
   const onTextPdf = () => downloadTextPdf(md!, { fileName: `${pdfName}.pdf`, requestId, title, verify: t(verifyNote(f)), langNote, followUp: json?.followUp });

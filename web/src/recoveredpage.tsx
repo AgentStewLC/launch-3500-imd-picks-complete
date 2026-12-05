@@ -73,7 +73,7 @@ export function RecoveredResearch({ jobId }: { jobId: string }) {
   const { man } = s;
   const leagues = [...new Set(doc!.events.map((e) => e.league).filter(Boolean))].join(", ");
   const source = doc!.title ?? (leagues ? t("Recovered research · {n} events · {l}", { n: doc!.events.length, l: leagues }) : t("Recovered research · {n} events", { n: doc!.events.length }));
-  const onPdf = () => downloadReportPdf(doc!, { fileName: `IMD-PICKS-recovered-${id.slice(0, 8)}.pdf`, requestId: `job ${id}`, title, verify,
+  const onPdf = () => downloadReportPdf(doc!, { compact: true, fileName: `IMD-PICKS-recovered-${id.slice(0, 8)}.pdf`, requestId: `job ${id}`, title, verify,
     leagues: doc!.events.map((e) => e.league), starts: doc!.events.map((e) => e.start), preliminary: true });
   return (
     <>

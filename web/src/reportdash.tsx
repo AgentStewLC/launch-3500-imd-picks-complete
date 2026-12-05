@@ -10,6 +10,7 @@ import { Markdown } from "./markdown";
 import { combine, condText, freshness, jointBounds, winningCondition } from "./conditions";
 import { SPORTS20 } from "./sports";
 import { reportPicks, pickPct, primaryQuote, utcText, HISTORICAL_NOTE, type EventPicks } from "./toppicks";
+import { ForecastCards } from "./forecastCardsView";
 import { CardPicks, PicksBoard } from "./toppicksboard";
 import { verdictOf } from "./verdict";
 import { canSharePdf, isIOS, savePdf, sharePdf, type PdfFile } from "./reportpdf";
@@ -368,9 +369,11 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
         {partial && <details className="note warn rproblems rmissing" role="status"><summary className="strong">{t("Analysis delivered for {d} of {p} purchased events.", { d: doc.delivered!, p: doc.purchased! })}</summary><p className="fine">{t("Still missing:")}</p><ul>{ev.filter((e) => e.missing).map((e) => <li key={e.n}>{e.label}</li>)}</ul></details>}
         {!!problems.length && <details className="note err rproblems" role="note"><summary className="strong">{t("The report could not be read completely:")} <span className="num">{problems.length}</span></summary><ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul><p className="fine">{t("Nothing missing is filled in. The original research stays available below, and recovery is free.")}</p></details>}
       </header>
+      <ForecastCards picks={pk} cutoff={doc.cutoff} />
+      {share && <div className="row-actions wrap-row no-print rutil">{share}</div>}
+      <details className="forecast-details"><summary>{t("Complete Swarm analysis")}</summary>
       <PicksBoard s={pk} onGo={go} swarm={doc.swarm} onFilter={setVisible} />
       <div className="row-actions wrap-row no-print rutil">
-        {share}
         <button className="btn ghost small" onClick={toggleAll} aria-pressed={allOpen}>{t(allOpen ? "Collapse all" : "Expand all")}</button>
       </div>
       {ev.length > 1 && <nav className="mnavr no-print" aria-label={t("Matches in this report")}><ol>{ev.map((e, i) => {
@@ -409,6 +412,7 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
       {(doc.intro || doc.tail) && <section className="card rmethod">
         <Panel title={t("How the Swarm researched this report")}><div className="report-text" lang={reportLang}><Markdown text={methodText(doc)} /></div></Panel>
       </section>}
+      </details>
       {doc.disclaimer && <p className="fine" lang={reportLang}>{doc.disclaimer}</p>}
     </div>
   );
