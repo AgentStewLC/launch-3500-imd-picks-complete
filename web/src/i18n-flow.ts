@@ -16,6 +16,7 @@ export const FR_FLOW: Record<string, string> = {
   "The score could not be checked.": "Le score n’a pas pu être vérifié.",
   "Final result pending": "En attente du résultat final",
   "Cricket fixtures cover the next 14 days.": "Le calendrier de cricket couvre les 14 prochains jours.",
+  "Results verified": "Résultats vérifiés",
   "Needs verification": "À vérifier",
   "Early results. The percentage will change as more forecasts settle.": "Premiers résultats. Le pourcentage évoluera à mesure que les pronostics seront vérifiés.",
   "The success rate is wins divided by wins plus losses for verified main picks recorded before the event. Pending, void and unverified results are counted separately.": "Le taux de réussite correspond aux pronostics principaux gagnés sur le total des gagnés et perdus. Seuls les pronostics vérifiés et enregistrés avant le match comptent. Les résultats en attente, annulés et à vérifier sont comptés séparément.",
