@@ -769,28 +769,46 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 @media print{.fbar{display:none}.xsum{break-inside:avoid}}
 
 /* The first screen of the report pairs each forecast with the evidence for that choice. */
-.forecast-cards { max-width: 60rem; margin-inline: auto; width: 100%; color: #eef3f9 }
-.forecast-cards ol { list-style: none; padding: 0; margin: 0; display: grid; gap: .75rem }
-.forecast-card, .forecast-total { background: linear-gradient(115deg,#152536,#0e1826); border: 1px solid #324256; border-radius: 14px; padding: clamp(1rem,3vw,1.55rem); overflow-wrap: anywhere }
-.forecast-card header { display: flex; align-items: baseline; gap: .7rem; flex-wrap: wrap }
-.forecast-card header > span { color: #93dabd; font-size: .76rem; font-weight: 700; letter-spacing: .05em }
-.forecast-card h2, .forecast-total h2 { font-size: 1rem; margin: 0; color: #eef3f9 }
-.forecast-card p { margin: .35rem 0; line-height: 1.5 }
-.forecast-market { color: #9fd0ec; font-size: .86rem }
-.forecast-choice, .forecast-meta { display: flex; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap }
-.forecast-choice { font-size: clamp(1.22rem,3vw,1.65rem); line-height: 1.3; font-weight: 750 }
-.forecast-choice span, .forecast-alt b, .forecast-total > strong { color: #66edaa; font-variant-numeric: tabular-nums }
-.forecast-card progress { appearance: none; border: 0; width: 100%; height: .45rem; display: block; border-radius: 1rem; overflow: hidden; background: #334357; margin: .55rem 0 }
-.forecast-card progress::-webkit-progress-bar { background: #334357 }
-.forecast-card progress::-webkit-progress-value { background: #50d996; border-radius: 1rem }
-.forecast-card progress::-moz-progress-bar { background: #50d996 }
-.forecast-meta { color: #c3ceda; font-size: .85rem }
-.forecast-meta > :first-child { color: #efc781 }
-.forecast-why { padding-top: .45rem }
-.forecast-why strong { display: block; color: #c8dfec; font-size: .82rem }
-.forecast-alt { border-top: 1px solid #344657; padding-top: .65rem; margin-top: .75rem; color: #c6d3df; font-size: .9rem }
-.forecast-alt > strong { color: #a6cde9; font-size: .8rem }
-.forecast-total { margin-top: .8rem; background: #113029; border-color: #2c5746 }
-.forecast-total > strong { font-size: 1.5rem }
-.forecast-total p { margin: .25rem 0 0; color: #bccdc5; font-size: .86rem }
+.forecast-cards { width: 100%; max-width: 60rem; margin-inline: auto; color: #eff6ff; }
+.forecast-cards ol { list-style: none; display: grid; gap: 1rem; margin: 0; padding: 0; }
+.forecast-card, .forecast-total { overflow-wrap: anywhere; border-radius: 16px; border: 1px solid #334a62; background: #101e30; }
+.forecast-card { padding: clamp(1rem, 3vw, 1.65rem); background: linear-gradient(118deg, #142b35, #101d30 60%); }
+.forecast-card header { display: flex; align-items: center; gap: .65rem; padding-bottom: .8rem; border-bottom: 1px solid #314357; }
+.forecast-league { flex: none; color: #d2dfed; border: 1px solid #496176; padding: .16rem .46rem; border-radius: 5px; font-size: .73rem; font-weight: 700; }
+.forecast-card h2, .forecast-total h2 { margin: 0; color: #e8f0f8; font-size: 1rem; line-height: 1.4; }
+.forecast-primary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, 9rem); align-items: center; gap: 1rem; padding-block: 1.1rem .7rem; }
+.forecast-kicker, .forecast-card h4 { margin: 0; color: #74efb5; font-size: .8rem; font-weight: 720; letter-spacing: .035em; }
+.forecast-selection h3 { margin: .12rem 0 .2rem; font-size: clamp(1.5rem, 3.5vw, 2.2rem); line-height: 1.12; color: #f5fff9; }
+.forecast-market, .forecast-prob span, .forecast-prob small, .forecast-alt p, .forecast-quote, .forecast-rule { font-size: .85rem; line-height: 1.45; }
+.forecast-market { margin: 0; color: #b8cdde; }
+.forecast-prob { display: grid; align-content: center; gap: .16rem; color: #cde8dc; }
+.forecast-prob strong { font-size: clamp(1.4rem, 4vw, 2rem); font-variant-numeric: tabular-nums; color: #75f4b7; line-height: 1.12; }
+.forecast-prob small { font-size: .75rem; }
+.forecast-prob progress { appearance: none; width: 100%; height: .35rem; margin-block: .22rem; overflow: hidden; border: 0; border-radius: 1rem; background: #344557; }
+.forecast-prob progress::-webkit-progress-bar { background: #344557; }
+.forecast-prob progress::-webkit-progress-value { border-radius: 1rem; background: #54eaa8; }
+.forecast-prob progress::-moz-progress-bar { background: #54eaa8; }
+.forecast-meta { display: flex; flex-wrap: wrap; gap: .33rem; }
+.forecast-meta span { color: #cedbeb; background: #213548; padding: .16rem .5rem; font-size: .77rem; border-radius: 5px; }
+.forecast-meta span:first-child { color: #ffdc91; background: #393324; }
+.forecast-quote { margin: .6rem 0 .2rem; color: #dce5ef; }
+.forecast-quote b { color: #abbdce; margin-inline-end: .3rem; }
+.forecast-rule { color: #a9bed1; margin-top: .2rem; }
+.forecast-rule summary { cursor: pointer; width: fit-content; }
+.forecast-rule p { margin: .2rem 0; }
+.forecast-answer, .forecast-alt { margin-top: .8rem; padding: .75rem .95rem; border-radius: 0 8px 8px 0; }
+.forecast-answer { border-inline-start: 3px solid #52c7db; background: #132c3c; }
+.forecast-answer h4 { color: #8cdeeb; }
+.forecast-answer p, .forecast-alt p { margin: .25rem 0 0; }
+.forecast-answer p { color: #e3eff7; line-height: 1.52; }
+.forecast-alt { border-inline-start: 3px solid #a796ed; background: #24283e; color: #d6d5e6; }
+.forecast-alt h4, .forecast-alt-choice b { color: #cec0ff; }
+.forecast-alt-choice { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .2rem 1rem; }
+.forecast-alt-choice strong { color: #f2efff; font-size: 1rem; }
+.forecast-alt-empty, .forecast-missing { margin: .75rem 0 0; color: #b0bdce; font-size: .86rem; }
+.forecast-total { margin-top: 1rem; padding: 1rem 1.25rem; background: #142c2b; border-color: #34544d; }
+.forecast-total > strong { display: block; color: #87edbc; font-size: 1.4rem; }
+.forecast-total p { margin: .25rem 0 0; color: #c5d6cf; font-size: .86rem; }
+@media(max-width: 420px) { .forecast-primary { grid-template-columns: minmax(0, 1fr) minmax(5.75rem, 30%); gap: .65rem; } }
+@media print { .forecast-card { break-inside: avoid; } }
 .forecast-details > summary { cursor: pointer; font-weight: 650; padding: 1rem 0 }

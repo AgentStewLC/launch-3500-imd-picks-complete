@@ -1,23 +1,24 @@
 import { currentQuotes, outcomeKeyOf } from "./bestbet";
 import { combine } from "./conditions";
 import { canPush } from "./engine/report";
-import { isStamp, sentences } from "./reportdoc";
+import { decText, isStamp, sentences } from "./reportdoc";
 import { marketGroup, pctText, confText, forecastStatus, label, oddsText, pickPct, riskWord, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 
 function cardPick(t: Translate, event: EventPicks, pick: TopPick) {
-  const reasons = [...new Set(pick.why.flatMap(sentences))].slice(0, 2);
+  const outcomeWhy = event.e.canon?.picks.find(p => p.rank === pick.rank && p.key === pick.key)?.outcomeWhy;
+  const reasons = [...new Set((outcomeWhy && pick.why.includes(outcomeWhy) ? [outcomeWhy, ...pick.why] : pick.why).flatMap(sentences))].slice(0, 2);
   const status = forecastStatus(t, event, pick);
   const hasLine = pick.line !== undefined && !new RegExp("(^|[^0-9.])" + String(Math.abs(pick.line)).replace(".", "\\.") + "($|[^0-9.])").test(pick.selection);
   const line = hasLine ? (pick.line! > 0 && marketGroup(pick) === "handicap" ? "+" : "") + pick.line : "";
   const price = pick.odds;
   let priceText = oddsText(t, pick);
   if (price && !isStamp(price.at)) priceText += " · " + t("Recorded odds; observation time not stated");
-  else if (price?.book) priceText = price.book + " · " + price.decimal.toFixed(2);
+  else if (price?.book) priceText = price.book + " · " + decText(price.decimal);
   return {
     market: pick.market, choice: [pick.selection, line].filter(Boolean).join(" "),
-    label: label(pick), rules: [pick.period, pick.rule].filter(Boolean).join(" · "),
+    label: label(pick), period: pick.period, settlement: pick.rule, rules: [pick.period, pick.rule].filter(Boolean).join(" · "),
     probability: pick.noP ? undefined : pick.p, percent: pickPct(t, pick), range: !pick.noP && pick.range ? t("Range {a}–{b}", { a: pctText(pick.range[0]), b: pctText(pick.range[1]) }) : undefined,
     confidence: confText(t, pick.confidence), confidenceNote: pick.confidenceDerived ? t("Confidence derived from the stated probability") : undefined,
     risk: riskWord(t, pick.risk), price: priceText, status: status ? t("Forecast only") : undefined,
@@ -30,7 +31,9 @@ export function forecastCards(t: Translate, summary: PicksSummary, cutoff?: stri
     const primary = event.status === "ok" ? event.picks.find(p => p.rank === 1) : undefined;
     const alt = event.picks.find(p => p.rank > 1 && p.key !== primary?.key);
     const price = primary?.odds;
-    const quote = price?.url ? currentQuotes({ ...event.e, prices: event.e.prices.filter(q => q.book === price.book) }, { cutoff }).prices.find(q =>
+    // A consensus feed may name its publisher while explicitly withholding the bookmaker.
+    const unnamedBook = /consensus|unidentified|not (?:identified|stated|named)|unknown book/i.test(price?.book ?? "");
+    const quote = price?.url && !unnamedBook ? currentQuotes({ ...event.e, prices: event.e.prices.filter(q => q.book === price.book) }, { cutoff }).prices.find(q =>
       outcomeKeyOf(q) === primary?.key && q.decimal === price.decimal && q.book === price.book && q.at === price.at && q.url === price.url) : undefined;
     const missing = event.noBet?.reason || t(event.noBet ? "The Swarm found insufficient evidence for a primary forecast on this event."
       : event.gap ? "Original forecast could not be recovered" : "Analysis unavailable");
