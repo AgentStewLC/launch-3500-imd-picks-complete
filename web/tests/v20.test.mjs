@@ -97,17 +97,21 @@ test("nested v5 events keep the original forecast and still enforce schema, prob
 test("compact cards and PDF keep the original primary, one alternative, and two evidence sentences", async () => {
   const md = readFileSync(join(here, "fixtures/job-0189caff/report.md"), "utf8");
   const doc = D.buildDoc(md, [], {});
+  const risk = "The starting goalie has not been confirmed.";
+  doc.events.find(e => /St. Louis/.test(e.label)).topics.risks = [risk];
   const summary = K.reportPicks(doc);
   const event = summary.events.find(e => /St. Louis/.test(e.e.label));
   assert.equal(event.picks.length, 3);
   const card = forecastCards(k => k, summary, doc.cutoff).legs.find(l => l.id === event.e.n);
   assert.equal(card.primary.choice, "St. Louis Blues");
   assert.equal(card.primary.percent, "60.0%");
+  assert.equal(card.riskNote, risk);
   assert.equal(card.alternative.label, K.label(event.picks[1]));
   const html = dashHtml(doc).split('<details class="forecast-details">')[0];
   assert.ok(html.includes('class="forecast-card"') && html.includes(card.primary.choice));
   assert.equal((html.match(/class="forecast-choice"/g) ?? []).length, summary.withPick);
   assert.ok(!html.includes("Alternative #3"));
+  assert.ok(html.includes(risk));
   draws.length = 0;
   const file = await downloadReportPdf(doc, { ...opts(doc), compact: true });
   const rendered = squash(draws.join(" "));
@@ -116,6 +120,7 @@ test("compact cards and PDF keep the original primary, one alternative, and two 
     if (e.primary) assert.ok(rendered.includes(squash(e.primary.why)));
     if (e.alternative) assert.ok(rendered.includes(squash(e.alternative.label)));
   }
+  assert.ok(rendered.includes(squash(risk)));
   assert.ok(file.pages >= 1 && !rendered.includes("Alternative#3"));
   URL.revokeObjectURL(file.url);
   const [best, second, third] = event.picks;
