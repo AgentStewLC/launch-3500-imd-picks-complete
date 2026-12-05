@@ -34,7 +34,7 @@ export async function loadWorker(force = false, base: string | null = ARCHIVE_UR
 }
 /** The state one Worker-fed sport is shown in; an outage of the configured Worker is never "not activated". */
 export function workerRowState(c: (typeof COVERAGE)[number], w: WorkerRead | null, configuredUrl: boolean): FeedState | "browser" | "service-down" {
-  if (c.feed === "espn") return "browser";
+  if (c.feed === "espn" || c.feed === "calendar") return "browser";
   if (c.feed === "worker" && configuredUrl && w?.failed) return "service-down";
   const st = w?.data?.status.find((s) => s.sport === c.sport);
   const evs = (w?.data?.events ?? []).filter((e) => e.sport === c.sport);
@@ -71,7 +71,7 @@ export function CoveragePanel({ focus }: { focus: string | null }) {
         {rows.map(({ c, sp, st, evs, state }) => (
           <li key={c.sport} id={`cov-${c.sport}`} className={`cov-row${focusId === c.sport ? " on" : ""}`} style={{ "--c": sp.color } as CSSProperties}>
             <div className="cov-head"><strong>{t(sp.name)}</strong>
-              <span className={`cov-state s-${state}`}>{state === "browser" ? t("Live from ESPN in your browser") : state === "service-down" ? t("Schedule service unavailable") : t(FEED_STATE_TEXT[state])}</span></div>
+              <span className={`cov-state s-${state}`}>{state === "browser" ? t(c.feed === "calendar" ? "SportsEvents24 calendar" : "Live from ESPN in your browser") : state === "service-down" ? t("Schedule service unavailable") : t(FEED_STATE_TEXT[state])}</span></div>
             <p className="fine">{c.provider ? PROVIDERS[c.provider].name : t("No permitted free feed")} · {c.note}{c.observed ? ` · ${t("Measured")}: ${c.observed}` : ""}{st?.state === "partial" || st?.state === "failed" ? ` · ${st.detail}` : ""}{st?.checked_at ? ` · ${t("Checked")} ${new Date(st.checked_at).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}</p>
             {evs.length > 0 && (
               <ul className="cov-events">{evs.slice(0, focusId === c.sport ? 30 : 3).map((e) => (

@@ -44,7 +44,7 @@ const cache = new Map<string, { p: Promise<Summary | null>; at: number }>();
 export const SUMMARY_TTL = 5 * 60_000;
 /** The summary for one team-sport event, reused for SUMMARY_TTL. Individual sports return null (ESPN does not serve them). */
 export function summaryOf(g: Game): Promise<Summary | null> {
-  if (!g.league.teams) return Promise.resolve(null);
+  if (!g.league.teams || g.league.path.startsWith("se24/")) return Promise.resolve(null);
   const k = `${g.league.path}/${g.espnId}`;
   const hit = cache.get(k);
   let p = hit && Date.now() - hit.at < SUMMARY_TTL ? hit.p : undefined;

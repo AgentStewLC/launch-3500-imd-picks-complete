@@ -8,6 +8,8 @@ import { QUESTION_MAX, setQuestion, toggleFavorite, useFavorites, useQuestion } 
 import { TierTable, priceText } from "./tiers";
 import { compareScheduleDates, dedupe, eventDay, inScheduleWindow, search, suggest } from "./search";
 import { loadWorker, type WorkerRead } from "./coveragepanel";
+import { fixtureLeagues, fixturePage, fixtureGames, recheckFixtures } from "./fixtureFeeds";
+import { officialBoxingCard } from "./boxingCards";
 import { SPORTS20 } from "./sports";
 import { countdownBand } from "./conditions";
 import { MLB_ENABLED, loadMlbBounded, mlbDateOnlyOpen, setMlbFallback } from "./mlb";
@@ -42,8 +44,9 @@ export const LEAGUES: League[] = [
   // V16.1: ESPN's free cricket scoreboard (series ids). It rejects date ranges with 404, so loadLeague reads it day by day.
   { id: 21, sport: "Cricket", name: "Big Bash League", path: "cricket/8044", teams: true, optional: true },
   { id: 22, sport: "Cricket", name: "Indian Premier League", path: "cricket/8048", teams: true, optional: true },
+  ...fixtureLeagues,
 ];
-export const SPORTS = ["UFC", "NHL", "NFL", "NBA", "MLB", "Tennis", "Football", "Cricket", "Boxing", "Golf", "Motorsports", "Rugby", "Volleyball"];
+export const SPORTS = ["UFC", "NHL", "NFL", "NBA", "MLB", "Tennis", "Football", "Cricket", "Boxing", "Golf", "Motorsports", "Rugby", "Volleyball", "Floorball", "Water polo"];
 export const leagueByName = (n: string) => LEAGUES.find((l) => l.name === n || l.name.toLowerCase() === n.toLowerCase());
 /**
  * Measured Swarm delivery latency, read from the indexer's /latency endpoint when an archive is configured
@@ -92,6 +95,7 @@ export const american = (a?: number) => (a === undefined ? "n/a" : a > 0 ? `+${a
 
 const ESPN = "https://imd-picks-sports.shytoshisotama.workers.dev";
 async function loadLeague(lg: League, signal: AbortSignal): Promise<{ games: Game[]; gaps: DayGap[] }> {
+  if (lg.path.startsWith("se24/")) return { games: fixtureGames((await fixturePage(lg, undefined, signal)).data, lg), gaps: [] };
   const days = lg.sport === "Cricket" ? 14 : lg.teams ? 7 : 30;
   const now = new Date();
   // V21.1: a range request that loses its connection (rejected fetch, unreadable body) falls back to the bounded daily
@@ -172,14 +176,16 @@ export function workerGames(w: WorkerRead | null): Game[] {
     if (!sport || !prov || !e.participants?.length || Number.isNaN(Date.parse(e.startUtc))) return [];
     const pid = (e.id.split(":").slice(2).join(":") || e.id).replace(/\s+/g, "-");
     const x = e as typeof e & { dateOnly?: boolean; startDate?: string; verify?: { state?: string; verifiedAt?: number }; country?: string; logos?: string[]; home?: string; odds?: { provider: string; home?: number; away?: number; draw?: number; observedAt: string } };
+    const card = x.dateOnly ? officialBoxingCard(x.id, x.participants, x.startDate || x.startUtc.slice(0, 10)) : undefined;
+    const dateOnly = !!x.dateOnly && !card;
     const two = x.participants.length === 2;
     const competitors = x.participants.map((n, k) => ({ name: n, logo: x.logos?.[k] || undefined, side: two ? (x.home ? (n === x.home ? "home" as const : "away" as const) : k === 0 ? "away" as const : "home" as const) : undefined }));
     const league = { id: 90_000 + (SPORTS20.findIndex((s) => s.id === e.sport) + 1) * 1000 + (i % 1000), sport, name: x.league || sport, path: `${prov}/${e.sport}`, teams: two };
     const odds = x.odds && x.odds.home !== undefined && x.odds.away !== undefined ? { provider: x.odds.provider, home: x.odds.home, away: x.odds.away, draw: x.odds.draw, readAt: x.odds.observedAt } : undefined;
-    return [{ key: `${league.path}:${pid}`, league, label: two ? `${x.participants[0]} vs ${x.participants[1]}` : x.name, title: x.name, start: new Date(x.startUtc).toISOString(), competitors, venue: x.venue, odds, espnId: pid, country: x.country, dateOnly: x.dateOnly, source: x.source,
+    return [{ key: `${league.path}:${pid}`, league, label: two ? `${x.participants[0]} vs ${x.participants[1]}` : x.name, title: x.name, start: card?.start || new Date(x.startUtc).toISOString(), competitors, venue: x.venue, odds, espnId: pid, country: x.country, dateOnly, cardSource: card?.source, source: x.source,
       // V16.3 revision: a date-only bout keeps its source calendar date and stays browseable, but it is not selectable
       // (no research deadline or paid request) until the source publishes a verified start time.
-      ...(x.dateOnly ? { startDate: /^\d{4}-\d{2}-\d{2}$/.test(x.startDate ?? "") ? x.startDate : x.startUtc.slice(0, 10), unconfirmed: true } : {}) } as Game];
+      ...(dateOnly ? { startDate: /^\d{4}-\d{2}-\d{2}$/.test(x.startDate ?? "") ? x.startDate : x.startUtc.slice(0, 10), unconfirmed: true } : {}) } as Game];
   });
 }
 /** How recent a Worker fixture's last successful provider refresh must be for it to be charged for. */
@@ -285,7 +291,7 @@ export async function recheckForPayment(s: Game[], now = () => Date.now()) {
   const t0 = Date.now();
   await Promise.all([refreshLatency(), refreshSchedule(true)]);
   const d = state.data;
-  const fresh = d && d.at >= t0 ? d : null;
+  const fresh = d && d.at >= t0 ? await recheckFixtures(s, d) : null;
   // V16.1.2: a selected fixture whose league (or whose own UTC day) could not be read is unverifiable, not removed.
   // V16.3 revision: a selected Worker fixture is charged for only when this fresh read verified it now (its provider
   // slice answered successfully and recently). Present but unverified = unavailable (kept, retry); absent from a good
@@ -395,13 +401,15 @@ export function Matchup({ g }: { g: Game }) {
           <div><dt>{t("Date")}</dt><dd><time dateTime={g.startDate ?? g.start.slice(0, 10)}>{cardDay(g)}</time> · {t("Time to be confirmed")}</dd></div>
           <div><dt>{t("Research closes")}</dt><dd>{t("Set once the start time is confirmed")}</dd></div>
         </> : <>
-          <div><dt>{t("Local time")}</dt><dd><time dateTime={g.start}>{timeFmt(g.start)}</time></dd></div>
+          <div><dt>{t(g.cardSource ? "Card starts" : "Local time")}</dt><dd><time dateTime={g.start}>{timeFmt(g.start)}</time></dd></div>
           <div><dt>{t("Research closes")}</dt><dd><time dateTime={closesAt(g)}>{timeFmt(closesAt(g))}</time> <Countdown to={closesAt(g)} start={g.start} /></dd></div>
         </>}
       </dl>
+      {g.cardSource && <p className="fine"><a href={g.cardSource} target="_blank" rel="noreferrer">{t("Official card schedule")}</a> · {t("Individual bout time to be confirmed")}</p>}
+      {g.league.path.startsWith("se24/") && <p className="fine">{t("Schedule")} · <a href="https://sportsevents24.com/" target="_blank" rel="noreferrer">SportsEvents24</a></p>}
       {!!g.odds?.quotes?.length && <QuoteTable g={g} />}
       {g.mlb && MLB_ENABLED && <MlbStats g={g} />}
-      {!g.mlbOnly && <Center g={g} />}
+      {!g.mlbOnly && !g.league.path.startsWith("se24/") && !isWorkerPath(g.league.path) && <Center g={g} />}
     </div>
   );
 }
@@ -482,7 +490,7 @@ export function GameCard({ g, on, onPick }: { g: Game; on: boolean; onPick: (g: 
   return (
     <div className={`game${on ? " on" : ""}${soon && !on ? (g.mlb ? " off view" : " off") : ""}`}>
       <button className="game-hit" aria-pressed={on} onClick={() => onPick(g)} disabled={soon && !on}>
-        <span className="game-meta"><span className="league">{g.league.name}{g.mlb?.series && g.mlb.type !== "R" ? ` · ${g.mlb.series}` : ""}</span><time dateTime={g.dateOnly && g.startDate ? g.startDate : g.start}>{g.dateOnly ? `${cardDay(g)} · ${t("Time to be confirmed")}` : timeFmt(g.start)}</time>{g.country ? <span className="fine"> · {g.country}</span> : null}</span>
+        <span className="game-meta"><span className="league">{g.league.name}{g.mlb?.series && g.mlb.type !== "R" ? ` · ${g.mlb.series}` : ""}</span><time dateTime={g.dateOnly && g.startDate ? g.startDate : g.start}>{g.dateOnly ? `${cardDay(g)} · ${t("Time to be confirmed")}` : (g.cardSource ? t("Card starts") + " · " : "") + timeFmt(g.start)}</time>{g.country ? <span className="fine"> · {g.country}</span> : null}</span>
         <span className="teams">{g.competitors.map((c) => (
           <span key={c.name} className="team"><Logo c={c} /><span className="tname" title={c.name}>{c.name}{favs.includes(c.name) && <span className="fav-dot"><Star on /><span className="sr">{t("Favorite team")}</span></span>}</span>
             <span className="tside num">{c.record ? c.record : ""}{nv && c.side ? <span className="prob"> {pct(c.side === "home" ? nv.home : nv.away)}</span> : null}</span></span>
@@ -558,7 +566,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
         <div className="filters">
           <div className="chips" role="group" aria-label={t("Filter by sport")}>
             {["All", ...tabs, ...(favs.length ? ["Favorites"] : [])].map((x) => (
-              <button key={x} className="chip" aria-pressed={sport === x} onClick={() => { setSport(x); setLeague("all"); setCountry("all"); }}>{t(x === "MLB" ? "Baseball" : x)}{all && x !== "All" ? ((x === "Favorites" ? favCount === 0 && failedNames.length > 0 : counts[x] === 0 && sportDown(x)) ? unavailable : <span className="count num">{x === "Favorites" ? favCount : counts[x] || t("View only")}</span>) : null}</button>
+              <button key={x} className="chip" aria-pressed={sport === x} onClick={() => { setSport(x); setLeague("all"); setCountry("all"); }}>{t(x === "MLB" ? "Baseball" : x)}{all && x !== "All" ? ((x === "Favorites" ? favCount === 0 && failedNames.length > 0 : counts[x] === 0 && sportDown(x)) ? unavailable : <span className="count num">{x === "Favorites" ? favCount : counts[x] || t((all ?? []).some(g => g.league.sport === x && g.dateOnly) ? "Time pending" : "Schedule")}</span>) : null}</button>
             ))}
           </div>
           <div className="filter-row">
