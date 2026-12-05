@@ -13,10 +13,10 @@ const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8")
 const real = readFileSync(new URL("./fixtures/real-nhl-4.report.md", import.meta.url), "utf8");
 const w = (m, s, o) => condText(winningCondition(m, s, o));
 
-const REQUIRED = ["football", "basketball", "tennis", "cricket", "american-football", "baseball", "hockey", "mma", "boxing", "motorsports", "esports", "rugby", "volleyball", "golf", "handball", "horse-racing", "table-tennis", "badminton", "darts", "snooker"];
+const REQUIRED = ["football", "basketball", "tennis", "cricket", "american-football", "baseball", "hockey", "mma", "boxing", "motorsports", "esports", "rugby", "volleyball", "golf", "handball", "horse-racing", "table-tennis", "badminton", "darts", "snooker", "floorball", "water-polo"];
 
-test("20 sports: every requested sport has a protocol, markets, settlement rules and permitted sources", () => {
-  assert.equal(SPORTS20.length, 20);
+test("Sport registry: every requested sport has a protocol, markets, settlement rules and permitted sources", () => {
+  assert.equal(SPORTS20.length, REQUIRED.length);
   assert.deepEqual(SPORTS20.map((s) => s.id).sort(), [...REQUIRED].sort());
   for (const s of SPORTS20) {
     assert.ok(s.factors.length >= 4, `${s.id} factors`);
@@ -26,7 +26,7 @@ test("20 sports: every requested sport has a protocol, markets, settlement rules
     assert.ok(s.sources.every((x) => /^https?:\/\//.test(x.url)), `${s.id} source urls`);
     assert.match(s.color, /^#[0-9A-F]{6}$/i);
   }
-  assert.equal(scheduled().length + researchOnly().length, 20);
+  assert.equal(scheduled().length + researchOnly().length, REQUIRED.length);
   for (const b of ["Stake", "BET99", "bet365", "Pinnacle", "DraftKings", "FanDuel", "BetMGM", "Betway"]) assert.ok(BOOKMAKERS.includes(b), b);
 });
 

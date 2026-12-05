@@ -8,8 +8,8 @@ import { V21, V21_KEYS } from "../src/i18n-ui/v21.ts";
 import { d1 } from "../worker/test/d1-shim.mjs";
 import { dedup, norm, parseTsdb, parsePanda, plan, stableId, syncSchedules, readSchedule, TSDB_SPORTS } from "../worker/src/schedule.ts";
 
-test("coverage lists all 20 sports exactly once, with a provider or an honest 'none'", () => {
-  assert.equal(COVERAGE.length, 20);
+test("coverage lists all registered sports exactly once, with a provider or an honest 'none'", () => {
+  assert.equal(COVERAGE.length, SPORTS20.length);
   assert.deepEqual(new Set(COVERAGE.map((c) => c.sport)), new Set(SPORTS20.map((s) => s.id)));
   for (const c of COVERAGE) {
     if (c.feed === "none") assert.equal(c.provider, null);

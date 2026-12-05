@@ -20,20 +20,25 @@ test("cricket is selectable: ESPN Big Bash League and IPL leagues appended, and 
   // ESPN's cricket scoreboard answers a date range with 404; optional leagues then fall back to day-by-day reads.
   assert.match(games, /r\.status !== 400 && !\(lg\.optional && r\.status === 404\)/);
   assert.equal(SPORTS20.find((s) => s.id === "cricket").coverage, "schedule");
-  assert.equal(scheduled().length + researchOnly().length, 20);
+  assert.equal(scheduled().length + researchOnly().length, SPORTS20.length);
   assert.equal(researchOnly().length, 8);
 });
 
-test("every one of the 20 sports has a photo file mapped in PHOTOS, with a credit", () => {
+test("sport tiles have a credited photo or the sport’s own colour", () => {
   const main = src("main.tsx");
   const block = main.slice(main.indexOf("const PHOTOS"), main.indexOf("};", main.indexOf("const PHOTOS")));
   const map = Object.fromEntries([...block.matchAll(/(?:"([^"]+)"|(\w+)): "([a-z-]+)"/g)].map((m) => [m[1] ?? m[2], m[3]]));
   const games = src("games.tsx");
   const chips = JSON.parse(games.match(/export const SPORTS = (\[[^\]]*\])/)[1]);
   const tiles = [...chips, ...researchOnly().map((s) => s.name)];
-  assert.equal(new Set(tiles).size, 20, "Home shows a tile for each of the 20 sports");
+  assert.equal(new Set(tiles).size, SPORTS20.length, "Each registered sport has a tile");
   const credits = readFileSync(pub("photo-credits.html"), "utf8");
   for (const t of tiles) {
+    if (["Floorball", "Water polo"].includes(t)) {
+      assert.match(main, /className="tile-art"/);
+      assert.match(SPORTS20.find(s => s.name === t).color, /^#[0-9A-F]{6}$/i);
+      continue;
+    }
     assert.ok(map[t], `${t} has a PHOTOS entry`);
     assert.ok(existsSync(pub(`img/${map[t]}.webp`)), `${t} -> img/${map[t]}.webp exists`);
     if (!["nba", "nhl", "nfl", "mlb", "tennis", "football", "ufc"].includes(map[t])) assert.ok(credits.includes(`./img/${map[t]}.webp`), `${map[t]} is credited`);
