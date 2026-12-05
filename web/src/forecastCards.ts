@@ -1,0 +1,46 @@
+import { currentQuotes, outcomeKeyOf } from "./bestbet";
+import { combine } from "./conditions";
+import { canPush } from "./engine/report";
+import { isStamp, sentences } from "./reportdoc";
+import { marketGroup, pctText, confText, forecastStatus, label, oddsText, pickPct, riskWord, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
+
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+function cardPick(t: Translate, event: EventPicks, pick: TopPick) {
+  const reasons = [...new Set(pick.why.flatMap(sentences))].slice(0, 2);
+  const status = forecastStatus(t, event, pick);
+  const hasLine = pick.line !== undefined && !new RegExp("(^|[^0-9.])" + String(Math.abs(pick.line)).replace(".", "\\.") + "($|[^0-9.])").test(pick.selection);
+  const line = hasLine ? (pick.line! > 0 && marketGroup(pick) === "handicap" ? "+" : "") + pick.line : "";
+  const price = pick.odds;
+  let priceText = oddsText(t, pick);
+  if (price && !isStamp(price.at)) priceText += " · " + t("Recorded odds; observation time not stated");
+  else if (price?.book) priceText = price.book + " · " + price.decimal.toFixed(2);
+  return {
+    market: pick.market, choice: [pick.selection, line].filter(Boolean).join(" "),
+    label: label(pick), rules: [pick.period, pick.rule].filter(Boolean).join(" · "),
+    probability: pick.noP ? undefined : pick.p, percent: pickPct(t, pick), range: !pick.noP && pick.range ? t("Range {a}–{b}", { a: pctText(pick.range[0]), b: pctText(pick.range[1]) }) : undefined,
+    confidence: confText(t, pick.confidence), confidenceNote: pick.confidenceDerived ? t("Confidence derived from the stated probability") : undefined,
+    risk: riskWord(t, pick.risk), price: priceText, status: status ? t("Forecast only") : undefined,
+    why: reasons.join(" ") || t("The report gives no reason for this pick"),
+  };
+}
+
+export function forecastCards(t: Translate, summary: PicksSummary, cutoff?: string) {
+  const legs = summary.events.map(event => {
+    const primary = event.status === "ok" ? event.picks.find(p => p.rank === 1) : undefined;
+    const alt = event.picks.find(p => p.rank > 1 && p.key !== primary?.key);
+    const price = primary?.odds;
+    const quote = price?.url ? currentQuotes({ ...event.e, prices: event.e.prices.filter(q => q.book === price.book) }, { cutoff }).prices.find(q =>
+      outcomeKeyOf(q) === primary?.key && q.decimal === price.decimal && q.book === price.book && q.at === price.at && q.url === price.url) : undefined;
+    const missing = event.noBet?.reason || t(event.noBet ? "The Swarm found insufficient evidence for a primary forecast on this event."
+      : event.gap ? "Original forecast could not be recovered" : "Analysis unavailable");
+    return { id: event.e.n, event: event.e.label, league: event.e.league ?? event.e.sport,
+      primary: primary && cardPick(t, event, primary), alternative: alt && cardPick(t, event, alt), missing, quote, binary: !!primary && !canPush({ kind: primary.kind, label: primary.market, line: primary.line }) && (!quote?.settle || !(quote.settle.push || quote.settle.halfWin || quote.settle.halfLoss)) };
+  });
+  const combined = combine(legs.map(l => ({ decimal: l.quote?.decimal, book: l.quote?.book })));
+  const total = combined.decimal !== null ? combined.decimal.toFixed(2) + " (" + combined.american + ")" : t("Incomplete");
+  const note = combined.missing ? t("{n} of {m} selections have no verified price, so the combined total is incomplete.", { n: combined.missing, m: legs.length })
+    : t("Theoretical combined odds (not executable)");
+  const breakEven = combined.decimal && legs.every(leg => leg.binary) ? pctText(1 / legs.reduce((product, leg) => product * leg.quote!.decimal!, 1)) : undefined;
+  return { legs, total, note, breakEven };
+}

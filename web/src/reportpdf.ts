@@ -5,6 +5,7 @@
  * browser from the same verified report the page shows. Text is drawn with the page's fonts, so every script renders.
  */
 import { tr } from "./i18n";
+import { forecastCards } from "./forecastCards";
 import { pct, timeFmt } from "./games";
 import { alternatives, american, customerNote, decText, marketLabel, methodText, analysisBlocks, type DocEvent, type Link, type Price, type ReportDoc } from "./reportdoc";
 import { combine, condText, jointBounds, winningCondition } from "./conditions";
@@ -395,7 +396,7 @@ export const sharePdf = (f: PdfFile) => navigator.share({ files: [new File([f.bl
 /** Builds the PDF of exactly the report the page shows; returns the file (the caller saves, opens or shares it). */
 export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; requestId: string; title: string; verify: string; leagues: (string | undefined)[]; starts: (string | undefined)[]; langNote?: string;
   /** V20.1: the follow-up answer the page shows under Verification and downloads. */ followUp?: string;
-  /** V20.1: recovered research whose verification stage did not run. */ preliminary?: boolean }) {
+  /** V20.1: recovered research whose verification stage did not run. */ preliminary?: boolean; compact?: boolean }) {
   await loadPdfFonts([JSON.stringify(doc), o.title, o.verify, o.langNote ?? "", o.followUp ?? "", ...o.starts.map((s) => (s && !Number.isNaN(Date.parse(s)) ? timeFmt(s) : "")),
     ...["Research, not advice. No result is guaranteed. 18+ only.", "In English", "In English: the report has no translation of this text", "Wager supported", "Lean only", "No wager", "Primary Swarm prediction", "Market", "Selection", "Line", "Period", "Rule", "How it wins", "Alternative predictions", "Game markets", "Sources", "Page {n} of {m}", "not stated", "No line", "Outcome", "Swarm", "Verdict", "Event", "Bookmaker", "Implied", "Value", "Confidence", "Why the Swarm chose this", "Risks and uncertainty", "Bookmaker odds unavailable", "Uncalibrated estimate", "Download PDF", "Best bets ranked", "Best bet", "Odds", "Expected value", "Risk", "HIGH PROBABILITY", "BEST VALUE", "NO BET", "Low risk", "Moderate risk", "High risk", "Important warnings", "Risk mix", "{n} markets analysed", "Most probable winner", "Answer to the follow-up question", "Probability not stated", ...V32_KEYS, ...V33_KEYS, ...V36_KEYS, ...V37_KEYS].map((k) => tr(k, { n: 1, m: 2 }))].join(" "));
   const title = doc.title ?? o.title;
@@ -414,6 +415,45 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   pg.y = band + 30;
   // V19: the same picks as the web report (toppicks.ts).
   const pk = reportPicks(doc), picksOf = (e: DocEvent) => pk.events.find((x) => x.e.n === e.n);
+  if (o.compact) {
+    pg.text(o.verify, { size: 17, color: MUTED });
+    if (o.langNote) pg.text(o.langNote, { size: 17, color: MUTED });
+    if (doc.purchased !== undefined && doc.delivered !== undefined && doc.delivered < doc.purchased)
+      pg.text(tr("Analysis delivered for {d} of {p} purchased events.", { d: doc.delivered, p: doc.purchased }), { size: 18, color: AMBER });
+    for (const issue of doc.problems ?? []) pg.text(issue, { size: 16, color: AMBER });
+    const cards = forecastCards(tr, pk, doc.cutoff);
+    for (const leg of cards.legs) {
+      pg.need(340);
+      pg.heading([leg.league, leg.event].filter(Boolean).join(" · "), MINT);
+      const p = leg.primary;
+      if (p) {
+        pg.text([p.market, p.rules].filter(Boolean).join(" · "), { size: 18, color: CYAN });
+        pg.text(p.choice + "   " + p.percent, { size: 30, weight: 700, color: MINT });
+        if (p.probability !== undefined) {
+          pg.need(18);
+          x.fillStyle = LINE; x.fillRect(M, pg.y, W - 2 * M, 7);
+          x.fillStyle = MINT; x.fillRect(M, pg.y, (W - 2 * M) * p.probability, 7);
+          pg.y += 17;
+        }
+        pg.text([p.confidence, p.risk, p.price, p.range, p.status].filter(Boolean).join(" · "), { size: 17, color: AMBER });
+        pg.text(tr("Why the Swarm chose this") + " · " + p.why, { size: 20 });
+      } else pg.text(leg.missing, { size: 18, color: AMBER });
+      const alt = leg.alternative;
+      if (alt) {
+        pg.text([tr("Alternative #{n}", { n: 1 }), alt.label, alt.rules, alt.percent, alt.price, alt.status].filter(Boolean).join(" · "), { size: 19, weight: 600, color: CYAN });
+        pg.text(alt.why, { size: 18, color: MUTED });
+      } else if (p) pg.text(tr("The Swarm named no supported alternative for this event."), { size: 17, color: MUTED });
+      pg.y += 16;
+    }
+    if (cards.legs.length > 1) {
+      pg.need(110);
+      pg.heading(tr("Approximate combined odds"), MINT);
+      pg.text([cards.total, cards.breakEven && tr("Break-even") + " " + cards.breakEven, cards.note].filter(Boolean).join(" · "), { size: 19 });
+    }
+    followUp(pg, o.followUp);
+    if (doc.disclaimer) pg.text(doc.disclaimer, { size: 16, color: MUTED });
+    return finishPdf(pg, title, o.fileName);
+  }
   let cx = M;
   for (const c of ["HIGH", "MODERATE", "LOW"] as const) {
     const s = `${pk.conf[c]} ${confText(tr, c)}`; x.font = font(700, 20); const w = x.measureText(s).width + 40;
