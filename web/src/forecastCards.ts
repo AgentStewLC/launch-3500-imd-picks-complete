@@ -10,7 +10,7 @@ function cardPick(t: Translate, event: EventPicks, pick: TopPick) {
   const outcomeWhy = event.e.canon?.picks.find(p => p.rank === pick.rank && p.key === pick.key)?.outcomeWhy;
   const reasons = [...new Set((outcomeWhy && pick.why.includes(outcomeWhy) ? [outcomeWhy, ...pick.why] : pick.why).flatMap(sentences))].slice(0, 2);
   const status = forecastStatus(t, event, pick);
-  const hasLine = pick.line !== undefined && !new RegExp("(^|[^0-9.])" + String(Math.abs(pick.line)).replace(".", "\\.") + "($|[^0-9.])").test(pick.selection);
+  const hasLine = pick.line !== undefined && !new RegExp("(^|[^0-9.,])" + String(Math.abs(pick.line)).replace(".", "[.,]") + "($|[^0-9.,])").test(pick.selection);
   const line = hasLine ? (pick.line! > 0 && marketGroup(pick) === "handicap" ? "+" : "") + pick.line : "";
   const price = pick.odds;
   let priceText = oddsText(t, pick);
