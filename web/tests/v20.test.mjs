@@ -45,13 +45,51 @@ const out = await build({ stdin: { contents: `
   export const dashPdfHtml = (doc) => renderToStaticMarkup(h(ReportDashboard, { doc, onPdf: async () => {} }));`, resolveDir: join(here, ".."), loader: "tsx" },
   bundle: true, format: "esm", platform: "node", write: false, logLevel: "error", define: { "import.meta.env": "{}" }, jsx: "automatic", loader: { ".woff2": "empty", ".css": "empty" } });
 const f = join(dir, "r.mjs"); writeFileSync(f, out.outputFiles[0].text);
-const { K, P, V, D, O, forecastCards, recoveredDoc, downloadReportPdf, downloadTextPdf, dashHtml } = await import(pathToFileURL(f).href);
+const { K, P, V, D, O, R, forecastCards, recoveredDoc, downloadReportPdf, downloadTextPdf, dashHtml } = await import(pathToFileURL(f).href);
 
 const htmlText = (h) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/<!-- -->/g, "");
 const squash = (s) => s.replace(/\s+/g, "");
 const MD = readFileSync(join(here, "../public/recovered/2ca87b37-1f36-4fad-a9c5-abc236b42cdf/research.md"), "utf8"), MAN = JSON.parse(readFileSync(join(here, "../public/recovered/2ca87b37-1f36-4fad-a9c5-abc236b42cdf/manifest.json"), "utf8"));
 const opts = (doc) => ({ fileName: "r.pdf", requestId: "0x" + "ab".repeat(32), title: "Report", verify: "verified", leagues: doc.events.map((e) => e.league), starts: doc.events.map((e) => e.start) });
 const pdf = async (doc) => { draws.length = 0; rec.length = 0; const file = await downloadReportPdf(doc, opts(doc)); return { file, text: draws.join(" ") }; };
+
+test("nested v5 events keep the original forecast and still enforce schema, probability and timing", () => {
+  const at = "2026-01-02T12:00:00Z", before = Date.parse(at), start = "2026-01-02T18:00:00Z";
+  const event = {
+    schema: "imd-picks.event/5", reportId: "test", modelVersion: "fixture", createdAt: at, timing: "pre-event",
+    event: { id: "nhl:espn:100", sport: "NHL", name: "North at South", start, participants: [{ id: "n", name: "North" }, { id: "s", name: "South" }] },
+    markets: [{ id: "ml", kind: "moneyline", label: "Game moneyline", period: "full game", settlement: "Includes overtime",
+      outcomes: [{ id: "n", label: "North", p: .54, interval: [.48, .60], why: "North has the rest advantage. The goalie is uncertain." },
+        { id: "s", label: "South", p: .46, interval: [.40, .52] }],
+      mostLikely: "n", bestValue: null, confidence: "low", evidenceQuality: "low", verdict: "probability-only",
+      supporting: ["Rest"], opposing: ["Lineup uncertainty"], risks: [] }],
+    primary: { marketId: "ml", outcomeId: "n", tier: "no-bet", why: "The quoted price falls below the threshold." },
+    alternatives: [], eventVerdict: "NO BET", sources: [{ url: "https://example.org/game", fetchedAt: at, kind: "schedule" }],
+    agents: [{ role: "reviewer", participated: true, summary: "Reviewed the game" }], disclaimer: "Test research.",
+  };
+  const bundle = { schema: R.REPORT_SCHEMA, reports: [event] };
+  const md = ["## Event 1: North at South", "**Primary prediction**: BEST PICK #1: Game moneyline, North, line: moneyline, period: full game.",
+    "**Probability**: 0.54 (interval 0.48-0.60); opposing outcome 0.46.", "**Why**: North has the rest advantage.", "**Verdict**: NO BET."].join("\n");
+  for (const [text, v3] of [[md, bundle], [undefined, bundle], [md, undefined]]) {
+    const doc = D.buildDoc(text, [], { v3, deliveredAtMs: before });
+    assert.deepEqual(doc.problems ?? [], []);
+    const [card] = forecastCards(k => k, K.reportPicks(doc)).legs;
+    assert.equal(card.event, "North at South");
+    assert.equal(card.primary.choice, "North");
+    assert.equal(card.primary.probability, .54);
+    assert.match(card.primary.why, /rest advantage/);
+    assert.equal(card.alternative, undefined);
+  }
+  assert.deepEqual(R.validateBundle(bundle, before).errors, []);
+  assert.equal(event.schema, "imd-picks.event/5");
+  assert.ok(R.validateBundle(bundle, Date.parse(start)).errors.length);
+  assert.ok(R.validateBundle({ ...bundle, schema: R.REPORT_SCHEMA_V4 }, before).errors.length);
+  const bad = structuredClone(bundle);
+  bad.reports[0].markets[0].outcomes[0].p = 2;
+  assert.ok(R.validateBundle(bad, before).errors.length);
+  bad.reports[0] = { ...event, schema: "imd-picks.event/6" };
+  assert.ok(R.validateBundle(bad, before).errors.length);
+});
 
 test("compact cards and PDF keep the original primary, one alternative, and two evidence sentences", async () => {
   const md = readFileSync(join(here, "fixtures/job-0189caff/report.md"), "utf8");
