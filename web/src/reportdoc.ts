@@ -423,10 +423,11 @@ function proseForecasts(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
     const index = fields.findIndex((line) => pattern.test(line));
     return index < 0 ? undefined : pattern.exec(fields[index])?.[1]?.trim() || fields.slice(index + 1).find(Boolean);
   };
-  const primaryText = field("Primary (?:prediction|forecast)");
+  const primaryText = field("Primary (?:prediction|forecast)|Prévision principale|Pronostic principal");
   const declared = /^BEST PICK\s*#?1[.:]?\s*Market:\s*(.+?)\.\s*Selection:\s*(.+?)\.(?=\s*(?:Line:|Period:|$))(?:\s*Line:\s*(.+?)(?:\.(?=\s*(?:Period:|$))|$))?(?:\s*Period:\s*(.+))?$/i.exec(primaryText ?? "");
   const pickFields = declared ?? /^BEST PICK\s*#?1:\s*([^,]+),\s*([^,]+),\s*line:\s*([^,]+),\s*period:\s*(.+?)\.?$/i.exec(primaryText ?? "");
-  if (!pickFields) return undefined;
+  const french = frenchPrimary(primaryText ?? "");
+  if (!pickFields && !french) return undefined;
   const verdict = field("(?:Wagering )?Verdict"), tier = field("Tier");
   const confidence = field("Confidence"), risk = /\b(?:event )?risk:\s*([a-z]+)/i.exec(confidence ?? "")?.[1];
   const estimate = (value?: string) => {
@@ -434,9 +435,11 @@ function proseForecasts(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
     return probOf(value.replace(/\(judgmental interval\s+/i, "(interval "));
   };
   const signedName = (label: string) => norm(label.replace(/([+\u2212-])(?=\d)/g, (sign) => sign === "+" ? " plus " : " minus "));
-  const scope = (period: string) => /^(?:ft|full time)\b/.test(norm(period)) ? "full time" : norm(period);
-  const make = (rank: number, market: string, selection: string, line?: number, period?: string, model?: ReturnType<typeof probOf>): CanonPick | undefined => {
-    const matches = e.prices.filter((row) => signedName(row.market) === signedName(market) && signedName(row.outcome) === signedName(selection) && (line === undefined || row.line === line || (row.line === undefined && Number(/[+\u2212-]?\d+(?:\.\d+)?$/.exec(selection)?.[0]?.replace("\u2212", "-")) === line)));
+  const scope = (period: string) => /^(?:ft|full time|temps reglementaire|90 arrets)\b/.test(norm(period)) ? "full time" : norm(period);
+  const make = (rank: number, market: string, selection: string, line?: number, period?: string, model?: ReturnType<typeof probOf>, namedQuote?: { book: string; decimal: number }): CanonPick | undefined => {
+    const matches = e.prices.filter((row) => signedName(row.market) === signedName(market) && signedName(row.outcome) === signedName(selection)
+      && (!namedQuote || (norm(row.book ?? "") === norm(namedQuote.book) && row.decimal !== undefined && Math.abs(row.decimal - namedQuote.decimal) < 0.00051))
+      && (line === undefined || row.line === line || (row.line === undefined && Number(/[+\u2212-]?\d+(?:\.\d+)?$/.exec(selection)?.[0]?.replace("\u2212", "-")) === line)));
     const valid = matches.filter((row) => period && row.period && scope(row.period) === scope(period));
     const row = valid.length === 1 ? valid[0] : !valid.length && matches.length === 1 && (!period || !matches[0].period) ? matches[0] : undefined;
     const p = model?.p ?? row?.probability;
@@ -449,9 +452,25 @@ function proseForecasts(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
       confidence: rank === 1 ? confidence?.split(/[.;]/)[0] : row?.confidence, tier: rank === 1 ? tier : row?.mverdict === "no-pick" ? "NO BET" : undefined,
       why: rank === 1 ? field("Why|Reasoning|Rationale") : row?.why };
   };
-  const primary = make(1, pickFields[1].trim(), pickFields[2].trim(), lineOf(pickFields[3]), pickFields[4]?.replace(/\.$/, ""), estimate(field("Probability")));
+  const named = french ?? { market: pickFields![1].trim(), selection: pickFields![2].trim(), line: lineOf(pickFields![3]), period: pickFields![4]?.replace(/\.$/, "") };
+  const price = french && /\.\s+C[oô]te\s+(.+?)\s+(\d+[.,]\d+)\s*\(/i.exec(primaryText ?? "");
+  const quote = price ? { book: price[1].trim(), decimal: Number(price[2].replace(",", ".")) } : undefined;
+  const primary = make(1, named.market, named.selection, named.line, named.period, estimate(field("Probability|Probabilité")), quote);
   if (!primary) return undefined;
   const picks = [primary];
+  const single = /^(.+?)\s+\(([^()]+?)\s+(\d+[.,]\d+)\)\s*[\u2013\u2014-]\s*p\s*=?\s*(\d[^;]*)/i.exec(field("Alternative") ?? "");
+  if (single && signedName(single[1]) !== signedName(primary.selection)) {
+    const selection = single[1].trim();
+    const stated = { book: single[2].trim(), decimal: Number(single[3].replace(",", ".")) };
+    const rows = e.prices.filter(row => signedName(row.outcome) === signedName(selection)
+      && norm(row.book ?? "") === norm(stated.book) && row.decimal !== undefined && Math.abs(row.decimal - stated.decimal) < 0.00051);
+    const row = rows.length === 1 ? rows[0] : undefined;
+    const model = estimate(single[4]);
+    if (model && model.p > 0 && model.p < 1) {
+      const pick = row && make(2, row.market, selection, row.line, row.period, model, stated);
+      picks.push(pick ?? { rank: 2, key: "prose:alternative/" + signedName(selection), market: "", selection, p: model.p, range: model.range, evStated: false });
+    }
+  }
   const grouped = field("Alternatives\\s*\\([^)]*\\)") ?? "";
   for (const alt of grouped.matchAll(/\(([12])\)\s*([^:\r\n]+):\s*p\s*=?\s*(\d+(?:\.\d+)?%?)/gi)) {
     const model = estimate(alt[3]);
@@ -565,15 +584,26 @@ export function eventLabel(heading: string) {
 export function probOf(s?: string): { p: number; range?: [number, number] } | undefined {
   if (!s) return undefined;
   const one = (x: string) => { const t = x.trim().replace(",", "."); if (/%$/.test(t)) return p100(t.replace(/\s?%$/, "")); const v = Number(t); return Number.isFinite(v) && v >= 0 && v <= 1 ? v : undefined; };
-  const m = /(\d*[.,]?\d+\s?%?)(?:\s*(?:\[|\()\s*(?:interval|range)?\s*(\d*[.,]?\d+\s?%?)\s*(?:,|to|–|-|…)\s*(\d*[.,]?\d+\s?%?)\s*(?:\]|\)))?/i.exec(s);
+  const m = /(\d*[.,]?\d+\s?%?)(?:\s*(?:\[|\()\s*(?:interval(?:le)?|range)?\s*(\d*[.,]?\d+\s?%?)\s*(?:,|to|–|-|…)\s*(\d*[.,]?\d+\s?%?)\s*(?:\]|\)))?/i.exec(s);
   if (!m) return undefined;
   const p = one(m[1]);
   if (p === undefined) return undefined;
   const a = m[2] ? one(m[2]) : undefined, b = m[3] ? one(m[3]) : undefined;
   return { p, range: a !== undefined && b !== undefined && a <= b ? [a, b] : undefined };
 }
+/** Some French reports quote the handicap from the market's perspective, then name the selected side explicitly. */
+function frenchPrimary(text: string) {
+  const fields = /^BEST PICK\s*#?1\s*[:.\u2013\u2014-]\s*marché\s+(.+?)[,;]\s*sélection\s+(.+?)[,;]\s*ligne\s+(.+?)[,;]\s*période\s+(.+?)(?:\.\s+(?:Cote|Côte)\b|\.?$)/i.exec(plain(text));
+  if (!fields) return undefined;
+  const [, market, selection, statedLine, period] = fields;
+  const sideLine = /handicap|spread/i.test(market) && /\s([+\u2212-]\d+(?:[.,]\d+)?)$/.exec(selection);
+  const line = lineOf((sideLine ? sideLine[1] : statedLine).replace(",", ".").replace("\u2212", "-"));
+  return { market, selection, line, period };
+}
 /** "market *Match winner*, selection **Lisa Pigato**, line none, period full match. It wins if …" */
 function primaryOfList(s: string): Primary | undefined {
+  const french = frenchPrimary(s);
+  if (french) return french;
   const sel = /selection\s+\*\*([^*]+)\*\*|selection\s+([^,;]+)/i.exec(s);
   if (!sel) return undefined;
   const after = s.slice(sel.index);
@@ -613,12 +643,18 @@ function parseSection(sec: string[], n: number): DocEvent {
       if (/^probabilit|^probabilidad|^probabilità|^вероятност|^確率|^概率|^ความน่าจะเป็น|^संभावना/i.test(name)) {
         // V18.1: strip the stated selection first, so a line inside it ("Over 0.5") is never read as the probability.
         const pv = plain(val), sel0 = e.primary?.selection?.trim();
+        // An unnamed estimate may contain several further numbers (interval, break-even, EV).
+        // It belongs to an already declared selection and cannot supply a selection name.
+        if (/^(?:[01]?[.,]\d+|\d+(?:[.,]\d+)?\s*%|[01])(?=\s*(?:[\(\[]|[,;:]|\.?$))/u.test(pv)) {
+          const bare = probOf(pv);
+          if (e.primary && bare) e.primary = { ...e.primary, probability: bare.p, range: bare.range };
+          e.notes.push({ label: name, text: pv });
+          continue;
+        }
         const lead = sel0 && pv.toLowerCase().startsWith(sel0.toLowerCase()) && /^\s+\S/.test(pv.slice(sel0.length)) ? [pv, sel0] as unknown as RegExpExecArray : null;
         const m = lead ?? /^(.+?)\s+(\d*[.,]\d+|\d+(?:[.,]\d+)?\s?%)(?=\s*(?:\(|\[|,|;|\.?\s*$))/.exec(pv), pr = m ? probOf(lead ? pv.slice(sel0!.length) : pv.slice(m.index + m[1].length)) : undefined;
         // The probability is taken only for the stated primary selection; a probability for another side is never moved onto it.
         if (m && pr && (!e.primary || sameName(m[1], e.primary.selection))) { e.primary = { selection: e.primary?.selection ?? m[1].trim(), ...e.primary, probability: pr.p, range: pr.range }; }
-        // V19.1: a bare value ("0.78 (0.71–0.85)", "78%") binds to the selection declared just before it.
-        else if (!m && e.primary && /^\d/.test(pv)) { const bare = probOf(pv); if (bare && bare.p > 0 && bare.p < 1) e.primary = { ...e.primary, probability: bare.p, range: bare.range }; }
         e.notes.push({ label: name, text: plain(val) }); continue;
       }
       if (new RegExp(`^${CONF_WORD}`, "i").test(name)) { const c = plain(val).split(/[.;]/)[0]; const ev = /evidence(?: quality)?:\s*([\w-]+)/i.exec(val)?.[1]; if (e.primary) { e.primary.confidence = confLevel(c); if (ev) e.primary.evidence = ev; } else e.notes.push({ label: name, text: plain(val) }); continue; }
