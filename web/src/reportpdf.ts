@@ -435,7 +435,7 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
           x.fillStyle = MINT; x.fillRect(M, pg.y, (W - 2 * M) * p.probability, 7);
           pg.y += 17;
         }
-        pg.text([p.confidence, p.risk, p.price, p.range && tr("Probability range") + " " + p.range, p.status].filter(Boolean).join(" · "), { size: 17, color: AMBER });
+        pg.text([p.confidence, p.risk, p.price, p.range, p.status].filter(Boolean).join(" · "), { size: 17, color: AMBER });
         pg.text(tr("Why the Swarm chose this") + " · " + p.why, { size: 20 });
       } else pg.text(leg.missing, { size: 18, color: AMBER });
       const alt = leg.alternative;

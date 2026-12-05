@@ -13,7 +13,7 @@ export function ForecastCards({ picks, cutoff }: { picks: PicksSummary; cutoff?:
         <div className="forecast-choice"><strong>{leg.primary.choice}</strong><span aria-label={t("Winning probability")}>{leg.primary.percent}</span></div>
         {leg.primary.probability !== undefined && <progress max={1} value={leg.primary.probability} aria-label={t("Winning probability")} />}
         <div className="forecast-meta"><span title={leg.primary.confidenceNote}>{leg.primary.confidence} · {leg.primary.risk}</span><span>{leg.primary.price}</span></div>
-        {leg.primary.range && <p className="fine">{t("Probability range")} · {leg.primary.range}</p>}
+        {leg.primary.range && <p className="fine">{leg.primary.range}</p>}
         {leg.primary.status && <p className="fine">{leg.primary.status}</p>}
         <p className="forecast-why"><strong>{t("Why the Swarm chose this")}</strong> {leg.primary.why}</p>
       </> : <p>{leg.missing}</p>}
