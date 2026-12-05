@@ -44,4 +44,3 @@ export function forecastCards(t: Translate, summary: PicksSummary, cutoff?: stri
   const breakEven = combined.decimal && legs.every(leg => leg.binary) ? pctText(1 / legs.reduce((product, leg) => product * leg.quote!.decimal!, 1)) : undefined;
   return { legs, total, note, breakEven };
 }
-
