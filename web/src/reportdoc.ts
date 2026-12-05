@@ -7,7 +7,7 @@
  * Only call it with verified inputs: the caller passes text whose hash matched and structured data whose hash matched.
  */
 import type { ReportGame } from "./swarm";
-import { auditGaps, analysedMarkets, canPush, espnIdOf, evWithheld, familyOf, outcomeEv, prefixFits, settleEv, validate, validateBundle, type Bundle, type Report, type Settle } from "./engine/report";
+import { auditGaps, analysedMarkets, bundledEvent, canPush, espnIdOf, evWithheld, familyOf, outcomeEv, prefixFits, settleEv, validate, validateBundle, type Bundle, type Report, type Settle } from "./engine/report";
 
 export type Price = { market: string; line?: number; /** V16.1.1 market specification, as stated */ unit?: string; period?: string; rule?: string; outcome: string; key?: string; probability?: number; range?: [number, number]; book?: string; decimal?: number; at?: string; implied?: number; ev?: number; prop: boolean; /** V16.1: the report's own words when it observed no price ("not observed"). */ unavailable?: string;
   /** V18.1: the quote's source page, its own market's confidence, evidence, verdict and first supporting reason. */
@@ -425,7 +425,8 @@ function proseForecasts(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
   };
   const primaryText = field("Primary (?:prediction|forecast)");
   const declared = /^BEST PICK\s*#?1[.:]?\s*Market:\s*(.+?)\.\s*Selection:\s*(.+?)\.(?=\s*(?:Line:|Period:|$))(?:\s*Line:\s*(.+?)(?:\.(?=\s*(?:Period:|$))|$))?(?:\s*Period:\s*(.+))?$/i.exec(primaryText ?? "");
-  if (!declared) return undefined;
+  const pickFields = declared ?? /^BEST PICK\s*#?1:\s*([^,]+),\s*([^,]+),\s*line:\s*([^,]+),\s*period:\s*(.+?)\.?$/i.exec(primaryText ?? "");
+  if (!pickFields) return undefined;
   const verdict = field("(?:Wagering )?Verdict"), tier = field("Tier");
   const confidence = field("Confidence"), risk = /\b(?:event )?risk:\s*([a-z]+)/i.exec(confidence ?? "")?.[1];
   const estimate = (value?: string) => {
@@ -448,7 +449,7 @@ function proseForecasts(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
       confidence: rank === 1 ? confidence?.split(/[.;]/)[0] : row?.confidence, tier: rank === 1 ? tier : row?.mverdict === "no-pick" ? "NO BET" : undefined,
       why: rank === 1 ? field("Why|Reasoning|Rationale") : row?.why };
   };
-  const primary = make(1, declared[1], declared[2], lineOf(declared[3]), declared[4]?.replace(/\.$/, ""), estimate(field("Probability")));
+  const primary = make(1, pickFields[1].trim(), pickFields[2].trim(), lineOf(pickFields[3]), pickFields[4]?.replace(/\.$/, ""), estimate(field("Probability")));
   if (!primary) return undefined;
   const picks = [primary];
   const grouped = field("Alternatives\\s*\\([^)]*\\)") ?? "";
@@ -558,7 +559,7 @@ export function mdCanon(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
 
 /** "Lisa Pigato vs Anna-Lena Friedsam: ESPN event tennis:espn:186853, start …" → "Lisa Pigato vs Anna-Lena Friedsam". */
 export function eventLabel(heading: string) {
-  return heading.replace(/^#+\s+/, "").replace(/^\d+[.)]\s+/, "").replace(/\s*[:—–]\s*(ESPN|event|start|id)\b.*$/i, "").replace(/\s*\((?:\d{1,2}:\d{2}|ESPN[^)]*)\)\s*$/i, "").trim();
+  return heading.replace(/^#+\s+/, "").replace(/^(?:event\s+\d+\s*:\s*|\d+[.)]\s+)/i, "").replace(/\s*[:—–]\s*(ESPN|event|start|id)\b.*$/i, "").replace(/\s*\((?:\d{1,2}:\d{2}|ESPN[^)]*)\)\s*$/i, "").trim();
 }
 /** A stated probability: "0.66", "66%", "66,0 %", optionally with "[0.56, 0.76]", "(interval 0.56 to 0.76)" or "(56%–76%)". */
 export function probOf(s?: string): { p: number; range?: [number, number] } | undefined {
@@ -805,7 +806,7 @@ export function v3Checks(b: Bundle, opts: { deliveredAtMs?: number; known?: Know
     let errors: string[];
     try {
       errors = opts.deliveredAtMs !== undefined ? validateBundle({ schema: b.schema, reports: [r] }, opts.deliveredAtMs).errors.map((x) => x.replace(/^[^:]+:\s*/, ""))
-        : validate(r as Report).filter((x) => !/needs deliveredAt/.test(x));
+        : validate(bundledEvent(b.schema, r)).filter((x) => !/needs deliveredAt/.test(x));
     } catch (e) { errors = [`unreadable report: ${String((e as Error)?.message ?? e).slice(0, 80)}`]; }
     const id = espnIdOf(r?.event?.id);
     if (want.length && (!id || !want.includes(id))) errors.push(`${String(r?.event?.id ?? "?")} is not one of the purchased events`);

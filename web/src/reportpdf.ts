@@ -427,8 +427,10 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
       pg.heading([leg.league, leg.event].filter(Boolean).join(" · "), MINT);
       const p = leg.primary;
       if (p) {
-        pg.text([p.market, p.rules].filter(Boolean).join(" · "), { size: 18, color: CYAN });
-        pg.text(p.choice + "   " + p.percent, { size: 30, weight: 700, color: MINT });
+        pg.text(tr("BEST PICK #1"), { size: 17, weight: 700, color: MINT });
+        pg.text(p.choice, { size: 32, weight: 700, color: INK });
+        pg.text([p.market, p.rules].filter(Boolean).join(" · "), { size: 17, color: MUTED });
+        pg.text(tr("Swarm probability") + " · " + p.percent, { size: 21, weight: 700, color: MINT });
         if (p.probability !== undefined) {
           pg.need(18);
           x.fillStyle = LINE; x.fillRect(M, pg.y, W - 2 * M, 7);
@@ -436,11 +438,12 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
           pg.y += 17;
         }
         pg.text([p.confidence, p.risk, p.price, p.range, p.status].filter(Boolean).join(" · "), { size: 17, color: AMBER });
-        pg.text(tr("Why the Swarm chose this") + " · " + p.why, { size: 20 });
+        pg.text(tr("Why the Swarm chose this"), { size: 17, weight: 700, color: CYAN });
+        pg.text(p.why, { size: 20 });
       } else pg.text(leg.missing, { size: 18, color: AMBER });
       const alt = leg.alternative;
       if (alt) {
-        pg.text([tr("Alternative #{n}", { n: 1 }), alt.label, alt.rules, alt.percent, alt.price, alt.status].filter(Boolean).join(" · "), { size: 19, weight: 600, color: CYAN });
+        pg.text([tr("Alternative #{n}", { n: 1 }), alt.label, alt.rules, alt.percent, alt.price, alt.status].filter(Boolean).join(" · "), { size: 19, weight: 600, color: "#CEC0FF" });
         pg.text(alt.why, { size: 18, color: MUTED });
       } else if (p) pg.text(tr("The Swarm named no supported alternative for this event."), { size: 17, color: MUTED });
       pg.y += 16;

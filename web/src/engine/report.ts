@@ -156,6 +156,10 @@ function matchesDerived(stated: unknown, expected: number): boolean {
 }
 /** V21: a stated confidence word as low / medium / high (case-insensitive; "moderate" = medium), else undefined. */
 export const confKey = (c: unknown): "low" | "medium" | "high" | undefined => { const x = String(c ?? "").trim().toLowerCase(); return x === "low" ? "low" : x === "medium" || x === "moderate" ? "medium" : x === "high" ? "high" : undefined; };
+/** A v5 event tag has the v5 report contract only when nested in a v5 bundle. */
+export function bundledEvent(schema: ReportSchema, r: Report): Report {
+  return schema === REPORT_SCHEMA && String(r?.schema) === "imd-picks.event/5" ? { ...r, schema: REPORT_SCHEMA } : r;
+}
 export function validate(r: Report): string[] {
   const e: string[] = [];
   if (!KNOWN_SCHEMAS.includes(r.schema)) e.push(`schema must be ${REPORT_SCHEMA} (or ${REPORT_SCHEMA_V4} / ${REPORT_SCHEMA_V3} for older jobs)`);
@@ -435,7 +439,7 @@ export function validateBundle(b: Bundle, confirmedAtMs: number, opts: { deliver
   if (opts.requireComplete) errors.push(...completenessErrors(b.reports, opts.purchased, opts.maxEvents, opts.purchasedPaths));
   const reports = b.reports.map((r) => {
     const late = confirmedAtMs >= Date.parse(r?.event?.start ?? "") || (opts.deliverByMs !== undefined && confirmedAtMs > opts.deliverByMs);
-    const fixed = { ...r, deliveredAt: new Date(confirmedAtMs).toISOString() } as Report;
+    const fixed = { ...bundledEvent(b.schema, r), deliveredAt: new Date(confirmedAtMs).toISOString() } as Report;
     if (late && r.timing !== "late") errors.push(`${r?.event?.id ?? "?"}: confirmed at ${fixed.deliveredAt}, after the deadline or start, but not labelled late`);
     for (const e of validate(fixed)) errors.push(`${r?.event?.id ?? "?"}: ${e}`);
     return late ? { ...fixed, timing: "late" as const } : fixed;
