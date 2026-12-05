@@ -246,7 +246,7 @@ test("finished cricket reads explicit winners including string flags and treats 
 
 test("main-pick record separates pending, manual and void and sends comparable pre-start outcomes for calibration", () => {
   const rows = ["won", "lost", "pending", "manual", "void", "won"].map((result, i) => ({
-    before: i !== 5, primary: { probability: .6, result }, result, winner: null, g: { verdict: "no-pick" }
+    before: i !== 5, primary: { probability: .6, result }, alternative: { result: "won" }, result, winner: null, g: { verdict: "no-pick" }
   }));
   assert.deepEqual(primaryCounts(rows), { total: 5, won: 1, lost: 1, pending: 1, manual: 1, voids: 1, settled: 2, launch: true });
   assert.match(feedbackLine(rows), /Main picks n=2, hit 50\.0%, forecast 60\.0%/);
