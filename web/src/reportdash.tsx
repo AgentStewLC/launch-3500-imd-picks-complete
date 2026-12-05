@@ -369,7 +369,7 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
         {partial && <details className="note warn rproblems rmissing" role="status"><summary className="strong">{t("Analysis delivered for {d} of {p} purchased events.", { d: doc.delivered!, p: doc.purchased! })}</summary><p className="fine">{t("Still missing:")}</p><ul>{ev.filter((e) => e.missing).map((e) => <li key={e.n}>{e.label}</li>)}</ul></details>}
         {!!problems.length && <details className="note err rproblems" role="note"><summary className="strong">{t("The report could not be read completely:")} <span className="num">{problems.length}</span></summary><ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul><p className="fine">{t("Nothing missing is filled in. The original research stays available below, and recovery is free.")}</p></details>}
       </header>
-      <ForecastCards picks={pk} cutoff={doc.cutoff} />
+      <ForecastCards picks={pk} cutoff={doc.cutoff} sent={sent} />
       {share && <div className="row-actions wrap-row no-print rutil">{share}</div>}
       <details className="forecast-details"><summary>{t("Complete Swarm analysis")}</summary>
       <PicksBoard s={pk} onGo={go} swarm={doc.swarm} onFilter={setVisible} />

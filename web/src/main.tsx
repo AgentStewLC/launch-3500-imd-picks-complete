@@ -67,12 +67,10 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
   // and eligible events without one fill the remaining slots.
   // V16.8 revision: an MLB fixture that is not selectable (time unconfirmed, not on ESPN yet, or the sources disagree) is
   // not research-ready, so it is left out of Next up; it stays in the Baseball calendar with its published date.
-  const open = (data?.events ?? []).filter((g) => !tooSoon(g) && !(g.mlb && g.unconfirmed));
-  // V16.3 revision: homepage tiles come from the same verified selectable inventory as the selector (not closed, not
-  // unconfirmed). A sport with no selectable upcoming event has no tile; the grid is hidden when none has, and every
-  // tile returns by itself on the next schedule refresh that lists a selectable event.
+  const open = (data?.events ?? []).filter((g) => !tooSoon(g) && !g.unconfirmed);
+  // A sport with a published schedule is browseable while its start times are pending.
   const tiles = useMemo(() => {
-    const sel = new Set((data?.events ?? []).filter((g) => !g.unconfirmed && !tooSoon(g)).map((g) => g.league.sport));
+    const sel = new Set((data?.events ?? []).filter(g => g.unconfirmed || !tooSoon(g)).map(g => g.league.sport));
     return [...new Set([...SPORTS, ...(data?.events ?? []).map((g) => g.league.sport)])].filter((s) => sel.has(s));
   }, [data]);
   const next = [...open.filter((g) => noVig(g.odds)), ...open.filter((g) => !noVig(g.odds))].slice(0, 4);

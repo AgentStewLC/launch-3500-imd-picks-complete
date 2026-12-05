@@ -37,6 +37,8 @@ const out = await build({ stdin: { contents: `
   export * as R from "./src/engine/report.ts";
   export { recoveredDoc } from "./src/recovered.ts";
   export * as P from "./src/swarm.ts";
+  export { cricketDates, parse as parseFixtures } from "./src/feed.ts";
+  export { primaryCounts, feedbackLine } from "./src/pages.tsx";
   export { downloadReportPdf, downloadTextPdf } from "./src/reportpdf.ts";
   export * as V from "./src/verdict.ts";
   export { setLang } from "./src/i18n.ts";
@@ -45,7 +47,8 @@ const out = await build({ stdin: { contents: `
   export const dashPdfHtml = (doc) => renderToStaticMarkup(h(ReportDashboard, { doc, onPdf: async () => {} }));`, resolveDir: join(here, ".."), loader: "tsx" },
   bundle: true, format: "esm", platform: "node", write: false, logLevel: "error", define: { "import.meta.env": "{}" }, jsx: "automatic", loader: { ".woff2": "empty", ".css": "empty" } });
 const f = join(dir, "r.mjs"); writeFileSync(f, out.outputFiles[0].text);
-const { K, P, V, D, O, R, forecastCards, recoveredDoc, downloadReportPdf, downloadTextPdf, dashHtml } = await import(pathToFileURL(f).href);
+globalThis.document.addEventListener ??= () => {};
+const { K, P, V, D, O, R, forecastCards, recoveredDoc, downloadReportPdf, downloadTextPdf, dashHtml, cricketDates, parseFixtures, primaryCounts, feedbackLine } = await import(pathToFileURL(f).href);
 
 const htmlText = (h) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/<!-- -->/g, "");
 const squash = (s) => s.replace(/\s+/g, "");
@@ -217,4 +220,34 @@ test("PDF: one canvas is reused across exports and released after each file (iOS
   const doc = recoveredDoc(MD, MAN);
   const before = canvases; await pdf(doc); await pdf(doc); await pdf(doc);
   assert.ok(canvases - before <= 1, `${canvases - before} canvases for 3 exports`);
+});
+
+test("cricket uses published days plus saved fixtures and never sells a placeholder time", () => {
+  const days = ["20261205", "20261206", "20261212", "20261215"];
+  assert.deepEqual(cricketDates(days, ["2026-12-12T00:00:00Z", "2026-12-29T00:00:00Z"], ["20261215"]), [days[0], days[2], days[3]]);
+  assert.deepEqual(cricketDates(days, undefined, []), days);
+  const teams = ["Heat", "Sixers"].map(displayName => ({ team: { displayName } }));
+  const parse = timeValid => parseFixtures({ events: [{ id: "10", competitions: [{ id: "10", date: "2026-12-15T08:15Z", timeValid, competitors: teams }] }] }, { id: 21, sport: "Cricket", name: "Big Bash League", path: "cricket/8044", teams: true })[0];
+  assert.match(parse(true).label, / vs /);
+  assert.equal(parse(true).unconfirmed, undefined);
+  for (const time of [false, undefined]) assert.ok(parse(time).unconfirmed && parse(time).dateOnly);
+});
+
+test("finished cricket reads explicit winners including string flags and treats uncertain outcomes separately", () => {
+  const pick = { market: "Match winner", selection: "Heat" };
+  const comp = { status: { type: { state: "post" } }, competitors: [{ team: { displayName: "Sixers" }, winner: "false" }, { team: { displayName: "Heat" }, winner: "true" }] };
+  assert.equal(P.cricketWinner(comp, pick).result, "won");
+  assert.equal(P.cricketWinner(comp, { ...pick, selection: "Sixers" }).result, "lost");
+  assert.equal(P.cricketWinner({ ...comp, status: { type: { state: "in" } } }, pick).result, "pending");
+  assert.equal(P.cricketWinner({ ...comp, competitors: comp.competitors.map(t => ({ ...t, winner: false })) }, pick).result, "manual");
+  assert.equal(P.cricketWinner({ ...comp, status: { ...comp.status, summary: "No result" } }, pick).result, "void");
+  assert.equal(P.cricketWinner(comp, { ...pick, market: "First innings winner" }).result, "manual");
+});
+
+test("main-pick record separates pending, manual and void and sends comparable pre-start outcomes for calibration", () => {
+  const rows = ["won", "lost", "pending", "manual", "void", "won"].map((result, i) => ({
+    before: i !== 5, primary: { probability: .6, result }, alternative: { result: "won" }, result, winner: null, g: { verdict: "no-pick" }
+  }));
+  assert.deepEqual(primaryCounts(rows), { total: 5, won: 1, lost: 1, pending: 1, manual: 1, voids: 1, settled: 2, launch: true });
+  assert.match(feedbackLine(rows), /Main picks n=2, hit 50\.0%, forecast 60\.0%/);
 });

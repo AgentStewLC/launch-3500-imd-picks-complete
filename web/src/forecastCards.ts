@@ -29,7 +29,7 @@ function cardPick(t: Translate, event: EventPicks, pick: TopPick) {
 export function forecastCards(t: Translate, summary: PicksSummary, cutoff?: string) {
   const legs = summary.events.map(event => {
     const primary = event.status === "ok" ? event.picks.find(p => p.rank === 1) : undefined;
-    const alt = event.picks.find(p => p.rank > 1 && p.key !== primary?.key);
+    const alt = event.picks.filter(p => p.rank > 1 && p.key !== primary?.key).sort((a, b) => a.rank - b.rank)[0];
     const price = primary?.odds;
     // A consensus feed may name its publisher while explicitly withholding the bookmaker.
     const unnamedBook = /consensus|unidentified|not (?:identified|stated|named)|unknown book/i.test(price?.book ?? "");

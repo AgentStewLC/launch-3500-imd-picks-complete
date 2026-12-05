@@ -1,12 +1,43 @@
+import { useState } from "react";
+import { settle, typeOfKind, type Settlement } from "./swarm";
 import { useT } from "./i18n";
 import { forecastCards } from "./forecastCards";
-import type { PicksSummary } from "./toppicks";
+import type { PicksSummary, TopPick } from "./toppicks";
 
-export function ForecastCards({ picks, cutoff }: { picks: PicksSummary; cutoff?: string }) {
+type Fixture = { path?: string; espnId?: string; start: string; league: string; label: string };
+const RESULT_LABEL = { won: "Won", lost: "Lost", void: "Void", pending: "Final result pending", manual: "Needs verification" } as const;
+
+function MainPickResult({ game, pick }: { game: Fixture; pick: TopPick }) {
+  const t = useT();
+  const [result, setResult] = useState<{ result: Settlement; final?: string }>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  async function check() {
+    setLoading(true);
+    setError(false);
+    try {
+      setResult(await settle({ espnId: game.espnId, league: game.league, verdict: "pick",
+        pick: { market: pick.market, selection: pick.selection, line: pick.line, unit: pick.unit,
+          type: pick.kind ? typeOfKind(pick.kind) : undefined, period: pick.period, rule: pick.rule } }, game.path, game.start));
+    } catch { setError(true); } finally { setLoading(false); }
+  }
+  return <div className="forecast-result">
+    {result && <p role="status"><strong>{t("Main pick result")} · {t(RESULT_LABEL[result.result])}</strong>{result.final && <span> · {result.final}</span>}</p>}
+    {error && <p role="status">{t("The score could not be checked.")}</p>}
+    {(!result || result.result === "pending" || result.result === "manual") && <button className="btn small ghost" disabled={loading} onClick={check}>{t(loading ? "Checking…" : result || error ? "Check again" : "Check main pick result")}</button>}
+  </div>;
+}
+
+export function ForecastCards({ picks, cutoff, sent = [] }: { picks: PicksSummary; cutoff?: string; sent?: Fixture[] }) {
   const t = useT();
   const { legs, total, note, breakEven } = forecastCards(t, picks, cutoff);
   return <section className="forecast-cards" aria-label={t("Your forecasts at a glance")}>
-    <ol>{legs.map(({ id, event, league, primary, alternative, missing }) =>
+    <ol>{legs.map(({ id, event, league, primary, alternative, missing }, i) => {
+      const row = picks.events[i];
+      const pick = primary && row.picks.find(p => p.rank === 1);
+      const fixtures = sent.filter(s => row.e.espnId ? s.espnId === row.e.espnId : s.label === row.e.label);
+      const game = fixtures.length === 1 ? fixtures[0] : undefined;
+      return (
       <li className="forecast-card" key={id}>
         <header>{league && <span className="forecast-league">{league}</span>}<h2>{event}</h2></header>
         {primary ? <>
@@ -37,7 +68,9 @@ export function ForecastCards({ picks, cutoff }: { picks: PicksSummary; cutoff?:
           {alternative.settlement && <details className="forecast-rule"><summary>{t("Rule")}</summary><p>{alternative.settlement}</p></details>}
           <p>{alternative.why}</p>
         </div> : primary && <p className="forecast-alt-empty">{t("The Swarm named no supported alternative for this event.")}</p>}
-      </li>)}</ol>
+      {game?.path && game.espnId && pick && Date.parse(game.start) <= Date.now() &&
+          <MainPickResult key={[game.path, game.espnId, pick.key].join("|")} game={game} pick={pick} />}
+      </li>); })}</ol>
     {legs.length > 1 && <div className="forecast-total"><h2>{t("Approximate combined odds")}</h2><strong>{total}</strong>{breakEven && <p>{t("Break-even")} · {breakEven}</p>}<p>{note}</p></div>}
   </section>;
 }

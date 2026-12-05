@@ -43,7 +43,7 @@ export const LEAGUES: League[] = [
   { id: 21, sport: "Cricket", name: "Big Bash League", path: "cricket/8044", teams: true, optional: true },
   { id: 22, sport: "Cricket", name: "Indian Premier League", path: "cricket/8048", teams: true, optional: true },
 ];
-export const SPORTS = ["UFC", "NHL", "NFL", "NBA", "MLB", "Tennis", "Football", "Cricket", "Golf", "Motorsports", "Rugby", "Volleyball"];
+export const SPORTS = ["UFC", "NHL", "NFL", "NBA", "MLB", "Tennis", "Football", "Cricket", "Boxing", "Golf", "Motorsports", "Rugby", "Volleyball"];
 export const leagueByName = (n: string) => LEAGUES.find((l) => l.name === n || l.name.toLowerCase() === n.toLowerCase());
 /**
  * Measured Swarm delivery latency, read from the indexer's /latency endpoint when an archive is configured
@@ -75,7 +75,7 @@ export const leadMin = (n: number) => leadFor(Math.max(1, n), latency).leadMin;
 const leadMs = (n: number) => leadMin(n) * 60_000;
 
 export type { Competitor, Odds, Game, Quote, DayGap } from "./feed";
-import { parse, ymd, feedGapsFor, type Competitor, type Odds, type Game, type DayGap } from "./feed";
+import { parse, ymd, cricketDates, feedGapsFor, type Competitor, type Odds, type Game, type DayGap } from "./feed";
 export { parse } from "./feed";
 
 /** American odds to the bookmaker's implied probability (vig included). */
@@ -92,14 +92,27 @@ export const american = (a?: number) => (a === undefined ? "n/a" : a > 0 ? `+${a
 
 const ESPN = "https://imd-picks-sports.shytoshisotama.workers.dev";
 async function loadLeague(lg: League, signal: AbortSignal): Promise<{ games: Game[]; gaps: DayGap[] }> {
-  const days = lg.teams ? 7 : 30;
+  const days = lg.sport === "Cricket" ? 14 : lg.teams ? 7 : 30;
   const now = new Date();
   // V21.1: a range request that loses its connection (rejected fetch, unreadable body) falls back to the bounded daily
   // reads exactly like a rejected range (HTTP 400); only the caller's own abort stops the read.
   const dayKeys = Array.from({ length: days }, (_, i) => ymd(new Date(now.getTime() + i * 864e5)));
-  const each = await Promise.all(dayKeys.map((day) =>
-    fetch(`${ESPN}/scoreboard?league=${encodeURIComponent(lg.path)}&date=${day}`, { signal })
-      .then(async (x) => (x.ok ? { day, json: await x.json(), at: new Date().toISOString() } : { day, status: x.status }), (e) => ({ day, status: String((e as Error)?.name ?? "network") }))));
+  const readDay = async (day: string) => {
+    try {
+      const r = await fetch(`${ESPN}/scoreboard?league=${encodeURIComponent(lg.path)}&date=${day}`, { signal });
+      if (!r.ok) return { day, status: r.status };
+      const json = await r.json();
+      if (!Array.isArray(json?.events)) return { day, status: "invalid scoreboard" };
+      return { day, json, at: new Date().toISOString() };
+    } catch (e) {
+      if (signal.aborted) throw e;
+      return { day, status: String((e as Error)?.name ?? "network") };
+    }
+  };
+  const first = lg.sport === "Cricket" ? await readDay(dayKeys[0]) : undefined;
+  const saved = first ? slip.filter(g => g.league.path === lg.path && Number.isFinite(Date.parse(g.start))).map(g => ymd(new Date(g.start))) : [];
+  const wanted = first ? cricketDates(dayKeys, first.json?.leagues?.[0]?.calendar, saved) : dayKeys;
+  const each = await Promise.all(wanted.map(day => first && first.day === day ? first : readDay(day)));
   const gaps: DayGap[] = each.filter((x): x is { day: string; status: number | string } => "status" in x).map((x) => ({ league: lg.name, day: x.day, status: x.status }));
   if (gaps.length === each.length) throw new Error(`${lg.name} ${gaps.map((g) => g.status).join("/")}`);
   const seen = new Set<string>();
@@ -520,8 +533,8 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
   // it returns by itself when fixtures do. The count is the selectable events.
   const sportKeys = useMemo(() => [...new Set([...SPORTS, ...(all ?? []).map((g) => g.league.sport)])], [all]);
   const counts = useMemo(() => Object.fromEntries(sportKeys.map((x) => [x, (all ?? []).filter((g) => g.league.sport === x && !g.unconfirmed && !tooSoon(g)).length])), [all, sportKeys]);
-  // V16.8: the Baseball tab also shows while its listed games are view-only (MLB Stats API games ESPN does not list yet).
-  const tabs = sportKeys.filter((x) => (counts[x] ?? 0) > 0 || x === sport || (x === "MLB" && (all ?? []).some((g) => g.league.sport === "MLB")));
+  // Show published fixtures with pending times in their sport even when none can be selected.
+  const tabs = sportKeys.filter((x) => (counts[x] ?? 0) > 0 || x === sport || (all ?? []).some((g) => g.league.sport === x && g.unconfirmed));
   const favCount = (all ?? []).filter((g) => g.competitors.some((c) => favs.includes(c.name))).length;
   // A league that did not answer is unknown, not empty: no zero count and no "no events" sentence is shown for it.
   // V16.1.2: an optional league whose every request failed is unreadable too (not "no events"); a sport or league view
@@ -545,7 +558,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
         <div className="filters">
           <div className="chips" role="group" aria-label={t("Filter by sport")}>
             {["All", ...tabs, ...(favs.length ? ["Favorites"] : [])].map((x) => (
-              <button key={x} className="chip" aria-pressed={sport === x} onClick={() => { setSport(x); setLeague("all"); setCountry("all"); }}>{t(x === "MLB" ? "Baseball" : x)}{all && x !== "All" ? ((x === "Favorites" ? favCount === 0 && failedNames.length > 0 : counts[x] === 0 && sportDown(x)) ? unavailable : <span className="count num">{x === "Favorites" ? favCount : counts[x]}</span>) : null}</button>
+              <button key={x} className="chip" aria-pressed={sport === x} onClick={() => { setSport(x); setLeague("all"); setCountry("all"); }}>{t(x === "MLB" ? "Baseball" : x)}{all && x !== "All" ? ((x === "Favorites" ? favCount === 0 && failedNames.length > 0 : counts[x] === 0 && sportDown(x)) ? unavailable : <span className="count num">{x === "Favorites" ? favCount : counts[x] || t("View only")}</span>) : null}</button>
             ))}
           </div>
           <div className="filter-row">
@@ -576,7 +589,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
       {!all && !err && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}
       {all && sport === "Favorites" && favs.length === 0 && <p className="muted pad">{t("No favorites yet. Tap the star beside a team or athlete in a matchup.")}</p>}
       {all && sport === "MLB" && !!data?.pending.length && shown.length === 0 && <p className="muted pad" role="status">{t("Loading the MLB schedule…")}</p>}
-      {all && shown.length === 0 && !viewDown && !(sport === "Favorites" && favs.length === 0) && !(sport === "MLB" && data?.pending.length) && <p className="muted pad">{t(q ? "No upcoming {s}events match that search." : "No upcoming {s}events in this window.", { s: sport === "All" ? "" : `${t(sport)} ` })} {t("Team sports list the next 7 days, UFC and tennis the next 30.")}</p>}
+      {all && shown.length === 0 && !viewDown && !(sport === "Favorites" && favs.length === 0) && !(sport === "MLB" && data?.pending.length) && <p className="muted pad">{t(q ? "No upcoming {s}events match that search." : "No upcoming {s}events in this window.", { s: sport === "All" ? "" : `${t(sport)} ` })} {sport === "Cricket" ? t("Cricket fixtures cover the next 14 days.") : t("Team sports list the next 7 days, UFC and tennis the next 30.")}</p>}
       <ul className="grid">
         {shown.flatMap((g, i) => {
           const dayKey = eventDay(g);

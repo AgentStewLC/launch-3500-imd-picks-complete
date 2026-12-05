@@ -147,9 +147,9 @@ test("dist/ is the build of this source: relative assets, one JS and one CSS ent
   assert.ok(refs.some((r) => /index-[\w-]+\.js$/.test(r)) && refs.some((r) => /index-[\w-]+\.css$/.test(r)), refs.join(","));
   assert.ok(!/(?:src|href)="\/assets\//.test(html), "no absolute asset URLs");
   for (const r of refs) assert.ok(existsSync(join(here, "../../dist", r)), r);
-  const assets = readdirSync(join(here, "../../dist/assets"));
-  assert.equal(assets.filter((x) => /^index-.*\.js$/.test(x)).length, 1, "one entry script, no stale copies");
-  assert.equal(assets.filter((x) => /^index-.*\.css$/.test(x)).length, 1, "one stylesheet, no stale copies");
+  // Older hashed assets can still serve visitors with an open tab from the preceding release.
+  assert.equal(refs.filter(x => /\/index-.*\.js$/.test(x)).length, 1, "one active entry script");
+  assert.equal(refs.filter(x => /\/index-.*\.css$/.test(x)).length, 1, "one active stylesheet");
   const js = readFileSync(join(here, "../../dist", refs.find((r) => /index-[\w-]+\.js$/.test(r))), "utf8");
   assert.ok(js.includes("Swarm researches/predicts only; IMD PICKS presents, translates, builds PDFs."), "compact level-2 brief");
   assert.ok(js.includes("Full section as delivered") && js.includes("Recovered Swarm report"));

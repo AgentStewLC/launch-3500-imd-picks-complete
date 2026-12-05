@@ -32,7 +32,7 @@ type Side = { close?: { odds?: string | number }; open?: { odds?: string | numbe
 type RawOdds = { provider?: { displayName?: string; name?: string }; details?: string; overUnder?: number; drawOdds?: { moneyLine?: number };
   homeTeamOdds?: { moneyLine?: number }; awayTeamOdds?: { moneyLine?: number };
   moneyline?: { home?: Side; away?: Side; draw?: Side } };
-type RawComp = { type?: { abbreviation?: string; text?: string }; id?: string; date?: string; startDate?: string; venue?: { fullName?: string; address?: { city?: string; state?: string; country?: string } }; odds?: RawOdds[]; status?: { type?: { state?: string } };
+type RawComp = { timeValid?: boolean; neutralSite?: boolean; type?: { abbreviation?: string; text?: string }; id?: string; date?: string; startDate?: string; venue?: { fullName?: string; address?: { city?: string; state?: string; country?: string } }; odds?: RawOdds[]; status?: { type?: { state?: string } };
   competitors?: { homeAway?: string; records?: { summary?: string }[]; team?: { displayName?: string; logo?: string }; athlete?: { displayName?: string; fullName?: string; flag?: { href?: string } } }[] };
 type Raw = { id?: string; name?: string; date?: string; competitions?: RawComp[]; groupings?: { competitions?: RawComp[] }[]; status?: { type?: { state?: string } } };
 
@@ -80,13 +80,16 @@ export function parse(json: { events?: Raw[] }, lg: League, readAt?: string): Ga
         if (comps.length < 2) { comps = []; unconfirmed = true; }
       } else if (comps.length < 2 || comps.some((x) => x.name === "TBD")) continue;
       const start = c.date ?? c.startDate ?? ev.date;
-      if (!start || !ev.id) continue;
+      if (!start || !ev.id || !Number.isFinite(Date.parse(start))) continue;
+      const cricket = lg.sport === "Cricket";
+      const dateOnly = cricket && c.timeValid !== true;
       if (lg.teams) comps = [...comps].sort((a) => (a.side === "away" ? -1 : 1));
       out.push({
         key: `${lg.id}:${ev.id}:${c.id ?? ev.id}`, espnId: String(c.id ?? ev.id), league: lg, title: lg.teams ? lg.name : String(ev.name ?? lg.name),
-        label: lg.field ? cleanLabel(`${ev.name ?? lg.name}${c.type?.text ? ` · ${c.type.text}` : ""}`) : cleanLabel(lg.teams ? `${comps[0].name} at ${comps[1].name}` : `${comps[0].name} vs ${comps[1].name}`),
+        label: lg.field ? cleanLabel(`${ev.name ?? lg.name}${c.type?.text ? ` · ${c.type.text}` : ""}`) : cleanLabel(lg.teams && !cricket ? `${comps[0].name} at ${comps[1].name}` : `${comps[0].name} vs ${comps[1].name}`),
         start: String(start), competitors: comps, venue: c.venue?.fullName, ...(countryOf(c.venue, lg.path) ? { country: countryOf(c.venue, lg.path) } : {}), odds: parseOdds(c.odds, lg.path.startsWith("soccer/"), readAt),
-        ...(unconfirmed ? { unconfirmed: true } : {}),
+        ...(unconfirmed || dateOnly ? { unconfirmed: true } : {}),
+        ...(dateOnly ? { dateOnly: true, startDate: String(start).slice(0, 10) } : {}),
       });
     }
   }
@@ -125,6 +128,14 @@ export function countryOf(venue: RawComp["venue"] | undefined, path: string): st
 
 /** UTC day key, as ESPN's `dates=` parameter reads it. */
 export const ymd = (d: Date) => d.toISOString().slice(0, 10).replaceAll("-", "");
+/** A cricket scoreboard lists its playing dates. Query only those within the next fortnight,
+ * plus saved fixtures (which may have moved). Missing calendars fall back to daily reads. */
+export function cricketDates(days: string[], calendar: unknown, saved: string[]) {
+  const dates = Array.isArray(calendar) ? calendar.filter((v): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v)).map(v => v.slice(0, 10).replaceAll("-", "")) : [];
+  const wanted = new Set([...dates, ...saved, days[0]]);
+  return dates.length ? days.filter(day => wanted.has(day)) : days;
+}
+
 /** Selected events whose league could not be read for the event's own UTC day (or at all). */
 export function feedGapsFor<T extends { start: string; league: { name: string } }>(sel: T[], gaps: DayGap[], down: string[]) {
   return [...new Set(sel.filter((g) => down.includes(g.league.name) || gaps.some((x) => x.league === g.league.name && x.day === ymd(new Date(g.start)))).map((g) => g.league.name))];
