@@ -7,7 +7,7 @@
  * Only call it with verified inputs: the caller passes text whose hash matched and structured data whose hash matched.
  */
 import type { ReportGame } from "./swarm";
-import { auditGaps, analysedMarkets, bundledEvent, canPush, espnIdOf, evWithheld, familyOf, outcomeEv, prefixFits, settleEv, validate, validateBundle, type Bundle, type Report, type Settle } from "./engine/report";
+import { auditGaps, analysedMarkets, breakEven, bundledEvent, canPush, espnIdOf, evWithheld, familyOf, outcomeEv, prefixFits, settleEv, validate, validateBundle, type Bundle, type Report, type Settle } from "./engine/report";
 
 export type Price = { market: string; line?: number; /** V16.1.1 market specification, as stated */ unit?: string; period?: string; rule?: string; outcome: string; key?: string; probability?: number; range?: [number, number]; book?: string; decimal?: number; at?: string; implied?: number; ev?: number; prop: boolean; /** V16.1: the report's own words when it observed no price ("not observed"). */ unavailable?: string;
   /** V18.1: the quote's source page, its own market's confidence, evidence, verdict and first supporting reason. */
@@ -805,7 +805,8 @@ export function v3Checks(b: Bundle, opts: { deliveredAtMs?: number; known?: Know
   return b.reports.map((r) => {
     let errors: string[];
     try {
-      errors = opts.deliveredAtMs !== undefined ? validateBundle({ schema: b.schema, reports: [r] }, opts.deliveredAtMs).errors.map((x) => x.replace(/^[^:]+:\s*/, ""))
+      const prefix = `${r?.event?.id ?? "?"}: `;
+      errors = opts.deliveredAtMs !== undefined ? validateBundle({ schema: b.schema, reports: [r] }, opts.deliveredAtMs).errors.map(x => x.startsWith(prefix) ? x.slice(prefix.length) : x)
         : validate(bundledEvent(b.schema, r)).filter((x) => !/needs deliveredAt/.test(x));
     } catch (e) { errors = [`unreadable report: ${String((e as Error)?.message ?? e).slice(0, 80)}`]; }
     const id = espnIdOf(r?.event?.id);
@@ -827,7 +828,7 @@ export function v3Checks(b: Bundle, opts: { deliveredAtMs?: number; known?: Know
  * The primary forecast is the best-value outcome of a "pick" market, then of a "lean" market, otherwise the most likely
  * outcome of the winner market.
  */
-function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; known?: Known[] } = {}): { events: DocEvent[]; problems: string[] } {
+function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; known?: Known[] } = {}): { events: DocEvent[]; problems: string[]; resolvedMdWarnings: Set<string> } {
   const problems: string[] = [];
   const checks = v3Checks(b, opts);
   const noIds = mdDoc.events.every((e) => !e.eventId && !e.espnId);
@@ -840,12 +841,35 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     const rivals = b.reports.filter((x) => lab[0] && sameEvent(lab[0].label, x?.event?.name ?? ""));
     return lab.length === 1 && rivals.length === 1 ? lab[0] : undefined;
   };
+  const resolvedMdWarnings = new Set<string>();
   const events0 = b.reports.map((r, i): DocEvent | null => {
     const label = String(r?.event?.name ?? `Event ${i + 1}`);
     const md = joinOf(r);
     if (md) used.add(md);
     const base = md ?? blank(i + 1, label);
-    const errs = checks[i];
+    let errs = checks[i];
+    const calculatedEv = new Set<string>();
+    const repairMath = errs.length > 0 && errs.every(error => /: (break-even|EV) wrong$/.test(error))
+      && !!r?.primary?.marketId && !!r.primary.outcomeId;
+    if (repairMath) {
+      // Only the display copy is repaired. The original bundle and its delivery checks stay intact.
+      const issues = new Set(errs);
+      r = { ...r, markets: r.markets.map(market => ({
+        ...market, outcomes: market.outcomes.map(outcome => {
+          if (!outcome.price || !Number.isFinite(outcome.price.decimal) || outcome.price.decimal <= 1 ||
+              !Number.isFinite(outcome.p) || outcome.p < 0 || outcome.p > 1) return outcome;
+          const key = `${market.id}/${outcome.id}`;
+          const copy = { ...outcome };
+          if (issues.has(key + ": break-even wrong")) copy.breakEven = breakEven(outcome.price.decimal);
+          if (issues.has(key + ": EV wrong")) {
+            copy.ev = typeof outcome.evUnavailableReason === "string" && outcome.evUnavailableReason.trim() && !outcome.settle ? null : outcomeEv(market, outcome, outcome.price.decimal);
+            calculatedEv.add(key);
+          }
+          return copy;
+        }),
+      })) };
+      errs = v3Checks({ ...b, reports: [r] }, opts)[0];
+    }
     if (errs[0] === "duplicate") { problems.push(`${label}: the structured report lists event ${String(r?.event?.id)} more than once; only the first is shown.`); return null; }
     if (errs.length) {
       problems.push(`Event ${i + 1} (${label}): the structured report failed validation (${errs.slice(0, 3).join("; ")}${errs.length > 3 ? "; …" : ""}). Its numbers are not shown; the original research stays available.`);
@@ -919,7 +943,7 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
       const ev = dec === undefined || evWithheld(cx) ? undefined : evS ?? (pr ? undefined : rec?.ev) ?? outcomeEv(cm, cx, dec);
       return { rank, key: `${cm.id}/${cx.id}`, kind: str(cm.kind), market: cm.label, selection: cx.label, line: lineOf(cm.line), ...(({ unit, period, rule }) => ({ unit, period, rule }))(spec(cm)),
         p: cx.p, range: cx.interval, decimal: dec, book: pr?.book ?? rec?.book, at: pr?.observedAt ?? rec?.at, url: pr?.url ?? rec?.url,
-        implied: dec !== undefined ? be ?? 1 / dec : undefined, ev, evStated: dec !== undefined && (evS !== undefined || (!pr && rec?.evStated === true)),
+        implied: dec !== undefined ? be ?? 1 / dec : undefined, ev, evStated: dec !== undefined && !calculatedEv.has(`${cm.id}/${cx.id}`) && (evS !== undefined || (!pr && rec?.evStated === true)),
         confidence: str(cm.confidence), evidence: str(cm.evidenceQuality), tier: str(d.tier), why: str(typeof d.why === "string" ? d.why.trim() : undefined), outcomeWhy: str(typeof cx.why === "string" ? cx.why.trim() : undefined),
         recovered: rec ? ["odds", "bookmaker", "observation time", ...(ev !== undefined && evS === undefined && rec.ev !== undefined ? ["EV"] : [])] : undefined };
     };
@@ -939,6 +963,9 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     // price movement, reviewer challenges) are recovered as labelled notes, exactly as written.
     const EXTRA: [string, string][] = [["facts", "Statistics and form"], ["goaltending", "Goaltending"], ["availability", "Injuries and availability"], ["lineups", "Lineups"], ["matchups", "Matchups"], ["rest", "Rest and schedule"], ["weather", "Weather"], ["news", "News"], ["counterEvidence", "Counter-evidence"], ["priceMovement", "Price movement"], ["disagreements", "Reviewer challenges"]];
     const extraNotes = EXTRA.flatMap(([k, lab]) => { const v = rx[k]; const t = typeof v === "string" ? v.trim() : Array.isArray(v) ? v.filter((y) => typeof y === "string" && y.trim()).join(" ") : ""; return t ? [{ label: lab, text: t }] : []; });
+    if (repairMath) extraNotes.push({ label: "Price calculations", text: "IMD PICKS recalculated derived price figures from the recorded odds, probabilities and settlement rules where available." });
+    if (md && (canon?.picks.some(p => p.rank === 1) || canon?.insufficient || primary))
+      resolvedMdWarnings.add(`Event ${md.n} (${md.label}): no primary prediction is stated.`);
     // Markdown prose that names a different primary selection is not merged silently: the verified JSON is shown and the conflict noted.
     if (md?.primary && primary && sameName(md.primary.selection, primary.selection) && !samePick(md.primary, primary)) problems.push(`Event ${i + 1} (${label}): the Markdown states “${md.primary.selection}” for a different market, line or period than the verified structured report; the structured value is shown without the Markdown explanation. Check the original research.`);
     if (md?.primary && primary && !sameName(md.primary.selection, primary.selection)) problems.push(`Event ${i + 1} (${label}): the Markdown states “${md.primary.selection}” as the primary forecast but the verified structured report states “${primary.selection}”. The structured value is shown; check the original research.`);
@@ -985,7 +1012,7 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     problems.push(`${e.label}: covered in the Markdown only, not in the verified structured report.`);
     events.push({ ...e, n: events.length + 1 });
   }
-  return { events, problems };
+  return { events, problems, resolvedMdWarnings };
 }
 
 /**
@@ -1041,8 +1068,7 @@ function buildDoc0(md: string | undefined, games: ReportGame[] = [], opts: { v3?
     const v = fromV3(opts.v3, doc, opts);
     // V21: a validated structured report is the single source of truth: Markdown-only "no primary stated" notes about
     // events the JSON covers are not shown as problems.
-    const covered = v.events.filter((e) => e.canon).map((e) => e.label);
-    const problems = [...(doc.problems ?? []).filter((x) => !(/no primary prediction is stated/.test(x) && covered.some((l) => x.includes(l)))), ...v.problems];
+    const problems = [...(doc.problems ?? []).filter(x => !v.resolvedMdWarnings.has(x)), ...v.problems];
     const b = opts.v3, sm = b.summary && typeof b.summary === "object" ? b.summary : undefined;
     const swarm: SwarmMeta = { rankedEventIds: Array.isArray(sm?.rankedEventIds) ? sm!.rankedEventIds!.filter((x): x is string => typeof x === "string") : undefined, warning: str(sm?.warning),
       parlay: b.parlay && typeof b.parlay === "object" ? b.parlay : undefined, methodology: b.methodology && typeof b.methodology === "object" ? b.methodology : undefined, delivery: str(b.delivery), researchCutoff: str(b.researchCutoff) };
