@@ -30,6 +30,7 @@ const out = await build({ stdin: { contents: `
   import { renderToStaticMarkup } from "react-dom/server.browser";
   import { createElement as h } from "react";
   import { ReportDashboard } from "./src/reportdash.tsx";
+  export { forecastCards } from "./src/forecastCards";
   export * as D from "./src/reportdoc.ts";
   export * as K from "./src/toppicks.ts";
   export * as O from "./src/orders.ts";
@@ -44,7 +45,7 @@ const out = await build({ stdin: { contents: `
   export const dashPdfHtml = (doc) => renderToStaticMarkup(h(ReportDashboard, { doc, onPdf: async () => {} }));`, resolveDir: join(here, ".."), loader: "tsx" },
   bundle: true, format: "esm", platform: "node", write: false, logLevel: "error", define: { "import.meta.env": "{}" }, jsx: "automatic", loader: { ".woff2": "empty", ".css": "empty" } });
 const f = join(dir, "r.mjs"); writeFileSync(f, out.outputFiles[0].text);
-const { K, P, V, recoveredDoc, downloadReportPdf, downloadTextPdf, dashHtml } = await import(pathToFileURL(f).href);
+const { K, P, V, D, O, forecastCards, recoveredDoc, downloadReportPdf, downloadTextPdf, dashHtml } = await import(pathToFileURL(f).href);
 
 const htmlText = (h) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/<!-- -->/g, "");
 const squash = (s) => s.replace(/\s+/g, "");
@@ -52,6 +53,66 @@ const MD = readFileSync(join(here, "../public/recovered/2ca87b37-1f36-4fad-a9c5-
 const opts = (doc) => ({ fileName: "r.pdf", requestId: "0x" + "ab".repeat(32), title: "Report", verify: "verified", leagues: doc.events.map((e) => e.league), starts: doc.events.map((e) => e.start) });
 const pdf = async (doc) => { draws.length = 0; rec.length = 0; const file = await downloadReportPdf(doc, opts(doc)); return { file, text: draws.join(" ") }; };
 
+test("compact cards and PDF keep the original primary, one alternative, and two evidence sentences", async () => {
+  const md = readFileSync(join(here, "fixtures/job-0189caff/report.md"), "utf8");
+  const doc = D.buildDoc(md, [], {});
+  const summary = K.reportPicks(doc);
+  const event = summary.events.find(e => /St. Louis/.test(e.e.label));
+  assert.equal(event.picks.length, 3);
+  const card = forecastCards(k => k, summary, doc.cutoff).legs.find(l => l.id === event.e.n);
+  assert.equal(card.primary.choice, "St. Louis Blues");
+  assert.equal(card.primary.percent, "60.0%");
+  assert.equal(card.alternative.label, K.label(event.picks[1]));
+  const html = dashHtml(doc).split('<details class="forecast-details">')[0];
+  assert.ok(html.includes('class="forecast-card"') && html.includes(card.primary.choice));
+  assert.equal((html.match(/class="forecast-choice"/g) ?? []).length, summary.withPick);
+  assert.ok(!html.includes("Alternative #3"));
+  draws.length = 0;
+  const file = await downloadReportPdf(doc, { ...opts(doc), compact: true });
+  const rendered = squash(draws.join(" "));
+  for (const e of forecastCards(k => k, summary).legs) {
+    assert.ok(rendered.includes(squash(e.event)));
+    if (e.primary) assert.ok(rendered.includes(squash(e.primary.why)));
+    if (e.alternative) assert.ok(rendered.includes(squash(e.alternative.label)));
+  }
+  assert.ok(file.pages >= 1 && !rendered.includes("Alternative#3"));
+  URL.revokeObjectURL(file.url);
+  const [best, second, third] = event.picks;
+  const modified = { ...event, picks: [{ ...best, why: ["Recent form improved. The sample is small. Third detail."], noP: true, odds: undefined }, second, third] };
+  const quick = forecastCards(k => k, { ...summary, events: [modified, { ...event, status: "nobet", picks: [second], noBet: { verdict: "NO BET", reason: "Insufficient evidence" } }] });
+  assert.equal(quick.legs[0].primary.why, "Recent form improved. The sample is small.");
+  assert.equal(quick.legs[0].primary.probability, undefined);
+  assert.equal(quick.legs[1].primary, undefined);
+  assert.equal(quick.legs[1].alternative.label, K.label(second));
+  assert.equal(quick.breakEven, undefined);
+  assert.equal(quick.total, "Incomplete");
+});
+
+test("new research orders compare sport evidence with a margin-free market within existing job budgets", () => {
+  for (const count of [1, 4, 5, 9, 10, 14]) {
+    const games = Array.from({length: count}, (_, i) => ({key: String(i), label: "Away " + i + " at Home " + i, league: { name: "NHL", path: "hockey/nhl", sport: "NHL" }, start: "2026-12-20T22:00:00Z", espnId: String(1000 + i)}));
+    const job = O.jobBody(games);
+    assert.ok(job.fits && job.limits.chars <= 6999);
+    const { objective, steps } = JSON.parse(job.body);
+    assert.equal(steps.length, 3);
+    assert.match(objective, /one distinct supported alternative/);
+    assert.match(objective, /two short sentences/);
+    assert.match(steps[0].objective, /Shrink small samples toward baseline/);
+    assert.match(steps[2].objective, /margin-free probabilities/);
+  }
+});
+
+test("recovered cards show the four winners the research names and only explicitly supported alternatives", () => {
+  const doc = recoveredDoc(MD, MAN);
+  const { legs, total } = forecastCards(k => k, K.reportPicks(doc), doc.cutoff);
+  assert.deepEqual(legs.map(l => [l.primary.choice, l.primary.probability]), [
+    ["Florida Panthers", .56], ["Ottawa Senators", .52], ["Colorado Avalanche", .57], ["New York Rangers", .60]
+  ]);
+  assert.deepEqual(legs.map(l => l.alternative?.choice), [undefined, "Over 5.5", "Under 6.5", "Under 6.5"]);
+  assert.ok(legs[0].primary.why.includes("Main risk"));
+  assert.ok(legs.every(l => l.primary.why.includes("goal differential")));
+  assert.notEqual(total, "Incomplete");
+});
 test("full research PDF retains the last section of a report over 200,000 characters", async () => {
   const paragraph = "The original research gives the supporting statistics and sources for this prediction.\n\n";
   const longWord = "x".repeat(3500);
