@@ -14,9 +14,9 @@
  */
 import type { SportId } from "./sports";
 
-export type FeedKind = "espn" | "worker" | "none";
+export type FeedKind = "calendar" | "espn" | "worker" | "none";
 export type Provider = {
-  id: "espn" | "thesportsdb" | "pandascore" | "openf1" | "theoddsapi";
+  id: "sportsevents24" | "espn" | "thesportsdb" | "pandascore" | "openf1" | "theoddsapi";
   name: string;
   signup: string | null;
   /** Free quota as published by the provider when this was written (re-check at signup). */
@@ -28,6 +28,7 @@ export type Provider = {
 };
 
 export const PROVIDERS: Record<Provider["id"], Provider> = {
+  sportsevents24: { id: "sportsevents24", name: "SportsEvents24", signup: null, secret: null, quota: "Open beta: 500 returned records per month and 100 requests per day per IP", rights: "Public fixture API. Coverage depends on the provider’s published calendar and remaining free allowance." },
   espn: { id: "espn", name: "ESPN public scoreboard", signup: null, quota: "no published quota; unofficial endpoint", secret: null,
     rights: "Unofficial and undocumented. ESPN's terms grant no commercial data licence: the site reads it live in the visitor's browser, credits ESPN and stores nothing. Replace before relying on it commercially." },
   thesportsdb: { id: "thesportsdb", name: "TheSportsDB", signup: "https://www.thesportsdb.com/pricing", quota: "free test key \"123\": 30 requests per minute and short result lists (about 3 events per sport per day were returned)", secret: "THESPORTSDB_KEY",
@@ -51,7 +52,7 @@ export const COVERAGE: readonly SportCoverage[] = Object.freeze([
   { sport: "baseball", feed: "espn", provider: "espn", note: "MLB from the MLB Stats API (statsapi.mlb.com; in the off-season it lists the next scheduled games), joined to ESPN for research, odds and form. ESPN-only when the Stats API cannot be read" },
   { sport: "hockey", feed: "espn", provider: "espn", note: "NHL" },
   { sport: "mma", feed: "espn", provider: "espn", note: "UFC cards, bout by bout" },
-  { sport: "boxing", feed: "worker", provider: "thesportsdb", note: "World title bouts from OpenBoxing and fixtures from TheSportsDB. Bouts with a published date can be browsed while their start time is pending." },
+  { sport: "boxing", feed: "worker", provider: "thesportsdb", note: "World title bouts from OpenBoxing and fixtures from TheSportsDB. A published card opening can set the research deadline. Other date-only bouts open when a time is confirmed." },
   { sport: "motorsports", feed: "espn", provider: "espn", note: "Formula 1 race weekends (multi-participant field events)" },
   { sport: "esports", feed: "worker", provider: "pandascore", note: "CS2, LoL, Dota 2, Valorant matches once PANDASCORE_TOKEN is set", observed: "not measured: needs the free token" },
   { sport: "rugby", feed: "espn", provider: "espn", note: "Six Nations (seasonal; empty outside the tournament window)" },
@@ -62,6 +63,8 @@ export const COVERAGE: readonly SportCoverage[] = Object.freeze([
   { sport: "table-tennis", feed: "worker", provider: "thesportsdb", note: "TheSportsDB table tennis events through the Worker", observed: "0 events returned for 1, 3 and 6 Dec 2026" },
   { sport: "badminton", feed: "worker", provider: "thesportsdb", note: "BWF World Tour events", observed: "1 event (BWF Guwahati Masters) on 1 Dec 2026; 0 on 3 and 6 Dec" },
   { sport: "darts", feed: "worker", provider: "thesportsdb", note: "PDC and WDF events", observed: "0 events returned for 1, 3 and 6 Dec 2026 (the PDC World Championship starts mid-December)" },
+  { sport: "floorball", feed: "calendar", provider: "sportsevents24", note: "Selected Finnish F-liiga men’s and women’s fixtures." },
+  { sport: "water-polo", feed: "calendar", provider: "sportsevents24", note: "Selected Italian Serie A2 North fixtures." },
   { sport: "snooker", feed: "worker", provider: "thesportsdb", note: "World Snooker Tour and Q Tour", observed: "1–3 events per queried day on 1, 3 and 6 Dec 2026 (UK Championship, Q Tour)" },
 ]);
 

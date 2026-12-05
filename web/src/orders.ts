@@ -228,6 +228,8 @@ const MIN_MARKETS: Record<string, string> = {
   football: "soccer winner, handicaps, totals, BTTS, scorers",
   mma: "UFC winner, method, rounds, distance",
   boxing: "boxing winner, method, rounds, distance",
+  floorball: "floorball regulation winner, handicap, total goals",
+  "water-polo": "water polo regulation winner, handicap, total goals",
   cricket: "cricket match winner, innings runs, wickets",
   "american-football": "NFL winner, spreads, totals, touchdowns, yards",
   basketball: "NBA winner, spreads, totals, points, rebounds, assists",
@@ -277,9 +279,9 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
   const keyOf = (g: Game) => String.fromCharCode(65 + leagues.findIndex((l) => l.name === g.league.name && l.path === g.league.path));
   const lines = sorted.map((g, i) => {
     const o = g.odds;
-    if (min) return `${i + 1}. [${keyOf(g)}] ${g.label} | starts ${new Date(g.start).toISOString().replace(":00.000Z", "Z")} | espn ${keyOf(g)} ${g.espnId}`;
+    if (min) return `${i + 1}. [${keyOf(g)}] ${g.label} | starts ${new Date(g.start).toISOString().replace(":00.000Z", "Z")} | espn ${keyOf(g)} ${g.espnId}${g.cardSource ? " | card opening, bout time pending" : ""}`;
     const book = level === 0 && o && o.home !== undefined && o.away !== undefined ? ` | feed odds ${o.provider}: away ${o.away > 0 ? "+" : ""}${o.away} home ${o.home > 0 ? "+" : ""}${o.home}${o.draw !== undefined ? ` draw ${o.draw > 0 ? "+" : ""}${o.draw}` : ""} (re-verify)` : "";
-    return `${i + 1}. [${g.league.name}] ${g.label} | starts ${new Date(g.start).toISOString().replace(":00.000Z", "Z")} | espn ${g.league.path} ${g.espnId}${book}`;
+    return `${i + 1}. [${g.league.name}] ${g.label} | starts ${new Date(g.start).toISOString().replace(":00.000Z", "Z")} | espn ${g.league.path} ${g.espnId}${g.cardSource ? " | card opening, bout time pending" : ""}${book}`;
   });
   const n = sorted.length;
   const t = tierFor(Math.min(Math.max(n, 1), 14));
@@ -367,7 +369,7 @@ function legacyJobBodyAt(games: Game[], question: string, feedback: string, lang
     const book = level < 4 && o && o.home !== undefined && o.away !== undefined ? ` | book ${o.provider}: away ${o.away > 0 ? "+" : ""}${o.away} home ${o.home > 0 ? "+" : ""}${o.home}${o.draw !== undefined ? ` draw ${o.draw > 0 ? "+" : ""}${o.draw}` : ""}` : "";
     const line = level < 4 && o?.details ? ` | ${o.details}` : "";
     const total = level < 4 && o?.overUnder !== undefined ? ` | total ${o.overUnder}` : "";
-    return `${i + 1}. [${g.league.name}] ${g.label} | starts ${new Date(g.start).toISOString().replace(c ? ":00.000Z" : ".000Z", "Z")} | espn ${g.league.path} ${g.espnId}${book}${line}${total}`;
+    return `${i + 1}. [${g.league.name}] ${g.label} | starts ${new Date(g.start).toISOString().replace(c ? ":00.000Z" : ".000Z", "Z")} | espn ${g.league.path} ${g.espnId}${g.cardSource ? " | card opening, bout time pending" : ""}${book}${line}${total}`;
   });
   const n = sorted.length;
   const objective = (m ? [

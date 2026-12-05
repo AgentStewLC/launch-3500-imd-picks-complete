@@ -4,6 +4,13 @@
  * source text, as in i18n.ts; `{x}` placeholders are filled by tr().
  */
 export const FR_FLOW: Record<string, string> = {
+  "Floorball": "Floorball",
+  "Water polo": "Water-polo",
+  "Card starts": "Début du gala",
+  "Official card schedule": "Horaire officiel du gala",
+  "Individual bout time to be confirmed": "Heure du combat à confirmer",
+  "Time pending": "Horaire à confirmer",
+  "SportsEvents24 calendar": "Calendrier SportsEvents24",
   "Check main pick result": "Vérifier le résultat du pronostic principal",
   "Main pick result": "Résultat du pronostic principal",
   "The score could not be checked.": "Le score n’a pas pu être vérifié.",

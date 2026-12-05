@@ -3,6 +3,7 @@ import { classifyLegs, type LegInput, type LegSettlement } from "./engine/legs";
 import { hexToString, keccak256, sha256, type Address, type Hash } from "viem";
 import { authHeaders } from "./session";
 import { ARCHIVE_URL, BURN, BURN_SHARE, DEV_SHARE_V1, IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, LEGS_V2, WALLET_1, WALLET_2, W1_SHARE, W2_SHARE, erc20Abi, intakeAbi, publicClient, type LegTag } from "./config";
+import { readFixtureResult } from "./fixtureFeeds";
 import { leagueByName, LEAGUES } from "./games";
 import { loadFeedback, saveFeedback } from "./backtest";
 import { legacyFromV2, type MarketType, type ReportV2 } from "./predict";
@@ -682,7 +683,7 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   const prov = path && /^(tsdb|openboxing|bbs|oddsapi|sportstats|panda)\//.test(path) ? path : null;
   if (prov ? !g.espnId : !lg || !g.espnId) return { result: "manual" };
   const lgx = prov ? { path: prov, teams: !/^openboxing\/|\/boxing$/.test(prov) } : { path: lg!.path, teams: lg!.teams };
-  const pc0 = prov ? await providerCompetition(prov, g.espnId!, g.league) : await competitionOf(lgx.path, g.espnId!, lgx.teams, start ?? g.start);
+  const pc0 = lg?.path.startsWith("se24/") ? await readFixtureResult(lg, g.espnId!, start ?? g.start).catch(() => null) : prov ? await providerCompetition(prov, g.espnId!, g.league) : await competitionOf(lgx.path, g.espnId!, lgx.teams, start ?? g.start);
   if (pc0 === "unsupported") return { result: "manual" };
   const c = pc0 as EspnCompetition | null;
   if (!c) return { result: "pending" };

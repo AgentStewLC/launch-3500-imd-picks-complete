@@ -1,0 +1,11 @@
+// Programme opening times published by the broadcaster or venue. Reconfirm the named bout and date in the live feed.
+const goldCoast = "https://cbussuperstadium.com.au/events/wba-middleweight-world-title-fight--tszyu-vs-lara-1";
+const cards = [
+  { id: "boxing:openboxing:7280", names: ["Tyson Fury", "Anthony Joshua"], start: "2026-12-11T20:00:00.000Z", source: "https://www.netflix.com/tudum/features/tyson-fury-anthony-joshua-live-on-netflix" },
+  { id: "boxing:openboxing:7281", names: ["Erislandy Lara", "Tim Tszyu"], start: "2026-12-13T00:00:00.000Z", source: goldCoast },
+  { id: "boxing:openboxing:7282", names: ["Elnur Samedov", "Liam Wilson"], start: "2026-12-13T00:00:00.000Z", source: goldCoast },
+];
+const namesKey = (names: string[]) => names.map(n => n.trim().toLowerCase()).sort().join("|");
+export function officialBoxingCard(id: string, participants: string[], sourceDay: string) {
+  return cards.find(card => card.id === id && card.start.slice(0, 10) === sourceDay && namesKey(card.names) === namesKey(participants));
+}

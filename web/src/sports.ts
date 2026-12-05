@@ -12,7 +12,7 @@
 
 export type SportId =
   | "football" | "basketball" | "tennis" | "cricket" | "american-football" | "baseball" | "hockey" | "mma" | "boxing" | "motorsports"
-  | "esports" | "rugby" | "volleyball" | "golf" | "handball" | "horse-racing" | "table-tennis" | "badminton" | "darts" | "snooker";
+  | "esports" | "rugby" | "volleyball" | "golf" | "handball" | "horse-racing" | "table-tennis" | "badminton" | "darts" | "snooker" | "floorball" | "water-polo";
 
 export type SourceKind = "schedule" | "results" | "stats" | "news" | "odds" | "official" | "weather";
 export type Source = { name: string; url: string; kind: SourceKind; note?: string };
@@ -177,6 +177,16 @@ export const SPORTS20: readonly Sport[] = Object.freeze([
     markets: ["match winner", "frame handicap", "total frames", "century in match"],
     settlement: ["a walkover is void"],
     sources: [{ name: "World Snooker Tour", url: "https://www.wst.tv/", kind: "official" }, { name: "CueTracker", url: "https://cuetracker.net/", kind: "stats" }, ...BOOKS] },
+  { id: "floorball", name: "Floorball", color: "#55D9A3", aliases: ["floorball", "salibandy", "innebandy", "unihockey", "f-liiga"],
+    unit: { one: "goal", many: "goals" }, period: "regulation unless the quoted market includes overtime", coverage: "schedule",
+    factors: ["starting goalkeeper", "power play and penalty kill", "opponent-adjusted scoring", "line changes and rest"],
+    markets: ["regulation winner", "goal handicap", "total goals"], settlement: ["Check whether the line includes overtime and shootouts"],
+    sources: [{ name: "F-liiga", url: "https://fliiga.com/", kind: "official" }, { name: "SportsEvents24", url: "https://sportsevents24.com/", kind: "schedule" }, ...BOOKS] },
+  { id: "water-polo", name: "Water polo", color: "#52CEDF", aliases: ["water polo", "water-polo", "pallanuoto", "waterpolo", "serie a2 north"],
+    unit: { one: "goal", many: "goals" }, period: "four periods unless the quoted market includes shootouts", coverage: "schedule",
+    factors: ["goalkeeper availability", "man-up conversion and exclusions", "opponent strength", "travel and rest"],
+    markets: ["regulation winner", "goal handicap", "total goals"], settlement: ["Verify the four-period score separately from penalty shootouts"],
+    sources: [{ name: "Federazione Italiana Nuoto", url: "https://www.federnuoto.it/", kind: "official" }, { name: "SportsEvents24", url: "https://sportsevents24.com/", kind: "schedule" }, ...BOOKS] },
 ] as Sport[]);
 
 /** Legacy V14/V15 sport labels (used in stored keys, i18n and the league table) mapped to the registry. */
@@ -193,7 +203,7 @@ export function sportFor(label?: string): Sport | undefined {
   const direct = LEGACY_SPORT[label] ?? SPORTS20.find((s) => s.id === label || s.name.toLowerCase() === label.toLowerCase())?.id;
   if (direct) return sportById(direct);
   const l = fold(label);
-  return SPORTS20.find((s) => s.aliases.some((a) => l === a || (a.length > 3 && l.includes(a))));
+  return SPORTS20.find((s) => s.aliases.includes(l)) ?? SPORTS20.find((s) => s.aliases.some((a) => a.length > 3 && l.includes(a)));
 }
 /** Accent-insensitive, case-insensitive fold used everywhere in search. */
 export const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}+.\-]+/gu, " ").replace(/\s+/g, " ").trim();
@@ -226,6 +236,8 @@ export const SPORT_BRIEF: Record<SportId, string> = {
   "table-tennis": "ranking, style matchup, H2H, schedule density",
   badminton: "ranking, H2H, drift and hall, fatigue",
   darts: "3-dart average, checkout %, 180s, throw",
+  floorball: "goalkeeper, special teams, opponent-adjusted scoring, rest",
+  "water-polo": "goalkeeper, exclusions, man-up conversion, strength of opposition",
   snooker: "frame-win %, long-pot and safety, centuries, session fatigue",
 };
 /** V16.4: the settlement rule in its shortest faithful form, for the most compact request level (6). */
@@ -235,6 +247,7 @@ export const SETTLE_SHORT: Record<SportId, string> = {
   mma: "official bout result", boxing: "official bout result", motorsports: "official classified result", esports: "full series",
   rugby: "80 min + stoppage, no extra time unless stated", volleyball: "full match", golf: "72 holes or official length",
   handball: "60 min, no extra time unless stated", "horse-racing": "official result after enquiries", "table-tennis": "full match",
+  floorball: "regulation unless OT specified", "water-polo": "four periods unless shootout specified",
   badminton: "full match", darts: "full match", snooker: "full match",
 };
 export function protocolLines(sportLabels: string[], level: 0 | 1 | 2 | 3 | 4 | 5 | 6 = 0): string[] {
