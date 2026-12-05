@@ -497,7 +497,7 @@ export function GameCard({ g, on, onPick }: { g: Game; on: boolean; onPick: (g: 
         ))}</span>
         <span className="game-foot">
           <span className="fine">{g.unconfirmed ? t(g.mlbOnly ? "Listed by the MLB Stats API. Research opens when ESPN lists this game." : g.mlbHold ? "ESPN's start time does not match the MLB Stats API yet. Research opens when both sources agree." : g.dateOnly ? "Start time not published yet. Selection opens when the source confirms it." : "Field and tee times not published yet. Selection opens when ESPN publishes them.") : soon ? t("Starts too soon to research") : g.odds ? `${g.odds.provider}${g.odds.details ? ` · ${t(lineLabels(g).spread ?? "")} ${g.odds.details}` : ""}${nv?.draw ? ` · ${t("Draw")} ${pct(nv.draw)}` : ""}` : t("No bookmaker line yet")}</span>
-          <span className="add">{on ? t("Added") : g.unconfirmed ? t(g.mlbOnly || g.mlbHold ? "View only" : g.dateOnly ? "Time unconfirmed" : "Field unconfirmed") : soon ? t("Closed") : t("Add")}</span>
+          <span className="add">{on ? t("Remove") : g.unconfirmed ? t(g.mlbOnly || g.mlbHold ? "View only" : g.dateOnly ? "Time unconfirmed" : "Field unconfirmed") : soon ? t("Closed") : t("Add")}</span>
         </span>
       </button>
       <button className="game-more" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{open ? t("Hide") : t("Compare")}</button>
@@ -611,6 +611,13 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
 }
 
 /** The selection panel: what is selected, how many remain, the follow-up question and the one action. */
+export function RemovePick({ g }: { g: Game }) {
+  const t = useT();
+  return <button type="button" className="remove-pick" aria-label={t("Remove {x}", { x: g.label })} onClick={() => removeKey(g.key)}>
+    <span aria-hidden="true">−</span> {t("Remove")}
+  </button>;
+}
+
 export function Slip({ onCheckout }: { onCheckout: () => void }) {
   const gate = usePaidGate();
   const t = useT();
@@ -634,7 +641,7 @@ export function Slip({ onCheckout }: { onCheckout: () => void }) {
           <ul className="slip-list">{s.map((g) => (
             <li key={g.key} className={`slip-game${ok.includes(g) ? "" : " stale"}`}>
               <span><span className="league">{g.league.name}</span><span className="block">{g.label}</span><span className="fine">{ok.includes(g) ? <>{timeFmt(g.start)} · <Countdown to={closesAt(g, ok.length)} start={g.start} risk={risky.includes(g)} /></> : t("Starts too soon, will be left out")}</span></span>
-              <button className="x" aria-label={t("Remove {x}", { x: g.label })} onClick={() => removeKey(g.key)}>×</button>
+              <RemovePick g={g} />
             </li>))}
           </ul>
           <div className="slip-tools"><span className="fine">{t("Saved automatically in this browser.")}</span><button className="linkish plain fine" onClick={clearSlip}>{t("Clear all")}</button></div>

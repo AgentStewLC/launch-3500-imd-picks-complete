@@ -159,7 +159,18 @@ select:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-o
 .prob{color:var(--text)}
 .game-foot{display:flex;justify-content:space-between;align-items:center;gap:var(--s2);padding-top:var(--s2);border-top:1px solid var(--line)}
 .add{font-weight:600;color:var(--mint);white-space:nowrap}
-.game.on .add{color:var(--text)}
+.game.on .add{color:var(--text);border:1px solid var(--line-2);border-radius:var(--r-s);padding:.35rem .7rem;background:var(--card-2)}
+.pick-row{display:flex;gap:var(--s3);align-items:center;justify-content:space-between}
+.pick-row>div,.slip-game>span{min-width:0;overflow-wrap:anywhere}
+.remove-pick{min-height:44px;flex:none;padding:0 var(--s3);border:1px solid var(--line-2);border-radius:var(--r-s);background:var(--card);color:var(--text);font:600 var(--t-xs)/1 var(--font-body);cursor:pointer}
+.remove-pick span{color:var(--bad);margin-inline-end:.15rem}
+@media(hover:hover){.remove-pick:hover{border-color:var(--bad)}}
+.dock-edit{flex:1 1 12ch;min-width:0}
+.dock-edit summary{cursor:pointer;min-height:44px;align-content:center;font-weight:600;color:var(--mint)}
+.dock-selection{position:absolute;inset-inline:0;bottom:calc(100% + var(--s2));display:grid;gap:var(--s2);padding:var(--s3);border:1px solid var(--line-2);border-radius:var(--r);background:var(--card);box-shadow:0 8px 24px #0008}
+.dock-selection h2{font-size:var(--t-m)}
+.dock-selection .slip-list{max-height:min(42dvh,20rem);overscroll-behavior:contain}
+.dock-selection>a{display:flex;align-items:center;min-height:44px;justify-self:start}
 
 /* layout with selection panel */
 .layout{display:grid;gap:var(--s5);align-items:start}
@@ -801,6 +812,8 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 .forecast-answer h4 { color: #8cdeeb; }
 .forecast-answer p, .forecast-alt p { margin: .25rem 0 0; }
 .forecast-answer p { color: #e3eff7; line-height: 1.52; }
+.forecast-answer .forecast-risk { margin-top:.55rem; color:#e1d4b6; font-size:.85rem; }
+.forecast-risk strong { color:#ffdc91; }
 .forecast-alt { border-inline-start: 3px solid #a796ed; background: #24283e; color: #d6d5e6; }
 .forecast-alt h4, .forecast-alt-choice b { color: #cec0ff; }
 .forecast-alt-choice { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .2rem 1rem; }
