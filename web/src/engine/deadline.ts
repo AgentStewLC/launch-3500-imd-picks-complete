@@ -146,7 +146,7 @@ export function materialOdds(o: unknown): string {
 }
 export type PayFeed<T> = { events: T[]; failed: string[] };
 export type PayCheck<T> = Eligibility<T> & { status: "ok" | "unavailable"; unavailable: string[]; removed: T[]; moved: T[]; changed: boolean };
-export function recheckAgainstFeed<T extends { key: string; start: string; league: { name: string }; odds?: unknown }>(sel: T[], feed: PayFeed<T> | null, stats?: LatencyStats | null, now = Date.now()): PayCheck<T> {
+export function recheckAgainstFeed<T extends { key: string; start: string; league: { name: string }; label?: string; cardSource?: string; odds?: unknown }>(sel: T[], feed: PayFeed<T> | null, stats?: LatencyStats | null, now = Date.now()): PayCheck<T> {
   const leagues = [...new Set(sel.map((g) => g.league.name))];
   const unavailable = feed ? leagues.filter((l) => feed.failed.includes(l)) : leagues;
   if (!feed || unavailable.length) return { status: "unavailable", unavailable, eligible: [], excluded: [], removed: [], moved: [], changed: true, lead: leadFor(Math.max(1, sel.length), stats, now) };
@@ -155,7 +155,7 @@ export function recheckAgainstFeed<T extends { key: string; start: string; leagu
     const cur = feed.events.find((x) => x.key === g.key);
     if (!cur) { removed.push(g); continue; }
     fresh.push(cur);
-    if (cur.start !== g.start || materialOdds(cur.odds) !== materialOdds(g.odds)) moved.push(cur);
+    if (cur.start !== g.start || cur.label !== g.label || cur.cardSource !== g.cardSource || materialOdds(cur.odds) !== materialOdds(g.odds)) moved.push(cur);
   }
   const r = recheck(fresh, stats, now);
   const excluded = [...removed.map((event) => ({ event, reason: "removed" as const })), ...r.excluded];
