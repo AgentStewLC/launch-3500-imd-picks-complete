@@ -20,7 +20,7 @@ import { fmt, useDialog, useWallet } from "./wallet";
 import { getLang, useT } from "./i18n";
 import { imd, priceFor } from "./engine/pricing";
 import { OrderFunding } from "./orderFunding";
-import { directCheckoutAvailable, directOrderCalls, type DirectQuote } from "./engine/uniswapOrder";
+import { directCheckoutAvailable, directOrderCalls, walletSwapApprovals, walletSwapCall, type DirectQuote } from "./engine/uniswapOrder";
 import { TierTable, priceText } from "./tiers";
 import { refreshLive, useCheckoutLive } from "./live";
 import { bundleIsCurrent, watchRequest } from "./notify";
@@ -151,6 +151,16 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
   const [ack, setAck] = useState("");
   useEffect(() => { if (ack && ack !== riskKey) setAck(""); }, [riskKey]); // eslint-disable-line
   const acked = !risky.length || ack === riskKey;
+  const [otherCurrency, setOtherCurrency] = useState(false);
+  const [converted, setConverted] = useState(false);
+  const [walletStep, setWalletStep] = useState("");
+  const intent = useRef("");
+  const checkoutKey = [address?.toLowerCase(), chainId, job.slipId, adult && acked].join("/");
+  useEffect(() => {
+    intent.current = checkoutKey;
+    return () => { intent.current = ""; };
+  }, [checkoutKey]);
+  useEffect(() => { setOtherCurrency(false); setConverted(false); }, [address, chainId, job.slipId]);
   const box = useRef<HTMLDivElement>(null);
   useDialog(box);
   const open = live === "verified";
@@ -275,16 +285,89 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     if (!pre || pre.body.slipId !== job.slipId) return;
     const buyer = address as Address;
     const { chk, body } = pre;
-    const [latest, capabilities, accounts, network, block, available] = await Promise.all([
-      co.quote(publicClient as never, buyer, chk.eligible.length, body.slipId, body.legacySlipIds, { idOfBody: selectionIdOfBody }),
-      client.getCapabilities({ chainId: CHAIN_ID, account: buyer }), client.getAddresses(), client.getChainId(), publicClient.getBlock(), directCheckoutAvailable(),
+    const orderQuote = () => co.quote(publicClient as never, buyer, chk.eligible.length, body.slipId, body.legacySlipIds, { idOfBody: selectionIdOfBody });
+    const changed = () => new Error(t("Your order or quote changed. Refresh the quote and review it again."));
+    const checkWallet = async () => {
+      const [accounts, network] = await Promise.all([client.getAddresses(), client.getChainId()]);
+      if (accounts[0]?.toLowerCase() !== buyer.toLowerCase() || network !== CHAIN_ID || intent.current !== checkoutKey)
+        throw new Error(t("Reconnect the same wallet on Ethereum to continue."));
+    };
+    const [latest, capabilities, block, available] = await Promise.all([
+      orderQuote(), client.getCapabilities({ chainId: CHAIN_ID, account: buyer }).catch(() => null),
+      publicClient.getBlock(), directCheckoutAvailable(),
     ]);
+    await checkWallet();
     if (!available) throw new Error(t("Use the same wallet. Review the conversion and fees on Uniswap, then return here to confirm your Swarm order."));
-    if (accounts[0]?.toLowerCase() !== buyer.toLowerCase() || network !== CHAIN_ID || capabilities.atomic?.status !== "ready")
-      throw new Error(t("Reconnect the same wallet on Ethereum to continue."));
-    if (!latest.intakeOk || !latest.recipientOk || latest.existing || latest.price !== priceFor(chk.eligible.length)
-      || latest.price - latest.balance !== rate.amountOut || block.timestamp >= rate.expires)
-      throw new Error(t("Your order or quote changed. Refresh the quote and review it again."));
+    const amountToConvert = (order: co.Quote) => otherCurrency && q?.enough ? order.price : order.price - order.balance;
+    const validOrder = (order: co.Quote) => order.intakeOk && order.recipientOk && !order.existing && order.price === priceFor(chk.eligible.length);
+    const storageKey = "imd:funding:1:" + buyer.toLowerCase() + ":" + body.slipId;
+    const resuming = !!localStorage.getItem(storageKey);
+    if (!validOrder(latest) || (!resuming && (amountToConvert(latest) !== rate.amountOut || block.timestamp >= rate.expires))) throw changed();
+    if (resuming || capabilities?.atomic?.status !== "ready") {
+      // A submitted conversion belongs to this wallet and selection. Reconcile the receipt before ever repeating it.
+      const run = async () => {
+        const previous = localStorage.getItem(storageKey);
+        if (previous) {
+          const receipt = await publicClient.waitForTransactionReceipt({ hash: previous as Hash, timeout: 120_000 });
+          if (receipt.status !== "success" || !(await orderQuote()).enough) {
+            localStorage.removeItem(storageKey);
+            throw changed();
+          }
+        } else {
+          // Check storage availability before signing a conversion that might outlive this tab.
+          localStorage.setItem(storageKey, ""); localStorage.removeItem(storageKey);
+          if (resuming) throw changed();
+          const approvals = await walletSwapApprovals(publicClient as never, buyer, rate);
+          for (const call of approvals) {
+            setWalletStep("Confirm the token allowance in your wallet.");
+            await checkWallet();
+            if ((await publicClient.getBlock()).timestamp >= rate.expires) throw changed();
+            await publicClient.call({ account: buyer, ...call });
+            const hash = await client.sendTransaction({ account: buyer, chain: client.chain, ...call });
+            const receipt = await publicClient.waitForTransactionReceipt({ hash });
+            if (receipt.status !== "success") throw changed();
+          }
+          const checked = await preflight();
+          if (!checked || checked.body.slipId !== body.slipId) return;
+          const now = await orderQuote();
+          if (!validOrder(now) || amountToConvert(now) !== rate.amountOut || (await publicClient.getBlock()).timestamp >= rate.expires) throw changed();
+          const swap = walletSwapCall(rate, buyer);
+          setWalletStep("Confirm the conversion in your wallet.");
+          await publicClient.call({ account: buyer, ...swap });
+          await checkWallet();
+          const hash = await client.sendTransaction({ account: buyer, chain: client.chain, ...swap });
+          localStorage.setItem(storageKey, hash);
+          const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 180_000 });
+          if (receipt.status !== "success") { localStorage.removeItem(storageKey); throw changed(); }
+        }
+        setOtherCurrency(false);
+        setConverted(true);
+        const funded = await orderQuote();
+        if (!validOrder(funded) || !funded.enough) throw changed();
+        if (funded.needsApproval) {
+          if (!await preflight()) return;
+          await checkWallet();
+          setWalletStep("Confirm the token allowance in your wallet.");
+          await co.approveExact(publicClient as never, client, funded.price);
+        }
+        const final = await preflight();
+        if (!final || final.body.slipId !== body.slipId) return;
+        await checkWallet();
+        setWalletStep("Confirm the research order in your wallet.");
+        const bought = await co.buy(publicClient as never, client, { selectionId: final.body.slipId, events: final.chk.eligible.length, body: final.body.body });
+        setPaid({ requestId: bought.requestId, block: bought.block, tx: bought.tx });
+        watchRequest(buyer, bought.requestId, bought.block);
+        localStorage.removeItem(storageKey);
+      };
+      try {
+        if (navigator.locks) await navigator.locks.request(storageKey, { ifAvailable: true }, lock => {
+          if (!lock) throw new Error(t("Check My Research for this order before trying again."));
+          return run();
+        });
+        else await run();
+      } finally { setWalletStep(""); }
+      return;
+    }
     const calls = directOrderCalls(rate, buyer, { selectionId: body.slipId, events: chk.eligible.length, body: body.body });
     await co.assertRecipient(publicClient as never);
     // A separate transfer to the router would be unsafe. Never permit sequential fallback.
@@ -342,11 +425,12 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
             {open && !q && quoteError && <div className="note err" role="alert">{t(quoteError)} <button className="btn ghost small" type="button" onClick={refreshOrder}>{t("Retry")}</button></div>}
             {open && !q && !quoteError && <p className="note" role="status">{t("Checking your order on Ethereum…")}</p>}
             <label className="check"><input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> {t("I am of legal age where I live and understand the report is analysis, not a guarantee.")}</label>
-            {q && !q.enough && (orderReady
-              ? <OrderFunding key={`${address}-${job.slipId}-${q.price - q.balance}`} missing={q.price - q.balance} refresh={refreshOrder}
+            {q?.enough && orderReady && <button className="btn ghost" type="button" disabled={!!busy} onClick={() => setOtherCurrency(v => !v)}>{t(otherCurrency ? "Pay with IMD" : "Pay with ETH, USDC or USDT")}</button>}
+            {q && (!q.enough || otherCurrency) && (orderReady
+              ? <OrderFunding key={`${address}-${job.slipId}-${q.price - q.balance}`} missing={q.enough ? q.price : q.price - q.balance} refresh={refreshOrder}
                   wallet={client} customer={address} purchase={convertAndPay} busy={!!busy} />
               : <p className="fine">{t("You need {x} IMD.", { x: formatEther(q.price - q.balance) })}</p>)}
-            {q?.enough !== false && (q?.needsApproval
+            {!otherCurrency && q?.enough !== false && (q?.needsApproval
               ? <>
                 {/* V16.4 revision: network, full spender and exact allowance stay in view right above the approval. */}
                 <dl className="facts approve-facts" aria-label={t("What this approval allows")}>
@@ -359,6 +443,8 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
               : <button className="btn primary block" disabled={!canPay || !!busy} onClick={pay}>{t(busy === "pay" ? "Waiting for your wallet…" : "Pay {p} IMD and start the Swarm", { p: priceText(n) })}</button>)}
           </>}
         {revised && <p className="note err" role="alert">{t("Your selection changed while checkout was open (start times, prices or research deadlines). Review the revised selection above, then confirm again.")}</p>}
+        {converted && !paid && <p className="fine" role="status">{t("Conversion complete. Your IMD is in your wallet. Confirm the report order to start research.")}</p>}
+        {walletStep && busy && <p className="note" role="status">{t(walletStep)}</p>}
         {msg && <p className="note err" role="alert">{t(msg)}</p>}
         <details className="fees">
           <summary>{t("Fee breakdown")}</summary>

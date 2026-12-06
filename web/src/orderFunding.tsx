@@ -29,6 +29,7 @@ export function OrderFunding({ missing, refresh, wallet, customer, busy, purchas
   const t = useT();
   const [symbol, setSymbol] = useState("ETH");
   const [ready, setReady] = useState(false);
+  const [atomic, setAtomic] = useState(false);
   const [rate, setRate] = useState<DirectQuote | null>(null);
   const [retry, setRetry] = useState(0);
   const [rateError, setRateError] = useState(false);
@@ -36,11 +37,10 @@ export function OrderFunding({ missing, refresh, wallet, customer, busy, purchas
     let active = true;
     setReady(false);
     if (wallet && customer) {
-      directCheckoutAvailable().then(async available => {
-        if (!available || !active) return;
-        const capabilities = await wallet.getCapabilities({ account: customer, chainId: 1 });
-        if (active) setReady(capabilities.atomic?.status === "ready");
-      }).catch(() => {});
+      Promise.all([directCheckoutAvailable(), wallet.getCapabilities({ account: customer, chainId: 1 }).catch(() => null)])
+        .then(([available, capabilities]) => {
+          if (active) { setAtomic(capabilities?.atomic?.status === "ready"); setReady(available); }
+        });
     }
     return () => { active = false; };
   }, [wallet, customer]);
@@ -64,17 +64,18 @@ export function OrderFunding({ missing, refresh, wallet, customer, busy, purchas
   if (!href) return null;
   return (
     <section className="field" aria-labelledby="fund-order">
-      <h3 id="fund-order">{t("Fund the remaining {amount} IMD", { amount: formatEther(missing) })}</h3>
+      <h3 id="fund-order">{t("Pay for your report")}</h3>
       <label htmlFor="fund-token">{t("Token to pay")}</label>
-      <select id="fund-token" value={symbol} disabled={busy} onChange={(e) => { setRate(null); setSymbol(e.target.value); }}>
+      <select id="fund-token" value={symbol} disabled={busy} onChange={(e) => setSymbol(e.target.value)}>
         {fundingTokens.map((token) => <option key={token.symbol}>{token.symbol}</option>)}
       </select>
       {ready && purchase && <div className="stack" aria-live="polite">
         {rate && rate.symbol === symbol && rate.amountOut === missing ? <>
           <p>{t("Estimated cost: {n} {token}", { n: formatUnits(rate.amountIn, rate.decimals), token: symbol })}</p>
-          <p className="fine">{t("Maximum {n} {token}, plus Ethereum network fees. Your wallet confirms the conversion and the report together.", { n: formatUnits(rate.maxInput, rate.decimals), token: symbol })}</p>
+          <p className="fine">{t("Maximum {n} {token}, plus Ethereum network fees.", { n: formatUnits(rate.maxInput, rate.decimals), token: symbol })}</p>
+          <p className="fine">{t("Uniswap converts the payment into {amount} IMD for the research order.", { amount: formatEther(missing) })} {t(atomic ? "Confirm once in your wallet." : "Follow the confirmations in your wallet. After a completed conversion, any unused IMD stays in your wallet.")}</p>
           {expired && <p className="fine">{t("Your order or quote changed. Refresh the quote and review it again.")}</p>}
-          <button type="button" className="btn primary" disabled={busy || expired} onClick={() => purchase(rate)}>{t("Convert and start the Swarm")}</button>
+          <button type="button" className="btn primary" disabled={busy || expired} onClick={() => purchase(rate)}>{t("Pay with {token} and start research", { token: symbol })}</button>
         </> : <p className="fine">{t(rateError ? "Uniswap could not quote this conversion." : "Checking the Uniswap price.")}</p>}
         <button type="button" className="btn ghost" disabled={busy} onClick={() => { setRate(null); setRetry(n => n + 1); }}>{t("Refresh quote")}</button>
       </div>}
