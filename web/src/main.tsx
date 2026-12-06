@@ -53,9 +53,9 @@ export function Mark({ size = 30 }: { size?: number }) {
 const Brand = () => <span className="logo"><Mark /><span className="logo-word">IMD <span className="logo-accent">PICKS</span></span></span>;
 
 /** One photo per sport (credits and licences: docs/PHOTO_CREDITS.md). Keys are SPORTS names and the research-only sports' names. */
-const PHOTOS: Record<string, string> = { NBA: "nba", NHL: "nhl", NFL: "nfl", MLB: "mlb", Tennis: "tennis", Football: "football", UFC: "ufc",
+const PHOTOS: Record<string, string> = { NBA: "nba", NHL: "nhl", NFL: "nfl", MLB: "mlb", Tennis: "tennis", Football: "football", UFC: "ufc-octagon",
   Cricket: "cricket", Golf: "golf", Motorsports: "motorsports", Rugby: "rugby", Volleyball: "volleyball", Boxing: "boxing", Esports: "esports",
-  Handball: "handball", "Horse racing": "horse-racing", "Table tennis": "table-tennis", Badminton: "badminton", Darts: "darts", Snooker: "snooker" };
+  Floorball: "floorball", "Water polo": "water-polo", Handball: "handball", "Horse racing": "horse-racing", "Table tennis": "table-tennis", Badminton: "badminton", Darts: "darts", Snooker: "snooker" };
 
 function SportsGallery({ sports }: { sports: string[] }) {
   const t = useT();
