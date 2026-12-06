@@ -60,8 +60,9 @@ export type CanonPick = { rank: number; key: string; market: string; selection: 
  * V21.1: `picks` may be empty: an explicit insufficient-evidence decision (`insufficient`, with the Swarm's `decisionWhy`)
  * or a declared forecast that cannot be read from the verified artifacts (`gap`). Neither is ever replaced by another outcome.
  */
+type NamedForecast = { market?: string; selection: string; line?: number | null; period?: string };
 export type Canon = { picks: CanonPick[]; eventVerdict?: string; overallRisk?: string; createdAt?: string; researchCutoff?: string; modelVersion?: string;
-  insufficient?: boolean; decisionWhy?: string; gap?: string; source?: "json" | "markdown";
+  insufficient?: boolean; decisionWhy?: string; gap?: string; unmatched?: NamedForecast; source?: "json" | "markdown";
   /** V21.1: the verified Markdown companion's own event verdict, kept to label a conflict with the structured verdict. */ mdVerdict?: string };
 /** V21: report-wide Swarm fields as delivered. */
 export type SwarmMeta = { rankedEventIds?: string[]; warning?: string; parlay?: Record<string, unknown>; methodology?: Record<string, unknown>; delivery?: string; researchCutoff?: string };
@@ -490,6 +491,28 @@ function proseForecasts(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
   }
   return { picks, source: "markdown", eventVerdict: verdict ?? tier, overallRisk: risk };
 }
+// Signed handicaps and settlement periods identify different bets even when the team is the same.
+const forecastName = (s: string) => norm(s.replace(/([+\u2212-])(?=\d)/g, sign => sign === "+" ? " plus " : " minus "));
+const forecastPeriod = (s: string) => norm(s).replace(/^full game (?:incl|including) (?:ot|overtime) (?:and )?(?:so|shootout)$/, "full game including overtime and shootout");
+
+function namedForecast(head: string): NamedForecast {
+  const qualified = /^([^,;]+),\s*(.+?)[,;]\s*line\s*:?\s*(none|n\/a|[+\u2212-]?\d+(?:\.\d+)?)[,;]\s*(?:period\s*:\s*)?([^,;]+)$/i.exec(head);
+  if (qualified) {
+    const [, market, selection, line, period] = qualified;
+    return { market: market.trim(), selection: selection.trim(), line: /^(none|n\/a)$/i.test(line) ? null : Number(line.replace("\u2212", "-")), period: period.trim() };
+  }
+  const [label] = head.split(";");
+  const comma = label.indexOf(",");
+  return comma < 0 ? { selection: label.trim() } : { market: label.slice(0, comma).trim(), selection: label.slice(comma + 1).trim() };
+}
+
+function matchesForecast(decl: NamedForecast, row: Price) {
+  return forecastName(decl.selection) === forecastName(row.outcome)
+    && (!decl.market || norm(decl.market) === norm(row.market))
+    && (decl.line === undefined || (decl.line ?? undefined) === row.line)
+    && (!decl.period || (!!row.period && forecastPeriod(decl.period) === forecastPeriod(row.period)));
+}
+
 /**
  * V21.1: the Swarm's ORIGINAL forecasts from a verified Markdown report: the "**Primary prediction** — **BEST PICK #1:
  * Market, Selection; …**" line resolved to the one outcome-table row declared "BEST PICK #1" for that market and
@@ -510,11 +533,10 @@ export function mdCanon(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
   const tierAfter = verdictM?.[2]?.trim() || undefined;
   const overallRisk = /\*\*Overall risk\*\*\s*[—–:-]\s*([^*\n]+?)\.?\s*(?:\*\*|$)/im.exec(md)?.[1].trim();
   const confStated = /\*\*Confidence\*\*\s*[—–:-]\s*([A-Za-z–-]+)/.exec(md)?.[1];
-  const head = pl ? pl[1].split(";")[0].trim().replace(/\.$/, "") : undefined;
-  const comma = head ? head.indexOf(", ") : -1;
-  const pm = head && comma > 0 ? head.slice(0, comma).trim() : undefined, ps = head && comma > 0 ? head.slice(comma + 2).trim() : head;
+  const head = pl?.[1].trim().replace(/\.$/, "");
+  const declaration = head ? namedForecast(head) : undefined;
   const same = (a?: string, b?: string) => !!a && !!b && norm(a) === norm(b);
-  const keyOf = (p: Price) => `md:${norm(p.market)}|${p.line ?? ""}|${norm(p.period ?? "")}/${norm(p.outcome)}`;
+  const keyOf = (p: Price) => `md:${norm(p.market)}|${p.line ?? ""}|${norm(p.period ?? "")}/${forecastName(p.outcome)}`;
   const whyOf = (p: Price) => p.why?.replace(/^EV\s*[+\-−]?\d+(?:\.\d+)?%\.?\s*/i, "").trim() || undefined;
   const evOfRow = (p: Price) => pctNum(/^EV\s*([+\-−]?\d+(?:\.\d+)?)%/i.exec(p.why ?? "")?.[1]);
   const pick = (rank: number, p: Price, stated: { decimal?: number; ev?: number; tier?: string; confidence?: string; why?: string }): CanonPick => {
@@ -551,10 +573,10 @@ export function mdCanon(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
   }
   // The primary: the row declared BEST PICK #1 that names the stated market and selection (or the only declared row).
   const declared1 = roles.filter((p) => p.vrank === 1 && p.probability !== undefined);
-  const named = pm ? declared1.filter((p) => same(p.market, pm) && same(p.outcome, ps)) : ps ? declared1.filter((p) => same(p.outcome, ps)) : declared1;
-  const byName = named.length ? named : roles.length ? [] : e.prices.filter((p) => p.probability !== undefined && same(p.outcome, ps) && (!pm || same(p.market, pm)));
+  const candidates = roles.length ? declared1 : e.prices.filter(p => p.probability !== undefined);
+  const byName = declaration ? candidates.filter(p => matchesForecast(declaration, p)) : declared1;
   const uniq = [...new Map(byName.map((p) => [keyOf(p), p])).values()];
-  if (uniq.length !== 1) return { ...base, picks: [], gap: `the declared primary forecast${head ? ` “${head}”` : ""} could not be matched to exactly one outcome in the verified report, so no forecast is shown in its place; check the original research.` };
+  if (uniq.length !== 1) return { ...base, picks: [], unmatched: declaration, gap: `the declared primary forecast${head ? ` “${head}”` : ""} could not be matched to exactly one outcome in the verified report, so no forecast is shown in its place; check the original research.` };
   const row1 = uniq[0];
   const probLine = /\*\*Probability\*\*\s*[—–:-]\s*([^\n]+)/i.exec(md)?.[1] ?? "";
   const p1 = pick(1, row1, {
@@ -721,11 +743,11 @@ function parseSection(sec: string[], n: number): DocEvent {
 const sameOpt = (a: string | undefined, b: string | undefined, k: (s: string) => string) => a === undefined || b === undefined || k(a) === k(b);
 /** Winner-market names, with the localized labels the Swarm writes in reports (Vainqueur, Ganador, Vencedor, ...). */
 const WIN = /^(moneyline|money line|match winner|winner|1x2|to win|vainqueur|vainqueur du match|ganador|ganador del partido|vencedor|vencedor da partida|vincitore|vincente|победитель|победитель матча|勝者|勝敗|获胜者|胜者|ผู้ชนะ|विजेता|मैच विजेता|winner \(moneyline\))$/i;
+const specifiedPeriodKey = (s: string) => forecastPeriod(s).replace(/[^\p{L}\p{N}]+/gu, "").replace(/^(fullmatch|fullgame|match|game)$/, "full");
 function samePick(a: Primary, b: Primary) {
   if (!sameName(a.selection, b.selection)) return false;
   const mk = (s: string) => (WIN.test(s.trim()) ? "winner" : s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}.+-]+/gu, ""));
-  const pk = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "").replace(/^(fullmatch|fullgame|match|game)$/, "full");
-  return sameOpt(a.market, b.market, mk) && (a.line === undefined || b.line === undefined || a.line === b.line) && sameOpt(a.unit, b.unit, (s) => s.toLowerCase()) && sameOpt(a.period, b.period, pk) && sameOpt(a.settlement, b.settlement, (s) => s.toLowerCase().trim());
+  return sameOpt(a.market, b.market, mk) && (a.line === undefined || b.line === undefined || a.line === b.line) && sameOpt(a.unit, b.unit, (s) => s.toLowerCase()) && sameOpt(a.period, b.period, specifiedPeriodKey) && sameOpt(a.settlement, b.settlement, (s) => s.toLowerCase().trim());
 }
 /**
  * V19.2: every table in an event's delivered section (research tables such as "Master factors"), with the heading or bold
@@ -798,8 +820,7 @@ export function analysisBlocks(e: Pick<DocEvent, "md">): AnalysisBlock[] {
 /** V19.2: two price rows describe the same market: same name, and line, period, unit and settlement equal where both state them. */
 export function sameSpec(a: Pick<Price, "market" | "line" | "period" | "unit" | "rule">, b: Pick<Price, "market" | "line" | "period" | "unit" | "rule">) {
   const mk = (s: string) => (WIN.test(s.trim()) ? "winner" : s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}.+-]+/gu, ""));
-  const pk = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "").replace(/^(fullmatch|fullgame|match|game)$/, "full");
-  return mk(a.market) === mk(b.market) && (a.line === undefined || b.line === undefined || a.line === b.line) && sameOpt(a.unit, b.unit, (s) => s.toLowerCase().trim()) && sameOpt(a.period, b.period, pk) && sameOpt(a.rule, b.rule, (s) => s.toLowerCase().trim());
+  return mk(a.market) === mk(b.market) && (a.line === undefined || b.line === undefined || a.line === b.line) && sameOpt(a.unit, b.unit, (s) => s.toLowerCase().trim()) && sameOpt(a.period, b.period, specifiedPeriodKey) && sameOpt(a.rule, b.rule, (s) => s.toLowerCase().trim());
 }
 /**
  * V19.2: reasons nested under a list item that names exactly one of the event's estimated outcomes ("Best value
@@ -971,7 +992,7 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
       const pr = cx.price && usablePrice(cx.price) ? cx.price : undefined;
       // V21.1: a price the structured artifact lacks is recovered from the verified Markdown only when exactly one of its
       // declared forecasts names the same market, line, period and selection with a timestamped quote; JSON values stay.
-      const mdHits = pr ? [] : (md?.canon?.picks ?? []).filter((q) => q.decimal !== undefined && isStamp(q.at) && norm(q.market) === norm(cm.label) && norm(q.selection) === norm(cx.label) && q.line === lineOf(cm.line) && (!q.period || !spec(cm).period || norm(q.period) === norm(spec(cm).period!)));
+      const mdHits = pr ? [] : (md?.canon?.picks ?? []).filter((q) => q.decimal !== undefined && isStamp(q.at) && norm(q.market) === norm(cm.label) && forecastName(q.selection) === forecastName(cx.label) && q.line === lineOf(cm.line) && (!q.period || !spec(cm).period || forecastPeriod(q.period) === forecastPeriod(spec(cm).period!)));
       const rec = mdHits.length === 1 ? mdHits[0] : undefined;
       const evS = typeof cx.ev === "number" && Number.isFinite(cx.ev) ? cx.ev : undefined;
       const be = typeof cx.breakEven === "number" && Number.isFinite(cx.breakEven) ? cx.breakEven : undefined;
@@ -1002,6 +1023,15 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     if (repairMath) extraNotes.push({ label: "Price calculations", text: "IMD PICKS recalculated derived price figures from the recorded odds, probabilities and settlement rules where available." });
     if (md && (canon?.picks.some(p => p.rank === 1) || canon?.insufficient || primary))
       resolvedMdWarnings.add(`Event ${md.n} (${md.label}): no primary prediction is stated.`);
+    if (md?.canon?.gap && canon?.source === "json" && canon.picks[0]?.rank === 1) {
+      const warning = `Event ${md.n} (${md.label}): ${md.canon.gap}`;
+      const name = md.canon.unmatched;
+      const keys = new Set(name ? prices.filter(row => matchesForecast(name, row)).map(row => row.key) : []);
+      resolvedMdWarnings.add(warning);
+      if (keys.size !== 1 || !keys.has(canon.picks[0].key)) {
+        problems.push(`Event ${i + 1} (${label}): the original research text could not be reconciled with the verified primary forecast. The card shows the verified selection “${canon.picks[0].selection}”.`);
+      }
+    }
     // Markdown prose that names a different primary selection is not merged silently: the verified JSON is shown and the conflict noted.
     if (md?.primary && primary && sameName(md.primary.selection, primary.selection) && !samePick(md.primary, primary)) problems.push(`Event ${i + 1} (${label}): the Markdown states “${md.primary.selection}” for a different market, line or period than the verified structured report; the structured value is shown without the Markdown explanation. Check the original research.`);
     if (md?.primary && primary && !sameName(md.primary.selection, primary.selection)) problems.push(`Event ${i + 1} (${label}): the Markdown states “${md.primary.selection}” as the primary forecast but the verified structured report states “${primary.selection}”. The structured value is shown; check the original research.`);
