@@ -73,11 +73,11 @@ export function RecoveredResearch({ jobId }: { jobId: string }) {
   const { man } = s;
   const leagues = [...new Set(doc!.events.map((e) => e.league).filter(Boolean))].join(", ");
   const source = doc!.title ?? (leagues ? t("Recovered research · {n} events · {l}", { n: doc!.events.length, l: leagues }) : t("Recovered research · {n} events", { n: doc!.events.length }));
-  const onPdf = () => downloadReportPdf(doc!, { compact: true, fileName: `IMD-PICKS-recovered-${id.slice(0, 8)}.pdf`, requestId: `job ${id}`, title, verify,
+  const onPdf = () => downloadReportPdf(doc!, { compact: true, dashboardId: `report-job-${id}`, fileName: `IMD-PICKS-recovered-${id.slice(0, 8)}.pdf`, requestId: `job ${id}`, title, verify,
     leagues: doc!.events.map((e) => e.league), starts: doc!.events.map((e) => e.start), preliminary: true });
   return (
     <>
-      <ReportDashboard doc={shown!} title={title} reportId={`job ${id.slice(0, 8)}`} onPdf={onPdf} printable={false} preliminary
+      <ReportDashboard doc={shown!} title={title} reportId={`job-${id}`} onPdf={onPdf} printable={false} preliminary
         share={<div className="no-print"><button className="btn ghost small" disabled={full.state === "busy"} aria-busy={full.state === "busy"} onClick={() => full.run("full")}>{t(full.state === "busy" ? "Preparing PDF…" : "Full Research PDF")}</button><PdfStatus x={full} at="full" printable={false} /></div>}
         status={<span className="warn-t recovered-status">{t("Preliminary, unverified")}</span>} />
       {/* V19.1: job, integrity and original files sit under "Recovery details", after the picks, so the first phone

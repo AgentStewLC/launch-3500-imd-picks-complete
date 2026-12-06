@@ -396,7 +396,13 @@ export const sharePdf = (f: PdfFile) => navigator.share({ files: [new File([f.bl
 /** Builds the PDF of exactly the report the page shows; returns the file (the caller saves, opens or shares it). */
 export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; requestId: string; title: string; verify: string; leagues: (string | undefined)[]; starts: (string | undefined)[]; langNote?: string;
   /** V20.1: the follow-up answer the page shows under Verification and downloads. */ followUp?: string;
-  /** V20.1: recovered research whose verification stage did not run. */ preliminary?: boolean; compact?: boolean }) {
+  /** V20.1: recovered research whose verification stage did not run. */ preliminary?: boolean; compact?: boolean; dashboardId?: string }) {
+  if (o.dashboardId) {
+    const root = document.getElementById(o.dashboardId);
+    if (!root) throw new Error("The report is no longer open.");
+    const { dashboardPdf } = await import("./dashboardPdf");
+    return dashboardPdf(root, o);
+  }
   await loadPdfFonts([JSON.stringify(doc), o.title, o.verify, o.langNote ?? "", o.followUp ?? "", ...o.starts.map((s) => (s && !Number.isNaN(Date.parse(s)) ? timeFmt(s) : "")),
     ...["Research, not advice. No result is guaranteed. 18+ only.", "In English", "In English: the report has no translation of this text", "Wager supported", "Lean only", "No wager", "Primary Swarm prediction", "Market", "Selection", "Line", "Period", "Rule", "How it wins", "Alternative predictions", "Game markets", "Sources", "Page {n} of {m}", "not stated", "No line", "Outcome", "Swarm", "Verdict", "Event", "Bookmaker", "Implied", "Value", "Confidence", "Why the Swarm chose this", "Risks and uncertainty", "Bookmaker odds unavailable", "Uncalibrated estimate", "Download PDF", "Best bets ranked", "Best bet", "Odds", "Expected value", "Risk", "HIGH PROBABILITY", "BEST VALUE", "NO BET", "Low risk", "Moderate risk", "High risk", "Important warnings", "Risk mix", "{n} markets analysed", "Most probable winner", "Answer to the follow-up question", "Probability not stated", ...V32_KEYS, ...V33_KEYS, ...V36_KEYS, ...V37_KEYS].map((k) => tr(k, { n: 1, m: 2 }))].join(" "));
   const title = doc.title ?? o.title;

@@ -885,6 +885,14 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 .forecast-total p { margin: .25rem 0 0; color: #c5d6cf; font-size: .86rem; }
 @media(max-width: 420px) { .forecast-primary { grid-template-columns: minmax(0, 1fr) minmax(5.75rem, 30%); gap: .65rem; } }
 @media print { .forecast-card { break-inside: avoid; } }
+/* The downloadable report uses these same card elements in a fixed-size paper viewport. */
+.pdf-card-layout { width: 752px; gap: 16px; margin: 0; overflow-wrap: anywhere; }
+.pdf-card-layout .forecast-card, .pdf-card-layout .forecast-total { list-style: none; }
+.pdf-card-layout summary { display: block; list-style: none; cursor: auto; }
+.pdf-card-layout .forecast-rule summary::marker { content: ""; }
+.pdf-prob-track { height: .35rem; margin-block: .22rem; overflow: hidden; border-radius: 1rem; background: #344557; }
+.pdf-prob-track > div { height: 100%; border-radius: inherit; background: #54eaa8; }
+
 .forecast-details > summary { cursor: pointer; font-weight: 650; padding: 1rem 0 }
 
 .score-controls, .score-status, .score-side { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
