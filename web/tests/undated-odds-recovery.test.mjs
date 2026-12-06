@@ -8,12 +8,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const web = fileURLToPath(new URL("../", import.meta.url));
 const bundle = await build({
-  stdin: { contents: 'export { buildDoc } from "./src/reportdoc"; export { reportPicks } from "./src/toppicks"; export { forecastCards } from "./src/forecastCards"; export { lineSettle, ruleScope } from "./src/swarm";', resolveDir: web },
+  stdin: { contents: 'export { buildDoc } from "./src/reportdoc"; export { reportPicks } from "./src/toppicks"; export { forecastCards } from "./src/forecastCards"; export { lineSettle, ruleScope, settle, competitionOf } from "./src/swarm";', resolveDir: web },
   bundle: true, format: "esm", platform: "node", write: false,
 });
 const moduleFile = join(mkdtempSync(join(tmpdir(), "imd-quote-test-")), "reader.mjs");
 writeFileSync(moduleFile, bundle.outputFiles[0].text);
-const { buildDoc, reportPicks, forecastCards, lineSettle, ruleScope } = await import(pathToFileURL(moduleFile).href);
+const { buildDoc, reportPicks, forecastCards, lineSettle, ruleScope, settle, competitionOf } = await import(pathToFileURL(moduleFile).href);
 const saved = readFileSync(new URL("./fixtures/job-0189caff/report.json", import.meta.url), "utf8");
 const oddsUrl = "https://example.org/game/odds";
 const stLouis = b => b.reports.find(r => r.event.id === "nhl:espn:401892841");
@@ -81,4 +81,24 @@ test("grade the same NHL puck line under either team name, with conflicts and mi
   const ny = ["New York Rangers","New York Islanders"].map(displayName => ({team:{displayName}, score:"2"}));
   assert.equal(lineSettle("spread","New York +1.5",1.5,ny,true),null);
   assert.equal(ruleScope("full-game-including-ot-shootout"),"final");
+});
+
+test("a blocked summary falls back to the exact fixture on the league scoreboard and shares the daily lookup", async (t) => {
+  const id = "7001", other = "7002", start = "2026-12-02T19:00:00Z";
+  const cs = [{homeAway:"away", team:{displayName:"Nashville Predators"},score:"2"}, {homeAway:"home",team:{displayName:"St. Louis Blues"},score:"3"}];
+  const sameNamesWrongResult = {...cs[0],score:"0"};
+  const competition = (id, sides) => ({id, competitors:sides, status:{type:{completed:true,state:"post",name:"STATUS_FINAL"}}});
+  const lookups = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    lookups.push(String(url));
+    if (String(url).includes("/summary?")) throw new TypeError("unavailable");
+    const results = [competition("999",[sameNamesWrongResult,cs[1]]), competition(id,cs), competition(other,cs)];
+    return Response.json({events:[{competitions:results}]});
+  });
+  for (const espnId of [id,other]) {
+    const grade = await settle({espnId, pick:{market:"Puck line",type:"spread",selection:"NSH +1.5",line:1.5}}, "hockey/nhl", start);
+    assert.equal(grade.result,"won");
+  }
+  assert.equal(lookups.filter(u => u.includes("workers.dev/scoreboard?")).length,1);
+  assert.equal(await competitionOf("hockey/nhl","7003",true,start),null);
 });

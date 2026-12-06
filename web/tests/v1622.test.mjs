@@ -33,7 +33,7 @@ const { gateOpen } = await bundled("../src/gate.ts");
 const { privateKeyToAccount, generatePrivateKey } = await import("viem/accounts");
 
 const realFetch = globalThis.fetch;
-const espn = (competition) => { globalThis.fetch = async (u) => (/summary\?event=/.test(String(u)) ? new Response(JSON.stringify({ header: { competitions: [competition] } })) : new Response("{}", { status: 404 })); };
+const espn = (competition) => { globalThis.fetch = async (u) => (/summary\?event=/.test(String(u)) ? new Response(JSON.stringify({ header: { competitions: [{ ...competition, id: new URL(u).searchParams.get("event") }] } })) : new Response("{}", { status: 404 })); };
 const nhlOT = (p1a, p1b) => ({ id: "1", status: { period: 4, type: { completed: true, name: "STATUS_FINAL", detail: "Final/OT" } }, competitors: [
   { homeAway: "home", winner: true, score: "4", team: { displayName: "Boston Bruins" }, linescores: [{ value: p1a }, { value: 1 }, { value: 1 }, { value: 1 }] },
   { homeAway: "away", winner: false, score: "3", team: { displayName: "Toronto Maple Leafs" }, linescores: [{ value: p1b }, { value: 1 }, { value: 1 }, { value: 0 }] }] });
@@ -61,7 +61,8 @@ test("966637b2: an explicit null first-period score is unverifiable, not zero", 
 });
 test("966637b2: Track Record grades the primary with its typed market, line, period and rule", () => {
   const src = readFileSync(new URL("../src/pages.tsx", import.meta.url), "utf8");
-  assert.match(src, /pick: \{ market: x\.market, selection: x\.selection, side: null, line: x\.line, period: x\.period, rule: x\.rule \}/);
+  for (const field of ["market", "selection", "line", "period", "rule"]) assert.ok(src.includes(field + ": main." + field));
+  assert.ok(src.includes("typeOfKind(main.kind)"));
   assert.match(src, /settle\(\{ \.\.\.g, verdict: "pick", pick: prim\[i\]!\.pick \}/);
 });
 

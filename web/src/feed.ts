@@ -1,3 +1,4 @@
+export const SPORTS_SCOREBOARD_URL = "https://imd-picks-sports.shytoshisotama.workers.dev/scoreboard";
 /**
  * V16.1.2: the ESPN scoreboard adapter, kept free of React so Node tests can run it.
  * - Odds are grouped per bookmaker and per snapshot (close / open / current). A no-vig split and margin are only
