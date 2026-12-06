@@ -253,7 +253,7 @@ function App() {
         {page === "#/research" && (rec ? <RecoveredResearch jobId={rec} /> : mine ? <MyResearch slipId={mine} /> : pub ? <PrivateResearch requestId={pub[1] as `0x${string}`} block={BigInt(pub[2])} /> : <Dashboard />)}
         {page === "#/mine" && <Dashboard />}
         {page === "#/record" && <Record />}
-        {page === "#/swap" && (<><h1 className="page-h">{t("Swap")}</h1><p className="muted lede-s">{t("Swap between ETH, IMD, USDC and USDT from your own wallet. Quotes from the KyberSwap aggregator, with no platform fee.")}</p><div className="swap-wrap"><Swap /></div></>)}
+        {page === "#/swap" && (<><h1 className="page-h">{t("Swap")}</h1><p className="muted lede-s">{t("Choose the network where your funds are held and the network where you want to receive them.")}</p><div className="swap-wrap"><Swap /></div></>)}
         {page === "#/admin" && <Admin />}
         {page === "#/how" && <How />}
       </main>

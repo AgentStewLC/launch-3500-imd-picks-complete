@@ -8,7 +8,7 @@ import { gasBudget, readTransfer, solQuote, transferKey, transferStatus, walletT
 
 export type SolOrder = {
   selection: string; cutoff: number; bodyBytes: number;
-  check: () => Promise<boolean>;
+  check: (network?: number) => Promise<boolean>;
 };
 const sol = (lamports: string | bigint) => formatUnits(BigInt(lamports), 9);
 const statusLabels: Record<string, string> = {

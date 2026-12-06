@@ -43,7 +43,7 @@ function startPairing(provider: UniversalProvider): Pairing {
       const session = await provider.connect({ namespaces: { eip155: {
         chains: ["eip155:1"], methods: ["eth_sendTransaction", "personal_sign"],
         events: ["accountsChanged", "chainChanged"], rpcMap: { 1: "https://ethereum-rpc.publicnode.com" }
-      } } });
+      } }, optionalNamespaces: { eip155: { chains: ["eip155:8453","eip155:4663"], methods: ["eth_sendTransaction","wallet_switchEthereumChain","wallet_addEthereumChain"], events: ["accountsChanged","chainChanged"], rpcMap: { 8453: "https://mainnet.base.org", 4663: "https://rpc.mainnet.chain.robinhood.com" } } } });
       if (!listeners.size || !session?.namespaces.eip155?.accounts.some(a => a.startsWith("eip155:1:"))) {
         if (session) await provider.disconnect();
         throw Error("No Ethereum account was connected.");
