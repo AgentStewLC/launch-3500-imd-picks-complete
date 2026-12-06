@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { settle, typeOfKind, type Settlement } from "./swarm";
 import { useT } from "./i18n";
+import { hasLiveScores } from "./scoreboard";
 import { forecastCards } from "./forecastCards";
 import type { PicksSummary, TopPick } from "./toppicks";
 
@@ -70,6 +71,8 @@ export function ForecastCards({ picks, cutoff, sent = [] }: { picks: PicksSummar
           {alternative.settlement && <details className="forecast-rule"><summary>{t("Rule")}</summary><p>{alternative.settlement}</p></details>}
           <p>{alternative.why}</p>
         </div> : primary && <p className="forecast-alt-empty">{t("The Swarm named no supported alternative for this event.")}</p>}
+      {game?.path && game.espnId && hasLiveScores(game.path) && Math.abs(Date.now() - Date.parse(game.start)) <= 86400000 &&
+        <a className="btn small ghost no-print" href={"#/live?" + new URLSearchParams({ league: game.path, event: game.espnId })}>{t("Live scores")}</a>}
       {game?.path && game.espnId && pick && Date.parse(game.start) <= Date.now() &&
           <MainPickResult key={[game.path, game.espnId, pick.key].join("|")} game={game} pick={pick} />}
       </li>); })}</ol>
