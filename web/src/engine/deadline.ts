@@ -23,7 +23,7 @@ export type LatencySample = { events: number; seconds: number; at: number /* uni
  */
 export type LatencyStats = { samples: LatencySample[]; failures?: { events: number; at: number; kind: string }[]; queue?: number; measuredAt?: number; source?: string };
 /** V16.1: `targetMin` is the current delivery estimate per size tier. The old 60/75/90-minute fallback cutoffs are gone:
- * research locks at LOCK_MIN (30) minutes before the start, or earlier when the estimated delivery would finish after it. */
+ * research locks at LOCK_MIN minutes before the start, or earlier when the estimated delivery would finish after it. */
 export type Tier = { maxEvents: number; targetMin: number };
 
 export const TIERS: readonly Tier[] = [
@@ -31,8 +31,9 @@ export const TIERS: readonly Tier[] = [
   { maxEvents: 7, targetMin: 30 },
   { maxEvents: 14, targetMin: 45 },
 ];
-/** Red and locked at 30 minutes or less before the start. */
-export const LOCK_MIN = 30;
+/** Red and locked at 60 minutes or less before the start. */
+export const LOCK_MIN = 60;
+export const REPORT_TARGET_MIN = 60;
 const MARGIN_MIN = 2; // DELIVERY_MARGIN_MS in minutes: the report must land this long before the start
 export const MIN_SAMPLES = 20; // deliveries per tier before a target can be validated
 export const WINDOW_MS = 30 * 864e5; // only the last 30 days of measurements count
@@ -99,7 +100,7 @@ export type Eligibility<T> = { eligible: T[]; excluded: { event: T; reason: "dea
  * Recheck immediately before charging: drops every event whose research window has closed for the order's size.
  * Removing events can only shorten the lead, so the loop converges; a dropped event never comes back in the same pass.
  */
-/** V16.1: the countdown turns red and LOCKS at 30 minutes or less before the event's START (not before an earlier
+/** V16.1: the countdown turns red and LOCKS at 60 minutes or less before the event's START (not before an earlier
  * cutoff). A locked event can no longer be added or paid for; the card, the selection list and the recheck agree. */
 export type DeadlineState = { msToClose: number; band: "green" | "yellow" | "red"; locked: boolean; deliveryRisk: boolean };
 /** One shared deadline state per event and selection size (card, selected list and recheck agree). Delivery risk: less
@@ -108,11 +109,11 @@ export function deadlineState(startIso: string, n: number, stats?: LatencyStats 
   const lead = leadFor(Math.max(1, n), stats, now);
   const toStart = (new Date(startIso).getTime() - now) / 60_000;
   const msToClose = new Date(startIso).getTime() - lead.leadMin * 60_000 - now;
-  // V16.1: locked at 30 minutes or less before the start, or when the estimated delivery would finish after it.
-  const locked = toStart <= LOCK_MIN || toStart <= lead.leadMin;
+  // V16.1: locked at 60 minutes or less before the start, or when the estimated delivery would finish after it.
+  const locked = !Number.isFinite(toStart) || toStart <= lead.leadMin;
   // Delivery risk: less than 30 minutes of slack between the estimated delivery and the start.
   const deliveryRisk = !locked && toStart - lead.estimatedDeliveryMin - MARGIN_MIN < 30;
-  const band = locked ? "red" : toStart <= 60 || deliveryRisk ? "yellow" : "green";
+  const band = locked ? "red" : deliveryRisk ? "yellow" : "green";
   return { msToClose, band, locked, deliveryRisk };
 }
 export function recheck<T extends { start: string }>(events: T[], stats?: LatencyStats | null, now = Date.now()): Eligibility<T> {
@@ -120,7 +121,7 @@ export function recheck<T extends { start: string }>(events: T[], stats?: Latenc
   const excluded: Eligibility<T>["excluded"] = events.slice(14).map((event) => ({ event, reason: "deadline-passed" as const }));
   for (;;) {
     const lead = leadFor(Math.max(1, keep.length), stats, now);
-    const out = keep.filter((e) => new Date(e.start).getTime() - now <= Math.max(lead.leadMin, LOCK_MIN) * 60_000);
+    const out = keep.filter((e) => !(Date.parse(e.start) - now > lead.leadMin * 60_000));
     if (!out.length) return { eligible: keep, excluded, lead };
     for (const e of out) excluded.push({ event: e, reason: new Date(e.start).getTime() <= now ? "started" : "deadline-passed" });
     keep = keep.filter((e) => !out.includes(e));

@@ -239,6 +239,7 @@ export function AccountControl() {
       {menu && (
         <div className="acct-menu" role="menu">
           <p className="fine">{wallet?.info.name} · Ethereum</p>
+          <p className="num">{fmt(balance, 18, 2)} IMD</p>
           <a role="menuitem" href={`https://etherscan.io/address/${address}`} target="_blank" rel="noreferrer">{t("View on Etherscan")}</a>
           <button role="menuitem" className="btn ghost small" onClick={() => { setMenu(false); openSheet(true); }}>{t("Change wallet")}</button>
           <button role="menuitem" className="btn ghost small" onClick={() => { setMenu(false); disconnect(); }}>{t("Disconnect")}</button>

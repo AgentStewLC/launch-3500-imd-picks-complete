@@ -162,8 +162,8 @@ test("real V15.1 report: primary prices, winning conditions and combined odds", 
 test("countdown bands and price freshness", () => {
   assert.deepEqual(countdownBand(120), { band: "green", locked: false });
   assert.deepEqual(countdownBand(61), { band: "green", locked: false });
-  assert.deepEqual(countdownBand(60), { band: "yellow", locked: false });
-  assert.deepEqual(countdownBand(31), { band: "yellow", locked: false });
+  assert.deepEqual(countdownBand(60), { band: "red", locked: true });
+  assert.deepEqual(countdownBand(31), { band: "red", locked: true });
   assert.deepEqual(countdownBand(300, true), { band: "yellow", locked: false }, "delivery risk");
   assert.deepEqual(countdownBand(30), { band: "red", locked: true });
   assert.deepEqual(countdownBand(0), { band: "red", locked: true });
