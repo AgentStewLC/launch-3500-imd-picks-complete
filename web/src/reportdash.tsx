@@ -352,7 +352,7 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
   const partial = doc.purchased !== undefined && doc.delivered !== undefined && doc.delivered < doc.purchased;
   const problems = (doc.problems ?? []).filter((p) => !(partial && /^Analysis delivered for \d+ of \d+ purchased events/.test(p)));
   return (
-    <div className="rdash" ref={root}>
+    <div className="rdash" id={reportId ? `report-${reportId}` : undefined} ref={root}>
       <div className="print-head" aria-hidden="true"><span className="logo-word">IMD <span className="logo-accent">PICKS</span></span><span className="fine">{t("Swarm report")}{reportId ? ` · ${reportId.slice(0, 10)}…` : ""}{doc.prepared ? ` · ${doc.prepared}` : ""}</span></div>
       <header className="rhead">
         {/* V19.4: the short title and Download PDF share one row; the meta line carries a compact delivery status, so
