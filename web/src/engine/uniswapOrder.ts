@@ -57,6 +57,42 @@ export async function directCheckoutAvailable(): Promise<boolean> {
   } catch { return false; }
 }
 
+
+// In a regular wallet the router pulls only the quoted debit, during the swap itself.
+export const PERMIT2: Address = "0x000000000022d473030f116ddee9f6b43ac78ba3";
+const permitAbi = parseAbi(["function allowance(address owner,address token,address spender) view returns(uint160 amount,uint48 expiration,uint48 nonce)",
+  "function approve(address token,address spender,uint160 amount,uint48 expiration)"]);
+const tokenApproval = parseAbi(["function approve(address spender,uint256 amount)"]);
+
+// USDT does not return a bool and requires resetting an existing nonzero allowance before increasing it.
+export async function walletSwapApprovals(pc: PublicClient, customer: Address, q: DirectQuote): Promise<Call[]> {
+  if (q.input === zeroAddress) return [];
+  const [allowance, permit] = await Promise.all([
+    pc.readContract({ address: q.input, abi: erc20Abi, functionName: "allowance", args: [customer, PERMIT2] }),
+    pc.readContract({ address: PERMIT2, abi: permitAbi, functionName: "allowance", args: [customer, q.input, ROUTER] }),
+  ]);
+  const result: Call[] = [];
+  const approve = (amount: bigint) => ({ to: q.input, data: encodeFunctionData({ abi: tokenApproval, functionName: "approve", args: [PERMIT2, amount] }) });
+  if (allowance < q.maxInput) {
+    if (q.symbol === "USDT" && allowance > 0n) result.push(approve(0n));
+    result.push(approve(q.maxInput));
+  }
+  if (permit[0] < q.maxInput || BigInt(permit[1]) < q.expires) {
+    result.push({ to: PERMIT2, data: encodeFunctionData({ abi: permitAbi, functionName: "approve", args: [q.input, ROUTER, q.maxInput, Number(q.expires)] }) });
+  }
+  return result;
+}
+
+export function walletSwapCall(q: DirectQuote, customer: Address, prefunded = false): Call {
+  const pullFromWallet = !prefunded && q.input !== zeroAddress;
+  const exactOutput = encodeAbiParameters(swapParams, [{ currencyOut: IMD, path: q.path, amountOut: q.amountOut, amountInMaximum: q.maxInput }]);
+  const actions = encodeAbiParameters(actionsParams, ["0x090b0f", [exactOutput,
+    encodeAbiParameters(settleParams, [q.input, 0n, pullFromWallet]), encodeAbiParameters(takeParams, [IMD, q.amountOut])]]);
+  const refund = encodeAbiParameters(sweepParams, [q.input, customer, 0n]);
+  return { to: ROUTER, value: q.input === zeroAddress ? q.maxInput : 0n,
+    data: encodeFunctionData({ abi: routerAbi, functionName: "execute", args: [pullFromWallet ? "0x10" : "0x1004", pullFromWallet ? [actions] : [actions, refund], q.expires] }) };
+}
+
 /** The ERC-20 transfer to the router is safe only inside a wallet-enforced all-or-nothing batch. */
 export function directOrderCalls(q: DirectQuote, customer: Address, order: { selectionId: string; events: number; body: string }) {
   const price = priceFor(order.events);
@@ -64,13 +100,7 @@ export function directOrderCalls(q: DirectQuote, customer: Address, order: { sel
   if (q.input !== zeroAddress) {
     calls.push({ to: q.input, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [ROUTER, q.maxInput] }) });
   }
-  const exactOutput = encodeAbiParameters(swapParams, [{ currencyOut: IMD, path: q.path, amountOut: q.amountOut, amountInMaximum: q.maxInput }]);
-  // SWAP_EXACT_OUT, SETTLE the actual debit from the router, TAKE_ALL IMD into the customer wallet.
-  const actions = encodeAbiParameters(actionsParams, ["0x090b0f", [exactOutput,
-    encodeAbiParameters(settleParams, [q.input, 0n, false]), encodeAbiParameters(takeParams, [IMD, q.amountOut])]]);
-  const refund = encodeAbiParameters(sweepParams, [q.input, customer, 0n]);
-  calls.push({ to: ROUTER, value: q.input === zeroAddress ? q.maxInput : 0n,
-    data: encodeFunctionData({ abi: routerAbi, functionName: "execute", args: ["0x1004", [actions, refund], q.expires] }) });
+  calls.push(walletSwapCall(q, customer, true));
   calls.push({ to: IMD, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [CHECKOUT, price] }) });
   calls.push({ to: CHECKOUT, data: encodeFunctionData({ abi: checkoutAbi, functionName: "buy",
     args: [clientOrderIdOf(order.selectionId), order.events, price, stringToHex(order.body)] }) });
