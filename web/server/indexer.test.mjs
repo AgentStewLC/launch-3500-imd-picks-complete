@@ -491,10 +491,10 @@ test("V8.1 /latency: only verified deliveries are samples; failures are counted 
   const f = latencyOf(failedOnly);
   assert.equal(f.samples.length, 0); assert.equal(f.failures.length, 20);
   const lead = leadFor(1, f, now);
-  assert.equal(lead.validated, false); assert.equal(lead.leadMin, 30, "V16.1: the 30-minute lock, no 60-min fallback"); assert.equal(lead.basis, "unvalidated-fallback");
+  assert.equal(lead.validated, false); assert.equal(lead.leadMin, 60, "the minimum one-hour lock"); assert.equal(lead.basis, "unvalidated-fallback");
   // A stale feed (no good pass for over 10 min) reverts to the unvalidated window even with good samples.
   const good = { measuredAt: now - 11 * 60_000, queue: 0, samples: Array.from({ length: 25 }, (_, i) => ({ events: 1, seconds: 300, at: now - i * 60_000 })) };
   assert.equal(leadFor(1, good, now).validated, false);
   assert.equal(leadFor(1, { ...good, measuredAt: now }, now).validated, true);
-  assert.equal(leadFor(1, { ...good, measuredAt: now }, now).leadMin, 30);
+  assert.equal(leadFor(1, { ...good, measuredAt: now }, now).leadMin, 60);
 });
