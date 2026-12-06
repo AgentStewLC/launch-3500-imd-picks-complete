@@ -857,3 +857,17 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 @media(max-width: 420px) { .forecast-primary { grid-template-columns: minmax(0, 1fr) minmax(5.75rem, 30%); gap: .65rem; } }
 @media print { .forecast-card { break-inside: avoid; } }
 .forecast-details > summary { cursor: pointer; font-weight: 650; padding: 1rem 0 }
+
+.score-controls, .score-status, .score-side { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
+.score-controls { justify-content: space-between; margin-bottom: 1rem; }
+.score-controls label { display: flex; align-items: center; gap: .6rem; max-width: 100%; }
+.score-controls select { max-width: 100%; min-width: 0; }
+.score-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: .8rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,20rem),1fr)); }
+.score-card { min-width: 0; }
+.score-status { font-size: .85rem; margin-bottom: .5rem; }
+.score-live, .score-side small { color: var(--accent, #40e5ac); }
+.score-side { padding: .4rem 0; }
+.score-side + .score-side { border-top: 1px solid var(--line,#29374a); }
+.score-side strong { flex: 1; overflow-wrap: anywhere; }
+.score-side b { font-size: 1.3rem; }
+.score-sets { flex-basis: 100%; }

@@ -10,6 +10,7 @@ import { AtomicCheckout } from "./atomic";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
 import { GameCard, GamesList, Matchup, RemovePick, Slip, SPORTS, type Game, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
 import { priceText } from "./tiers";
+import { Scoreboard } from "./scoreboardView";
 import { Swap } from "./swap";
 import { Admin, Dashboard, HomePerformance, How, MyResearch, ReadFailed, Record, PrivateResearch } from "./pages";
 import { scanAnalyses, type Analysis } from "./swarm";
@@ -24,7 +25,7 @@ const NAV = [
 ];
 /** Old links keep working. The public Token Economy page is gone; its accounting lives at the restricted #/admin. */
 const ALIAS: Record<string, string> = { "#/history": "#/mine", "#/dashboard": "#/mine", "#/safe": "#/how", "#/economy": "#/" };
-const HIDDEN = ["#/research", "#/admin"];
+const HIDDEN = ["#/research", "#/admin", "#/live"];
 const useHash = () => {
   const [h, set] = useState(location.hash || "#/");
   useEffect(() => {
@@ -82,7 +83,7 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
         <div className="hero-copy">
           <h1 id="hero-h">{t("Get a Swarm best-bet report")}</h1>
           <p className="lede">{t("Choose 1–14 events for a report that compares priced markets and flags when to pass, from 1 IMD plus gas.")}</p>
-          <div className="cta"><a className="btn primary" href="#/sports">{t("Select events")}</a>{slip.length > 0 && <button className="btn ghost" onClick={onCheckout}>{gate ? t("Research {n} for {p} IMD", { n: liveSlip(slip).length, p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>}</div>
+          <div className="cta"><a className="btn primary" href="#/sports">{t("Select events")}</a><a className="btn ghost" href="#/live">{t("Live scores")}</a>{slip.length > 0 && <button className="btn ghost" onClick={onCheckout}>{gate ? t("Research {n} for {p} IMD", { n: liveSlip(slip).length, p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>}</div>
           {!gate && <p className="fine pause-note" role="status">{t("Paid research is paused. You can browse events and save selections.")}</p>}
         </div>
         {/* V9: Next Up sits beside the hero on desktop again (a later 320px rule had collapsed the hero to one column). */}
@@ -206,7 +207,8 @@ function App() {
   const mine = /^#\/research\/(0x[0-9a-fA-F]{64})$/.exec(hash)?.[1];
   const pub = /^#\/r\/(0x[0-9a-fA-F]{64})\/(\d+)$/.exec(hash);
   const rec = /^#\/recovered\/([0-9a-fA-F-]{36})$/.exec(hash)?.[1];
-  const page = mine || pub || rec ? "#/research" : /^#\/sports\/[^/]+$/.test(hash) ? "#/sports" : HIDDEN.includes(hash) ? hash : NAV.find((n) => n.hash === hash)?.hash ?? "#/";
+  const liveScores = hash === "#/live" || hash.startsWith("#/live?");
+  const page = liveScores ? "#/live" : mine || pub || rec ? "#/research" : /^#\/sports\/[^/]+$/.test(hash) ? "#/sports" : HIDDEN.includes(hash) ? hash : NAV.find((n) => n.hash === hash)?.hash ?? "#/";
   // V16.7.1: the control that opened checkout (the dock's button, a panel button) stays mounted while the sheet is open
   // and gets focus back when it closes, after the nested wallet chooser has returned focus to its own opener.
   const opener = useRef<HTMLElement | null>(null);
@@ -217,7 +219,7 @@ function App() {
     const id = setTimeout(() => { if (el.isConnected && !el.closest("[inert],[hidden]")) el.focus(); }, 0);
     return () => clearTimeout(id);
   }, [pay]);
-  useEffect(() => { document.title = page === "#/" ? `IMD PICKS · ${t("Beyond the Odds.").replace(/\.$/, "")}` : `${t(NAV.find((n) => n.hash === page)?.label ?? (page === "#/admin" ? "Admin" : "Research"))} · IMD PICKS`; }, [page, lang]); // eslint-disable-line
+  useEffect(() => { document.title = page === "#/" ? `IMD PICKS · ${t("Beyond the Odds.").replace(/\.$/, "")}` : `${t(NAV.find((n) => n.hash === page)?.label ?? (page === "#/live" ? "Live scores" : page === "#/admin" ? "Admin" : "Research"))} · IMD PICKS`; }, [page, lang]); // eslint-disable-line
   return (
     <>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>{t("Skip to content")}</a>
@@ -238,7 +240,8 @@ function App() {
       <nav aria-label={t("Sections")} className="mnav">{NAV.map((n) => <a key={n.hash} href={n.hash} aria-current={page === n.hash || (n.hash === "#/mine" && page === "#/research") ? "page" : undefined}>{t(n.label)}</a>)}</nav>
       <main id="main" className="wrap" tabIndex={-1}>
         {page === "#/" && <Home onCheckout={checkout} />}
-        {page === "#/sports" && (<><h1 className="page-h">{t("Sports")}</h1><div className="layout"><GamesList /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={checkout} /></aside></div></>)}
+        {page === "#/live" && <Scoreboard query={hash.split("?")[1] ?? ""} />}
+        {page === "#/sports" && (<><div className="sec-head"><h1 className="page-h">{t("Sports")}</h1><a className="btn ghost small" href="#/live">{t("Live scores")}</a></div><div className="layout"><GamesList /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={checkout} /></aside></div></>)}
         {page === "#/picks" && <Picks onCheckout={checkout} />}
         {page === "#/research" && (rec ? <RecoveredResearch jobId={rec} /> : mine ? <MyResearch slipId={mine} /> : pub ? <PrivateResearch requestId={pub[1] as `0x${string}`} block={BigInt(pub[2])} /> : <Dashboard />)}
         {page === "#/mine" && <Dashboard />}
