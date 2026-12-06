@@ -2,6 +2,7 @@ import { InlineScore } from "./inlineScore";
 import { StrictMode, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
+import "./editorial.css";
 import { IMD, etherscan, loadRuntime, short } from "./config";
 import { startCapacity } from "./capacity";
 import { startLatency } from "./games";
@@ -56,6 +57,42 @@ const PHOTOS: Record<string, string> = { NBA: "nba", NHL: "nhl", NFL: "nfl", MLB
   Cricket: "cricket", Golf: "golf", Motorsports: "motorsports", Rugby: "rugby", Volleyball: "volleyball", Boxing: "boxing", Esports: "esports",
   Handball: "handball", "Horse racing": "horse-racing", "Table tennis": "table-tennis", Badminton: "badminton", Darts: "darts", Snooker: "snooker" };
 
+function SportsGallery({ sports }: { sports: string[] }) {
+  const t = useT();
+  const rail = useRef<HTMLUListElement>(null);
+  const [ends, setEnds] = useState({ start: true, end: false });
+  useEffect(() => {
+    const el = rail.current;
+    if (!el) return;
+    const measure = () => setEnds({ start: el.scrollLeft <= 2, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 });
+    measure();
+    const size = new ResizeObserver(measure);
+    size.observe(el);
+    el.addEventListener("scroll", measure, { passive: true });
+    return () => { size.disconnect(); el.removeEventListener("scroll", measure); };
+  }, [sports.length]);
+  const move = (direction: number) => {
+    const el = rail.current;
+    if (el) el.scrollBy({ left: direction * el.clientWidth * .85,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  };
+  return <section className="stack gallery" aria-labelledby="sp-h">
+    <div className="sec-head"><h2 id="sp-h">{t("Browse available sports")}</h2>
+      {!(ends.start && ends.end) && <div className="gallery-controls">
+        <button type="button" aria-label={t("Previous sports")} aria-controls="sport-gallery" disabled={ends.start} onClick={() => move(-1)}>←</button>
+        <button type="button" aria-label={t("Next sports")} aria-controls="sport-gallery" disabled={ends.end} onClick={() => move(1)}>→</button>
+      </div>}
+    </div>
+    <ul className="sport-tiles" ref={rail} id="sport-gallery">{sports.map(s => (
+      <li key={s}><a className="tile" href={`#/sports/${encodeURIComponent(s)}`}>
+        {PHOTOS[s] ? <img src={`./img/${PHOTOS[s]}.webp`} alt="" loading="lazy" width={640} height={400} />
+          : <span className="tile-art" style={{ "--c": sportFor(s)?.color ?? "#40E5AC" } as CSSProperties} aria-hidden="true" />}
+        <span className="tile-name">{t(s)}</span>
+      </a></li>
+    ))}</ul>
+  </section>;
+}
+
 function Home({ onCheckout }: { onCheckout: () => void }) {
   const gate = usePaidGate();
   const t = useT();
@@ -81,15 +118,21 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
   const delivered = recent?.filter((r) => r.outcome?.status === 0).length ?? 0;
   return (
     <>
-      <section className="hero" aria-labelledby="hero-h">
-        <img className="hero-img" src="./img/hero.webp" alt="" width={1600} height={900} fetchPriority="high" />
-        <div className="hero-copy">
-          <h1 id="hero-h">{t("Get a Swarm best-bet report")}</h1>
-          <p className="lede">{t("Choose 1–14 events for a report that compares priced markets and flags when to pass, from 1 IMD plus gas.")}</p>
-          <div className="cta"><a className="btn primary" href="#/sports">{t("Select events")}</a><a className="btn ghost" href="#/live">{t("Live scores")}</a>{liveSlip(slip).length > 0 && <button className="btn ghost" onClick={onCheckout}>{gate ? t("Research {n} for {p} IMD", { n: liveSlip(slip).length, p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>}</div>
-          {!gate && <p className="fine pause-note" role="status">{t("Paid research is paused. You can browse events and save selections.")}</p>}
-        </div>
-        {/* V9: Next Up sits beside the hero on desktop again (a later 320px rule had collapsed the hero to one column). */}
+      <div className="cover">
+        <section className="hero" aria-labelledby="hero-h">
+          <picture className="hero-art">
+            <source media="(max-width: 650px)" srcSet="./img/swarm-ice-mobile.webp" width={850} height={572} />
+            <img className="hero-img" src="./img/swarm-ice.webp" alt="" width={1800} height={750} fetchPriority="high" />
+          </picture>
+          <div className="hero-copy">
+            <a className="cover-credit" href="https://imd.fun/" target="_blank" rel="noreferrer">IMD.FUN <span aria-hidden="true">↗</span></a>
+            <h1 id="hero-h">{t("Get a Swarm best-bet report").split(/(Swarm)/i).map((part, i) =>
+              part.toLowerCase() === "swarm" ? <em key={i}>{part}</em> : part)}</h1>
+            <p className="lede">{t("Choose 1–14 events for a report that compares priced markets and flags when to pass, from 1 IMD plus gas.")}</p>
+            <div className="cta"><a className="btn primary" href="#/sports">{t("Select events")}</a><a className="btn ghost" href="#/live">{t("Live scores")}</a>{liveSlip(slip).length > 0 && <button className="btn ghost" onClick={onCheckout}>{gate ? t("Research {n} for {p} IMD", { n: liveSlip(slip).length, p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>}</div>
+            {!gate && <p className="fine pause-note" role="status">{t("Paid research is paused. You can browse events and save selections.")}</p>}
+          </div>
+        </section>
         <aside className="hero-side" aria-labelledby="nu-h">
           <div className="sec-head"><h2 id="nu-h" className="hs-h">{t("Next up")}</h2><a href="#/sports" className="fine">{t("Browse sports")}</a></div>
           {!data && !schedErr && <ul className="hs-list" aria-hidden="true">{[0, 1, 2].map((i) => <li key={i} className="hs-row skeleton" />)}</ul>}
@@ -102,7 +145,8 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
                 <span className="fine num">{timeFmt(g.start)}{nv ? ` · ${pct(nv.away)} / ${pct(nv.home)}` : ""}</span></a></li>;
             })}</ul>}
         </aside>
-      </section>
+      </div>
+      {tiles.length > 0 && <SportsGallery sports={tiles} />}
       <section className="stack" aria-labelledby="up-h">
         <div className="sec-head"><h2 id="up-h">{t("Upcoming events")}</h2><a href="#/sports">{data?.events.length ? t("All {n} events", { n: data.events.length }) : t("Browse sports")}</a></div>
         {!data && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}
@@ -111,12 +155,6 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
         {data && data.failed.length === 0 && next.length === 0 && <p className="note" role="status">{t("No events open for research right now. Each event shows when its research closes.")}</p>}
         {next.length > 0 && <p className="fine">{t("Percentages beside each name are the bookmaker's no-vig probabilities from the ESPN line, not the Swarm's.")}</p>}
       </section>
-      {tiles.length > 0 && <section className="stack" aria-labelledby="sp-h">
-        <h2 id="sp-h">{t("Browse available sports")}</h2>
-        <ul className="sport-tiles">{tiles.map((s) => (
-          <li key={s}><a className="tile" href={`#/sports/${encodeURIComponent(s)}`}>{PHOTOS[s] ? <img src={`./img/${PHOTOS[s]}.webp`} alt="" loading="lazy" width={640} height={400} /> : <span className="tile-art" style={{ "--c": sportFor(s)?.color ?? "#40E5AC" } as CSSProperties} aria-hidden="true" />}<span>{t(s)}</span></a></li>
-        ))}</ul>
-      </section>}
       <section className="steps three" aria-label={t("How it works")}>
         <div className="card step"><span className="step-n num">1</span><h3>{t("You select")}</h3><p>{t("Browse upcoming events and add up to 14 to your selection.")}</p></div>
         <div className="card step"><span className="step-n num">2</span><h3>{t("The Swarm researches")}</h3><p>{t("Specialists, a model, both sides argued and a critic. No pick when there is no edge.")}</p></div>
@@ -215,6 +253,7 @@ function App() {
   const rec = /^#\/recovered\/([0-9a-fA-F-]{36})$/.exec(hash)?.[1];
   const liveScores = hash === "#/live" || hash.startsWith("#/live?");
   const page = hash.startsWith("#/stake?") ? "#/stake" : liveScores ? "#/live" : mine || pub || rec ? "#/research" : /^#\/sports\/[^/]+$/.test(hash) ? "#/sports" : HIDDEN.includes(hash) ? hash : NAV.find((n) => n.hash === hash)?.hash ?? "#/";
+  const sportPhoto = Object.keys(PHOTOS).find(s => hash === `#/sports/${encodeURIComponent(s)}`);
   // V16.7.1: the control that opened checkout (the dock's button, a panel button) stays mounted while the sheet is open
   // and gets focus back when it closes, after the nested wallet chooser has returned focus to its own opener.
   const opener = useRef<HTMLElement | null>(null);
@@ -244,10 +283,10 @@ function App() {
         <AccountControl />
       </header>
       <nav aria-label={t("Sections")} className="mnav">{NAV.map((n) => <a key={n.hash} href={n.hash} aria-current={page === n.hash || (n.hash === "#/mine" && page === "#/research") ? "page" : undefined}>{t(n.label)}</a>)}</nav>
-      <main id="main" className="wrap" tabIndex={-1}>
+      <main id="main" className={page === "#/" ? "wrap editorial-home" : "wrap"} tabIndex={-1}>
         {page === "#/" && <Home onCheckout={() => checkout()} />}
         {page === "#/live" && <Scoreboard query={hash.split("?")[1] ?? ""} />}
-        {page === "#/sports" && (<><div className="sec-head"><h1 className="page-h">{t("Sports")}</h1><a className="btn ghost small" href="#/live">{t("Live scores")}</a></div><div className="layout"><GamesList /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={() => checkout()} /></aside></div></>)}
+        {page === "#/sports" && (<><div className="sec-head sport-mast"><img src={`./img/${sportPhoto ? PHOTOS[sportPhoto] : "football"}.webp`} alt="" width={640} height={400} /><h1 className="page-h">{t("Sports")}</h1><a className="btn ghost small" href="#/live">{t("Live scores")}</a></div><div className="layout"><GamesList /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={() => checkout()} /></aside></div></>)}
         {page === "#/stake" && <StakePage key={hash} checkout={checkout} />}
         {page === "#/picks" && <Picks onCheckout={() => checkout()} />}
         {page === "#/research" && (rec ? <RecoveredResearch jobId={rec} /> : mine ? <MyResearch slipId={mine} /> : pub ? <PrivateResearch requestId={pub[1] as `0x${string}`} block={BigInt(pub[2])} /> : <Dashboard />)}

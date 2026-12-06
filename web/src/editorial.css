@@ -1,0 +1,132 @@
+/* The art direction is scoped to the public home and sports mastheads. */
+@media screen {
+  .editorial-home { --paper: #f3f5e9; --jade: #83f9bf; --hairline: #344443; }
+  .cover {
+    overflow: hidden; min-width: 0; border: 1px solid var(--hairline);
+    border-radius: 18px; background: #081416;
+  }
+  .cover .hero {
+    display: grid; grid-template-columns: minmax(0, 1fr); align-items: center;
+    min-height: clamp(420px, 35vw, 500px); border-radius: 0; background: #091616;
+  }
+  .cover .hero-art { position: absolute; inset: 0; z-index: -2; }
+  .cover .hero-img { position: static; height: 100%; object-position: center 40%; animation: none; }
+  .cover .hero::after {
+    background: linear-gradient(90deg, #061012ee, #071213ab 27%, #07121330 49%, transparent 64%);
+    pointer-events: none;
+  }
+  .cover .hero-copy {
+    align-self: center; align-content: center; justify-items: start; gap: 17px;
+    padding: clamp(30px, 3.8vw, 60px); max-width: min(55%, 690px); color: var(--paper);
+  }
+  .cover-credit {
+    display: inline-flex; align-items: center; gap: 9px; min-height: 32px; color: var(--jade);
+    font: 650 .79rem/1 var(--font-display); letter-spacing: .15em; text-decoration: none;
+  }
+  .cover-credit::before {
+    content: ""; inline-size: 11px; block-size: 11px; transform: rotate(45deg); border: 1.7px solid currentColor;
+  }
+  .cover-credit > span { font: 400 1rem/1 var(--font-body); letter-spacing: normal; }
+  .cover-credit:hover { text-decoration: underline; color: white; }
+  .cover h1 {
+    max-inline-size: 13ch; font-size: clamp(3.2rem, 5.5vw, 5.2rem);
+    line-height: .99; font-weight: 650; letter-spacing: -.052em; hyphens: manual;
+  }
+  .cover h1 em {
+    color: var(--jade); font-family: Georgia, "Times New Roman", serif;
+    font-weight: 400; letter-spacing: -.065em;
+  }
+  .cover .lede { max-width: 38ch; color: #dbe3dd; font-size: clamp(.96rem, 1.15vw, 1.1rem); line-height: 1.5; }
+  .cover .cta { gap: 10px; margin: 2px 0 0; }
+  .cover .btn { border-radius: 8px; padding-inline: 18px; }
+  .cover .btn.primary { background: var(--jade); color: #082117; }
+  .cover .btn.primary:hover { background: #adffd7; }
+  .cover .btn.ghost { background: #101c1be6; color: var(--paper); border-color: #5c706b; }
+  .cover .pause-note { color: #cbdbd1; }
+  .cover .hero-side {
+    display: none; background: #101c1e; margin: 0; padding: 14px 22px; border-radius: 0;
+    box-shadow: none; backdrop-filter: none; animation: none;
+  }
+  @media (min-width: 1000px) {
+    .cover .hero-side { display: grid; grid-template-columns: 125px 1fr; align-items: center; gap: 18px; border-top: 1px solid var(--hairline); }
+    .cover .hero-side .sec-head { align-items: start; flex-direction: column; gap: 4px; }
+    .cover .hs-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
+    .cover .hs-list li { border-inline-start: 1px solid var(--hairline); }
+    .cover .hs-row { padding: 4px 12px; gap: 3px; border-radius: 0; background: transparent; }
+    .cover .hs-row:hover { background: #1b302f; }
+    .cover .hs-name { font-size: .875rem; line-height: 1.25; }
+    .cover .hs-row .fine { font-size: .73rem; line-height: 1.35; }
+    .cover .hs-row .league { color: var(--jade); font-size: .72rem; letter-spacing: .035em; }
+  }
+  .editorial-home .sec-head > h2, .editorial-home #sp-h {
+    color: var(--paper); font-size: clamp(1.45rem, 2.2vw, 2rem); letter-spacing: -.035em;
+  }
+  .editorial-home .hero-side h2 { font-size: 1.05rem; }
+  .editorial-home .gallery { gap: 13px; min-width: 0; }
+  .editorial-home .sport-tiles {
+    min-width: 0; display: grid; grid-auto-flow: column; grid-auto-columns: clamp(195px, 20vw, 282px);
+    grid-template-columns: none; gap: 12px; overflow-x: auto; scroll-snap-type: x proximity;
+    padding: 4px 3px 9px; scrollbar-width: thin; scrollbar-color: #47665b #121d22;
+  }
+  .gallery li { scroll-snap-align: start; }
+  .gallery .tile {
+    aspect-ratio: 1.64; border-radius: 10px; border: 1px solid var(--hairline); background: #13201f;
+  }
+  .gallery .tile img { filter: saturate(.87); }
+  .gallery .tile::after { background: linear-gradient(0deg, #071817eb, #09191a29 58%, transparent); }
+  .gallery .tile .tile-name { inset-inline-start: 15px; bottom: 12px; color: #fff; font-size: 1.23rem; line-height: 1.15; }
+  .gallery .tile .tile-name::before {
+    content: ""; display: block; width: 21px; height: 2px; background: var(--jade); margin-bottom: 7px;
+  }
+  .gallery-controls { display: flex; gap: 8px; }
+  .gallery-controls button {
+    display: grid; place-items: center; min-width: 40px; min-height: 40px;
+    color: var(--paper); background: #132223; border: 1px solid #384e4c; border-radius: 50%;
+    font-size: 1.15rem; line-height: 1; cursor: pointer;
+  }
+  .gallery-controls button:hover:not(:disabled) { color: var(--jade); border-color: var(--jade); }
+  .gallery-controls button:disabled { opacity: .4; cursor: default; }
+  .editorial-home .game, .editorial-home .steps .card, .editorial-home .chart-grid .card {
+    border-color: #2a3a3f; background-color: #111e24;
+  }
+  .editorial-home .game:has([aria-pressed="true"]) { border-color: var(--mint); }
+  .editorial-home .steps .step { border-top: 2px solid #568f76; }
+  .editorial-home .steps .step:nth-child(2) {
+    background-image: radial-gradient(ellipse at 100% 0%, #375f4d4d, transparent 68%);
+  }
+  .sport-mast {
+    position: relative; isolation: isolate; overflow: hidden; border: 1px solid #334743;
+    min-height: clamp(110px, 12vw, 170px); padding: clamp(19px, 3vw, 40px);
+    align-items: center; border-radius: 14px; background: #101c20;
+  }
+  .sport-mast img { position: absolute; inset: 0 0 0 auto; width: 72%; height: 100%; object-fit: cover; object-position: center 40%; z-index: -2; }
+  .sport-mast::before {
+    content: ""; position: absolute; z-index: -1; inset: 0;
+    background: linear-gradient(90deg, #0d191c 24%, #0d191cef 35%, #0d191c65 65%, #07101390);
+  }
+  .sport-mast .page-h { font-size: clamp(2.1rem, 4vw, 3.8rem); color: #f3f5e9; letter-spacing: -.05em; }
+  .sport-mast .btn { background: #0c1719e8; color: white; border-color: #638177; }
+  @media (min-width: 651px) and (max-width: 900px) {
+    .cover .hero-copy { max-width: 62%; }
+    .cover .hero-img { object-position: 57% center; }
+  }
+  @media (max-width: 650px) {
+    .cover { border-radius: 13px; }
+    .cover .hero { display: flex; flex-direction: column; min-height: 0; }
+    .cover .hero-art { width: 100%; position: relative; inset: auto; z-index: auto; display: block; background: #0a171a; }
+    .cover .hero-img { display: block; width: 100%; height: auto; aspect-ratio: 2 / 1; object-position: center 28%; }
+    .cover .hero-art::after { content: ""; position: absolute; inset: 60% 0 -1px; background: linear-gradient(transparent, #091616); }
+    .cover .hero::after { content: none; }
+    .cover .hero-copy { width: 100%; max-width: none; padding: 0 20px 25px; gap: 12px; }
+    .cover h1 { font-size: clamp(2.35rem, 9.3vw, 3.65rem); max-inline-size: 15ch; }
+    .cover-credit { min-height: 30px; }
+    .cover .lede { font-size: .96rem; }
+    .editorial-home .sport-tiles { grid-auto-columns: clamp(165px, 57vw, 250px); gap: 9px; }
+    .gallery-controls { gap: 5px; }
+    .sport-mast { min-height: 104px; gap: 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .gallery .tile img { transition: none; }
+    .gallery .tile:hover img { transform: none; }
+  }
+}
