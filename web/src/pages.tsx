@@ -1411,7 +1411,6 @@ export function How() {
         <li>{t("Automatic refunds for V14 purchases are not available.")}</li>
         <li>{t("Injury and lineup notifications. No licensed injury or lineup feed is connected; the Swarm researches injuries inside each analysis.")}</li>
         <li>{t("Athlete photos for every fighter and player. ESPN's public schedule supplies team logos and some athlete images; others show an initial.")}</li>
-        <li>{t("WalletConnect and Coinbase Smart Wallet. MetaMask and Rabby connect directly; on a phone, open the site in the MetaMask or Coinbase Wallet browser.")}</li>
         <li>{t("Bookmaker odds beyond what ESPN publishes, usually one DraftKings line. Events without a line show none.")}</li>
         <li>{t("Settlement of markets other than winner picks (moneyline, match winner, match result). Handicaps, spreads, totals and props are marked for manual settlement, never guessed.")}</li>
         <li>{t("Lifetime history beyond what public RPCs serve. The archive is read from the Intake's deployment block; if a range cannot be read, the page says so and offers Retry instead of showing zero.")}</li>
