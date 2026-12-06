@@ -3,6 +3,7 @@
  * source text. Hindi (hi) was requested in V15 but missing from the V15.1 source; it is recovered here for the V16
  * strings and the core navigation below. V16.1 adds i18n-hi.ts, so every interface string has a Hindi entry (scripts/i18n-check.mjs).
  */
+import { WALLET_REPORT_STRINGS } from "./i18n-wallet-reports";
 import { SCORE_STRINGS } from "./i18n-scores";
 import { FUNDING_STRINGS } from "./i18n-funding";
 import { HI_ALL } from "./i18n-hi";
@@ -108,5 +109,5 @@ const HI_CORE: Record<string, string> = {
 /** V16.1: Hindi now covers every interface string (HI_ALL), and every language gains the V16.1 rows (V161_DICTS). */
 const moreEvents: Record<string, string> = {"fr":"Afficher plus d’événements","es":"Mostrar más eventos","pt":"Mostrar mais eventos","it":"Mostra altri eventi","ru":"Показать ещё события","ja":"さらに試合を表示","zh":"显示更多赛事","th":"แสดงการแข่งขันเพิ่มเติม","pcm":"Show more games","hi":"और इवेंट देखें"};
 export const V16_DICTS: Record<string, Record<string, string>> = Object.fromEntries(
-  Object.entries(ROWS).map(([l, row]) => [l, { ...SCORE_STRINGS[l], ...(l === "hi" ? { ...HI_ALL, ...HI_CORE } : {}), ...V161_DICTS[l], ...Object.fromEntries(V16_KEYS.map((k, i) => [k, row[i]])), ...V1611_DICTS[l], ...FUNDING_STRINGS[l], "Show more events": moreEvents[l] }]),
+  Object.entries(ROWS).map(([l, row]) => [l, { ...WALLET_REPORT_STRINGS[l], ...SCORE_STRINGS[l], ...(l === "hi" ? { ...HI_ALL, ...HI_CORE } : {}), ...V161_DICTS[l], ...Object.fromEntries(V16_KEYS.map((k, i) => [k, row[i]])), ...V1611_DICTS[l], ...FUNDING_STRINGS[l], "Show more events": moreEvents[l] }]),
 );

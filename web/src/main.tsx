@@ -120,7 +120,7 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
       <section className="steps three" aria-label={t("How it works")}>
         <div className="card step"><span className="step-n num">1</span><h3>{t("You select")}</h3><p>{t("Browse upcoming events and add up to 14 to your selection.")}</p></div>
         <div className="card step"><span className="step-n num">2</span><h3>{t("The Swarm researches")}</h3><p>{t("Specialists, a model, both sides argued and a critic. No pick when there is no edge.")}</p></div>
-        <div className="card step"><span className="step-n num">3</span><h3>{t("Results stay public")}</h3><p>{t("Timestamped on Ethereum before kick-off and settled from ESPN finals, wins and losses alike.")}</p></div>
+        <div className="card step"><span className="step-n num">3</span><h3>{t("Reports linked to your wallet")}</h3><p>{t("Open My Research with the wallet you used to order to find your reports and picks.")}</p></div>
       </section>
       <section className="chart-grid two-col">
         <div className="card">
@@ -214,7 +214,7 @@ function App() {
   const pub = /^#\/r\/(0x[0-9a-fA-F]{64})\/(\d+)$/.exec(hash);
   const rec = /^#\/recovered\/([0-9a-fA-F-]{36})$/.exec(hash)?.[1];
   const liveScores = hash === "#/live" || hash.startsWith("#/live?");
-  const page = liveScores ? "#/live" : mine || pub || rec ? "#/research" : /^#\/sports\/[^/]+$/.test(hash) ? "#/sports" : HIDDEN.includes(hash) ? hash : NAV.find((n) => n.hash === hash)?.hash ?? "#/";
+  const page = hash.startsWith("#/stake?") ? "#/stake" : liveScores ? "#/live" : mine || pub || rec ? "#/research" : /^#\/sports\/[^/]+$/.test(hash) ? "#/sports" : HIDDEN.includes(hash) ? hash : NAV.find((n) => n.hash === hash)?.hash ?? "#/";
   // V16.7.1: the control that opened checkout (the dock's button, a panel button) stays mounted while the sheet is open
   // and gets focus back when it closes, after the nested wallet chooser has returned focus to its own opener.
   const opener = useRef<HTMLElement | null>(null);
@@ -248,7 +248,7 @@ function App() {
         {page === "#/" && <Home onCheckout={() => checkout()} />}
         {page === "#/live" && <Scoreboard query={hash.split("?")[1] ?? ""} />}
         {page === "#/sports" && (<><div className="sec-head"><h1 className="page-h">{t("Sports")}</h1><a className="btn ghost small" href="#/live">{t("Live scores")}</a></div><div className="layout"><GamesList /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={() => checkout()} /></aside></div></>)}
-        {page === "#/stake" && <StakePage checkout={checkout} />}
+        {page === "#/stake" && <StakePage key={hash} checkout={checkout} />}
         {page === "#/picks" && <Picks onCheckout={() => checkout()} />}
         {page === "#/research" && (rec ? <RecoveredResearch jobId={rec} /> : mine ? <MyResearch slipId={mine} /> : pub ? <PrivateResearch requestId={pub[1] as `0x${string}`} block={BigInt(pub[2])} /> : <Dashboard />)}
         {page === "#/mine" && <Dashboard />}
