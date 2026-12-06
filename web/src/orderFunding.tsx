@@ -3,6 +3,8 @@ import { formatEther, formatUnits, type Address, type WalletClient } from "viem"
 import { IMD, TOKENS, publicClient } from "./config";
 import { directCheckoutAvailable, directQuote, type DirectQuote } from "./engine/uniswapOrder";
 import { useT } from "./i18n";
+import { SolFunding, type SolOrder } from "./solanaFunding";
+import { transferKey } from "./engine/solanaBridge";
 
 const fundingTokens = TOKENS.filter(({ symbol }) => ["ETH", "USDC", "USDT"].includes(symbol));
 
@@ -22,12 +24,12 @@ export function orderFundingUrl(symbol: string, missing: bigint): string | undef
 
 type FundingProps = {
   missing: bigint; refresh: () => void; wallet?: WalletClient | null; customer?: Address | null;
-  busy?: boolean; purchase?: (quote: DirectQuote) => void;
+  solOrder?: SolOrder; busy?: boolean; purchase?: (quote: DirectQuote) => void;
 };
 
-export function OrderFunding({ missing, refresh, wallet, customer, busy, purchase }: FundingProps) {
+export function OrderFunding({ missing, refresh, wallet, customer, busy, purchase, solOrder }: FundingProps) {
   const t = useT();
-  const [symbol, setSymbol] = useState("ETH");
+  const [symbol, setSymbol] = useState(() => customer && solOrder && localStorage.getItem(transferKey(customer, solOrder.selection)) ? "SOL" : "ETH");
   const [ready, setReady] = useState(false);
   const [atomic, setAtomic] = useState(false);
   const [rate, setRate] = useState<DirectQuote | null>(null);
@@ -37,17 +39,15 @@ export function OrderFunding({ missing, refresh, wallet, customer, busy, purchas
     let active = true;
     setReady(false);
     if (wallet && customer) {
-      Promise.all([directCheckoutAvailable(), wallet.getCapabilities({ account: customer, chainId: 1 }).catch(() => null)])
-        .then(([available, capabilities]) => {
-          if (active) { setAtomic(capabilities?.atomic?.status === "ready"); setReady(available); }
-        });
+      directCheckoutAvailable().then(available => { if (active) setReady(available); });
+      wallet.getCapabilities({ account: customer, chainId: 1 }).then(c => { if (active) setAtomic(c?.atomic?.status === "ready"); }).catch(() => {});
     }
     return () => { active = false; };
   }, [wallet, customer]);
   useEffect(() => {
     let active = true;
     setRate(null); setRateError(false);
-    if (ready) directQuote(publicClient as never, symbol, missing).then(r => {
+    if (ready && symbol !== "SOL") directQuote(publicClient as never, symbol, missing).then(r => {
       if (active) setRate(r);
     }).catch(() => { if (active) setRateError(true); });
     return () => { active = false; };
@@ -61,14 +61,17 @@ export function OrderFunding({ missing, refresh, wallet, customer, busy, purchas
     return () => window.clearTimeout(timer);
   }, [rate]);
   const href = orderFundingUrl(symbol, missing);
-  if (!href) return null;
+  const solSelected = symbol === "SOL" && solOrder && customer && purchase;
+  if (!href && !solSelected) return null;
   return (
     <section className="field" aria-labelledby="fund-order">
       <h3 id="fund-order">{t("Pay for your report")}</h3>
       <label htmlFor="fund-token">{t("Token to pay")}</label>
       <select id="fund-token" value={symbol} disabled={busy} onChange={(e) => setSymbol(e.target.value)}>
         {fundingTokens.map((token) => <option key={token.symbol}>{token.symbol}</option>)}
+        {solOrder && customer && purchase && (ready || solSelected) && <option value="SOL">SOL · Solana (Phantom)</option>}
       </select>
+      {solSelected ? <SolFunding customer={customer} missing={missing} order={solOrder} busy={busy} purchase={purchase} /> : <>
       {ready && purchase && <div className="stack" aria-live="polite">
         {rate && rate.symbol === symbol && rate.amountOut === missing ? <>
           <p>{t("Estimated cost: {n} {token}", { n: formatUnits(rate.amountIn, rate.decimals), token: symbol })}</p>
@@ -83,7 +86,7 @@ export function OrderFunding({ missing, refresh, wallet, customer, busy, purchas
       <div className="cta">
         <a className={ready ? "btn ghost" : "btn primary"} href={href} target="_blank" rel="noopener noreferrer">{t("Get a quote on Uniswap")}</a>
         <button className="btn ghost" type="button" onClick={refresh}>{t("Refresh balance")}</button>
-      </div>
+      </div></>}
     </section>
   );
 }

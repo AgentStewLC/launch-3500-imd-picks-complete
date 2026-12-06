@@ -266,6 +266,16 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     if (liveSlip(chk.eligible).length !== chk.eligible.length) throw new Error(t("This event is past its research deadline for a selection of this size."));
     return { chk, body };
   };
+  const checkSolOrder = async () => {
+    if (!orderReady || !q || !address || !client || intent.current !== checkoutKey || !await directCheckoutAvailable()) return false;
+    const checked = await preflight();
+    if (!checked || checked.body.slipId !== job.slipId || intent.current !== checkoutKey) return false;
+    const fresh = await co.quote(publicClient as never, address, n, job.slipId, job.legacySlipIds, { idOfBody: selectionIdOfBody });
+    const [accounts, net] = await Promise.all([client.getAddresses(), client.getChainId()]);
+    if (intent.current !== checkoutKey || accounts[0]?.toLowerCase() !== address.toLowerCase() || net !== CHAIN_ID || fresh.existing || !fresh.intakeOk || !fresh.recipientOk || fresh.price !== q.price || fresh.balance !== q.balance)
+      throw Error(t("Your order or quote changed. Refresh the quote and review it again."));
+    return true;
+  };
   const approve = () => client && q && act("approve", async () => {
     const pre = await preflight();
     if (!pre) return;
@@ -425,10 +435,12 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
             {open && !q && quoteError && <div className="note err" role="alert">{t(quoteError)} <button className="btn ghost small" type="button" onClick={refreshOrder}>{t("Retry")}</button></div>}
             {open && !q && !quoteError && <p className="note" role="status">{t("Checking your order on Ethereum…")}</p>}
             <label className="check"><input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> {t("I am of legal age where I live and understand the report is analysis, not a guarantee.")}</label>
-            {q?.enough && orderReady && <button className="btn ghost" type="button" disabled={!!busy} onClick={() => setOtherCurrency(v => !v)}>{t(otherCurrency ? "Pay with IMD" : "Pay with ETH, USDC or USDT")}</button>}
+            {q?.enough && orderReady && <button className="btn ghost" type="button" disabled={!!busy} onClick={() => setOtherCurrency(v => !v)}>{t(otherCurrency ? "Pay with IMD" : "Pay with another currency")}</button>}
             {q && (!q.enough || otherCurrency) && (orderReady
               ? <OrderFunding key={`${address}-${job.slipId}-${q.price - q.balance}`} missing={q.enough ? q.price : q.price - q.balance} refresh={refreshOrder}
-                  wallet={client} customer={address} purchase={convertAndPay} busy={!!busy} />
+                  wallet={client} customer={address} purchase={convertAndPay} busy={!!busy}
+                  solOrder={{ selection: job.slipId, cutoff: Math.min(...slip.map(g => Date.parse(g.start))) - delivery.leadMin * 60_000,
+                    bodyBytes: new TextEncoder().encode(job.body).length, check: checkSolOrder }} />
               : <p className="fine">{t("You need {x} IMD.", { x: formatEther(q.price - q.balance) })}</p>)}
             {!otherCurrency && q?.enough !== false && (q?.needsApproval
               ? <>

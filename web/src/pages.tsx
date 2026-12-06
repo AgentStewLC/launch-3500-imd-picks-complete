@@ -1,4 +1,5 @@
 import { InlineScore } from "./inlineScore";
+import { SolHistory } from "./solanaFunding";
 ﻿import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { explorerJobUrl, jobInfo, resolveJobId, swarmLine, terminal, useSwarmStatus, type JobInfo, type SwarmStatus } from "./explorer";
 import { PHOTO_NOTE } from "./i18n-v161";
@@ -1338,6 +1339,7 @@ export function Dashboard() {
           <Stat k={t("Known IMD paid (legacy history may be incomplete)")} v={atomic.loading || all.loading || esc.loading ? "…" : atomic.err || all.err || esc.err || !atomic.data || atomic.data.customer !== address ? t("Unknown") : fmt(spent, 18, 3)} />
         </div>
       )}
+      {address && <SolHistory customer={address} />}
       <section className="stack">
         <h2>{t("Saved selections")}</h2>
         {saved.length === 0 && <p className="muted">{t("Nothing saved yet. Save a selection from the panel on Sports or My Picks.")} {slip.length ? t("You have {n} selected now.", { n: slip.length }) : ""}</p>}
@@ -1402,6 +1404,7 @@ export function How() {
       <div className="card"><h2>{t("What the Swarm does")}</h2><p>{t("The IMD Swarm is a network of AI agents run by IdentityMD. Each analysis buys one job through the IdentityMD Intake contract. The brief gives the Swarm freedom to investigate and asks for independent sport specialists, a statistical model, an advocate for each side, a critical reviewer and a mandatory final consensus. It covers styles, momentum, injuries and health, opponent quality, competition level, experience, tactics, fatigue and recovery, coaching, motivation, travel, weather and news, and for UFC striking, wrestling, grappling, cardio, durability, fight IQ and paths to victory, without automatically favouring veterans or unbeaten prospects. It may answer \"insufficient evidence\" instead of inventing certainty. How many agents take part is decided by the Swarm and the budget; the page shows the count only when the report states it.")}</p></div>
       <div className="card" id="terms"><h2>{t("Payment terms and disclosures")}</h2><TierTable n={0} /><ul className="dots">
         <li>{t("The price depends on the number of events: 1–4 events 1 IMD, 5–9 events 1.5 IMD, 10–14 events 2 IMD, plus Ethereum gas paid to the network. A follow-up question is a new analysis priced the same way, disclosed before checkout.")}</li>
+        <li>{t("To pay from Solana, connect Phantom, select SOL at checkout, and review the total before you confirm. Your report will appear under My Research in the connected Ethereum account.")}</li>
         <li>{t("Approve exactly the tier price if needed, then confirm one payment to the V14 checkout contract.")} <a href={etherscan("address", co.CHECKOUT)}>{short(co.CHECKOUT)}</a>.</li>
         <li>{t("Payment is final. There is no refund if the Swarm refuses the job or does not deliver. The same selection cannot be charged twice from this wallet.")}</li>
         <li>{t("Earlier escrow orders retain their original refund terms.")}</li>
