@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { settle, typeOfKind, type Settlement } from "./swarm";
+import { settle, typeOfKind, type GradedPick } from "./swarm";
 import { useT } from "./i18n";
 import { InlineScore } from "./inlineScore";
 import { leagueByName } from "./games";
@@ -11,7 +11,7 @@ const RESULT_LABEL = { won: "Won", lost: "Lost", void: "Void", pending: "Final r
 
 function MainPickResult({ game, pick }: { game: Fixture; pick: TopPick }) {
   const t = useT();
-  const [result, setResult] = useState<{ result: Settlement; final?: string }>();
+  const [result, setResult] = useState<GradedPick>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   async function check() {
@@ -24,7 +24,7 @@ function MainPickResult({ game, pick }: { game: Fixture; pick: TopPick }) {
     } catch { setError(true); } finally { setLoading(false); }
   }
   return <div className="forecast-result">
-    {result && <p role="status"><strong>{t("Main pick result")} · {t(RESULT_LABEL[result.result])}</strong>{result.final && <span> · {result.final}</span>}</p>}
+    {result && <p role="status"><strong>{t("Main pick result")} · {t(RESULT_LABEL[result.result])}</strong>{result.result === "manual" && <> · {t(result.reason ?? "Market or selection requires review")}</>}{result.final && <span> · {result.final}</span>}</p>}
     {error && <p role="status">{t("The score could not be checked.")}</p>}
     {(!result || result.result === "pending" || result.result === "manual") && <button className="btn small ghost" disabled={loading} onClick={check}>{t(loading ? "Checking…" : result || error ? "Check again" : "Check main pick result")}</button>}
   </div>;

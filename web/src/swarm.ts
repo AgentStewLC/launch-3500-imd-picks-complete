@@ -610,8 +610,12 @@ export const blockTime = async (b: bigint) => Number((await publicClient.getBloc
 const WINNER_MARKETS = new Set(["moneyline", "money line", "ml", "h2h", "head to head", "1x2", "3-way", "three-way", "winner", "to win", "win", "match winner", "game winner", "fight winner", "bout winner", "match result", "game result", "fight result", "full time result", "full-time result", "ft result", "result"]);
 export const winnerMarket = (m?: string) => WINNER_MARKETS.has((m ?? "moneyline").toLowerCase().replace(/\(.*?\)/g, "").replace(/[_\s]+/g, " ").trim());
 export type Settlement = "won" | "lost" | "void" | "pending" | "manual";
-type EspnCompetitor = { winner?: boolean; score?: string | { displayValue?: string }; homeAway?: string; team?: { displayName?: string }; athlete?: { displayName?: string }; linescores?: { value?: number | string | null }[] };
+export type VerificationReason = "Event or results source unavailable" | "Settlement rule not recognized" | "Required score detail unavailable" | "Team or competitor could not be matched" | "Market or selection requires review";
+export type GradedPick = { result: Settlement; final?: string; reason?: VerificationReason };
+const manualGrade = (reason: VerificationReason, final?: string): GradedPick => ({ result: "manual", final, reason });
+type EspnCompetitor = { winner?: boolean; score?: string | { displayValue?: string }; homeAway?: string; team?: ResultTeam; athlete?: { displayName?: string; shortName?: string }; linescores?: { value?: number | string | null }[] };
 type EspnCompetition = { id?: string; status?: { summary?: string; period?: number; type?: { completed?: boolean; state?: string; name?: string; detail?: string; description?: string } }; competitors?: EspnCompetitor[] };
+import { participantIndex, type ResultTeam } from "./settlementTeams";
 import { providerCompetition } from "./results";
 const ESPN = "https://site.api.espn.com/apis/site/v2/sports";
 const ymd = (t: number) => new Date(t).toISOString().slice(0, 10).replace(/-/g, "");
@@ -658,11 +662,11 @@ async function readCompetition(path: string, espnId: string, teams: boolean, sta
 const nameOf = (x: EspnCompetitor) => x.team?.displayName ?? x.athlete?.displayName ?? "";
 const scoreOf = (x: EspnCompetitor) => (typeof x.score === "object" ? x.score?.displayValue : x.score) ?? (x.linescores?.length ? x.linescores.map((l) => l.value).join("-") : "");
 /** Cricket scorecards publish a post state and can encode both winner flags as strings. */
-export function cricketWinner(c: EspnCompetition, pick: NonNullable<ReportGame["pick"]>): { result: Settlement; final?: string } {
+export function cricketWinner(c: EspnCompetition, pick: NonNullable<ReportGame["pick"]>): GradedPick {
   const status = c.status?.type;
   if (status?.completed !== true && status?.state !== "post") return { result: "pending" };
   const final = c.status?.summary || c.competitors?.map(x => [nameOf(x), scoreOf(x)].filter(Boolean).join(" ")).join(" · ");
-  const manual = { result: "manual" as const, final };
+  const manual = manualGrade("Market or selection requires review", final);
   if ((pick.type && pick.type !== "moneyline") || !/^(?:moneyline|match (?:winner|result)|winner|to win|match odds)$/i.test((pick.market || "moneyline").trim())) return manual;
   if (pick.period && !/^(?:full (?:game|match)|match|game|ft)$/i.test(pick.period.trim())) return manual;
   if (pick.rule && ruleScope(pick.rule) !== "final" && !/^(?:official match result|match winner|full match)(?: \(DLS (?:included|if applied)\))?$/i.test(pick.rule.trim())) return manual;
@@ -670,21 +674,21 @@ export function cricketWinner(c: EspnCompetition, pick: NonNullable<ReportGame["
   const sides = c.competitors ?? [];
   const winners = sides.filter(x => String(x.winner) === "true");
   const selection = (pick.selection || "").trim().replace(/\s+to win$/i, "").toLowerCase();
-  const selected = sides.find(x => selection && selection === nameOf(x).toLowerCase());
+  const selected = sides[participantIndex(sides, selection, pick.side)];
   if (sides.length !== 2 || winners.length !== 1 || !selected || !sides.every(x => ["true", "false"].includes(String(x.winner)))) return manual;
   return { result: winners[0] === selected ? "won" : "lost", final };
 }
 
 /** Settles a winner (moneyline) pick from ESPN's final result. Other markets are listed as needing manual settlement, never guessed. */
-export async function settle(g: ReportGame, path?: string, start?: string): Promise<{ result: Settlement; final?: string }> {
+export async function settle(g: ReportGame, path?: string, start?: string): Promise<GradedPick> {
   const lg = path ? LEAGUES.find((l) => l.path === path) : g.league ? leagueByName(g.league) : undefined;
   if (!g.pick || g.verdict === "no-pick" || !g.pick.selection) return { result: "void" };
   // V16.3 revision: Worker-fed fixtures (openboxing/, tsdb/, oddsapi/, …) are routed to their provider's verified result.
   const prov = path && /^(tsdb|openboxing|bbs|oddsapi|sportstats|panda)\//.test(path) ? path : null;
-  if (prov ? !g.espnId : !lg || !g.espnId) return { result: "manual" };
+  if (prov ? !g.espnId : !lg || !g.espnId) return manualGrade("Event or results source unavailable");
   const lgx = prov ? { path: prov, teams: !/^openboxing\/|\/boxing$/.test(prov) } : { path: lg!.path, teams: lg!.teams };
   const pc0 = lg?.path.startsWith("se24/") ? await readFixtureResult(lg, g.espnId!, start ?? g.start).catch(() => null) : prov ? await providerCompetition(prov, g.espnId!, g.league) : await competitionOf(lgx.path, g.espnId!, lgx.teams, start ?? g.start);
-  if (pc0 === "unsupported") return { result: "manual" };
+  if (pc0 === "unsupported") return manualGrade("Event or results source unavailable");
   const c = pc0 as EspnCompetition | null;
   if (!c) return { result: "pending" };
   const st = c.status?.type;
@@ -700,11 +704,11 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   // V16.2.2: the pick's stated settlement rule decides which score counts. Regulation-only markets are graded from the
   // verified regulation line scores; a rule this grader cannot interpret is unverifiable (manual), never a guess.
   const scope = ruleScope(g.pick.rule);
-  if (scope === "unknown") return { result: "manual", final };
+  if (scope === "unknown") return manualGrade("Settlement rule not recognized", final);
   let cs = c.competitors;
   if (scope === "regulation") {
     const reg = regulationCompetitors(c, lgx.path);
-    if (!reg) return { result: "manual", final };
+    if (!reg) return manualGrade("Required score detail unavailable", final);
     cs = reg;
   }
   // V16.2.1: a period market (first period, first half, a quarter, an inning) is graded only from that period's verified
@@ -713,7 +717,9 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   if (per !== null) {
     const lineType = type === "spread" || type === "total" || type === "team-total" ? (type === "team-total" ? "team total" : type) : !type ? (g.pick.market ?? "").replace(PERIOD_WORDS, " ") : null;
     const pc = per === "other" || !lineType ? null : periodCompetitors(c.competitors, per);
-    return { result: pc ? lineSettle(lineType!, g.pick.selection.replace(PERIOD_WORDS, " "), g.pick.line, pc, lgx.teams, g.pick.side) ?? "manual" : "manual", final };
+    if (!lineType || per === "other") return manualGrade("Market or selection requires review", final);
+    if (!pc) return manualGrade("Required score detail unavailable", final);
+    return { result: lineSettle(lineType, g.pick.selection.replace(PERIOD_WORDS, " "), g.pick.line, pc, lgx.teams, g.pick.side) ?? "manual", final };
   }
   if (type && type !== "moneyline" && type !== "1x2") {
     if (type === "spread" || type === "total" || type === "team-total") return { result: lineSettle(type === "team-total" ? "team total" : type, g.pick.selection, g.pick.line, cs, lgx.teams, g.pick.side) ?? "manual", final };
@@ -726,21 +732,31 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
     return { result: r ?? "manual", final };
   }
   const sel = g.pick.selection.toLowerCase();
+  const draw = /^(?:draw|the draw|tie|x)$/.test(sel.trim()) || g.pick.side === "draw";
+  const teamName = sel.replace(/\s+(?:to win|win|ml|moneyline)$/i, "").trim();
   if (scope === "regulation") {
     // A regulation-time result (three-way markets) is read from the regulation score, not the winner flag.
-    const sc = cs.map((x) => Number(scoreOf(x)));
-    if (cs.length !== 2 || sc.some((x) => !Number.isFinite(x))) return { result: "manual", final };
-    if (/draw|tie/.test(sel) || g.pick.side === "draw") return { result: sc[0] === sc[1] ? "won" : "lost", final };
-    const i = cs.findIndex((x) => (g.pick?.side && x.homeAway === g.pick.side) || (nameOf(x) && (sel.includes(nameOf(x).toLowerCase()) || nameOf(x).toLowerCase().includes(sel))));
-    if (i < 0) return { result: "manual", final };
+    const sc = cs.map((x) => numericScore(scoreOf(x)) ?? NaN);
+    if (cs.length !== 2 || sc.some((x) => !Number.isFinite(x))) return manualGrade("Required score detail unavailable", final);
+    if (draw) return { result: sc[0] === sc[1] ? "won" : "lost", final };
+    const i = participantIndex(cs, teamName, g.pick.side);
+    if (i < 0) return manualGrade("Team or competitor could not be matched", final);
     return { result: sc[i] > sc[1 - i] ? "won" : "lost", final };
   }
-  if (/draw|tie/.test(sel) || g.pick.side === "draw") return { result: c.competitors.some((x) => x.winner) ? "lost" : "won", final };
-  const mine = c.competitors.find((x) => (g.pick?.side && x.homeAway === g.pick.side) || (nameOf(x) && (sel.includes(nameOf(x).toLowerCase()) || nameOf(x).toLowerCase().includes(sel))));
-  if (!mine) return { result: "manual", final };
-  // A finished fight or match with no winner (draw, no contest) settles a winner pick as void; in team sports a draw loses a side pick.
-  if (!lgx.teams && !c.competitors.some((x) => x.winner)) return { result: "void", final };
-  return { result: mine.winner ? "won" : "lost", final };
+  if (cs.length !== 2) return manualGrade("Required score detail unavailable", final);
+  const index = participantIndex(cs, teamName, g.pick.side);
+  if (!draw && index < 0) return manualGrade("Team or competitor could not be matched", final);
+  const winners = cs.filter(x => x.winner === true);
+  if (winners.length === 1) return { result: !draw && cs[index] === winners[0] ? "won" : "lost", final };
+  if (winners.length > 1) return manualGrade("Required score detail unavailable", final);
+  if (!lgx.teams) {
+    if (!cs.every(x => x.winner === false)) return manualGrade("Required score detail unavailable", final);
+    return { result: draw ? "won" : "void", final };
+  }
+  const scores = cs.map(x => numericScore(scoreOf(x)));
+  const [a, b] = scores;
+  if (a === null || b === null) return manualGrade("Required score detail unavailable", final);
+  return { result: (draw ? a === b : index === 0 ? a > b : b > a) ? "won" : "lost", final };
 }
 
 /**
@@ -750,6 +766,7 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
  */
 export function ruleScope(rule?: string | null): "final" | "regulation" | "unknown" {
   const r = (rule ?? "").toLowerCase().trim();
+  if (/^full[-_]game[-_]including[-_](?:ot[-_]shootout|overtime(?:[-_]and[-_]shootout)?)$/.test(r)) return "final";
   if (!r) return "final";
   if (/\b(regulation|regular time|60 minutes|90 minutes|normal time|full[- ]time result)\b|(overtime|ot|extra time)( and shootout| \/ shootout)? (not included|excluded)|exclud(es|ing) (overtime|ot|extra time)|no (overtime|ot)\b/.test(r)
     && !/\b(overtime|ot|extra time)( and shootout| \/ shootout)? (is |are )?included\b|\binclud(es|ing) (overtime|ot|extra time)/.test(r)) return "regulation";
@@ -820,7 +837,7 @@ export function bttsSettle(selection: string, c: EspnCompetition, path: string):
   if (!/^soccer\//.test(path) || !c.status?.type?.completed || c.competitors?.length !== 2) return null;
   const st = `${c.status.type.name ?? ""} ${c.status.type.detail ?? ""}`;
   if ((c.status.period !== undefined && c.status.period > 2) || /AET|PEN|EXTRA|SHOOTOUT/i.test(st)) return null;
-  const sc = c.competitors.map((x) => Number(scoreOf(x)));
+  const sc = c.competitors.map((x) => numericScore(scoreOf(x)) ?? NaN);
   if (sc.some((x) => !Number.isInteger(x) || x < 0)) return null;
   const yes = /^\s*y(es)?\s*$/i.test(selection), no = /^\s*no?\s*$/i.test(selection);
   if (!yes && !no) return null;
@@ -838,7 +855,7 @@ export function bttsSettle(selection: string, c: EspnCompetition, path: string):
  */
 export function lineSettle(market: string, selection: string, line: number | string | undefined, cs: EspnCompetitor[], teams: boolean, side?: string | null): Settlement | null {
   if (!teams || cs.length !== 2) return null;
-  const sc = cs.map((x) => Number(scoreOf(x)));
+  const sc = cs.map((x) => numericScore(scoreOf(x)) ?? NaN);
   if (sc.some((x) => !Number.isFinite(x))) return null;
   const m = market.toLowerCase(), sel = selection.toLowerCase();
   // V19.4: draw no bet has no line (it is a level handicap).
@@ -850,34 +867,31 @@ export function lineSettle(market: string, selection: string, line: number | str
   // A period or partial-game market cannot be settled from the final score.
   if (/\b(1st|2nd|3rd|4th|first|second|third|fourth|half|halves|1h|2h|quarter|q[1-4]|period|p[1-3]|inning|innings|f5|first five|set|round|map|frame|overtime excluded|regulation)\b/.test(`${m} ${sel}`)) return null;
   const cmp = (a: number, b: number): Settlement => (a > b ? "won" : a < b ? "lost" : "void");
-  // The team a selection names: by its side flag (home/away), else by a name in the selection text. -1 when none, -2 when ambiguous.
-  const teamOf = () => {
-    const bySide = side === "home" || side === "away" ? cs.findIndex((x) => x.homeAway === side) : -1;
-    const text = sel.replace(/\b(over|under|o|u)\b/g, " ").replace(/[+-]?\d+(?:\.\d+)?/g, " ").replace(/\s+/g, " ").trim();
-    const byName = cs.map((x, i) => { const nm = nameOf(x).toLowerCase(); return nm && text && (nm.includes(text) || text.includes(nm)) ? i : -1; }).filter((i) => i >= 0);
-    if (bySide >= 0) return byName.length && !byName.includes(bySide) ? -2 : bySide;
-    return byName.length === 1 ? byName[0] : byName.length > 1 ? -2 : -1;
-  };
+  // Remove the market terms and its quoted line, keeping digits in names such as "76ers".
+  const subject = sel.replace(/(^|\s)[+\-−]?\d+(?:\.\d+)?(?=\s|$)/g, (token) =>
+    Number(token.trim().replace("−", "-")) === n ? " " : token)
+    .replace(/\b(?:over|under|o|u|goals?|points?|runs?|team total|draw no bet|dnb)\b/g, " ").trim();
+  const team = participantIndex(cs, subject, side);
   const dir = /\bover\b|^o\b/.test(sel) ? "over" : /\bunder\b|^u\b/.test(sel) ? "under" : null;
   if (/team total|team points|team goals|team runs/.test(m)) {
-    const i = teamOf();
+    const i = team;
     if (i < 0 || !dir) return null;
     return dir === "over" ? cmp(sc[i], n) : cmp(n, sc[i]);
   }
   if (/total|over|under|o\/u/.test(m) || /^(over|under)\b/.test(sel)) {
     // Only a full-game match total settles on the combined score; a total that names one team is not that market.
-    if (!dir || teamOf() !== -1) return null;
+    if (!dir || subject || side === "home" || side === "away") return null;
     const sum = sc[0] + sc[1];
     return dir === "over" ? cmp(sum, n) : cmp(n, sum);
   }
   // V19.4: draw no bet: the named side wins or loses on the score in scope; a tie refunds the stake (void).
   if (/draw no bet|\bdnb\b/.test(m)) {
-    const i = teamOf();
+    const i = team;
     if (i < 0) return null;
     return cmp(sc[i], sc[1 - i]);
   }
   if (/spread|handicap|puck line|run line/.test(m)) {
-    const i = teamOf();
+    const i = team;
     if (i < 0) return null;
     return cmp(sc[i] + n, sc[1 - i]);
   }

@@ -13,7 +13,7 @@ function cardPick(t: Translate, event: EventPicks, pick: TopPick) {
   const hasLine = pick.line !== undefined && !new RegExp("(^|[^0-9.,])" + String(Math.abs(pick.line)).replace(".", "[.,]") + "($|[^0-9.,])").test(pick.selection);
   const line = hasLine ? (pick.line! > 0 && marketGroup(pick) === "handicap" ? "+" : "") + pick.line : "";
   const price = pick.odds;
-  let priceText = oddsText(t, pick);
+  let priceText = pick.undatedQuote ? t("Odds unavailable because the quote time could not be verified") : oddsText(t, pick);
   if (price && !isStamp(price.at)) priceText += " · " + t("Recorded odds; observation time not stated");
   else if (price?.book) priceText = price.book + " · " + decText(price.decimal);
   return {

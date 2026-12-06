@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test:reports": "node --test tests/undated-odds-recovery.test.mjs tests/ufc-forecast-recovery.test.mjs tests/v21-original-swarm.test.mjs",
+    "prebuild": "npm run test:reports",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview"
