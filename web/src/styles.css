@@ -318,6 +318,10 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 .sheet-head{display:flex;justify-content:space-between;align-items:center;gap:var(--s3)}
 @media (max-width:639px){.sheet-bg{place-items:end stretch;padding:0}.sheet{max-width:none;border-radius:var(--r) var(--r) 0 0;padding:var(--s4) var(--s4) max(var(--s5),env(safe-area-inset-bottom))}}
 .row{display:flex;align-items:center;gap:var(--s3);width:100%;min-height:52px;padding:0 var(--s4);border-radius:var(--r-s);border:1px solid var(--line-2);background:var(--card-2);color:var(--text);font:600 var(--t-s)/1 var(--font-body);cursor:pointer;text-decoration:none}
+.wallet-category{margin:0;font-size:var(--t-xs);color:var(--muted)}
+.wrow small{margin-inline-start:auto;color:var(--muted);font-weight:400}
+.wallet-pair{display:grid;justify-items:center;gap:8px;text-align:center}
+.wallet-pair img{max-width:100%;height:auto;border-radius:8px}
 .wrow:hover{border-color:var(--mint)}
 .wrow:disabled{opacity:.6;cursor:progress}
 .wrow .ic{width:28px;height:28px;display:grid;place-items:center;flex:none}

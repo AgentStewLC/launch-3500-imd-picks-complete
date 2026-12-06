@@ -3,15 +3,20 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createWalletClient, custom, formatUnits, getAddress, numberToHex, type Address, type EIP1193Provider, type WalletClient } from "viem";
 import { CHAIN, CHAIN_ID, IMD, erc20Abi, publicClient, short, errText } from "./config";
 import { tr, useT } from "./i18n";
+import { brands, brandOf, installedWallets, openWalletUrl, type Announced } from "./walletDiscovery";
+import { walletIcons } from "./walletIcons";
+export type { Announced } from "./walletDiscovery";
+
+// Public Reown project ID for IMD PICKS. Only WalletConnect uses the relay.
+const PROJECT_ID = "3a06579f8fb41f65997bce9365c9ea6f";
 
 /** EIP-6963: every installed extension announces itself, so MetaMask and Rabby are listed side by side. */
-export type Announced = { info: { uuid: string; name: string; icon: string; rdns: string }; provider: EIP1193Provider };
 let found: Announced[] = [];
 const subs = new Set<() => void>();
 if (typeof window !== "undefined") {
   window.addEventListener("eip6963:announceProvider", (e: Event) => {
     const d = (e as CustomEvent<Announced>).detail;
-    if (!d?.info?.uuid || !d.provider || found.some((p) => p.info.uuid === d.info.uuid)) return;
+    if (!d?.info?.uuid || typeof d.info.name !== "string" || typeof d.info.rdns !== "string" || typeof d.provider?.request !== "function" || found.some((p) => p.info.uuid === d.info.uuid || p.provider === d.provider)) return;
     found = [...found, d];
     subs.forEach((f) => f());
   });
@@ -22,11 +27,18 @@ export const __announced = () => found;
 export const useAnnounced = () =>
   useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => found, () => found);
 
-/** The pre-6963 injected provider, offered as "Browser wallet" only when nothing announced itself. */
-const legacy = (): Announced | null => {
-  const eth = (window as unknown as { ethereum?: EIP1193Provider }).ethereum;
-  return eth ? { info: { uuid: "injected", name: "Browser wallet", icon: "", rdns: "injected" }, provider: eth } : null;
-};
+function useInstalled(sheet: boolean) {
+  const announcements = useAnnounced();
+  const [scan, setScan] = useState(0);
+  useEffect(() => {
+    const refresh = () => { window.dispatchEvent(new Event("eip6963:requestProvider")); setScan(n => n + 1); };
+    refresh();
+    window.addEventListener("focus", refresh);
+    window.addEventListener("ethereum#initialized", refresh);
+    return () => { window.removeEventListener("focus", refresh); window.removeEventListener("ethereum#initialized", refresh); };
+  }, [sheet]);
+  return useMemo(() => installedWallets(announcements, window as Parameters<typeof installedWallets>[1]), [announcements, scan]);
+}
 
 const KEY = "imd-picks:wallet";
 type Ctx = {
@@ -39,7 +51,6 @@ const WalletCtx = createContext<Ctx | null>(null);
 export const useWallet = () => useContext(WalletCtx)!;
 
 export function WalletProvider({ children }: { children: ReactNode }) {
-  const announced = useAnnounced();
   const [wallet, setWallet] = useState<Announced | null>(null);
   const [address, setAddress] = useState<Address | null>(null);
   // V16.2.2: private Worker requests carry only the currently connected wallet's own session.
@@ -52,30 +63,42 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [sheet, openSheet] = useState(false);
   const [tick, setTick] = useState(0);
 
+  const installed = useInstalled(sheet);
+  const generation = useRef(0);
+
   // Reconnect silently on reload to the wallet chosen last time (eth_accounts never prompts).
   useEffect(() => {
     if (wallet) return;
     const saved = localStorage.getItem(KEY);
     if (!saved) return;
-    const w = announced.find((a) => a.info.rdns === saved) ?? (saved === "injected" && announced.length === 0 ? legacy() : null);
-    if (!w) return;
-    w.provider.request({ method: "eth_accounts" }).then(async (acc) => {
-      const a = (acc as string[])[0];
-      if (!a) return;
-      setWallet(w); setAddress(getAddress(a));
-      setChainId(Number(await w.provider.request({ method: "eth_chainId" })));
-    }).catch(() => {});
-  }, [announced, wallet]);
+    let active = true;
+    const version = generation.current;
+    const restore = async () => {
+      const w = saved === "walletconnect" ? await (await import("./walletPair")).restorePair(PROJECT_ID)
+        : installed.find(a => a.info.rdns === saved || brandOf(a) === saved);
+      if (!w) return;
+      const accounts = await w.provider.request({ method: "eth_accounts" });
+      if (!accounts[0]) return;
+      const account = getAddress(accounts[0]), network = Number(await w.provider.request({ method: "eth_chainId" }));
+      if (active && version === generation.current && localStorage.getItem(KEY) === saved) {
+        setWallet(w); setAddress(account); setChainId(network);
+      }
+    };
+    void restore().catch(() => {});
+    return () => { active = false; };
+  }, [installed, wallet]);
 
   // Follow the chosen wallet's account and network.
   useEffect(() => {
     if (!wallet) return;
     const p = wallet.provider as EIP1193Provider & { removeListener?: (e: string, f: (...a: never[]) => void) => void };
-    const onAcc = (acc: string[]) => (acc[0] ? setAddress(getAddress(acc[0])) : (setAddress(null), setWallet(null)));
+    const clear = () => { generation.current++; localStorage.removeItem(KEY); setAddress(null); setWallet(null); setChainId(null); };
+    const onAcc = (acc: string[]) => acc[0] ? setAddress(getAddress(acc[0])) : clear();
+    p.on?.("disconnect", clear);
     const onChain = (c: string) => setChainId(Number(c));
     p.on?.("accountsChanged", onAcc as never);
     p.on?.("chainChanged", onChain as never);
-    return () => { p.removeListener?.("accountsChanged", onAcc as never); p.removeListener?.("chainChanged", onChain as never); };
+    return () => { p.removeListener?.("disconnect", clear); p.removeListener?.("accountsChanged", onAcc as never); p.removeListener?.("chainChanged", onChain as never); };
   }, [wallet]);
 
   // Balances are read from Ethereum mainnet RPCs, not from the wallet, so they are right on any network.
@@ -97,12 +120,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   );
 
   const connect = useCallback(async (w: Announced) => {
+    const version = ++generation.current;
     setConnecting(w.info.uuid); setError(null);
     try {
       const acc = (await w.provider.request({ method: "eth_requestAccounts" })) as string[];
       if (!acc[0]) throw new Error(tr("The wallet returned no account."));
-      setWallet(w); setAddress(getAddress(acc[0]));
-      setChainId(Number(await w.provider.request({ method: "eth_chainId" })));
+      const account = getAddress(acc[0]), network = Number(await w.provider.request({ method: "eth_chainId" }));
+      if (generation.current !== version) return;
+      setWallet(w); setAddress(account); setChainId(network);
       localStorage.setItem(KEY, w.info.rdns);
       openSheet(false);
     } catch (e) { setError(`${w.info.name}: ${tr(errText(e))}`); }
@@ -110,7 +135,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const disconnect = useCallback(async () => {
-    try { await wallet?.provider.request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] } as never); } catch { /* not every wallet supports revoking */ }
+    generation.current++;
+    try {
+      if (wallet?.info.rdns === "walletconnect") await (await import("./walletPair")).disconnectPair();
+      else await wallet?.provider.request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] } as never);
+    } catch { /* not every wallet supports revoking */ }
     localStorage.removeItem(KEY);
     setWallet(null); setAddress(null); setChainId(null);
   }, [wallet]);
@@ -135,17 +164,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, [wallet]);
 
   const value: Ctx = { wallet, address, chainId, balance, ethBalance, client, connecting, error, connect, disconnect, switchChain, refresh: () => setTick((t) => t + 1), sheet, openSheet };
-  return <WalletCtx.Provider value={value}>{children}<ConnectSheet /></WalletCtx.Provider>;
+  return <WalletCtx.Provider value={value}>{children}<ConnectSheet installed={installed} /></WalletCtx.Provider>;
 }
 
 export const fmt = (v: bigint | null, dec = 18, max = 4) => (v === null ? "…" : Number(formatUnits(v, dec)).toLocaleString(undefined, { maximumFractionDigits: max }));
 
-/** Phones have no extensions: open this page inside the wallet's own browser (vendor-documented links). */
-const OPEN_IN = [
-  { id: "metamask", name: "MetaMask", href: (u: string) => `https://link.metamask.io/dapp/${u.replace(/^https?:\/\//, "")}` },
-  { id: "coinbase", name: "Coinbase Wallet", href: (u: string) => `https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(u)}` },
-];
-const isPhone = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) && !(window as unknown as { ethereum?: unknown }).ethereum;
+const isPhone = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 // V9.1: native <summary> controls (the expandable payment terms) are focusable and must be part of the wrap.
 const FOCUSABLE = 'a[href],summary,button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
@@ -186,10 +210,29 @@ export function useDialog(ref: RefObject<HTMLElement>, open = true) {
   }, [ref, open]);
 }
 
-function ConnectSheet() {
+function ConnectSheet({ installed }: { installed: Announced[] }) {
   const t = useT();
   const { sheet, openSheet, connect, connecting, error } = useWallet();
-  const announced = useAnnounced();
+  const controller = useRef<AbortController | null>(null);
+  const [pairing, setPairing] = useState(false);
+  const [remoteError, setRemoteError] = useState("");
+  const [qr, setQr] = useState<{ uri: string; image: string } | null>(null);
+  useEffect(() => {
+    if (!sheet) { controller.current?.abort(); controller.current = null; setQr(null); setPairing(false); setRemoteError(""); }
+    return () => controller.current?.abort();
+  }, [sheet]);
+  const pair = async () => {
+    if (controller.current) return;
+    const abort = new AbortController();
+    controller.current = abort;
+    setRemoteError(""); setPairing(true);
+    try {
+      const { pairWallet } = await import("./walletPair");
+      const w = await pairWallet(PROJECT_ID, abort.signal, (uri, image) => setQr({ uri, image }));
+      if (!abort.signal.aborted) await connect(w);
+    } catch { if (!abort.signal.aborted) setRemoteError(t("WalletConnect could not connect. Try again or choose an installed wallet.")); }
+    finally { if (controller.current === abort) { controller.current = null; setPairing(false); setQr(null); } }
+  };
   const box = useRef<HTMLDivElement>(null);
   useDialog(box, sheet);
   useEffect(() => {
@@ -199,22 +242,39 @@ function ConnectSheet() {
     return () => removeEventListener("keydown", k);
   }, [sheet, openSheet]);
   if (!sheet) return null;
-  const rows = announced.length ? announced : [legacy()].filter((x): x is Announced => !!x);
   const phone = isPhone();
+  const available = brands.filter(b => !installed.some(w => brandOf(w) === b.id));
   return (
     <div className="sheet-bg" onClick={() => openSheet(false)}>
       <div ref={box} tabIndex={-1} className="sheet wallet-sheet" role="dialog" aria-modal="true" aria-labelledby="ws-h" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head"><h2 id="ws-h">{t("Connect a wallet")}</h2><button className="x" aria-label={t("Close")} autoFocus onClick={() => openSheet(false)}>×</button></div>
-        {rows.map((w) => (
-          <button key={w.info.uuid} className="row wrow" onClick={() => connect(w)} disabled={!!connecting}>
-            <span className="ic">{w.info.icon ? <img src={w.info.icon} width={28} height={28} alt="" /> : <span className="dot" aria-hidden="true" />}</span>
-            <span>{w.info.name}{connecting === w.info.uuid ? ` · ${t("confirm in wallet…")}` : ""}</span>
+        {!!installed.length && <h3 className="wallet-category">{t("Installed wallets")}</h3>}
+        {installed.map(w => (
+          <button key={w.info.uuid} className="row wrow" onClick={() => connect(w)} disabled={!!connecting || pairing}>
+            <span className="ic">{w.info.icon ? <img src={w.info.icon} width={28} height={28} alt="" /> : <span className="dot" />}</span>
+            <span>{w.info.name}{connecting === w.info.uuid ? ` · ${t("confirm in wallet.")}` : ""}</span>
           </button>
         ))}
-        {phone && OPEN_IN.map((o) => (
-          <a key={o.id} className="row wrow" href={o.href(location.href)}><span className="ic"><span className="dot" aria-hidden="true" /></span><span>{t("Open in {x}", { x: o.name })}</span></a>
-        ))}
-        {!rows.length && !phone && <p className="note">{t("No wallet extension found. Install")} <a href="https://metamask.io/download/" target="_blank" rel="noreferrer">MetaMask</a> {t("or")} <a href="https://rabby.io/" target="_blank" rel="noreferrer">Rabby</a>{t(", then reload.")}</p>}
+        <h3 className="wallet-category">{t("More wallets")}</h3>
+        <button className="row wrow" disabled={!!connecting || pairing} onClick={pair}>
+          <img src={walletIcons.walletconnect} width={28} height={28} alt="" />WalletConnect
+          <small>{t("QR code")}</small>
+        </button>
+        {pairing && <div className="wallet-pair" aria-live="polite">
+          {qr ? <><img src={qr.image} width={248} height={248} alt={t("WalletConnect QR code")} />
+            <p>{t("Scan with your wallet to connect.")}</p>
+            {phone && <a className="btn ghost" href={qr.uri}>{t("Open wallet")}</a>}
+          </> : <p>{t("Preparing wallet connection…")}</p>}
+        </div>}
+        {remoteError && <p className="note err" role="alert">{remoteError}</p>}
+        {available.map(b => {
+          const mobile = phone ? openWalletUrl(b.id, location.href) : undefined;
+          return <a key={b.id} className="row wrow" href={mobile ?? b.url} target={mobile ? undefined : "_blank"} rel="noreferrer">
+            <span className="ic">{walletIcons[b.id] ? <img src={walletIcons[b.id]} width={28} height={28} alt="" /> : <span aria-hidden="true">✧</span>}</span>
+            <span>{b.name}</span><small>{t(mobile ? "Open wallet" : "Get wallet")}</small>
+          </a>;
+        })}
+        {phone && !installed.length && <a className="row wrow" href={openWalletUrl("coinbase", location.href)}>{t("Open in {x}", { x: "Coinbase Wallet" })}</a>}
         {error && <p className="note err" role="alert">{error}</p>}
         <p className="fine">{t("IMD PICKS never asks for a seed phrase or private key, and never asks for an unlimited approval.")}</p>
       </div>
