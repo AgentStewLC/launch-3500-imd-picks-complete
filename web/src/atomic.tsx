@@ -20,6 +20,7 @@ import { fmt, useDialog, useWallet } from "./wallet";
 import { getLang, useT } from "./i18n";
 import { imd, priceFor } from "./engine/pricing";
 import { OrderFunding } from "./orderFunding";
+import { directOrderCalls, type DirectQuote } from "./engine/uniswapOrder";
 import { TierTable, priceText } from "./tiers";
 import { refreshLive, useCheckoutLive } from "./live";
 import { bundleIsCurrent, watchRequest } from "./notify";
@@ -212,9 +213,12 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     try { setSwitchErr(await switchChain()); } finally { setSwitching(false); }
   };
 
+  const acting = useRef(false);
   const act = async (kind: NonNullable<typeof busy>, fn: () => Promise<unknown>) => {
+    if (acting.current) return;
+    acting.current = true;
     setBusy(kind); setMsg(null);
-    try { await fn(); } catch (e) { setMsg(errText(e)); } finally { setBusy(null); refresh(); await load().catch(() => {}); }
+    try { await fn(); } catch (e) { setMsg(errText(e)); } finally { acting.current = false; setBusy(null); refresh(); await load().catch(() => {}); }
   };
   const s = co.shares(Math.min(Math.max(n, 1), 14));
   const orderReady = !slow && fullCoupon && !(coupon && revised) && operatorOpen && open && job.fits && adm?.ok && adm.live && acked && adult && !!q && q.intakeOk && q.recipientOk && !q.existing && n > 0 && n <= co.MAX_EVENTS && !paid;
@@ -265,6 +269,38 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     setPaid({ requestId: b.requestId, block: b.block, tx: b.tx });
     if (address) watchRequest(address, b.requestId, b.block);
   });
+  const convertAndPay = (rate: DirectQuote) => client && address && act("pay", async () => {
+    if (!orderReady || import.meta.env.VITE_DIRECT_UNISWAP_CHECKOUT !== "true") return;
+    const pre = await preflight();
+    if (!pre || pre.body.slipId !== job.slipId) return;
+    const buyer = address as Address;
+    const { chk, body } = pre;
+    const [latest, capabilities, accounts, network, block] = await Promise.all([
+      co.quote(publicClient as never, buyer, chk.eligible.length, body.slipId, body.legacySlipIds, { idOfBody: selectionIdOfBody }),
+      client.getCapabilities({ chainId: CHAIN_ID, account: buyer }), client.getAddresses(), client.getChainId(), publicClient.getBlock(),
+    ]);
+    if (accounts[0]?.toLowerCase() !== buyer.toLowerCase() || network !== CHAIN_ID || capabilities.atomic?.status !== "ready")
+      throw new Error(t("Reconnect the same wallet on Ethereum to continue."));
+    if (!latest.intakeOk || !latest.recipientOk || latest.existing || latest.price !== priceFor(chk.eligible.length)
+      || latest.price - latest.balance !== rate.amountOut || block.timestamp >= rate.expires)
+      throw new Error(t("Your order or quote changed. Refresh the quote and review it again."));
+    const calls = directOrderCalls(rate, buyer, { selectionId: body.slipId, events: chk.eligible.length, body: body.body });
+    await co.assertRecipient(publicClient as never);
+    // A separate transfer to the router would be unsafe. Never permit sequential fallback.
+    const bundle = await client.sendCalls({ account: buyer, chain: client.chain, calls, forceAtomic: true, experimental_fallback: false });
+    const status = await client.waitForCallsStatus({ id: bundle.id, throwOnFailure: true, timeout: 180_000 });
+    for (const receipt of status.receipts ?? []) {
+      const real = await publicClient.getTransactionReceipt({ hash: receipt.transactionHash });
+      if (real.status !== "success") continue;
+      const b = co.purchasedIn(real.logs);
+      if (b && b.customer.toLowerCase() === buyer.toLowerCase() && b.clientOrderId === co.clientOrderIdOf(body.slipId) && b.price === latest.price) {
+        setPaid({ requestId: b.requestId, block: real.blockNumber, tx: real.transactionHash });
+        watchRequest(buyer, b.requestId, real.blockNumber);
+        return;
+      }
+    }
+    throw new Error(t("Check My Research for this order before trying again."));
+  });
 
   return (
     <div className="sheet-bg" onClick={() => !busy && onClose()}>
@@ -306,7 +342,8 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
             {open && !q && !quoteError && <p className="note" role="status">{t("Checking your order on Ethereum…")}</p>}
             <label className="check"><input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> {t("I am of legal age where I live and understand the report is analysis, not a guarantee.")}</label>
             {q && !q.enough && (orderReady
-              ? <OrderFunding missing={q.price - q.balance} refresh={refreshOrder} />
+              ? <OrderFunding key={`${address}-${job.slipId}-${q.price - q.balance}`} missing={q.price - q.balance} refresh={refreshOrder}
+                  wallet={client} customer={address} purchase={convertAndPay} busy={!!busy} />
               : <p className="fine">{t("You need {x} IMD.", { x: formatEther(q.price - q.balance) })}</p>)}
             {q?.enough !== false && (q?.needsApproval
               ? <>

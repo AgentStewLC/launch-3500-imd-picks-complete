@@ -1,6 +1,7 @@
-import { useState } from "react";
-import { formatEther } from "viem";
-import { IMD, TOKENS } from "./config";
+import { useEffect, useState } from "react";
+import { formatEther, formatUnits, type Address, type WalletClient } from "viem";
+import { IMD, TOKENS, publicClient } from "./config";
+import { directQuote, type DirectQuote } from "./engine/uniswapOrder";
 import { useT } from "./i18n";
 
 const fundingTokens = TOKENS.filter(({ symbol }) => ["ETH", "USDC", "USDT"].includes(symbol));
@@ -19,21 +20,65 @@ export function orderFundingUrl(symbol: string, missing: bigint): string | undef
   return `https://app.uniswap.org/swap?${params}`;
 }
 
-export function OrderFunding({ missing, refresh }: { missing: bigint; refresh: () => void }) {
+type FundingProps = {
+  missing: bigint; refresh: () => void; wallet?: WalletClient | null; customer?: Address | null;
+  busy?: boolean; purchase?: (quote: DirectQuote) => void;
+};
+
+export function OrderFunding({ missing, refresh, wallet, customer, busy, purchase }: FundingProps) {
   const t = useT();
   const [symbol, setSymbol] = useState("ETH");
+  const [ready, setReady] = useState(false);
+  const [rate, setRate] = useState<DirectQuote | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [rateError, setRateError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setReady(false);
+    if (import.meta.env.VITE_DIRECT_UNISWAP_CHECKOUT === "true" && wallet && customer) {
+      wallet.getCapabilities({ account: customer, chainId: 1 }).then(c => {
+        if (active) setReady(c.atomic?.status === "ready");
+      }).catch(() => {});
+    }
+    return () => { active = false; };
+  }, [wallet, customer]);
+  useEffect(() => {
+    let active = true;
+    setRate(null); setRateError(false);
+    if (ready) directQuote(publicClient as never, symbol, missing).then(r => {
+      if (active) setRate(r);
+    }).catch(() => { if (active) setRateError(true); });
+    return () => { active = false; };
+  }, [ready, symbol, missing, retry]);
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    setExpired(false);
+    if (!rate) return;
+    const delay = Math.max(0, Number(rate.expires) * 1000 - Date.now());
+    const timer = window.setTimeout(() => setExpired(true), delay);
+    return () => window.clearTimeout(timer);
+  }, [rate]);
   const href = orderFundingUrl(symbol, missing);
   if (!href) return null;
   return (
     <section className="field" aria-labelledby="fund-order">
       <h3 id="fund-order">{t("Fund the remaining {amount} IMD", { amount: formatEther(missing) })}</h3>
       <label htmlFor="fund-token">{t("Token to pay")}</label>
-      <select id="fund-token" value={symbol} onChange={(e) => setSymbol(e.target.value)}>
+      <select id="fund-token" value={symbol} disabled={busy} onChange={(e) => { setRate(null); setSymbol(e.target.value); }}>
         {fundingTokens.map((token) => <option key={token.symbol}>{token.symbol}</option>)}
       </select>
-      <p className="fine">{t("Use the same wallet. Review the conversion and fees on Uniswap, then return here to confirm your Swarm order.")}</p>
+      {ready && purchase && <div className="stack" aria-live="polite">
+        {rate && rate.symbol === symbol && rate.amountOut === missing ? <>
+          <p>{t("Estimated cost: {n} {token}", { n: formatUnits(rate.amountIn, rate.decimals), token: symbol })}</p>
+          <p className="fine">{t("Maximum {n} {token}, plus Ethereum network fees. Your wallet confirms the conversion and the report together.", { n: formatUnits(rate.maxInput, rate.decimals), token: symbol })}</p>
+          {expired && <p className="fine">{t("Your order or quote changed. Refresh the quote and review it again.")}</p>}
+          <button type="button" className="btn primary" disabled={busy || expired} onClick={() => purchase(rate)}>{t("Convert and start the Swarm")}</button>
+        </> : <p className="fine">{t(rateError ? "Uniswap could not quote this conversion." : "Checking the Uniswap price.")}</p>}
+        <button type="button" className="btn ghost" disabled={busy} onClick={() => { setRate(null); setRetry(n => n + 1); }}>{t("Refresh quote")}</button>
+      </div>}
+      {!ready && <p className="fine">{t("Use the same wallet. Review the conversion and fees on Uniswap, then return here to confirm your Swarm order.")}</p>}
       <div className="cta">
-        <a className="btn primary" href={href} target="_blank" rel="noopener noreferrer">{t("Get a quote on Uniswap")}</a>
+        <a className={ready ? "btn ghost" : "btn primary"} href={href} target="_blank" rel="noopener noreferrer">{t("Get a quote on Uniswap")}</a>
         <button className="btn ghost" type="button" onClick={refresh}>{t("Refresh balance")}</button>
       </div>
     </section>
