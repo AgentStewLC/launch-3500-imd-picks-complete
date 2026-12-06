@@ -6,7 +6,7 @@ Every sport photo in `web/public/img/` (copied to `dist/img/` by the build) is u
 
 `hero.webp`, `nba.webp`, `nhl.webp`, `nfl.webp`, `mlb.webp`, `tennis.webp`, `football.webp`, `ufc.webp`: Unsplash, under the [Unsplash License](https://unsplash.com/license) (carried over from V14/V15; see README).
 
-## Added in V16.1 (Wikimedia Commons)
+## Sports gallery photographs from Wikimedia Commons
 
 | File | Sport | Original | Author | Licence |
 |---|---|---|---|---|
@@ -23,5 +23,8 @@ Every sport photo in `web/public/img/` (copied to `dist/img/` by the build) is u
 | `badminton.webp` | badminton | [Badminton at the 2018 Summer Youth Olympics – Boys Quarterfinals Nguyen-Shifeng 19.jpg](https://commons.wikimedia.org/wiki/File:Badminton_at_the_2018_Summer_Youth_Olympics_%E2%80%93_Boys_Quarterfinals_Nguyen-Shifeng_19.jpg) | Marcus Cyron | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |
 | `darts.webp` | darts | [LADBROKES WORLD DARTS CHAMPIONSHIP -LONDON 2007.jpg](https://commons.wikimedia.org/wiki/File:LADBROKES_WORLD_DARTS_CHAMPIONSHIP_-LONDON_2007.jpg) | Ashsay2002 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
 | `snooker.webp` | snooker | [German Masters 2015-Day 2-Session 2-29 (LezFraniak).jpg](https://commons.wikimedia.org/wiki/File:German_Masters_2015-Day_2-Session_2-29_(LezFraniak).jpg) | LezFraniak | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| `floorball.webp` | Floorball | [WFC2022 Canada vs Thailand 50.jpg](https://commons.wikimedia.org/wiki/File:WFC2022_Canada_vs_Thailand_50.jpg) | Albinfo | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `water-polo.webp` | Water polo | [Water Polo (17036173771).jpg](https://commons.wikimedia.org/wiki/File:Water_Polo_(17036173771).jpg) | Jared Gray | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| `ufc-octagon.webp` | UFC | [UFC holds Fight Night at Fort Bragg DVIDS137231.jpg](https://commons.wikimedia.org/wiki/File:UFC_holds_Fight_Night_at_Fort_Bragg_DVIDS137231.jpg) | Spc. Christopher Grammer, U.S. Army | Public domain in the United States |
 
 CC BY and CC BY-SA require attribution: it is given here, and the site footer links to this file. CC BY-SA applies to the adapted photo files themselves; they are redistributed under the same licence.
