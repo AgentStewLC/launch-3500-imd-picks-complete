@@ -12,6 +12,7 @@ import { capacityOpen, refreshCapacity, useCapacity } from "./capacity";
 import * as co from "./engine/checkout";
 import { getLatency, liveSlip, recheckForPayment, riskyOf, useSlip } from "./games";
 import { deliverByFor, leadFor } from "./engine/deadline";
+import type { Coupon } from "./stakeSlip";
 import { useQuestion } from "./prefs";
 import { getFeedback } from "./swarm";
 import { admissionCheck, jobBody, outcomeOf, selectionIdOfBody, validatePayload, type Outcome } from "./orders";
@@ -119,15 +120,18 @@ const LABEL: Record<string, string> = {
 };
 export const reasonText = (t: (k: string) => string, c: string) => (LABEL[c] ? `${t(LABEL[c])} (${c})` : c);
 
-export function AtomicCheckout({ onClose }: { onClose: () => void }) {
+export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupon?: Coupon }) {
   const t = useT();
-  const rawSlip = useSlip();
+  const savedSlip = useSlip();
+  const rawSlip = coupon?.games ?? savedSlip;
   const slip = liveSlip(rawSlip);
   const live = useCheckoutLive();
   const { address, chainId, balance, client, openSheet, switchChain, refresh, sheet } = useWallet();
-  const question = useQuestion();
+  const savedQuestion = useQuestion();
+  const question = coupon?.question ?? savedQuestion;
   const [attempt, setAttempt] = useState(1);
-  const job = jobBody(slip, question, getFeedback(), getLang(), attempt);
+  const fullCoupon = !coupon || slip.length === rawSlip.length;
+  const job = jobBody(slip, question, getFeedback(), getLang(), attempt, !!coupon);
   const n = slip.length;
   const [q, setQ] = useState<co.Quote | null>(null);
   const [paid, setPaid] = useState<{ requestId: Hash; block: bigint | null; tx: Hash | null } | null>(null);
@@ -192,7 +196,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
     window.addEventListener("focus", onReturn);
     return () => { document.removeEventListener("visibilitychange", onReturn); window.removeEventListener("focus", onReturn); };
   }, [q?.enough, paid, chainId, refresh]);
-  useEffect(() => { let stop = false; setAdm(null); if (n > 0) admit(job).then((r) => { if (!stop) setAdm(r); }); return () => { stop = true; }; }, [job.body]); // eslint-disable-line
+  useEffect(() => { let stop = false; setAdm(null); if (n > 0 && fullCoupon) admit(job).then((r) => { if (!stop) setAdm(r); }); return () => { stop = true; }; }, [job.body]); // eslint-disable-line
   // V16.7: Escape belongs to the top dialog only. While the wallet chooser is open over checkout, its own handler closes it
   // (focus returns to "Connect a wallet to pay"); a second Escape then closes checkout.
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === "Escape" && !busy && !sheet && onClose(); addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [busy, onClose, sheet]);
@@ -210,7 +214,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
     try { await fn(); } catch (e) { setMsg(errText(e)); } finally { setBusy(null); refresh(); await load().catch(() => {}); }
   };
   const s = co.shares(Math.min(Math.max(n, 1), 14));
-  const orderReady = operatorOpen && open && job.fits && adm?.ok && adm.live && acked && adult && !!q && q.intakeOk && q.recipientOk && !q.existing && n > 0 && n <= co.MAX_EVENTS && !paid;
+  const orderReady = fullCoupon && !(coupon && revised) && operatorOpen && open && job.fits && adm?.ok && adm.live && acked && adult && !!q && q.intakeOk && q.recipientOk && !q.existing && n > 0 && n <= co.MAX_EVENTS && !paid;
   const canPay = orderReady && !!q?.enough;
   const due = deliverByFor(slip);
 
@@ -226,7 +230,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
     const c = await refreshCapacity();
     if (!capacityOpen(c)) throw new Error(t("New paid orders are paused by the operator right now. Nothing was charged. Your selection stays saved in this browser.") + (c?.reasons.length ? ` (${c.reasons.map((x) => reasonText(t, x)).join(", ")})` : ""));
     if ((await refreshLive(true)) !== "verified") throw new Error(t("The checkout contract is not on Ethereum yet, so nothing can be charged. Your selection stays saved in this browser."));
-    const chk = await recheckForPayment(rawSlip);
+    const chk = await recheckForPayment(rawSlip, Date.now, !coupon);
     if (chk.status === "unavailable") throw new Error(t("Could not confirm the schedule for {x}. Nothing was charged. Review your selection and try again.", { x: chk.unavailable.join(", ") || "ESPN" }));
     if (chk.changed || !chk.eligible.length || priceFor(chk.eligible.length) !== q?.price) { setRevised(true); return null; }
     if (!deliverByFor(chk.eligible)) throw new Error(t("This event is past its research deadline for a selection of this size."));
@@ -235,7 +239,7 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
     // V16.2: a tab opened on an older release must reload first (the 0x2e341e…0c77 refusal came from an outdated bundle).
     const fresh = await bundleIsCurrent();
     if (!fresh.current) throw new Error(t("A newer version of IMD PICKS is available. Reload the page before paying. Nothing was charged."));
-    const body = jobBody(chk.eligible, question, getFeedback(), getLang(), attempt);
+    const body = jobBody(chk.eligible, question, getFeedback(), getLang(), attempt, !!coupon);
     const a = await admit(body);
     setAdm(a);
     if (!a.ok || !a.live) throw new Error(a.unavailable ? t("Live admission check unavailable. Nothing was charged.") : t("The Swarm's admission check refused this job, so nothing was charged: {x}", { x: a.reason ?? "" }));
@@ -269,7 +273,8 @@ export function AtomicCheckout({ onClose }: { onClose: () => void }) {
         {q && !q.recipientOk && <p className="note err" role="alert">{t(q.payTo ? "The Intake now pays the Swarm share to {a}, not the pinned Swarm treasury {b}, so payment is closed. Nothing was charged." : "The Swarm payment recipient (Intake payTo) could not be read, so payment is closed. Nothing was charged.", { a: q.payTo ?? "", b: co.SWARM_TREASURY })}</p>}
         {q && !q.intakeOk && <p className="note err" role="alert">{t("The Intake no longer sells this job for 0.5 IMD, so payment is closed. Nothing was charged.")}</p>}
         <section aria-labelledby="ac-sel"><h3 id="ac-sel">{t("Selected events")}</h3>
-          <ul className="sel-list">{slip.map((g) => <li key={g.key}>{g.label}</li>)}</ul></section>
+          <ul className="sel-list">{slip.map((g) => <li key={g.key}>{g.label}{coupon && <strong className="block">{coupon.picks[g.key]}</strong>}</li>)}</ul>
+          {!fullCoupon && <p role="alert" className="note warn">{t("This event is past its research deadline for a selection of this size.")}</p>}</section>
         {q?.existing && <p className="note" role="status">{t("You already ordered research for this exact selection. That order and its report are unchanged.")} <button className="btn small ghost" onClick={() => { setPaid(null); setAttempt(attempt + 1); }}>{t("Request fresh research as a new order")}</button> <span className="fine block">{t("A fresh request is a new paid order with its own request id. It is never sent automatically.")}</span></p>}
         {!job.fits && <p className="note err" role="alert">{t("This selection is too long for one Swarm job. Remove an event and try again.")}</p>}
         <dl className="facts">

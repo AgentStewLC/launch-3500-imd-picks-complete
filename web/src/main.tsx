@@ -7,6 +7,8 @@ import { startCapacity } from "./capacity";
 import { startLatency } from "./games";
 import { useCheckoutLive } from "./live";
 import { usePaidGate } from "./gate";
+import { StakePage } from "./stakePage";
+import type { Coupon } from "./stakeSlip";
 import { AtomicCheckout } from "./atomic";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
 import { GameCard, GamesList, Matchup, RemovePick, Slip, SPORTS, type Game, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
@@ -21,7 +23,7 @@ import { RecoveredResearch } from "./recoveredpage";
 import { AccountControl, WalletProvider } from "./wallet";
 
 const NAV = [
-  { hash: "#/", label: "Home" }, { hash: "#/sports", label: "Sports" }, { hash: "#/picks", label: "My Picks" }, { hash: "#/mine", label: "My Research" },
+  { hash: "#/", label: "Home" }, { hash: "#/sports", label: "Sports" }, { hash: "#/picks", label: "My Picks" }, { hash: "#/stake", label: "Stake slip" }, { hash: "#/mine", label: "My Research" },
   { hash: "#/record", label: "Track Record" }, { hash: "#/swap", label: "Swap" }, { hash: "#/how", label: "How It Works" },
 ];
 /** Old links keep working. The public Token Economy page is gone; its accounting lives at the restricted #/admin. */
@@ -207,6 +209,7 @@ function App() {
   const hash = useHash();
   const slip = useSlip();
   const [pay, setPay] = useState(false);
+  const [coupon, setCoupon] = useState<Coupon>();
   const mine = /^#\/research\/(0x[0-9a-fA-F]{64})$/.exec(hash)?.[1];
   const pub = /^#\/r\/(0x[0-9a-fA-F]{64})\/(\d+)$/.exec(hash);
   const rec = /^#\/recovered\/([0-9a-fA-F-]{36})$/.exec(hash)?.[1];
@@ -215,7 +218,7 @@ function App() {
   // V16.7.1: the control that opened checkout (the dock's button, a panel button) stays mounted while the sheet is open
   // and gets focus back when it closes, after the nested wallet chooser has returned focus to its own opener.
   const opener = useRef<HTMLElement | null>(null);
-  const checkout = () => { opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null; setPay(true); };
+  const checkout = (review?: Coupon) => { setCoupon(review); opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null; setPay(true); };
   useEffect(() => {
     if (pay || !opener.current) return;
     const el = opener.current; opener.current = null;
@@ -242,10 +245,11 @@ function App() {
       </header>
       <nav aria-label={t("Sections")} className="mnav">{NAV.map((n) => <a key={n.hash} href={n.hash} aria-current={page === n.hash || (n.hash === "#/mine" && page === "#/research") ? "page" : undefined}>{t(n.label)}</a>)}</nav>
       <main id="main" className="wrap" tabIndex={-1}>
-        {page === "#/" && <Home onCheckout={checkout} />}
+        {page === "#/" && <Home onCheckout={() => checkout()} />}
         {page === "#/live" && <Scoreboard query={hash.split("?")[1] ?? ""} />}
-        {page === "#/sports" && (<><div className="sec-head"><h1 className="page-h">{t("Sports")}</h1><a className="btn ghost small" href="#/live">{t("Live scores")}</a></div><div className="layout"><GamesList /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={checkout} /></aside></div></>)}
-        {page === "#/picks" && <Picks onCheckout={checkout} />}
+        {page === "#/sports" && (<><div className="sec-head"><h1 className="page-h">{t("Sports")}</h1><a className="btn ghost small" href="#/live">{t("Live scores")}</a></div><div className="layout"><GamesList /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={() => checkout()} /></aside></div></>)}
+        {page === "#/stake" && <StakePage checkout={checkout} />}
+        {page === "#/picks" && <Picks onCheckout={() => checkout()} />}
         {page === "#/research" && (rec ? <RecoveredResearch jobId={rec} /> : mine ? <MyResearch slipId={mine} /> : pub ? <PrivateResearch requestId={pub[1] as `0x${string}`} block={BigInt(pub[2])} /> : <Dashboard />)}
         {page === "#/mine" && <Dashboard />}
         {page === "#/record" && <Record />}
@@ -253,7 +257,7 @@ function App() {
         {page === "#/admin" && <Admin />}
         {page === "#/how" && <How />}
       </main>
-      {slip.length > 0 && (
+      {slip.length > 0 && page !== "#/stake" && (
         <div className="dock" role="region" aria-label={t("Selection")} hidden={pay}>
           {page === "#/picks" ? <button className="dock-l linkish plain" onClick={() => document.getElementById("picks-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{t("{n} selected · save", { n: slip.length })}</button>
             : page === "#/sports" || page === "#/" ? (
@@ -274,7 +278,7 @@ function App() {
                 </div>
               </details>
             ) : <a href="#/picks" className="dock-l">{t("{n} selected · review", { n: slip.length })}</a>}
-          <button className="btn primary small" onClick={checkout} disabled={!liveSlip(slip).length}>{gate ? t("Research for {p} IMD", { p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>
+          <button className="btn primary small" onClick={() => checkout()} disabled={!liveSlip(slip).length}>{gate ? t("Research for {p} IMD", { p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>
         </div>
       )}
       <footer className="foot wrap">
@@ -283,7 +287,7 @@ function App() {
         <p className="fine">{t("1 IMD for 1–4 events, 1.5 IMD for 5–9, 2 IMD for 10–14, plus gas.")} {t("Paid in the IMD token {token} on Ethereum Mainnet. Every payment is public on Etherscan.", { token: short(IMD) })} <a href={etherscan("token", IMD)} target="_blank" rel="noreferrer">Etherscan</a> · <a href="#/how">{t("Payment terms and disclosures")}</a> · <a href="./photo-credits.html">{t("Photo credits")}</a></p>
       </footer>
       {/* V14: every new order goes through the atomic checkout contract (one transaction: Swarm job, burn, rewards). */}
-      {pay && <AtomicCheckout onClose={() => setPay(false)} />}
+      {pay && <AtomicCheckout coupon={coupon} onClose={() => setPay(false)} />}
     </>
   );
 }

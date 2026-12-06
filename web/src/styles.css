@@ -880,3 +880,17 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 .inline-score-note { margin-block: .4rem; }
 .slip-game.stale:has(.inline-score) { opacity: 1; }
 .game > .inline-score { margin-inline: .65rem; }
+
+.stake-page { max-width: 52rem; margin: 0 auto; }
+.stake-box { display: grid; gap: .9rem; margin: 1.2rem 0; padding: clamp(1rem, 3vw, 1.7rem); background: #101e2e; border: 1px solid #304557; border-radius: 16px; }
+.stake-box h2, .stake-box p { margin: 0; }
+.stake-box label, .stake-leg { display: grid; gap: .45rem; min-width: 0; }
+.stake-box :is(input:not([type=file]), textarea, select) { width: 100%; box-sizing: border-box; padding: .7rem; font: inherit; font-size: max(1rem, 16px); color: #eff6fb; background: #0b1523; border: 1px solid #586c80; border-radius: 8px; }
+.stake-box textarea { resize: vertical; }
+.stake-box :is(.btn,summary) { justify-self: start; min-height: 44px; }
+.stake-box summary { cursor: pointer; display: list-item; align-content: center; }
+.stake-box details img { display: block; max-width: 100%; max-height: 55vh; object-fit: contain; margin: .7rem auto; }
+.stake-box input[type=file] { max-width: 100%; }
+.stake-leg { border: 1px solid #315363; border-radius: 10px; padding: 1rem; gap: .65rem; }
+.stake-leg legend { padding: 0 .4rem; color: #61e2b3; font-weight: 700; }
+.stake-leg .stake-remove { color: #ffb8be; border: 1px solid #9a5159; background: #39242e; }

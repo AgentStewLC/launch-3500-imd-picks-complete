@@ -165,8 +165,8 @@ export const LEGACY_JOB_OUTPUTS = [...JOB_OUTPUTS, { name: "research", path: "ar
  * the market stage verifies quotes, and only the reviewer writes the two customer artifacts.
  * Compact wording gives event identifiers, the follow-up and report requirements room on longer slips.
  */
-export function jobBody(games: Game[], question = "", feedback = "", lang = "en", attempt = 1) {
-  const all = ([0, 1, 2, 3, 4] as const).map((l) => jobBodyAt(games, question, feedback, lang, l, attempt));
+export function jobBody(games: Game[], question = "", feedback = "", lang = "en", attempt = 1, coupon = false) {
+  const all = ([0, 1, 2, 3, 4] as const).map((l) => jobBodyAt(games, question, feedback, lang, l, attempt, coupon));
   // Levels 0-1 as before (within the 6,500 target if possible, else the hard cap); level 2 only when neither fits the cap.
   // V19.4: level 3 (shared wording said once, compact metadata) only when level 2 breaks the cap; level 4 (level 3
   // without the optional calibration record) only when level 3 still does.
@@ -267,9 +267,9 @@ const minStage = (l: string) => l
   // Leave the settlement rules in the compact prompts and omit their worked examples.
   .replace(" (ML A .6, B .4)", "").replace(" (DNB A p .58 settle{win .58,push .2,loss .22})", "");
 
-function jobBodyAt(games: Game[], question: string, feedback: string, lang: string, level: 0 | 1 | 2 | 3 | 4, attempt = 1) {
+function jobBodyAt(games: Game[], question: string, feedback: string, lang: string, level: 0 | 1 | 2 | 3 | 4, attempt = 1, coupon = false) {
   const min = level >= 3;
-  const q = cleanQuestion(question);
+  const q = coupon ? question.replace(/\s+/g, " ").trim() : cleanQuestion(question);
   const sorted = [...games].sort((a, b) => (a.key < b.key ? -1 : 1));
   // V19.5: compact levels (3-4) define each league and its provider path once and reference its key in every row, so
   // a 14-event slip in one long-named league fits the cap with the full follow-up. Fixture ids, names and UTC starts

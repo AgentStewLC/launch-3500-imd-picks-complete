@@ -44,6 +44,7 @@ export const getLang = () => lang;
 if (typeof document !== "undefined") document.documentElement.lang = lang;
 
 const FR: Record<string, string> = {
+  "Stake slip": "Coupon Stake",
   // navigation and chrome
   "Home": "Accueil", "Sports": "Sports", "My Picks": "Mes choix", "My Research": "Mes analyses", "Track Record": "Historique", "Swap": "Échange", "How It Works": "Fonctionnement",
   "Skip to content": "Aller au contenu", "Picks": "Choix", "Language": "Langue",

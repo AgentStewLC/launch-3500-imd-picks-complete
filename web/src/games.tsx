@@ -289,7 +289,7 @@ export function toggle(g: Game): "added" | "removed" | "full" | "too-soon" | "un
  * removed. When anything the order depends on changed, the slip is replaced by the revised selection and `changed` is
  * true: the caller stops so the quote, tier, deadline, order key and job body are rebuilt and confirmed again.
  */
-export async function recheckForPayment(s: Game[], now = () => Date.now()) {
+export async function recheckForPayment(s: Game[], now = () => Date.now(), updateSavedSlip = true) {
   const t0 = Date.now();
   await Promise.all([refreshLatency(), refreshSchedule(true)]);
   const d = state.data;
@@ -304,7 +304,7 @@ export async function recheckForPayment(s: Game[], now = () => Date.now()) {
   const feed = fresh ? { ...fresh, failed: [...new Set([...fresh.failed, ...feedGapsFor(s, fresh.gaps ?? [], fresh.unavailable), ...unverified, ...dateOnly])] } : null;
   const r = recheckAgainstFeed(s, feed, latency, now());
   // The fresh read (with its observation time) replaces the saved copy; only a material change asks to confirm again.
-  if (r.status === "ok" && (r.changed || r.eligible.length)) setSlip(r.eligible);
+  if (updateSavedSlip && r.status === "ok" && (r.changed || r.eligible.length)) setSlip(r.eligible);
   return r;
 }
 export const removeKey = (k: string) => setSlip(slip.filter((x) => x.key !== k));
