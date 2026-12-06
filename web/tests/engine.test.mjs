@@ -11,8 +11,8 @@ const NOW = Date.parse("2026-12-01T12:00:00Z");
 const at = (min) => new Date(NOW + min * 60_000).toISOString();
 const samples = (n, events, sec) => Array.from({ length: n }, (_, i) => ({ events, seconds: sec + i, at: NOW - i * 3600_000 }));
 
-test("deadline (V16.1): no measurements -> current delivery estimates 20/30/45 + 2 min margin, never below the 30-minute lock; no 60/75/90 cutoffs", () => {
-  for (const [n, min] of [[1, 30], [5, 32], [14, 47]]) {
+test("deadline: every order size closes at least one hour before start", () => {
+  for (const [n, min] of [[1, 60], [5, 60], [14, 60]]) {
     const l = leadFor(n, null, NOW);
     assert.equal(l.leadMin, min); assert.equal(l.validated, false); assert.equal(l.basis, "unvalidated-fallback");
     assert.ok(l.leadMin < 180);
@@ -20,7 +20,7 @@ test("deadline (V16.1): no measurements -> current delivery estimates 20/30/45 +
 });
 test("deadline: targets 20/30/45 used only when measured p95 fits (validated)", () => {
   const stats = { measuredAt: NOW, samples: [...samples(25, 2, 300), ...samples(25, 6, 600), ...samples(25, 12, 1200)], queue: 0 };
-  assert.deepEqual([1, 5, 14].map((n) => leadFor(n, stats, NOW).leadMin), [30, 32, 47]);
+  assert.deepEqual([1, 5, 14].map((n) => leadFor(n, stats, NOW).leadMin), [60, 60, 60]);
   assert.deepEqual([1, 5, 14].map((n) => leadFor(n, stats, NOW).estimatedDeliveryMin), [20, 30, 45]);
   assert.ok([1, 5, 14].every((n) => leadFor(n, stats, NOW).validated));
 });
@@ -35,10 +35,10 @@ test("deadline: slow measured Swarm or a long queue lengthens the lead instead o
 });
 test("deadline recheck before charging: 1, 5 and 14 events, exclusions converge", () => {
   const one = recheck([{ start: at(91) }], null, NOW); assert.equal(one.eligible.length, 1);
-  assert.equal(recheck([{ start: at(30) }], null, NOW).eligible.length, 0, "V16.1: 30 minutes or less before the start is red and locked");
-  assert.equal(recheck([{ start: at(31) }], null, NOW).eligible.length, 1, "31 minutes before the start is still open for one event");
+  assert.equal(recheck([{ start: at(60) }], null, NOW).eligible.length, 0, "60 minutes or less before start is locked");
+  assert.equal(recheck([{ start: at(61) }], null, NOW).eligible.length, 1, "61 minutes before the start is still open for one event");
   const five = recheck([at(31), at(230), at(330), at(430), at(530)].map((start) => ({ start })), null, NOW);
-  assert.equal(five.eligible.length, 4, "the 31-minute event cannot take a 4-7 event delivery (30 min + 2 min margin) before its start"); assert.equal(five.lead.events, 4);
+  assert.equal(five.eligible.length, 4, "the 31-minute event is inside the one-hour cutoff"); assert.equal(five.lead.events, 4);
   const fourteen = recheck(Array.from({ length: 14 }, (_, i) => ({ start: at(40 + i * 30) })), null, NOW);
   assert.equal(fourteen.eligible.length, 13); assert.equal(fourteen.excluded[0].reason, "deadline-passed");
   const started = recheck([{ start: at(-5) }], null, NOW); assert.equal(started.excluded[0].reason, "started");
