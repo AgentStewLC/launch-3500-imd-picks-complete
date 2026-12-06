@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url)); const dir = mkdtempSync(jo
 const store = new Map();
 globalThis.localStorage ??= { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
 globalThis.document ??= { documentElement: {} };
-const out = await build({ stdin: { contents: `export { reportOfJson, isPicksBody, canonicalGame } from "./src/swarm"; export { jobBody, PAYLOAD_MAX, eventsOfBody, questionOf } from "./src/orders"; export { hasEntry, setLang, tr } from "./src/i18n";`, resolveDir: join(here, ".."), loader: "ts" },
+const out = await build({ stdin: { contents: `export { reportOfJson, isPicksBody, canonicalGame } from "./src/swarm"; export { jobBody, PAYLOAD_MAX, eventsOfBody, questionOf, validatePayload } from "./src/orders"; export { hasEntry, setLang, tr } from "./src/i18n";`, resolveDir: join(here, ".."), loader: "ts" },
   bundle: true, format: "esm", platform: "node", write: false, logLevel: "error", loader: { ".woff2": "empty", ".webp": "empty", ".jpg": "empty", ".css": "empty" } });
 const f = join(dir, "b.mjs"); writeFileSync(f, out.outputFiles[0].text); const m = await import(pathToFileURL(f).href);
 const json = JSON.parse(readFileSync(join(here, "fixtures/job-0189caff/report.json"), "utf8"));
@@ -58,5 +58,35 @@ test("F a9fd27b9: V21/V21.1 report, filter, delivery and PDF strings have entrie
   for (const l of ["fr", "es", "pt", "it", "ru", "ja", "zh", "th", "pcm", "hi"]) {
     m.setLang(l);
     for (const k of keys) { assert.ok(m.hasEntry(l, k), `${l}: ${k}`); assert.notEqual(m.tr(k), k, `${l} translated: ${k}`); }
+  }
+});
+
+test("Every checkout tier requests scenario-tested picks and the same two readable report artifacts", () => {
+  for (let n = 1; n <= 14; n++) {
+    const games = slip(n, false).map(g => ({ ...g, odds: { provider: "PrivateFeedHint", home: -155, away: 135 } }));
+    for (const lang of ["en", "fr", "ja"]) {
+      const j = m.jobBody(games, "Which assumption matters most?", "", lang);
+      assert.ok(j.fits, `${n} events / ${lang}: ${j.limits.chars}`);
+      assert.equal(m.validatePayload(j.body, n), null);
+      assert.deepEqual(m.eventsOfBody(j.body).map(e => e.espnId), games.map(g => g.espnId));
+      const {objective, steps, outputs} = JSON.parse(j.body);
+      assert.equal(steps.length, 3);
+      assert.ok(steps.every(step => step.skill === "research-report"));
+      assert.deepEqual(outputs.map(o => o.path), ["artifacts/report.md", "artifacts/report.json"]);
+      assert.doesNotMatch(objective, /PrivateFeedHint|feed odds/);
+      const [stats, markets, reviewer] = steps.map(s => s.objective);
+      assert.match(stats, /before odds/i);
+      assert.match(stats, /scenarios.*unknown/i);
+      assert.match(stats, /confirmed\/expected\/unknown/);
+      assert.match(markets, /reuse specialist-stats\.md facts/i);
+      assert.match(markets, /all sides at one book\/time\/line\/period/);
+      assert.match(reviewer, /lower-bound full-win .*across .*scenarios/);
+      assert.match(reviewer, /before cutoff/);
+      assert.match(reviewer, /Match both files per ordered event.*alternative, market\/side, line, period, p, book\/price\/time, EV, verdict/);
+      assert.match(reviewer, /imd-picks-brief\/8\.2\.0/);
+      assert.match(reviewer, /imd-picks\.report\/5/);
+      assert.match(reviewer, /\*\*Primary prediction\*\*.*\*\*Alternative\*\*.*\*\*Why\*\*/);
+      assert.match(objective, /one distinct supported alternative/);
+    }
   }
 });
