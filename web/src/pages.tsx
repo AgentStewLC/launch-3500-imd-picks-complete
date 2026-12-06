@@ -1,3 +1,4 @@
+import { InlineScore } from "./inlineScore";
 ﻿import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { explorerJobUrl, jobInfo, resolveJobId, swarmLine, terminal, useSwarmStatus, type JobInfo, type SwarmStatus } from "./explorer";
 import { PHOTO_NOTE } from "./i18n-v161";
@@ -336,7 +337,7 @@ export function ResearchView({ requestId, block, order, owner }: { requestId: Ha
       {!(x.outcome && x.outcome.status !== 0) && <FollowUp events={events} />}
       <PrivacyLimits />
       <details className="card"><summary>{t("Events sent to the Swarm")}</summary>
-        <ul className="slip-list">{events.map((e) => <li key={e.label + e.start} className="slip-game"><span><span className="league">{e.league}</span><span className="block">{e.label}</span><span className="fine">{timeFmt(e.start)}</span></span></li>)}</ul>
+        <ul className="slip-list">{events.map((e) => <li key={e.label + e.start} className="slip-game"><div className="slip-info"><span className="league">{e.league}</span><span className="block">{e.label}</span><span className="fine">{timeFmt(e.start)}</span><InlineScore path={e.path} id={e.espnId} start={e.start} /></div></li>)}</ul>
       </details>
       <p className="fine">{t("Research, not advice. No result is guaranteed. 18+ only.")}</p>
     </section>
@@ -420,7 +421,7 @@ function LiveSwarm({ events, job }: { events: ReturnType<typeof eventsOf>; job?:
       <p className="fine">{t("Decorative: the network does not show real progress.")}</p>
       {job}
       <h3>{t("Events being researched")}</h3>
-      <ul className="slip-list">{events.map((e) => <li key={e.label + e.start} className="slip-game"><span><span className="league">{e.league}</span><span className="block">{e.label}</span><span className="fine">{timeFmt(e.start)}</span></span></li>)}</ul>
+      <ul className="slip-list">{events.map((e) => <li key={e.label + e.start} className="slip-game"><div className="slip-info"><span className="league">{e.league}</span><span className="block">{e.label}</span><span className="fine">{timeFmt(e.start)}</span><InlineScore path={e.path} id={e.espnId} start={e.start} /></div></li>)}</ul>
     </section>
   );
 }
@@ -691,6 +692,7 @@ function PickCard({ g, e, sent }: { g: ReturnType<typeof normGame>; e?: EventV2;
     <li className="card pick">
       <div className="pick-head"><span><span className="league">{g.league}</span><span className="block strong">{g.label}</span></span>
         <span className={`badge ${nopick ? "s4" : "s1"}`}>{insufficient ? t("Insufficient evidence") : nopick ? t("No pick") : `${g.pick?.selection ?? ""}${g.pick?.market ? ` · ${g.pick.market}` : ""}`}</span></div>
+      <InlineScore path={sent?.path} id={g.espnId} start={sent?.start} />
       {nopick && !insufficient && g.likelyWinner && <div className="note"><strong>{t("Most probable winner")}: {g.likelyWinner}{g.winnerProbability !== undefined ? ` · ${pct(g.winnerProbability)}` : ""}</strong><p>{t("Forecast only — no wager recommended. See the original report for the Swarm’s primary prediction.")}</p></div>}
       {!nopick && <Compare swarm={g.probability} book={g.bookmakerProbability} />}
       {e && e.markets.length > 0 ? <MarketTable e={e} /> : !!g.markets?.length && <Markets list={g.markets} />}

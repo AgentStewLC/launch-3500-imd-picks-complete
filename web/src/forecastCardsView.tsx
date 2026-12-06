@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { settle, typeOfKind, type Settlement } from "./swarm";
 import { useT } from "./i18n";
-import { hasLiveScores } from "./scoreboard";
+import { InlineScore } from "./inlineScore";
+import { leagueByName } from "./games";
 import { forecastCards } from "./forecastCards";
 import type { PicksSummary, TopPick } from "./toppicks";
 
@@ -38,6 +39,7 @@ export function ForecastCards({ picks, cutoff, sent = [] }: { picks: PicksSummar
       const pick = primary && row.picks.find(p => p.rank === 1);
       const fixtures = sent.filter(s => row.e.espnId ? s.espnId === row.e.espnId : s.label === row.e.label);
       const game = fixtures.length === 1 ? fixtures[0] : undefined;
+      const scorePath = game?.path ?? leagueByName(game?.league ?? row.e.league ?? "")?.path;
       return (
       <li className="forecast-card" key={id}>
         <header>{league && <span className="forecast-league">{league}</span>}<h2>{event}</h2></header>
@@ -54,6 +56,7 @@ export function ForecastCards({ picks, cutoff, sent = [] }: { picks: PicksSummar
               {primary.range && <small>{primary.range}</small>}
             </div>
           </div>
+          <InlineScore path={scorePath} id={game?.espnId ?? row.e.espnId} start={game?.start ?? row.e.start} />
           <div className="forecast-meta">
             <span title={primary.confidenceNote}>{primary.confidence}</span>
             <span>{primary.risk}</span>{primary.status && <span>{primary.status}</span>}
@@ -71,8 +74,7 @@ export function ForecastCards({ picks, cutoff, sent = [] }: { picks: PicksSummar
           {alternative.settlement && <details className="forecast-rule"><summary>{t("Rule")}</summary><p>{alternative.settlement}</p></details>}
           <p>{alternative.why}</p>
         </div> : primary && <p className="forecast-alt-empty">{t("The Swarm named no supported alternative for this event.")}</p>}
-      {game?.path && game.espnId && hasLiveScores(game.path) && Math.abs(Date.now() - Date.parse(game.start)) <= 86400000 &&
-        <a className="btn small ghost no-print" href={"#/live?" + new URLSearchParams({ league: game.path, event: game.espnId })}>{t("Live scores")}</a>}
+      {!primary && <InlineScore path={scorePath} id={game?.espnId ?? row.e.espnId} start={game?.start ?? row.e.start} />}
       {game?.path && game.espnId && pick && Date.parse(game.start) <= Date.now() &&
           <MainPickResult key={[game.path, game.espnId, pick.key].join("|")} game={game} pick={pick} />}
       </li>); })}</ol>

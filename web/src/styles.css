@@ -871,3 +871,12 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 .score-side strong { flex: 1; overflow-wrap: anywhere; }
 .score-side b { font-size: 1.3rem; }
 .score-sets { flex-basis: 100%; }
+
+.slip-info { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.inline-score { margin: .5rem 0; padding: .5rem .65rem; border-inline-start: 3px solid var(--accent, #40e5ac); background: var(--card-2); border-radius: .3rem; text-align: start; }
+.inline-score .score-status { margin-bottom: .15rem; font-size: .78rem; }
+.inline-score .score-side { padding: .15rem 0; font-size: .85rem; }
+.inline-score .score-side b { font-size: 1rem; }
+.inline-score-note { margin-block: .4rem; }
+.slip-game.stale:has(.inline-score) { opacity: 1; }
+.game > .inline-score { margin-inline: .65rem; }
