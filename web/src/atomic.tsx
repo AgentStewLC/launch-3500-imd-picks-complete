@@ -20,7 +20,7 @@ import { fmt, useDialog, useWallet } from "./wallet";
 import { getLang, useT } from "./i18n";
 import { imd, priceFor } from "./engine/pricing";
 import { OrderFunding } from "./orderFunding";
-import { directOrderCalls, type DirectQuote } from "./engine/uniswapOrder";
+import { directCheckoutAvailable, directOrderCalls, type DirectQuote } from "./engine/uniswapOrder";
 import { TierTable, priceText } from "./tiers";
 import { refreshLive, useCheckoutLive } from "./live";
 import { bundleIsCurrent, watchRequest } from "./notify";
@@ -270,15 +270,16 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     if (address) watchRequest(address, b.requestId, b.block);
   });
   const convertAndPay = (rate: DirectQuote) => client && address && act("pay", async () => {
-    if (!orderReady || import.meta.env.VITE_DIRECT_UNISWAP_CHECKOUT !== "true") return;
+    if (!orderReady) return;
     const pre = await preflight();
     if (!pre || pre.body.slipId !== job.slipId) return;
     const buyer = address as Address;
     const { chk, body } = pre;
-    const [latest, capabilities, accounts, network, block] = await Promise.all([
+    const [latest, capabilities, accounts, network, block, available] = await Promise.all([
       co.quote(publicClient as never, buyer, chk.eligible.length, body.slipId, body.legacySlipIds, { idOfBody: selectionIdOfBody }),
-      client.getCapabilities({ chainId: CHAIN_ID, account: buyer }), client.getAddresses(), client.getChainId(), publicClient.getBlock(),
+      client.getCapabilities({ chainId: CHAIN_ID, account: buyer }), client.getAddresses(), client.getChainId(), publicClient.getBlock(), directCheckoutAvailable(),
     ]);
+    if (!available) throw new Error(t("Use the same wallet. Review the conversion and fees on Uniswap, then return here to confirm your Swarm order."));
     if (accounts[0]?.toLowerCase() !== buyer.toLowerCase() || network !== CHAIN_ID || capabilities.atomic?.status !== "ready")
       throw new Error(t("Reconnect the same wallet on Ethereum to continue."));
     if (!latest.intakeOk || !latest.recipientOk || latest.existing || latest.price !== priceFor(chk.eligible.length)

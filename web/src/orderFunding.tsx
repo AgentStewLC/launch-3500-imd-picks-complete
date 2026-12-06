@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { formatEther, formatUnits, type Address, type WalletClient } from "viem";
 import { IMD, TOKENS, publicClient } from "./config";
-import { directQuote, type DirectQuote } from "./engine/uniswapOrder";
+import { directCheckoutAvailable, directQuote, type DirectQuote } from "./engine/uniswapOrder";
 import { useT } from "./i18n";
 
 const fundingTokens = TOKENS.filter(({ symbol }) => ["ETH", "USDC", "USDT"].includes(symbol));
@@ -35,9 +35,11 @@ export function OrderFunding({ missing, refresh, wallet, customer, busy, purchas
   useEffect(() => {
     let active = true;
     setReady(false);
-    if (import.meta.env.VITE_DIRECT_UNISWAP_CHECKOUT === "true" && wallet && customer) {
-      wallet.getCapabilities({ account: customer, chainId: 1 }).then(c => {
-        if (active) setReady(c.atomic?.status === "ready");
+    if (wallet && customer) {
+      directCheckoutAvailable().then(async available => {
+        if (!available || !active) return;
+        const capabilities = await wallet.getCapabilities({ account: customer, chainId: 1 });
+        if (active) setReady(capabilities.atomic?.status === "ready");
       }).catch(() => {});
     }
     return () => { active = false; };
