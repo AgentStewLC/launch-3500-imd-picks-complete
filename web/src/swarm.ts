@@ -615,6 +615,7 @@ export type GradedPick = { result: Settlement; final?: string; reason?: Verifica
 const manualGrade = (reason: VerificationReason, final?: string): GradedPick => ({ result: "manual", final, reason });
 type EspnCompetitor = { winner?: boolean; score?: string | { displayValue?: string }; homeAway?: string; team?: ResultTeam; athlete?: { displayName?: string; shortName?: string }; linescores?: { value?: number | string | null }[] };
 type EspnCompetition = { id?: string; status?: { summary?: string; period?: number; type?: { completed?: boolean; state?: string; name?: string; detail?: string; description?: string } }; competitors?: EspnCompetitor[] };
+import { SPORTS_SCOREBOARD_URL } from "./feed";
 import { participantIndex, type ResultTeam } from "./settlementTeams";
 import { providerCompetition } from "./results";
 const ESPN = "https://site.api.espn.com/apis/site/v2/sports";
@@ -640,25 +641,56 @@ export function competitionOf(path: string, espnId: string, teams: boolean, star
   p.then((c) => { if (!c) compCache.delete(k); else if (isFinal(c)) entry.at = Infinity; }, () => compCache.delete(k));
   return p;
 }
+type ScoreboardDay = { events?: { competitions?: EspnCompetition[]; groupings?: { competitions?: EspnCompetition[] }[] }[] };
+const dayCache = new Map<string, { at: number; read: Promise<EspnCompetition[]> }>();
+
+async function dailyResults(path: string, day: string): Promise<EspnCompetition[]> {
+  const key = path + "/" + day;
+  const now = Date.now(), cached = dayCache.get(key);
+  if (cached && now - cached.at < NONFINAL_TTL) return cached.read;
+  const read = (async () => {
+    const query = new URLSearchParams({ league: path, date: day });
+    const relay = SPORTS_SCOREBOARD_URL + "?" + query;
+    const direct = ESPN + "/" + path + "/scoreboard?dates=" + day + "&limit=500";
+    for (const url of [relay, direct]) {
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+        if (!res.ok) continue;
+        const body: ScoreboardDay = await res.json();
+        if (!Array.isArray(body?.events)) continue;
+        return body.events.flatMap(e => [...(e.competitions ?? []), ...(e.groupings ?? []).flatMap(g => g.competitions ?? [])]);
+      } catch { /* Try the other source for this date. */ }
+    }
+    return [];
+  })();
+  dayCache.set(key, { at: now, read });
+  for (const [id, entry] of dayCache) if (now - entry.at > NONFINAL_TTL) dayCache.delete(id);
+  return read;
+}
 async function readCompetition(path: string, espnId: string, teams: boolean, start?: string): Promise<EspnCompetition | null> {
   if (teams) {
-    const r = await fetch(`${ESPN}/${path}/summary?event=${espnId}`);
-    if (!r.ok) return null;
-    return ((await r.json()) as { header?: { competitions?: EspnCompetition[] } }).header?.competitions?.[0] ?? null;
+    try {
+      const res = await fetch(ESPN + "/" + path + "/summary?event=" + encodeURIComponent(espnId), { signal: AbortSignal.timeout(8000) });
+      if (res.ok) {
+        const json = await res.json() as { header?: { id?: string; competitions?: EspnCompetition[] } };
+        const list = json.header?.competitions ?? [];
+        // A single competition may omit its own id in the summary fetched for this exact event.
+        const single = list.length === 1 && !list[0].id && (!json.header?.id || String(json.header.id) === espnId);
+        const hit = single ? list[0] : list.find(c => String(c.id) === espnId);
+        if (hit?.competitors?.length) return hit;
+      }
+    } catch { /* An unavailable summary can still have a verified scoreboard result. */ }
   }
   const t = Date.parse(start ?? "");
   if (!Number.isFinite(t)) return null;
-  for (const d of [t, t - 864e5, t + 864e5]) {
-    const r = await fetch(`${ESPN}/${path}/scoreboard?dates=${ymd(d)}&limit=500`).catch(() => null);
-    if (!r?.ok) continue;
-    const j = (await r.json()) as { events?: { competitions?: EspnCompetition[]; groupings?: { competitions?: EspnCompetition[] }[] }[] };
-    for (const e of j.events ?? []) {
-      const hit = [...(e.competitions ?? []), ...(e.groupings ?? []).flatMap((g) => g.competitions ?? [])].find((c) => String(c.id) === String(espnId));
-      if (hit) return hit;
-    }
+  for (const date of [t, t - 864e5, t + 864e5]) {
+    const competitions = await dailyResults(path, ymd(date));
+    const hit = competitions.find(c => String(c.id) === espnId);
+    if (hit?.competitors?.length) return hit;
   }
   return null;
 }
+
 const nameOf = (x: EspnCompetitor) => x.team?.displayName ?? x.athlete?.displayName ?? "";
 const scoreOf = (x: EspnCompetitor) => (typeof x.score === "object" ? x.score?.displayValue : x.score) ?? (x.linescores?.length ? x.linescores.map((l) => l.value).join("-") : "");
 /** Cricket scorecards publish a post state and can encode both winner flags as strings. */

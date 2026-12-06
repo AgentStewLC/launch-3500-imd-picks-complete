@@ -80,7 +80,7 @@ export const leadMin = (n: number) => leadFor(Math.max(1, n), latency).leadMin;
 const leadMs = (n: number) => leadMin(n) * 60_000;
 
 export type { Competitor, Odds, Game, Quote, DayGap } from "./feed";
-import { parse, ymd, cricketDates, feedGapsFor, type Competitor, type Odds, type Game, type DayGap } from "./feed";
+import { SPORTS_SCOREBOARD_URL, parse, ymd, cricketDates, feedGapsFor, type Competitor, type Odds, type Game, type DayGap } from "./feed";
 export { parse } from "./feed";
 
 /** American odds to the bookmaker's implied probability (vig included). */
@@ -95,7 +95,6 @@ export function noVig(o?: Pick<Odds, "home" | "away" | "draw">) {
 export const pct = (p?: number | null, d = 0) => (p === undefined || p === null || Number.isNaN(p) ? "n/a" : `${(p * 100).toFixed(d)}%`);
 export const american = (a?: number) => (a === undefined ? "n/a" : a > 0 ? `+${a}` : `${a}`);
 
-const ESPN = "https://imd-picks-sports.shytoshisotama.workers.dev";
 async function loadLeague(lg: League, signal: AbortSignal): Promise<{ games: Game[]; gaps: DayGap[] }> {
   if (lg.path.startsWith("se24/")) return { games: fixtureGames((await fixturePage(lg, undefined, signal)).data, lg), gaps: [] };
   const days = lg.sport === "Cricket" ? 14 : lg.teams ? 7 : 30;
@@ -105,7 +104,7 @@ async function loadLeague(lg: League, signal: AbortSignal): Promise<{ games: Gam
   const dayKeys = Array.from({ length: days }, (_, i) => ymd(new Date(now.getTime() + i * 864e5)));
   const readDay = async (day: string) => {
     try {
-      const r = await fetch(`${ESPN}/scoreboard?league=${encodeURIComponent(lg.path)}&date=${day}`, { signal });
+      const r = await fetch(`${SPORTS_SCOREBOARD_URL}?league=${encodeURIComponent(lg.path)}&date=${day}`, { signal });
       if (!r.ok) return { day, status: r.status };
       const json = await r.json();
       if (!Array.isArray(json?.events)) return { day, status: "invalid scoreboard" };

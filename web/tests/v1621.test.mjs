@@ -71,11 +71,11 @@ test("2b9d63f2: a new readAt with unchanged prices is not a change; a moved pric
 });
 
 test("fd4d46b6: a first-period total is graded from the first-period score, else unverifiable", async () => {
-  const comp = (lines) => ({ header: { competitions: [{ id: "1", status: { type: { completed: true, name: "STATUS_FINAL" } }, competitors: [
+  const comp = (id, lines) => ({ header: { competitions: [{ id, status: { type: { completed: true, name: "STATUS_FINAL" } }, competitors: [
     { homeAway: "home", winner: true, score: "4", team: { displayName: "Fixture Team A" }, ...(lines ? { linescores: [{ value: 0 }, { value: 2 }, { value: 2 }] } : {}) },
     { homeAway: "away", winner: false, score: "3", team: { displayName: "Fixture Team B" }, ...(lines ? { linescores: [{ value: 0 }, { value: 1 }, { value: 2 }] } : {}) }] }] } });
   const g = (id) => ({ league: "NHL", espnId: id, verdict: "pick", pick: { type: "total", market: "First period total", period: "1st period", line: 1.5, selection: "Over 1.5" } });
-  globalThis.fetch = async (url) => new Response(JSON.stringify(comp(String(url).includes("event=11"))));
+  globalThis.fetch = async (url) => new Response(JSON.stringify(comp(new URL(url).searchParams.get("event"), String(url).includes("event=11"))));
   assert.equal((await settle(g("11"), "hockey/nhl")).result, "lost");
   assert.equal((await settle(g("12"), "hockey/nhl")).result, "manual");
   const full = { ...g("13"), pick: { type: "total", market: "Total goals", line: 6.5, selection: "Over 6.5" } };
