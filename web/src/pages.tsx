@@ -17,7 +17,7 @@ import { PdfButton, PdfStatus, ReportDashboard, langName, printReport, usePdfExp
 import { recoveredHref } from "./recovered";
 import { toV2, type Event as EventV2, type Market as MarketV2 } from "./predict";
 import { refusalOf } from "./refusal";
-import { STATUS, download as fetchBytes, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, fetchReport, loadOptional, withArtifacts, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, typeOfKind, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement } from "./swarm";
+import { STATUS, download as fetchBytes, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, fetchReport, loadOptional, withArtifacts, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, typeOfKind, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement, type GradedPick } from "./swarm";
 import { fmt, useAnnounced, useWallet } from "./wallet";
 import { sessionOf, signIn } from "./session";
 import { ARCHIVE_URL } from "./config";
@@ -791,7 +791,7 @@ const RESULT: Record<Settlement, string> = { won: "Won", lost: "Lost", void: "Vo
 /** `primary`: the event's primary forecast, scored apart from the wagering verdict (a no-pick verdict is an abstention, not a void).
  * `legacy`: read from a verified (hash-matched) Markdown report that has no structured JSON. */
 type Settled = { g: ReportGame & { probability?: number; bookmakerProbability?: number; winnerProbability?: number; markets?: NormMarket[] }; result: Settlement; winner: Settlement | null; market: string; sport: string; before: boolean | null; requestId: Hash; payer?: string; block: bigint; at: number; start?: number; odds?: number;
-  primary?: { selection: string; market: string; probability?: number; confidence?: string; result: Settlement }; legacy?: boolean };
+  primary?: { selection: string; market: string; probability?: number; confidence?: string; result: Settlement; reason?: GradedPick["reason"] }; legacy?: boolean };
 /** A wagering verdict of no-pick (or no pick at all) is an abstention. */
 export const abstained = (p: { g: { pick?: unknown; verdict?: unknown } }) => !p.g.pick || p.g.verdict === "no-pick" || p.g.verdict === "insufficient-evidence";
 type Unverified = { a: Analysis; why: string };
@@ -846,10 +846,10 @@ async function loadRecord() {
       return { selection: main.selection, market: main.market, probability: main.noP ? undefined : main.p,
         confidence: main.confidence, pick };
     });
-    const primRes = await Promise.all(games.map((g, i) => prim[i] ? settle({ ...g, verdict: "pick", pick: prim[i]!.pick }, sent(g)?.path, sent(g)?.start).then((x) => x.result, () => "pending" as Settlement) : Promise.resolve("pending" as Settlement)));
+    const primRes = await Promise.all(games.map((g, i) => prim[i] ? settle({ ...g, verdict: "pick", pick: prim[i]!.pick }, sent(g)?.path, sent(g)?.start).catch((): GradedPick => ({ result: "pending" })) : Promise.resolve<GradedPick>({ result: "pending" })));
     games.forEach((g, i) => {
       const start = Date.parse(sent(g)?.start ?? "");
-      out.push({ g, payer: a.payer, legacy: !f.jsonOk, primary: prim[i] ? { ...prim[i]!, confidence: prim[i]!.confidence, result: primRes[i] } : undefined, result: res[i].result, winner: win[i], market: marketName(g.pick?.market), sport: g.league ?? "Other", before: escrowLate ? false : Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt, start: Number.isFinite(start) ? start : undefined, odds: priceOf(g) });
+      out.push({ g, payer: a.payer, legacy: !f.jsonOk, primary: prim[i] ? { ...prim[i]!, confidence: prim[i]!.confidence, result: primRes[i].result, reason: primRes[i].reason } : undefined, result: res[i].result, winner: win[i], market: marketName(g.pick?.market), sport: g.league ?? "Other", before: escrowLate ? false : Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt, start: Number.isFinite(start) ? start : undefined, odds: priceOf(g) });
     });
     const idx = games.map((g, i) => i).filter((i) => games[i].pick && games[i].verdict !== "no-pick");
     if (idx.length > 1) parlays.push({ requestId: a.requestId, legs: idx.map((i) => res[i].result), eligible: idx.every((i) => out[out.length - games.length + i].before === true) });
@@ -1006,6 +1006,12 @@ export function Record() {
   const mineRows = me ? preds.filter((p) => (p as { payer?: string }).payer?.toLowerCase() === me) : [];
   const { late, settled, won, voidOnly, abstentions } = summarize(preds);
   const primRows = preds.filter((p) => p.primary && p.before === true);
+  const reasons = new Map<NonNullable<GradedPick["reason"]>, number>();
+  for (const { primary } of primRows) {
+    if (primary?.result !== "manual") continue;
+    const reason = primary.reason ?? "Market or selection requires review";
+    reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+  }
   const primSettled = primRows.filter((p) => p.primary!.result === "won" || p.primary!.result === "lost");
   const primWon = primSettled.filter((p) => p.primary!.result === "won").length;
   const bySport = useMemo(() => {
@@ -1053,6 +1059,9 @@ export function Record() {
           <div><dt>{t("Voids")}</dt><dd className="num">{pc.voids}</dd></div>
           <div><dt>{t("Abstentions (no-pick verdicts)")}</dt><dd className="num">{abstentions}</dd></div>
         </dl>
+        {reasons.size > 0 && <details><summary>{t("Why picks need verification")}</summary><dl className="facts">
+          {[...reasons].sort((a, b) => b[1] - a[1]).map(([reason, count]) => <div key={reason}><dt>{t(reason)}</dt><dd className="num">{count}</dd></div>)}
+        </dl></details>}
         {pc.launch && <p className="fine">{t("Early results. The percentage will change as more forecasts settle.")} {t("Sample: {n} settled.", { n: pc.settled })}</p>}
       </section>; })()}
       <details className="card rpanel"><summary><span>{t("Advanced metrics and sample sizes")}</span></summary><div className="rpanel-body">

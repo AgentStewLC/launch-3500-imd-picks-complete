@@ -48,7 +48,7 @@ export type TopPick = {
   /** The Swarm's own reasoning for this exact pick (sentences as delivered); empty when the report gives none. */
   why: string[];
   /** V21: an original Swarm forecast copied verbatim (no site ranking); its stated tier and the event's stated risk. */
-  canonical?: boolean; tierStated?: string; riskStated?: string; kind?: string;
+  canonical?: boolean; undatedQuote?: boolean; tierStated?: string; riskStated?: string; kind?: string;
   /** Plain cautions shown with the pick (no price, negative value, the Swarm's own reservation). */
   cautions: Caution[];
   score: number;
@@ -248,7 +248,7 @@ export function canonPicks(e: DocEvent): TopPick[] {
       confidence: conf.c, confidenceDerived: conf.derived, risk, riskWhy: stated ? [] : r0.why, qualifying: x.ev !== undefined && x.ev > 0,
       primary: x.rank === 1, winnerMarket: isWinnerMarket(x.market), prop: /player|prop/i.test(x.market),
       why: [...new Set([x.why, x.outcomeWhy].filter((w): w is string => !!w))], cautions, score: 0,
-      canonical: true, tierStated: x.tier, riskStated: c.overallRisk, kind: x.kind,
+      canonical: true, undatedQuote: x.undatedQuote, tierStated: x.tier, riskStated: c.overallRisk, kind: x.kind,
     };
   });
 }

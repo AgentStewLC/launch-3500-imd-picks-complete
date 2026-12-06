@@ -52,7 +52,7 @@ export type CoverageEntry = { market: string; status: string; reason?: string; u
  * replaced or recomputed; a missing price stays missing.
  */
 export type CanonPick = { rank: number; key: string; market: string; selection: string; line?: number; unit?: string; period?: string; rule?: string;
-  p: number; range?: [number, number]; decimal?: number; book?: string; at?: string; url?: string; implied?: number; ev?: number; evStated: boolean;
+  p: number; range?: [number, number]; decimal?: number; book?: string; at?: string; url?: string; implied?: number; ev?: number; evStated: boolean; undatedQuote?: boolean;
   confidence?: string; evidence?: string; tier?: string; why?: string; outcomeWhy?: string;
   /** V21.1: fields missing from the structured artifact that were read from the verified Markdown for the same selection. */ recovered?: string[];
   /** V21.1: the validated structured market kind ("total", "handicap", …) when the artifact states one. */ kind?: string };
@@ -877,6 +877,33 @@ export function v3Checks(b: Bundle, opts: { deliveredAtMs?: number; known?: Know
   });
 }
 
+function withoutUndatedOdds(r: Report, errors: string[]) {
+  if (!r?.primary?.marketId || !r.primary.outcomeId || !errors.some(e => e.endsWith("fetchedAt must be a valid time") || e.endsWith("price needs a valid observation time"))) return;
+  if (!errors.every(e => /: (?:fetchedAt must be a valid time|price needs a valid observation time|break-even wrong|EV wrong|no-vig must come from the same market, book and time)$/.test(e))) return;
+  const undated = (at?: string) => Number.isNaN(Date.parse(at ?? ""));
+  const badSources = r.sources.filter(s => undated(s.fetchedAt));
+  if (badSources.some(s => !/\b(?:odds|prices?|bookmaker)\b/i.test(s.kind) && !/\/odds(?:[/?#]|$)/i.test(s.url))) return;
+  const urls = new Set(badSources.map(s => s.url));
+  const sources = r.sources.filter(s => !urls.has(s.url));
+  if (!sources.length) return;
+  const withheld = new Set<string>();
+  const markets = r.markets.map(m => {
+    const unusable = (q: NonNullable<typeof m.outcomes[number]["price"]>) =>
+      undated(q.observedAt) || (q.url ? urls.has(q.url) : urls.size > 0);
+    const lostPrimaryQuote = m.outcomes.some(o => o.price && unusable(o.price));
+    const outcomes = m.outcomes.map(o => {
+      const prices = o.prices?.filter(q => !unusable(q));
+      if (o.price && unusable(o.price)) {
+        withheld.add(m.id + "/" + o.id);
+        return { ...o, price: undefined, prices, ev: undefined, breakEven: undefined, noVig: undefined, edge: undefined };
+      }
+      return lostPrimaryQuote ? { ...o, prices, noVig: undefined, edge: undefined } : { ...o, prices };
+    });
+    return lostPrimaryQuote ? { ...m, outcomes, bestValue: null, verdict: "probability-only" as const } : { ...m, outcomes };
+  });
+  return { report: { ...r, markets, sources }, withheld };
+}
+
 /**
  * Schema 3 (imd-picks.report/3): one report per event, every market with its outcomes. V16.1.1: each report is
  * validated (schema, delivered time when known, purchased ids) BEFORE projection; an invalid report contributes no
@@ -905,6 +932,11 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     if (md) used.add(md);
     const base = md ?? blank(i + 1, label);
     let errs = checks[i];
+    const recovery = withoutUndatedOdds(r, errs);
+    if (recovery) {
+      r = recovery.report;
+      errs = v3Checks({ ...b, reports: [r] }, opts)[0];
+    }
     const calculatedEv = new Set<string>();
     const repairMath = errs.length > 0 && errs.every(error => /: (break-even|EV) wrong$/.test(error))
       && !!r?.primary?.marketId && !!r.primary.outcomeId;
@@ -992,14 +1024,14 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
       const pr = cx.price && usablePrice(cx.price) ? cx.price : undefined;
       // V21.1: a price the structured artifact lacks is recovered from the verified Markdown only when exactly one of its
       // declared forecasts names the same market, line, period and selection with a timestamped quote; JSON values stay.
-      const mdHits = pr ? [] : (md?.canon?.picks ?? []).filter((q) => q.decimal !== undefined && isStamp(q.at) && norm(q.market) === norm(cm.label) && forecastName(q.selection) === forecastName(cx.label) && q.line === lineOf(cm.line) && (!q.period || !spec(cm).period || forecastPeriod(q.period) === forecastPeriod(spec(cm).period!)));
+      const mdHits = pr || recovery?.withheld.has(cm.id + "/" + cx.id) ? [] : (md?.canon?.picks ?? []).filter((q) => q.decimal !== undefined && isStamp(q.at) && norm(q.market) === norm(cm.label) && forecastName(q.selection) === forecastName(cx.label) && q.line === lineOf(cm.line) && (!q.period || !spec(cm).period || forecastPeriod(q.period) === forecastPeriod(spec(cm).period!)));
       const rec = mdHits.length === 1 ? mdHits[0] : undefined;
       const evS = typeof cx.ev === "number" && Number.isFinite(cx.ev) ? cx.ev : undefined;
       const be = typeof cx.breakEven === "number" && Number.isFinite(cx.breakEven) ? cx.breakEven : undefined;
       const dec = pr?.decimal ?? rec?.decimal;
       const ev = dec === undefined || evWithheld(cx) ? undefined : evS ?? (pr ? undefined : rec?.ev) ?? outcomeEv(cm, cx, dec);
       return { rank, key: `${cm.id}/${cx.id}`, kind: str(cm.kind), market: cm.label, selection: cx.label, line: lineOf(cm.line), ...(({ unit, period, rule }) => ({ unit, period, rule }))(spec(cm)),
-        p: cx.p, range: cx.interval, decimal: dec, book: pr?.book ?? rec?.book, at: pr?.observedAt ?? rec?.at, url: pr?.url ?? rec?.url,
+        p: cx.p, range: cx.interval, undatedQuote: recovery?.withheld.has(cm.id + "/" + cx.id) || undefined, decimal: dec, book: pr?.book ?? rec?.book, at: pr?.observedAt ?? rec?.at, url: pr?.url ?? rec?.url,
         implied: dec !== undefined ? be ?? 1 / dec : undefined, ev, evStated: dec !== undefined && !calculatedEv.has(`${cm.id}/${cx.id}`) && (evS !== undefined || (!pr && rec?.evStated === true)),
         confidence: str(cm.confidence), evidence: str(cm.evidenceQuality), tier: str(d.tier), why: str(typeof d.why === "string" ? d.why.trim() : undefined), outcomeWhy: str(typeof cx.why === "string" ? cx.why.trim() : undefined),
         recovered: rec ? ["odds", "bookmaker", "observation time", ...(ev !== undefined && evS === undefined && rec.ev !== undefined ? ["EV"] : [])] : undefined };
