@@ -8,7 +8,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === "/api/checkout/direct-uniswap") {
-      return Response.json({ available: request.method === "GET" && request.cf?.country === "CA" }, {
+      return Response.json({ available: request.method === "GET" }, {
         status: request.method === "GET" ? 200 : 405,
         headers: { "Cache-Control": "private, no-store", "Allow": "GET" }
       });
