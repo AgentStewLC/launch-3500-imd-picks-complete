@@ -414,7 +414,7 @@ export function Matchup({ g }: { g: Game }) {
       </dl>
       {g.cardSource && <p className="fine"><a href={g.cardSource} target="_blank" rel="noreferrer">{t("Official card schedule")}</a> · {t("Individual bout time to be confirmed")}</p>}
       {g.league.path.startsWith("se24/") && <p className="fine">{t("Schedule")} · <a href="https://sportsevents24.com/" target="_blank" rel="noreferrer">SportsEvents24</a></p>}
-      {!!g.odds?.quotes?.length && <QuoteTable g={g} />}
+      {!!g.odds?.quotes?.length && <BookmakerQuotes g={g} />}
       {g.mlb && MLB_ENABLED && <MlbStats g={g} />}
       {!g.mlbOnly && !g.league.path.startsWith("se24/") && !isWorkerPath(g.league.path) && <Center g={g} />}
     </div>
@@ -422,23 +422,29 @@ export function Matchup({ g }: { g: Game }) {
 }
 const dec = (a: number) => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
 /** V16.1.2: every bookmaker snapshot as published, both sides raw (American, decimal, implied). Nothing is blended across snapshots. */
-function QuoteTable({ g }: { g: Game }) {
+function BookmakerQuotes({ g }: { g: Game }) {
   const t = useT();
   const o = g.odds!;
   const [a, b] = g.competitors;
   const cell = (v?: number) => v === undefined ? <span className="fine">{t("Not published")}</span> : <>{american(v)} <span className="fine">· {dec(v).toFixed(2)} · {pct(implied(v), 1)}</span></>;
   return (
-    <div className="table-wrap">
-      <table className="cmp quotes">
-        <caption className="fine">{t("Moneyline as each bookmaker published it. Period and settlement rules: not stated by the feed.")} {o.readAt ? t("ESPN scoreboard read {d}; the bookmaker's own quote time is not published.", { d: stampFmt(o.readAt) }) : ""}</caption>
-        <thead><tr><th scope="col">{t("Bookmaker")}</th><th scope="col">{t("Snapshot")}</th><th scope="col">{a?.name ?? t("Away")}</th>{o.draws && <th scope="col">{t("Draw")}</th>}<th scope="col">{b?.name ?? t("Home")}</th><th scope="col">{t("Bookmaker margin")}</th></tr></thead>
-        <tbody>{o.quotes!.map((q, i) => {
-          const nv = q.complete ? noVig(q) : null;
-          return <tr key={i}><td>{q.provider}</td><td>{t(q.snapshot === "close" ? "Closing snapshot" : q.snapshot === "open" ? "Opening snapshot" : "Current snapshot")}</td>
-            <td className="num">{cell(a?.side === "home" ? q.home : q.away)}</td>{o.draws && <td className="num">{cell(q.draw)}</td>}<td className="num">{cell(b?.side === "away" ? q.away : q.home)}</td>
-            <td className="num">{nv ? pct(nv.margin, 1) : <span className="fine">{t("Incomplete snapshot")}</span>}</td></tr>;
-        })}</tbody>
-      </table>
+    <div className="bookmaker-quotes">
+      <p className="fine">{t("Moneyline as each bookmaker published it. Period and settlement rules: not stated by the feed.")} {o.readAt ? t("ESPN scoreboard read {d}; the bookmaker's own quote time is not published.", { d: stampFmt(o.readAt) }) : ""}</p>
+      {o.quotes!.map((q, i) => {
+        const nv = q.complete ? noVig(q) : null;
+        const snapshot = t(q.snapshot === "close" ? "Closing snapshot" : q.snapshot === "open" ? "Opening snapshot" : "Current snapshot");
+        return (
+          <section className="bookmaker-quote" key={i}>
+            <h4 className="center-h">{q.provider} <span className="fine">{snapshot}</span></h4>
+            <dl className="facts">
+              <div><dt>{a?.name ?? t("Away")}</dt><dd className="num">{cell(a?.side === "home" ? q.home : q.away)}</dd></div>
+              {o.draws && <div><dt>{t("Draw")}</dt><dd className="num">{cell(q.draw)}</dd></div>}
+              <div><dt>{b?.name ?? t("Home")}</dt><dd className="num">{cell(b?.side === "away" ? q.away : q.home)}</dd></div>
+              <div><dt>{t("Bookmaker margin")}</dt><dd className="num">{nv ? pct(nv.margin, 1) : <span className="fine">{t("Incomplete snapshot")}</span>}</dd></div>
+            </dl>
+          </section>
+        );
+      })}
     </div>
   );
 }
