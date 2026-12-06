@@ -1,3 +1,5 @@
+import { InlineScore } from "./inlineScore";
+import { hasLiveScores, scoreWindow } from "./scoreboard";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ARCHIVE_URL, MAX_GAMES } from "./config";
 import { usePaidGate } from "./gate";
@@ -314,7 +316,12 @@ const setSaved = (s: Saved[]) => { saved = s; localStorage.setItem(SAVED, JSON.s
 export const useSaved = () => useSyncExternalStore((f) => (ss.add(f), () => ss.delete(f)), () => saved);
 export const saveSelection = (name: string) => slip.length && setSaved([{ id: String(Date.now()), name: name || `Selection of ${slip.length}`, savedAt: Date.now(), games: slip }, ...saved].slice(0, 30));
 export const deleteSaved = (id: string) => setSaved(saved.filter((s) => s.id !== id));
-export const loadSaved = (s: Saved) => setSlip(liveSlip(s.games).slice(0, MAX_GAMES));
+export const loadSaved = (s: Saved) => {
+  const eligible = new Set(liveSlip(s.games));
+  const now = Date.now();
+  setSlip(s.games.filter(g => eligible.has(g) || (hasLiveScores(g.league?.path) && /^\d+$/.test(g.espnId)
+    && scoreWindow(g.league.path, Date.parse(g.start), now).active)).slice(0, MAX_GAMES));
+};
 
 /** The locale of the language chosen on the site (EN or FR), in the browser's own time zone. */
 export const locale = () => getLang() === "en" ? (typeof navigator !== "undefined" && navigator.language?.toLowerCase().startsWith("en") ? navigator.language : "en-US") : LOCALES[getLang()];
@@ -500,6 +507,7 @@ export function GameCard({ g, on, onPick }: { g: Game; on: boolean; onPick: (g: 
           <span className="add">{on ? t("Remove") : g.unconfirmed ? t(g.mlbOnly || g.mlbHold ? "View only" : g.dateOnly ? "Time unconfirmed" : "Field unconfirmed") : soon ? t("Closed") : t("Add")}</span>
         </span>
       </button>
+      {on && <InlineScore path={g.league.path} id={g.espnId} start={g.start} />}
       <button className="game-more" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{open ? t("Hide") : t("Compare")}</button>
       {open && <div id={id}><Matchup g={g} /></div>}
     </div>
@@ -640,7 +648,7 @@ export function Slip({ onCheckout }: { onCheckout: () => void }) {
         <>
           <ul className="slip-list">{s.map((g) => (
             <li key={g.key} className={`slip-game${ok.includes(g) ? "" : " stale"}`}>
-              <span><span className="league">{g.league.name}</span><span className="block">{g.label}</span><span className="fine">{ok.includes(g) ? <>{timeFmt(g.start)} · <Countdown to={closesAt(g, ok.length)} start={g.start} risk={risky.includes(g)} /></> : t("Starts too soon, will be left out")}</span></span>
+              <div className="slip-info"><span className="league">{g.league.name}</span><span className="block">{g.label}</span><span className="fine">{ok.includes(g) ? <>{timeFmt(g.start)} · <Countdown to={closesAt(g, ok.length)} start={g.start} risk={risky.includes(g)} /></> : Date.parse(g.start) <= Date.now() ? t("Closed") : t("Starts too soon, will be left out")}</span><InlineScore path={g.league.path} id={g.espnId} start={g.start} /></div>
               <RemovePick g={g} />
             </li>))}
           </ul>

@@ -14,6 +14,17 @@ export function hasLiveScores(path?: string) {
   return /^(?:hockey|football|basketball|baseball|soccer|mma|tennis|volleyball|cricket|rugby)\/[a-z0-9.-]+$/.test(path ?? "");
 }
 
+const hour = 3600000;
+const scoreLifetime = (path?: string) => path?.startsWith("cricket/") ? 144 * hour : 36 * hour;
+
+export function scoreWindow(path: string | undefined, start: number, now: number) {
+  const opens = start - hour, ends = start + scoreLifetime(path);
+  return {
+    active: now >= opens && now < ends,
+    next: [opens, start, ends].find(boundary => boundary > now) ?? Infinity,
+  };
+}
+
 function score(value?: ScoreValue): string | undefined {
   if (value === undefined || value === null) return undefined;
   const raw = typeof value === "object" ? value.displayValue ?? value.value : value;
@@ -42,7 +53,7 @@ export function readScores(feed: Feed, path: string, now = Date.now()): ScoreRow
       const start = Date.parse(contest.date ?? contest.startDate ?? event.date ?? "");
       const elapsed = now - start;
       // Undated scoreboard URLs can return the last card of an earlier season.
-      const liveWindow = path.startsWith("cricket/") ? 6 * 86400000 : 36 * 3600000;
+      const liveWindow = scoreLifetime(path);
       if (!Number.isFinite(start) || elapsed < -3600000 || elapsed > (state === "post" ? 86400000 : liveWindow)) continue;
       const sides = (contest.competitors ?? []).map(side => ({
         name: (side.team?.displayName ?? side.athlete?.displayName ?? side.athlete?.fullName ?? side.roster?.displayName ?? "").trim(),

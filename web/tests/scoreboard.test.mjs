@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hasLiveScores, readScores } from "../src/scoreboard.ts";
+import { hasLiveScores, readScores, scoreWindow } from "../src/scoreboard.ts";
+
+import { scoreFeed } from "../src/scoreFeed.ts";
 
 const now = Date.parse("2026-12-06T01:00:00Z");
 const date = "2026-12-05T23:00:00Z";
@@ -38,4 +40,46 @@ test("sets, service delays and suspended games are displayed as reported", () =>
   assert.equal(paused.detail, "Rain delay");
   assert.equal(hasLiveScores("openboxing/heavyweight"), false);
   assert.equal(hasLiveScores("mma/ufc"), true);
+});
+
+test("selected games start and stop automatic checks at their coverage boundaries", () => {
+  const hour = 3600000;
+  assert.deepEqual(scoreWindow("hockey/nhl", now, now - 2 * hour), { active: false, next: now - hour });
+  assert.deepEqual(scoreWindow("hockey/nhl", now, now - hour), { active: true, next: now });
+  assert.equal(scoreWindow("hockey/nhl", now, now + 36 * hour).active, false);
+  assert.equal(scoreWindow("cricket/8044", now, now + 50 * hour).active, true);
+});
+
+test("multiple selection cards share one league feed and discard a late response after removal", async t => {
+  const page = new EventTarget();
+  page.hidden = false;
+  globalThis.document = page;
+  const requests = [];
+  t.mock.method(globalThis, "fetch", (url, { signal }) => new Promise(resolve => requests.push({ url, signal, resolve })));
+  const feed = scoreFeed("hockey/nhl");
+  const stop1 = feed.subscribe(() => {});
+  const stop2 = feed.subscribe(() => {});
+  try {
+    await Promise.resolve();
+    assert.equal(requests.length, 1);
+    assert.match(requests[0].url, /hockey\/nhl\/scoreboard$/);
+    stop1();
+    assert.equal(requests[0].signal.aborted, false);
+    page.hidden = true;
+    page.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(requests[0].signal.aborted, true);
+    page.hidden = false;
+    page.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(requests.length, 2);
+    requests[1].resolve(Response.json({ events: [] }));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(feed.snapshot().rows, []);
+    stop2();
+    requests[0].resolve(Response.json({ events: [] }));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(feed.snapshot(), undefined);
+  } finally {
+    stop2();
+    delete globalThis.document;
+  }
 });

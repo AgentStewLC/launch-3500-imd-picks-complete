@@ -1,3 +1,4 @@
+import { InlineScore } from "./inlineScore";
 import { StrictMode, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
@@ -83,7 +84,7 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
         <div className="hero-copy">
           <h1 id="hero-h">{t("Get a Swarm best-bet report")}</h1>
           <p className="lede">{t("Choose 1–14 events for a report that compares priced markets and flags when to pass, from 1 IMD plus gas.")}</p>
-          <div className="cta"><a className="btn primary" href="#/sports">{t("Select events")}</a><a className="btn ghost" href="#/live">{t("Live scores")}</a>{slip.length > 0 && <button className="btn ghost" onClick={onCheckout}>{gate ? t("Research {n} for {p} IMD", { n: liveSlip(slip).length, p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>}</div>
+          <div className="cta"><a className="btn primary" href="#/sports">{t("Select events")}</a><a className="btn ghost" href="#/live">{t("Live scores")}</a>{liveSlip(slip).length > 0 && <button className="btn ghost" onClick={onCheckout}>{gate ? t("Research {n} for {p} IMD", { n: liveSlip(slip).length, p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>}</div>
           {!gate && <p className="fine pause-note" role="status">{t("Paid research is paused. You can browse events and save selections.")}</p>}
         </div>
         {/* V9: Next Up sits beside the hero on desktop again (a later 320px rule had collapsed the hero to one column). */}
@@ -150,6 +151,7 @@ function MobilePick({ game }: { game: Game }) {
       </button>
       <RemovePick g={game} />
     </div>
+    <InlineScore path={game.league.path} id={game.espnId} start={game.start} />
     <div id={id} hidden={!open}>{open && <Matchup g={game} />}</div>
   </li>;
 }
@@ -179,6 +181,7 @@ function Picks({ onCheckout }: { onCheckout: () => void }) {
               const nv = noVig(g.odds);
               return <li key={g.key} className="card">
                 <div className="pick-row"><div><span className="league">{g.league.name}</span><h3>{g.label}</h3></div><RemovePick g={g} /></div>
+                <InlineScore path={g.league.path} id={g.espnId} start={g.start} />
                 <Matchup g={g} />
                 <dl className="facts sr">
                   {g.competitors.map((c) => <div key={c.name}><dt>{c.name}{c.record ? ` (${c.record})` : ""}</dt><dd className="num">{nv && c.side ? `${t("book")} ${pct(c.side === "home" ? nv.home : nv.away, 1)}` : t("no line")}</dd></div>)}
@@ -264,7 +267,7 @@ function App() {
                 <div className="dock-selection">
                   <h2>{t("Your selection")}</h2>
                   <ul className="slip-list">{slip.map(g => <li key={g.key} className="slip-game">
-                    <span><span className="league">{g.league.name}</span><span className="block">{g.label}</span></span>
+                    <div className="slip-info"><span className="league">{g.league.name}</span><span className="block">{g.label}</span><InlineScore path={g.league.path} id={g.espnId} start={g.start} /></div>
                     <RemovePick g={g} />
                   </li>)}</ul>
                   <a href="#/picks">{t("My Picks")}</a>
