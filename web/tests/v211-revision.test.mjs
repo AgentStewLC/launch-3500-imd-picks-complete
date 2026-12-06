@@ -42,6 +42,57 @@ test("Markdown only: an unreadable declared primary is a recovery gap, never a p
   assert.equal(stl.picks.length, 0); assert.equal(stl.status, "undelivered"); assert.ok(stl.gap);
 });
 
+test("the six NHL declarations with comma-separated line and period match the displayed picks", () => {
+  const examples = [
+    ["San Jose Sharks at Pittsburgh Penguins", "Total goals", "Over 5.5", "5.5"],
+    ["Nashville Predators at St. Louis Blues", "Puck line", "NSH +1.5", "1.5"],
+    ["Ottawa Senators at Montreal Canadiens", "Puck line", "OTT +1.5", "1.5"],
+    ["Edmonton Oilers at Chicago Blackhawks", "Moneyline", "EDM ML", "none"],
+    ["Winnipeg Jets at Anaheim Ducks", "Total goals", "Over 5.5", "5.5"],
+    ["Buffalo Sabres at Seattle Kraken", "Puck line", "SEA +1.5", "1.5"],
+  ];
+  const header = "| Market | Selection | Period | Line | Unit | Settlement | Settle split | Swarm % | Book | Decimal | Observed UTC | Source | Confidence | Evidence | Verdict | Why |";
+  const sections = examples.map(([game, market, selection, line], i) => [
+    `### ${i + 1}. ${game}`, "",
+    `**Primary prediction** — **BEST PICK #1: ${market}, ${selection}, line ${line}, full game incl. OT/SO**`, "",
+    header, "|" + Array(16).fill("---").join("|") + "|",
+    `| ${market} | ${selection} | full-game-including-ot-shootout | ${line} | goals | W/L | | 60% | | | | | LOW | | BEST PICK #1 | Fixture reasoning | `,
+  ].join("\n")).join("\n\n");
+  const doc = m.buildDoc(sections, []);
+  assert.deepEqual(doc.events.map(event => event.canon.picks[0]?.selection), examples.map(example => example[2]));
+  assert.deepEqual(doc.problems ?? [], []);
+  for (const [from, to] of [
+    ["line 5.5, full game", "line 4.5, full game"],
+    ["Over 5.5, line", "Under 5.5, line"],
+    ["NSH +1.5, line", "NSH -1.5, line"],
+    ["incl. OT/SO**", "regulation only**"],
+  ]) {
+    const conflict = m.buildDoc(sections.replace(from, to), []);
+    assert.equal(conflict.events.filter(event => event.canon.gap).length, 1);
+    assert.equal(conflict.problems.length, 1);
+  }
+});
+
+test("a verified primary resolves only the reading gap for the same event and bet", () => {
+  const narrative = md.replace(/^\|.*$/gm, "").replaceAll("; line ", ", line ").replaceAll("; Full game incl. OT/shootout.", ", full game incl. OT/SO.");
+  const v3 = m.bundlesFromText(json)[0];
+  const read = (text, bundle = v3) => m.buildDoc(text, [], { v3: bundle, deliveredAtMs: at });
+  assert.equal(m.parseMarkdown(narrative).events.filter(e => e.canon?.gap).length, 3);
+  const spelledOut = md.replaceAll("Full game incl. OT/shootout", "full-game-including-ot-shootout");
+  assert.deepEqual(read(spelledOut).problems ?? [], []);
+  const complete = read(narrative);
+  assert.deepEqual(complete.problems ?? [], []);
+  assert.deepEqual(complete.events.map(e => e.canon.picks), read(md).events.map(e => e.canon.picks));
+  const conflict = read(narrative.replace("Game total, Under 6.5", "Game total, Over 6.5"));
+  assert.equal(conflict.problems.length, 1);
+  assert.match(conflict.problems[0], /verified selection.*Under 6\.5/);
+  const wrongPeriod = read(narrative.replace("Under 6.5, line 6.5, full game incl. OT/SO", "Under 6.5, line 6.5, regulation only"));
+  assert.equal(wrongPeriod.problems.length, 1);
+  const invalid = structuredClone(v3);
+  invalid.reports[0].schema = "unsupported";
+  assert.ok(read(narrative, invalid).problems.some(p => /failed validation/.test(p)));
+});
+
 test("JSON with a missing St. Louis price recovers the same DraftKings quote from the verified Markdown", () => {
   const j = JSON.parse(json);
   const r = j.reports.find((x) => /401892841/.test(x.event.id));
