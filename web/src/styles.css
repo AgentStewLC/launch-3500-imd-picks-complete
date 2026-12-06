@@ -119,8 +119,8 @@ select:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-o
 .grid>li{min-width:0}
 .day{grid-column:1/-1;padding-top:var(--s3)}
 .day h3{color:var(--muted);font-family:var(--font-body);font-size:var(--t-s);font-weight:600}
-.game{position:relative;display:grid;border-radius:var(--r);border:1px solid transparent;background:var(--card);color:var(--text);transition:border-color .15s var(--ease),background-color .15s var(--ease),transform .2s var(--ease)}
-.game-hit{width:100%;text-align:start;display:grid;gap:var(--s3);padding:var(--s4) var(--s4) var(--s3);background:none;border:0;color:inherit;font:inherit;cursor:pointer;border-radius:var(--r) var(--r) 0 0}
+.game{position:relative;display:grid;grid-template-columns:minmax(0,1fr);border-radius:var(--r);border:1px solid transparent;background:var(--card);color:var(--text);transition:border-color .15s var(--ease),background-color .15s var(--ease),transform .2s var(--ease)}
+.game-hit{width:100%;min-width:0;text-align:start;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3);padding:var(--s4) var(--s4) var(--s3);background:none;border:0;color:inherit;font:inherit;cursor:pointer;border-radius:var(--r) var(--r) 0 0}
 @media (hover:hover){.game:hover:not(.off){border-color:var(--line-2);transform:translateY(-2px)}}
 .game.on{border-color:var(--mint);background:linear-gradient(var(--mint-soft),var(--mint-soft)),var(--card)}
 .game.off{opacity:.55}.game.off .game-hit{cursor:not-allowed}
@@ -132,26 +132,32 @@ select:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-o
 .icon-btn{width:44px;height:44px;display:inline-grid;place-items:center;border-radius:var(--r-s);border:1px solid var(--line-2);background:none;color:var(--muted);cursor:pointer;transition:color .15s var(--ease),border-color .15s var(--ease)}
 .icon-btn.on{color:var(--warn);border-color:var(--warn)}
 @media (hover:hover){.icon-btn:hover{color:var(--text)}}
-.matchup{display:grid;gap:var(--s3);padding:0 var(--s4) var(--s4);animation:rise .25s var(--ease)}
+.matchup{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;overflow-wrap:anywhere;gap:var(--s3);padding:0 var(--s4) var(--s4);animation:rise .25s var(--ease)}
 @keyframes rise{from{opacity:0;transform:translateY(-4px)}}
-.mu-sides{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)}
+.mu-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s3)}
 .mu-side{display:grid;justify-items:center;text-align:center;gap:var(--s1);padding:var(--s3);border-radius:var(--r-s);background:var(--card-2);min-width:0}
 .mu-side img{width:44px;height:44px;object-fit:contain}.mu-side .mono-badge{width:44px;height:44px}
 .mu-name{max-width:100%;overflow-wrap:anywhere;text-align:center}
 .mu-bar{display:flex;height:28px;border-radius:var(--r-s);overflow:hidden;font-size:var(--t-xs);font-weight:600}
 .mu-bar span{display:grid;place-items:center;min-width:44px;flex-basis:0}
 .mu-a{background:var(--mint);color:var(--mint-ink)}.mu-d{background:var(--line-2);color:var(--text)}.mu-b{background:var(--book);color:var(--mint-ink)}
-.mu-facts{grid-template-columns:1fr}
+/* A comparison can occupy a narrow card even on a wide desktop. */
+.matchup dl.facts{grid-template-columns:minmax(0,1fr)}
+.matchup dl.facts>div{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,5fr)}
+.matchup .countdown{white-space:normal}
+.bookmaker-quotes,.bookmaker-quote{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2)}
+.bookmaker-quote{padding:var(--s3);background:var(--card-2);border-radius:var(--r-s)}
+.bookmaker-quote h4{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:var(--s1) var(--s2)}
 .slip-tools{display:flex;justify-content:space-between;align-items:center;gap:var(--s2)}
 .slip-tools button{min-height:44px;padding-inline:var(--s2)}
 .q-field{display:grid;gap:var(--s1)}
 .q-field textarea{width:100%;resize:vertical;min-height:64px;padding:var(--s2) var(--s3);border-radius:var(--r-s);border:1px solid var(--line-2);background:var(--bg);color:var(--text);font:inherit}
 .game.skeleton{min-height:150px;background:linear-gradient(90deg,var(--card),var(--card-2),var(--card));background-size:200% 100%;animation:shimmer 1.4s linear infinite}
 @keyframes shimmer{to{background-position:-200% 0}}
-.game-meta{display:flex;justify-content:space-between;gap:var(--s2);color:var(--muted);font-size:var(--t-xs)}
+.game-meta{display:flex;flex-wrap:wrap;overflow-wrap:anywhere;justify-content:space-between;gap:var(--s2);color:var(--muted);font-size:var(--t-xs)}
 .league{color:var(--mint);font-size:var(--t-xs);font-weight:600}
 .teams{display:grid;gap:var(--s2)}
-.team{display:grid;grid-template-columns:28px 1fr auto;align-items:center;gap:var(--s2);min-width:0}
+.team{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:var(--s2);min-width:0}
 .team img{width:28px;height:28px;object-fit:contain}
 .mono-badge{width:28px;height:28px;border-radius:50%;background:var(--card-2);display:grid;place-items:center;color:var(--muted);font-weight:600;font-size:var(--t-xs)}
 .tname{font-weight:600;overflow-wrap:anywhere;min-width:0}
@@ -382,7 +388,7 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 .center-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:var(--s3)}
 .center-col{display:grid;gap:var(--s2);align-content:start;min-width:0}
 .center-h{font-family:var(--font-body);font-size:var(--t-s);font-weight:600;overflow-wrap:anywhere}
-.form-row{display:flex;gap:6px;list-style:none;margin:0;padding:0}
+.form-row{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
 .form-pip{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:var(--t-xs);font-weight:600;background:var(--card-2);color:var(--muted)}
 .form-pip.r-W{background:var(--mint);color:var(--mint-ink)}.form-pip.r-L{background:var(--bad);color:#2A0B08}.form-pip.r-D,.form-pip.r-T{background:var(--line-2);color:var(--text)}
 .inj summary{cursor:pointer;color:var(--text);font-size:var(--t-xs);min-height:24px}
