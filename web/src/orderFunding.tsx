@@ -4,6 +4,10 @@ import { IMD, TOKENS, publicClient } from "./config";
 import { directCheckoutAvailable, directQuote, type DirectQuote } from "./engine/uniswapOrder";
 import { useT } from "./i18n";
 import { SolFunding, type SolOrder } from "./solanaFunding";
+import { ethOrigin, networks, fundingKey, type Network } from "./networks";
+import { useWallet } from "./wallet";
+import { EthFunding } from "./ethFunding";
+import { NetworkPicker } from "./networkPicker";
 import { transferKey } from "./engine/solanaBridge";
 
 const fundingTokens = TOKENS.filter(({ symbol }) => ["ETH", "USDC", "USDT"].includes(symbol));
@@ -29,7 +33,18 @@ type FundingProps = {
 
 export function OrderFunding({ missing, refresh, wallet, customer, busy, purchase, solOrder }: FundingProps) {
   const t = useT();
-  const [symbol, setSymbol] = useState(() => customer && solOrder && localStorage.getItem(transferKey(customer, solOrder.selection)) ? "SOL" : "ETH");
+  const { wallet: connected, chainId, switchChain } = useWallet();
+  const [symbol, setSymbol] = useState("ETH");
+  const [network,setNetwork] = useState<Network>(() => {
+    if (customer && solOrder) {
+      const saved = localStorage.getItem(fundingKey(customer,solOrder.selection));
+      if (saved) { const source = JSON.parse(saved).source; if (source === "base" || source === "robinhood") return source; }
+      if (localStorage.getItem(transferKey(customer,solOrder.selection))) return "solana";
+    }
+    return ethOrigin(chainId) ?? "ethereum";
+  });
+  const [locked,setLocked] = useState(false);
+  const [switchError,setSwitchError] = useState("");
   const [ready, setReady] = useState(false);
   const [atomic, setAtomic] = useState(false);
   const [rate, setRate] = useState<DirectQuote | null>(null);
@@ -47,11 +62,11 @@ export function OrderFunding({ missing, refresh, wallet, customer, busy, purchas
   useEffect(() => {
     let active = true;
     setRate(null); setRateError(false);
-    if (ready && symbol !== "SOL") directQuote(publicClient as never, symbol, missing).then(r => {
+    if (ready && network === "ethereum") directQuote(publicClient as never, symbol, missing).then(r => {
       if (active) setRate(r);
     }).catch(() => { if (active) setRateError(true); });
     return () => { active = false; };
-  }, [ready, symbol, missing, retry]);
+  }, [ready, network, symbol, missing, retry]);
   const [expired, setExpired] = useState(false);
   useEffect(() => {
     setExpired(false);
@@ -61,17 +76,20 @@ export function OrderFunding({ missing, refresh, wallet, customer, busy, purchas
     return () => window.clearTimeout(timer);
   }, [rate]);
   const href = orderFundingUrl(symbol, missing);
-  const solSelected = symbol === "SOL" && solOrder && customer && purchase;
+  const solSelected = network === "solana" && solOrder && customer && purchase;
   if (!href && !solSelected) return null;
   return (
     <section className="field" aria-labelledby="fund-order">
       <h3 id="fund-order">{t("Pay for your report")}</h3>
-      <label htmlFor="fund-token">{t("Token to pay")}</label>
+      {customer && solOrder && purchase && <NetworkPicker label={t("Pay from network")} value={network} disabled={busy || locked} onChange={v => { setNetwork(v); setSwitchError(""); }} />}
+      {(network === "base" || network === "robinhood") && customer && solOrder && purchase && connected
+        ? <EthFunding key={network} source={network} customer={customer} provider={connected.provider} missing={missing} order={solOrder} purchase={purchase} busy={busy} onLock={setLocked} useEthereum={() => setNetwork("ethereum")} />
+        : chainId !== 1 && (network === "ethereum" || network === "solana") ? <><button type="button" className="btn primary" onClick={async () => setSwitchError(await switchChain() ?? "")}>{t("Switch to Ethereum")}</button>{switchError && <p role="alert">{switchError}</p>}</>
+        : solSelected ? <SolFunding customer={customer} missing={missing} order={solOrder} busy={busy} purchase={purchase} /> : <>
+      <label htmlFor="fund-token">{networks.ethereum.name} · {t("Token to pay")}</label>
       <select id="fund-token" value={symbol} disabled={busy} onChange={(e) => setSymbol(e.target.value)}>
         {fundingTokens.map((token) => <option key={token.symbol}>{token.symbol}</option>)}
-        {solOrder && customer && purchase && (ready || solSelected) && <option value="SOL">SOL · Solana (Phantom)</option>}
       </select>
-      {solSelected ? <SolFunding customer={customer} missing={missing} order={solOrder} busy={busy} purchase={purchase} /> : <>
       {ready && purchase && <div className="stack" aria-live="polite">
         {rate && rate.symbol === symbol && rate.amountOut === missing ? <>
           <p>{t("Estimated cost: {n} {token}", { n: formatUnits(rate.amountIn, rate.decimals), token: symbol })}</p>

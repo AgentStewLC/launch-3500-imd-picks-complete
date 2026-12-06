@@ -282,6 +282,9 @@ function ConnectSheet({ installed }: { installed: Announced[] }) {
   );
 }
 
+import { ethOrigin, networks } from "./networks";
+import { networkIcons } from "./networkIcons";
+
 /** Header control: Connect, Switch to Ethereum, or the address with balance and Disconnect. */
 export function AccountControl() {
   const t = useT();
@@ -289,17 +292,19 @@ export function AccountControl() {
   const [menu, setMenu] = useState(false);
   if (!address) return <button className="btn primary acct" onClick={() => openSheet(true)}>{t("Connect")}</button>;
   // Narrow headers show only "Ethereum"; the accessible name keeps the full action. Checkout and Swap keep the full label.
-  if (chainId !== CHAIN_ID) return <button className="btn primary acct" aria-label={t("Switch to Ethereum")} onClick={switchChain}><span className="acct-long" aria-hidden="true">{t("Switch to Ethereum")}</span><span className="acct-short" aria-hidden="true">Ethereum</span></button>;
+  const source = ethOrigin(chainId);
+  if (chainId !== CHAIN_ID && !source) return <button className="btn primary acct" aria-label={t("Switch to Ethereum")} onClick={switchChain}><span className="acct-long" aria-hidden="true">{t("Switch to Ethereum")}</span><span className="acct-short" aria-hidden="true">Ethereum</span></button>;
   return (
     <div className="acct-wrap">
       <button className="btn ghost acct" aria-expanded={menu} onClick={() => setMenu(!menu)}>
-        {wallet?.info.icon && <img src={wallet.info.icon} width={18} height={18} alt="" />}
+        {source ? <img src={networkIcons[source]} alt={networks[source].name} width={18} height={18} /> : wallet?.info.icon && <img src={wallet.info.icon} width={18} height={18} alt="" />}
         <span className="num">{fmt(balance, 18, 2)} IMD</span><span className="muted">{short(address)}</span>
       </button>
       {menu && (
         <div className="acct-menu" role="menu">
-          <p className="fine">{wallet?.info.name} · Ethereum</p>
-          <p className="num">{fmt(balance, 18, 2)} IMD</p>
+          <p className="fine">{wallet?.info.name} · {source ? networks[source].name : "Ethereum"}</p>
+          <p className="num">{fmt(balance, 18, 2)} IMD · Ethereum</p>
+          {source && <button role="menuitem" className="btn ghost small" onClick={switchChain}>{t("Switch to Ethereum")}</button>}
           <a role="menuitem" href={`https://etherscan.io/address/${address}`} target="_blank" rel="noreferrer">{t("View on Etherscan")}</a>
           <button role="menuitem" className="btn ghost small" onClick={() => { setMenu(false); openSheet(true); }}>{t("Change wallet")}</button>
           <button role="menuitem" className="btn ghost small" onClick={() => { setMenu(false); disconnect(); }}>{t("Disconnect")}</button>

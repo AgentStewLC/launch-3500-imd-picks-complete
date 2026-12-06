@@ -19,6 +19,7 @@ import { admissionCheck, jobBody, outcomeOf, selectionIdOfBody, validatePayload,
 import { fmt, useDialog, useWallet } from "./wallet";
 import { getLang, useT } from "./i18n";
 import { imd, priceFor } from "./engine/pricing";
+import { ethOrigin, fundingKey } from "./networks";
 import { OrderFunding } from "./orderFunding";
 import { directCheckoutAvailable, directOrderCalls, walletSwapApprovals, walletSwapCall, type DirectQuote } from "./engine/uniswapOrder";
 import { TierTable, priceText } from "./tiers";
@@ -151,16 +152,18 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
   const [ack, setAck] = useState("");
   useEffect(() => { if (ack && ack !== riskKey) setAck(""); }, [riskKey]); // eslint-disable-line
   const acked = !risky.length || ack === riskKey;
+  const supportedNetwork = chainId === CHAIN_ID || !!ethOrigin(chainId);
   const [otherCurrency, setOtherCurrency] = useState(false);
   const [converted, setConverted] = useState(false);
   const [walletStep, setWalletStep] = useState("");
   const intent = useRef("");
-  const checkoutKey = [address?.toLowerCase(), chainId, job.slipId, adult && acked].join("/");
+  const checkoutKey = [address?.toLowerCase(), supportedNetwork, job.slipId, adult && acked].join("/");
   useEffect(() => {
     intent.current = checkoutKey;
     return () => { intent.current = ""; };
   }, [checkoutKey]);
-  useEffect(() => { setOtherCurrency(false); setConverted(false); }, [address, chainId, job.slipId]);
+  useEffect(() => { setOtherCurrency(!!ethOrigin(chainId) || !!(address && localStorage.getItem(fundingKey(address,job.slipId)))); setConverted(false); }, [address, job.slipId]);
+  useEffect(() => { if (ethOrigin(chainId)) setOtherCurrency(true); }, [chainId]);
   const box = useRef<HTMLDivElement>(null);
   useDialog(box);
   const open = live === "verified";
@@ -175,7 +178,7 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
   const readVersion = useRef(0);
   const load = async () => {
     const version = ++readVersion.current;
-    if (!address || chainId !== CHAIN_ID || !open || n === 0) return;
+    if (!address || !supportedNetwork || !open || n === 0) return;
     const got = await co.quote(publicClient as never, address as Address, n, job.slipId, job.legacySlipIds, { idOfBody: selectionIdOfBody });
     if (version !== readVersion.current) return;
     setQuoteError(null);
@@ -197,7 +200,7 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     setQ(null); setQuoteError(null);
     refreshOrder();
     return () => { readVersion.current++; };
-  }, [address, chainId, open, job.slipId, n]); // eslint-disable-line
+  }, [address, supportedNetwork, open, job.slipId, n]); // eslint-disable-line
   useEffect(() => { setPaid(null); setMsg(null); }, [address]);
   // The wallet already polls IMD. Recheck the contract quote when a conversion changes that balance.
   useEffect(() => {
@@ -232,7 +235,7 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
   };
   const s = co.shares(Math.min(Math.max(n, 1), 14));
   const orderReady = !slow && fullCoupon && !(coupon && revised) && operatorOpen && open && job.fits && adm?.ok && adm.live && acked && adult && !!q && q.intakeOk && q.recipientOk && !q.existing && n > 0 && n <= co.MAX_EVENTS && !paid;
-  const canPay = orderReady && !!q?.enough;
+  const canPay = chainId === CHAIN_ID && orderReady && !!q?.enough;
   const due = deliverByFor(slip);
 
   /**
@@ -266,13 +269,13 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     if (liveSlip(chk.eligible).length !== chk.eligible.length) throw new Error(t("This event is past its research deadline for a selection of this size."));
     return { chk, body };
   };
-  const checkSolOrder = async () => {
+  const checkFundingOrder = async (permittedChain = Number(CHAIN_ID)) => {
     if (!orderReady || !q || !address || !client || intent.current !== checkoutKey || !await directCheckoutAvailable()) return false;
     const checked = await preflight();
     if (!checked || checked.body.slipId !== job.slipId || intent.current !== checkoutKey) return false;
     const fresh = await co.quote(publicClient as never, address, n, job.slipId, job.legacySlipIds, { idOfBody: selectionIdOfBody });
     const [accounts, net] = await Promise.all([client.getAddresses(), client.getChainId()]);
-    if (intent.current !== checkoutKey || accounts[0]?.toLowerCase() !== address.toLowerCase() || net !== CHAIN_ID || fresh.existing || !fresh.intakeOk || !fresh.recipientOk || fresh.price !== q.price || fresh.balance !== q.balance)
+    if (intent.current !== checkoutKey || accounts[0]?.toLowerCase() !== address.toLowerCase() || net !== permittedChain || fresh.existing || !fresh.intakeOk || !fresh.recipientOk || fresh.price !== q.price || fresh.balance !== q.balance)
       throw Error(t("Your order or quote changed. Refresh the quote and review it again."));
     return true;
   };
@@ -427,7 +430,7 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
           <label className="check"><input type="checkbox" checked={ack === riskKey} onChange={(e) => setAck(e.target.checked ? riskKey : "")} /> {t("I understand the report could arrive late for these events.")}</label></div>}
         {paid ? <JobProgress requestId={paid.requestId} block={paid.block} tx={paid.tx} onOpen={onClose} />
           : !address ? <button className="btn primary block" onClick={() => openSheet(true)}>{t("Connect a wallet to pay")}</button>
-          : chainId !== CHAIN_ID ? <>
+          : !supportedNetwork ? <>
             <button className="btn primary block" onClick={() => void doSwitch()} disabled={switching}>{t("Switch to Ethereum")}</button>
             {switchErr && <p className="note err" role="alert">{/declined|4001|reject|denied/i.test(switchErr) ? t("Request declined in the wallet. Switch to Ethereum to continue.") : switchErr}</p>}
           </>
@@ -435,14 +438,14 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
             {open && !q && quoteError && <div className="note err" role="alert">{t(quoteError)} <button className="btn ghost small" type="button" onClick={refreshOrder}>{t("Retry")}</button></div>}
             {open && !q && !quoteError && <p className="note" role="status">{t("Checking your order on Ethereum…")}</p>}
             <label className="check"><input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> {t("I am of legal age where I live and understand the report is analysis, not a guarantee.")}</label>
-            {q?.enough && orderReady && <button className="btn ghost" type="button" disabled={!!busy} onClick={() => setOtherCurrency(v => !v)}>{t(otherCurrency ? "Pay with IMD" : "Pay with another currency")}</button>}
-            {q && (!q.enough || otherCurrency) && (orderReady
+            {chainId === CHAIN_ID && q?.enough && orderReady && <button className="btn ghost" type="button" disabled={!!busy} onClick={() => setOtherCurrency(v => !v)}>{t(otherCurrency ? "Pay with IMD" : "Pay with another currency")}</button>}
+            {q && (!q.enough || otherCurrency || !!ethOrigin(chainId)) && (orderReady
               ? <OrderFunding key={`${address}-${job.slipId}-${q.price - q.balance}`} missing={q.enough ? q.price : q.price - q.balance} refresh={refreshOrder}
                   wallet={client} customer={address} purchase={convertAndPay} busy={!!busy}
                   solOrder={{ selection: job.slipId, cutoff: Math.min(...slip.map(g => Date.parse(g.start))) - delivery.leadMin * 60_000,
-                    bodyBytes: new TextEncoder().encode(job.body).length, check: checkSolOrder }} />
-              : <p className="fine">{t("You need {x} IMD.", { x: formatEther(q.price - q.balance) })}</p>)}
-            {!otherCurrency && q?.enough !== false && (q?.needsApproval
+                    bodyBytes: new TextEncoder().encode(job.body).length, check: checkFundingOrder }} />
+              : !q.enough && <p className="fine">{t("You need {x} IMD.", { x: formatEther(q.price - q.balance) })}</p>)}
+            {chainId === CHAIN_ID && !otherCurrency && q?.enough !== false && (q?.needsApproval
               ? <>
                 {/* V16.4 revision: network, full spender and exact allowance stay in view right above the approval. */}
                 <dl className="facts approve-facts" aria-label={t("What this approval allows")}>

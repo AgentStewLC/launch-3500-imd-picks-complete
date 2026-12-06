@@ -8,7 +8,9 @@ type Summary = { tokenIn: string; tokenOut: string; amountIn: string; amountOut:
 type Quote = { summary: Summary; router: string; at: number };
 
 /** Non-custodial swaps through the KyberSwap aggregator: live routing over real pools, no platform fee added. */
-export function Swap() {
+import { NetworkSwap } from "./networkSwap";
+export function Swap() { return <NetworkSwap ethereumSwap={<EthereumSwap />} />; }
+function EthereumSwap() {
   const t = useT();
   const { address, chainId, client, openSheet, switchChain, refresh, ethBalance } = useWallet();
   const [from, setFrom] = useState<SwapToken>(TOKENS[0]);
