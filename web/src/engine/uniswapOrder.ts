@@ -49,6 +49,14 @@ export async function directQuote(pc: PublicClient, symbol: string, amountOut: b
 
 type Call = { to: Address; data: Hex; value?: bigint };
 
+export async function directCheckoutAvailable(): Promise<boolean> {
+  try {
+    const response = await fetch("/api/checkout/direct-uniswap", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+    return response.ok && response.headers.get("content-type")?.includes("application/json") === true
+      && (await response.json()).available === true;
+  } catch { return false; }
+}
+
 /** The ERC-20 transfer to the router is safe only inside a wallet-enforced all-or-nothing batch. */
 export function directOrderCalls(q: DirectQuote, customer: Address, order: { selectionId: string; events: number; body: string }) {
   const price = priceFor(order.events);
