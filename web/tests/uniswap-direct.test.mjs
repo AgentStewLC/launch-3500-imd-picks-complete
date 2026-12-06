@@ -50,3 +50,19 @@ test("unavailable routes or an unsupported currency cannot produce an executable
   await assert.rejects(directQuote(reader, "ETH", 0n));
   await assert.rejects(directQuote({ ...reader, simulateContract: async () => { throw Error("No route"); } }, "USDT", 10n));
 });
+
+test("the direct checkout rollout uses the Pages country and never caches across visitors", async () => {
+  const { default: edge } = await import("../public/_worker.js");
+  const check = async (country, method = "GET") => {
+    const req = new Request("https://imdpicks.com/api/checkout/direct-uniswap", { method, headers: { "CF-IPCountry": "CA" } });
+    Object.defineProperty(req, "cf", { value: { country } });
+    const response = await edge.fetch(req, {});
+    assert.match(response.headers.get("cache-control"), /no-store/);
+    return [response.status, (await response.json()).available];
+  };
+  assert.deepEqual(await check("CA"), [200, true]);
+  assert.deepEqual(await check("US"), [200, false]);
+  assert.deepEqual(await check(undefined), [200, false]);
+  assert.deepEqual(await check("CA", "POST"), [405, false]);
+});
+
