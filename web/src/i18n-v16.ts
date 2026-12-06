@@ -109,6 +109,48 @@ const HI_CORE: Record<string, string> = {
 
 /** V16.1: Hindi now covers every interface string (HI_ALL), and every language gains the V16.1 rows (V161_DICTS). */
 const moreEvents: Record<string, string> = {"fr":"Afficher plus d’événements","es":"Mostrar más eventos","pt":"Mostrar mais eventos","it":"Mostra altri eventi","ru":"Показать ещё события","ja":"さらに試合を表示","zh":"显示更多赛事","th":"แสดงการแข่งขันเพิ่มเติม","pcm":"Show more games","hi":"और इवेंट देखें"};
+const galleryLabels: Record<string, [string, string]> = {
+  "fr": [
+    "Sports précédents",
+    "Sports suivants"
+  ],
+  "es": [
+    "Deportes anteriores",
+    "Deportes siguientes"
+  ],
+  "pt": [
+    "Esportes anteriores",
+    "Próximos esportes"
+  ],
+  "it": [
+    "Sport precedenti",
+    "Sport successivi"
+  ],
+  "ru": [
+    "Предыдущие виды спорта",
+    "Следующие виды спорта"
+  ],
+  "ja": [
+    "前のスポーツ",
+    "次のスポーツ"
+  ],
+  "zh": [
+    "上一组运动",
+    "下一组运动"
+  ],
+  "th": [
+    "กีฬาก่อนหน้า",
+    "กีฬาถัดไป"
+  ],
+  "pcm": [
+    "Previous sports",
+    "Next sports"
+  ],
+  "hi": [
+    "पिछले खेल",
+    "अगले खेल"
+  ]
+};
 export const V16_DICTS: Record<string, Record<string, string>> = Object.fromEntries(
-  Object.entries(ROWS).map(([l, row]) => [l, { ...WALLET_REPORT_STRINGS[l], ...SCORE_STRINGS[l], ...(l === "hi" ? { ...HI_ALL, ...HI_CORE } : {}), ...V161_DICTS[l], ...Object.fromEntries(V16_KEYS.map((k, i) => [k, row[i]])), ...V1611_DICTS[l], ...FUNDING_STRINGS[l], ...SOL_STRINGS[l], "Show more events": moreEvents[l] }]),
+  Object.entries(ROWS).map(([l, row]) => [l, { ...WALLET_REPORT_STRINGS[l], ...SCORE_STRINGS[l], ...(l === "hi" ? { ...HI_ALL, ...HI_CORE } : {}), ...V161_DICTS[l], ...Object.fromEntries(V16_KEYS.map((k, i) => [k, row[i]])), ...V1611_DICTS[l], ...(galleryLabels[l] && { "Previous sports": galleryLabels[l][0], "Next sports": galleryLabels[l][1] }), ...FUNDING_STRINGS[l], ...SOL_STRINGS[l], "Show more events": moreEvents[l] }]),
 );
