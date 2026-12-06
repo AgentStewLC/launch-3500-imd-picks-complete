@@ -6,10 +6,11 @@
  *     executable offer; a missing price makes the total incomplete instead of guessing.
  *   - jointBounds(): what can be said about all legs succeeding without a joint model (Fréchet bounds), with the
  *     independence product labelled as an assumption, not a forecast.
- *   - countdownBand(): green above 60 minutes, yellow 31-60 or delivery risk, red (locked) at 30 or less.
+ *   - countdownBand(): red at the cutoff, yellow for open events with delivery risk.
  * Strings are English source text with {placeholders} so the UI translates them through tr().
  * Pure module (Node-testable).
  */
+import { LOCK_MIN } from "./engine/deadline";
 import { sportFor } from "./sports";
 
 export type Cond = { text: string; vars: Record<string, string | number>; kind: string };
@@ -176,10 +177,10 @@ export function jointBounds(ps: (number | null | undefined)[]): Joint | null {
 }
 
 export type Band = "green" | "yellow" | "red";
-/** Delivery-countdown band: red and locked at 30 minutes or less; yellow at 31-60 or when the delivery is at risk. */
+/** Countdown band for the time before the event starts. */
 export function countdownBand(minutesLeft: number, deliveryRisk = false): { band: Band; locked: boolean } {
-  if (minutesLeft <= 30) return { band: "red", locked: true };
-  if (minutesLeft <= 60 || deliveryRisk) return { band: "yellow", locked: false };
+  if (minutesLeft <= LOCK_MIN) return { band: "red", locked: true };
+  if (deliveryRisk) return { band: "yellow", locked: false };
   return { band: "green", locked: false };
 }
 

@@ -100,14 +100,16 @@ test("Markdown-only buildDoc keeps the tennis cards", () => {
 
 import { deadlineState, leadFor, deliverByFor } from "../src/engine/deadline.ts";
 import { countdownBand } from "../src/conditions.ts";
-test("V16.1 timing boundaries: green >60, yellow 31-60 or delivery risk, red locked <=30 before the START", () => {
+test("all sizes close at exactly one hour and stay open immediately before that boundary", () => {
   const NOW = Date.parse("2026-12-01T12:00:00Z"), at = (m) => new Date(NOW + m * 60_000).toISOString();
   const st = (m, n = 1) => deadlineState(at(m), n, null, NOW);
-  assert.equal(st(61).band, "green"); assert.equal(st(61).locked, false);
-  assert.equal(st(60).band, "yellow"); assert.equal(st(31).band, "yellow"); assert.equal(st(31).locked, false);
-  assert.equal(st(30).band, "red"); assert.equal(st(30).locked, true); assert.equal(st(0).locked, true);
-  // 14 events: the 45-min delivery estimate + 2-min margin would finish after a start 47 minutes away -> blocked.
-  assert.equal(st(47, 14).locked, true); assert.equal(st(48, 14).locked, false);
+  for (let n = 1; n <= 14; n++) {
+    assert.equal(st(60 + 1/60000, n).locked, false);
+    for (const m of [60, 59, 45, 30, 0]) {
+      assert.equal(st(m, n).locked, true);
+      assert.equal(st(m, n).band, "red");
+    }
+  }
   assert.equal(st(70, 14).deliveryRisk, true); assert.equal(st(70, 14).band, "yellow", "delivery risk turns it yellow above 60 min");
   assert.equal(st(120, 14).deliveryRisk, false);
   // Every unlocked state is payable: the escrow's per-size minimum delivery window fits (no BadDeadline).
