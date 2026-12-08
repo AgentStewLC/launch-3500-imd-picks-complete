@@ -150,7 +150,7 @@ function Summary({ s, warning }: { s: PicksSummary; warning?: string }) {
           <li key={x.e.n}>
             <span className="bb-rank num" aria-hidden="true">{x.rank ?? "–"}</span>
             <div className="xsum-t"><p className="strong">{label(p)}</p><p className="fine">{x.e.label}{x.e.start ? ` · ${when(x.e.start)}` : ""}</p></div>
-            <div className="xsum-f num"><span className="xsum-p">{pickPct(t, p)}</span><span className="fine">{p.odds ? oddsText(t, p) : t("Odds not recorded")}{p.ev !== undefined ? ` · EV ${evText(p)}` : ""}</span><span className="xsum-b"><ConfBadge c={p.confidence} /><VerdictChip e={x.e} /></span></div>
+            <div className="xsum-f num"><span className="xsum-p">{pickPct(t, p)}</span><span className="fine">{oddsText(t, p)}{p.ev !== undefined ? ` · EV ${evText(p)}` : ""}</span><span className="xsum-b"><ConfBadge c={p.confidence} /><VerdictChip e={x.e} /></span></div>
           </li>); })}
       </ol>
       <p className="fine xsum-lim">{warning ? <><span className="strong">{t("Swarm warning")}:</span> {warning} </> : null}{t("Probabilities are the Swarm's estimates, not certainties. No pick is guaranteed and losses are possible.")}</p>

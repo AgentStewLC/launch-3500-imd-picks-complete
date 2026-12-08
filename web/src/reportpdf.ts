@@ -444,6 +444,7 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
           pg.y += 17;
         }
         pg.text([p.confidence, p.risk, p.price, p.range, p.status].filter(Boolean).join(" · "), { size: 17, color: AMBER });
+        if (p.confidenceConflict && p.confidenceNote) pg.text(p.confidenceNote, { size: 16, color: MUTED });
         pg.text(tr("Why the Swarm chose this"), { size: 17, weight: 700, color: CYAN });
         pg.text(p.why, { size: 20 });
         if (leg.riskNote) pg.text(tr("Risks and uncertainty") + " · " + leg.riskNote, { size: 17, color: AMBER });

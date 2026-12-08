@@ -143,7 +143,7 @@ test("new research orders compare sport evidence with a margin-free market withi
     assert.equal(steps.length, 3);
     assert.match(objective, /one distinct supported alternative/);
     assert.match(objective, /two short sentences/);
-    assert.match(steps[0].objective, /Shrink small samples toward baseline/);
+    assert.match(steps[0].objective, /shrink small samples toward baseline/i);
     assert.match(steps[2].objective, /margin-free probabilities/);
   }
 });

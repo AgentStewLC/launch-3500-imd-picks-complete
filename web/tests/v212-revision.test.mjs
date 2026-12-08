@@ -78,12 +78,16 @@ test("Every checkout tier requests scenario-tested picks and the same two readab
       assert.match(stats, /before odds/i);
       assert.match(stats, /scenarios.*unknown/i);
       assert.match(stats, /confirmed\/expected\/unknown/);
+      assert.match(stats, /opponent-adjusted.*injuries.*rest/);
+      assert.match(stats, /Blocked source: one official club\/league fallback, then (?:log )?gaps/);
       assert.match(markets, /reuse specialist-stats\.md facts/i);
       assert.match(markets, /all sides at one book\/time\/line\/period/);
       assert.match(reviewer, /lower-bound full-win .*across .*scenarios/);
       assert.match(reviewer, /before cutoff/);
       assert.match(reviewer, /Match both files per ordered event.*alternative, market\/side, line, period, p, book\/price\/time, EV, verdict/);
-      assert.match(reviewer, /imd-picks-brief\/8\.2\.0/);
+      assert.match(reviewer, /EV, verdict, confidence/);
+      assert.match(reviewer, /DC 1X\/X2\/12: sum p=2/);
+      assert.match(reviewer, /imd-picks-brief\/8\.2\.1/);
       assert.match(reviewer, /imd-picks\.report\/5/);
       assert.match(reviewer, /\*\*Primary prediction\*\*.*\*\*Alternative\*\*.*\*\*Why\*\*/);
       assert.match(objective, /one distinct supported alternative/);

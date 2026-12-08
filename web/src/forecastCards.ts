@@ -20,7 +20,10 @@ function cardPick(t: Translate, event: EventPicks, pick: TopPick) {
     market: pick.market, choice: [pick.selection, line].filter(Boolean).join(" "),
     label: label(pick), period: pick.period, settlement: pick.rule, rules: [pick.period, pick.rule].filter(Boolean).join(" · "),
     probability: pick.noP ? undefined : pick.p, percent: pickPct(t, pick), range: !pick.noP && pick.range ? t("Range {a}–{b}", { a: pctText(pick.range[0]), b: pctText(pick.range[1]) }) : undefined,
-    confidence: confText(t, pick.confidence), confidenceNote: pick.confidenceDerived ? t("Confidence derived from the stated probability") : undefined,
+    confidence: confText(t, pick.confidence), confidenceNote: pick.confidenceConflict
+      ? t("Forecast confidence: {forecast}; market table confidence: {market}.", pick.confidenceConflict)
+      : pick.confidenceDerived ? t("Confidence derived from the stated probability") : undefined,
+    confidenceConflict: !!pick.confidenceConflict,
     risk: riskWord(t, pick.risk), price: priceText, status: status ? t("Forecast only") : undefined,
     why: reasons.join(" ") || t("The report gives no reason for this pick"),
   };

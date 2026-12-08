@@ -41,6 +41,7 @@ export type TopPick = {
   /** V19.1: why value is not computed although a price is recorded (push-capable market without its settlement split). */
   valueNote?: string;
   confidence: Conf; confidenceDerived: boolean;
+  confidenceConflict?: { forecast: string; market: string };
   risk: Risk; riskWhy: string[];
   /** Meets the V18 value thresholds (HIGH PROBABILITY or BEST VALUE) at the recorded price. */
   qualifying: boolean;
@@ -245,7 +246,7 @@ export function canonPicks(e: DocEvent): TopPick[] {
     return {
       rank: x.rank, key: x.key, market: x.market, selection: x.selection, line: x.line, period: x.period, rule: x.rule, unit: x.unit, p: x.p, range: x.range,
       odds: x.decimal !== undefined ? { decimal: x.decimal, book: x.book ?? "", at: x.at ?? "", url: x.url } : undefined, implied: x.implied, ev: x.ev,
-      confidence: conf.c, confidenceDerived: conf.derived, risk, riskWhy: stated ? [] : r0.why, qualifying: x.ev !== undefined && x.ev > 0,
+      confidence: conf.c, confidenceDerived: conf.derived, confidenceConflict: x.confidenceConflict, risk, riskWhy: stated ? [] : r0.why, qualifying: x.ev !== undefined && x.ev > 0,
       primary: x.rank === 1, winnerMarket: isWinnerMarket(x.market), prop: /player|prop/i.test(x.market),
       why: [...new Set([x.why, x.outcomeWhy].filter((w): w is string => !!w))], cautions, score: 0,
       canonical: true, undatedQuote: x.undatedQuote, tierStated: x.tier, riskStated: c.overallRisk, kind: x.kind,
