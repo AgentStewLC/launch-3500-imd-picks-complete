@@ -61,6 +61,7 @@ export function ForecastCards({ picks, cutoff, sent = [] }: { picks: PicksSummar
             <span title={primary.confidenceNote}>{primary.confidence}</span>
             <span>{primary.risk}</span>{primary.status && <span>{primary.status}</span>}
           </div>
+          {primary.confidenceConflict && <p className="forecast-risk">{primary.confidenceNote}</p>}
           <p className="forecast-quote"><b>{t("Odds")}</b> {primary.price}</p>
           {primary.settlement && <details className="forecast-rule"><summary>{t("Rule")}</summary><p>{primary.settlement}</p></details>}
           <div className="forecast-answer"><h4>{t("Why the Swarm chose this")}</h4><p>{primary.why}</p>

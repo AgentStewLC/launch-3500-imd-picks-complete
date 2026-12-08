@@ -24,7 +24,21 @@ const walletRows: Record<string, string[]> = {
   pcm: ["Wallet wey you install","More wallet","QR code","WalletConnect QR code","Scan am with your wallet to connect.","Open wallet","Download wallet","Wallet dey prepare to connect…","WalletConnect no fit connect. Try again or choose wallet wey you don install."],
   hi: ["इंस्टॉल किए गए वॉलेट","अन्य वॉलेट","QR कोड","WalletConnect QR कोड","कनेक्ट करने के लिए अपने वॉलेट से स्कैन करें।","वॉलेट खोलें","डाउनलोड करें","कनेक्शन तैयार हो रहा है…","WalletConnect कनेक्ट नहीं हो सका। फिर कोशिश करें या इंस्टॉल किया हुआ वॉलेट चुनें।"],
 };
+const confidenceNote = "Forecast confidence: {forecast}; market table confidence: {market}.";
+const confidenceNotes: Record<string, string> = {
+  fr: "Confiance du pronostic : {forecast} ; confiance du tableau de marché : {market}.",
+  es: "Confianza del pronóstico: {forecast}; confianza de la tabla de mercado: {market}.",
+  pt: "Confiança da previsão: {forecast}; confiança da tabela de mercado: {market}.",
+  it: "Fiducia nel pronostico: {forecast}; fiducia nella tabella del mercato: {market}.",
+  ru: "Уверенность в прогнозе: {forecast}; в таблице рынка: {market}.",
+  ja: "予測の信頼度：{forecast}。市場表の信頼度：{market}。",
+  zh: "预测置信度：{forecast}；市场表置信度：{market}。",
+  th: "ความมั่นใจของการคาดการณ์: {forecast}; ความมั่นใจในตารางตลาด: {market}",
+  pcm: "Forecast confidence: {forecast}; market table confidence: {market}.",
+  hi: "पूर्वानुमान का विश्वास स्तर: {forecast}; बाज़ार तालिका का विश्वास स्तर: {market}।",
+};
 export const WALLET_REPORT_STRINGS = Object.fromEntries(Object.entries(rows).map(([lang, row]) => [lang, {
   ...Object.fromEntries(keys.map((key, i) => [key, row[i]])),
   ...Object.fromEntries(walletKeys.map((key, i) => [key, walletRows[lang][i]])),
+  [confidenceNote]: confidenceNotes[lang],
 }]));

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test:reports": "node --test tests/undated-odds-recovery.test.mjs tests/ufc-forecast-recovery.test.mjs tests/v21-original-swarm.test.mjs",
+    "test:reports": "node --test tests/undated-odds-recovery.test.mjs tests/ufc-forecast-recovery.test.mjs tests/v21-original-swarm.test.mjs tests/v211-revision.test.mjs tests/v212-revision.test.mjs tests/report-validation-dec8.test.mjs tests/report-fidelity-dec8.test.mjs tests/summary-odds-dec8.test.mjs",
     "prebuild": "npm run test:reports",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",

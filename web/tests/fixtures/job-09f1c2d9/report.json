@@ -1,0 +1,2990 @@
+{
+ "schema": "imd-picks.report/5",
+ "briefVersion": "imd-picks-brief/8.1.0",
+ "reports": [
+  {
+   "schema": "imd-picks.report/5",
+   "reportId": "imd-picks-401884710-stage3",
+   "modelVersion": "stage3-blend-0.6mkt-0.4poisson",
+   "createdAt": "2026-12-05T22:05:00Z",
+   "event": {
+    "id": "sports:espn:401884710",
+    "sport": "soccer",
+    "name": "VfB Stuttgart at SV Elversberg",
+    "start": "2026-12-06T16:30Z",
+    "participants": [
+     {
+      "id": "10388",
+      "name": "SV Elversberg"
+     },
+     {
+      "id": "134",
+      "name": "VfB Stuttgart"
+     }
+    ]
+   },
+   "markets": [
+    {
+     "id": "1x2-bet365",
+     "kind": "1x2",
+     "label": "Match result (1X2)",
+     "line": null,
+     "unit": null,
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home",
+       "label": "SV Elversberg",
+       "p": 0.311,
+       "interval": [
+        0.251,
+        0.371
+       ],
+       "why": "Margin-free bet365 0.264 (same-book) blended 60/40 with Stage 1 Poisson model 0.382",
+       "price": {
+        "decimal": 3.6,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331305-420829394~13/5&bet=1"
+       },
+       "breakEven": 0.2778,
+       "ev": 0.1196
+      },
+      {
+       "id": "draw",
+       "label": "Draw",
+       "p": 0.222,
+       "interval": [
+        0.162,
+        0.282
+       ],
+       "why": "Margin-free bet365 0.219 (same-book) blended 60/40 with Stage 1 Poisson model 0.227",
+       "price": {
+        "decimal": 4.333,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331305-420829397~10/3&bet=1"
+       },
+       "breakEven": 0.2308,
+       "ev": -0.0371
+      },
+      {
+       "id": "away",
+       "label": "VfB Stuttgart",
+       "p": 0.467,
+       "interval": [
+        0.407,
+        0.527
+       ],
+       "why": "Margin-free bet365 0.518 (same-book) blended 60/40 with Stage 1 Poisson model 0.391",
+       "price": {
+        "decimal": 1.833,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331305-420829398~5/6&bet=1"
+       },
+       "breakEven": 0.5456,
+       "ev": -0.1444
+      }
+     ],
+     "mostLikely": "away",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.518 for VfB Stuttgart"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.391 for VfB Stuttgart"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "1x2-DraftKings",
+     "kind": "1x2",
+     "label": "Match result (1X2)",
+     "line": null,
+     "unit": null,
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home",
+       "label": "SV Elversberg",
+       "p": 0.316,
+       "interval": [
+        0.256,
+        0.376
+       ],
+       "why": "Margin-free DraftKings 0.271 (same-book) blended 60/40 with Stage 1 Poisson model 0.382",
+       "price": {
+        "decimal": 3.4,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35077259?outcomes=0ML87390379_1"
+       },
+       "breakEven": 0.2941,
+       "ev": 0.0736
+      },
+      {
+       "id": "draw",
+       "label": "Draw",
+       "p": 0.226,
+       "interval": [
+        0.166,
+        0.286
+       ],
+       "why": "Margin-free DraftKings 0.225 (same-book) blended 60/40 with Stage 1 Poisson model 0.227",
+       "price": {
+        "decimal": 4.1,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35077259?outcomes=0ML87390379_2"
+       },
+       "breakEven": 0.2439,
+       "ev": -0.0737
+      },
+      {
+       "id": "away",
+       "label": "VfB Stuttgart",
+       "p": 0.458,
+       "interval": [
+        0.398,
+        0.518
+       ],
+       "why": "Margin-free DraftKings 0.503 (same-book) blended 60/40 with Stage 1 Poisson model 0.391",
+       "price": {
+        "decimal": 1.833,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35077259?outcomes=0ML87390379_3"
+       },
+       "breakEven": 0.5456,
+       "ev": -0.1599
+      }
+     ],
+     "mostLikely": "away",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.503 for VfB Stuttgart"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.391 for VfB Stuttgart"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "dc-bet365",
+     "kind": "double-chance",
+     "label": "Double chance",
+     "line": null,
+     "unit": null,
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home-draw",
+       "label": "SV Elversberg or Draw",
+       "p": 0.533,
+       "interval": [
+        0.473,
+        0.593
+       ],
+       "why": "Margin-free bet365 0.482 (same-book) blended 60/40 with Stage 1 Poisson model 0.609",
+       "price": {
+        "decimal": 1.909,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331305-425326662~10/11&bet=1"
+       },
+       "breakEven": 0.5238,
+       "ev": 0.0179
+      },
+      {
+       "id": "draw-away",
+       "label": "Draw or VfB Stuttgart",
+       "p": 0.689,
+       "interval": [
+        0.629,
+        0.749
+       ],
+       "why": "Margin-free bet365 0.736 (same-book) blended 60/40 with Stage 1 Poisson model 0.618",
+       "price": {
+        "decimal": 1.286,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331305-425326654~2/7&bet=1"
+       },
+       "breakEven": 0.7776,
+       "ev": -0.114
+      },
+      {
+       "id": "home-away",
+       "label": "SV Elversberg or VfB Stuttgart",
+       "p": 0.778,
+       "interval": [
+        0.718,
+        0.838
+       ],
+       "why": "Margin-free bet365 0.781 (same-book) blended 60/40 with Stage 1 Poisson model 0.773",
+       "price": {
+        "decimal": 1.2,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331305-425326659~1/5&bet=1"
+       },
+       "breakEven": 0.8333,
+       "ev": -0.0667
+      }
+     ],
+     "mostLikely": "home-away",
+     "bestValue": null,
+     "confidence": "MODERATE",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "no-pick",
+     "supporting": [
+      "Same-book margin-free probability 0.781 for SV Elversberg or VfB Stuttgart"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.773 for SV Elversberg or VfB Stuttgart"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "total-3.5-bet365",
+     "kind": "total",
+     "label": "Total goals 3.5",
+     "line": 3.5,
+     "unit": "goals",
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "over",
+       "label": "Over 3.5",
+       "p": 0.475,
+       "interval": [
+        0.415,
+        0.535
+       ],
+       "why": "Margin-free bet365 0.500 (same-book) blended 60/40 with Stage 1 Poisson model 0.437",
+       "price": {
+        "decimal": 1.925,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331306-420829407~37/40&bet=1"
+       },
+       "breakEven": 0.5195,
+       "ev": -0.0858
+      },
+      {
+       "id": "under",
+       "label": "Under 3.5",
+       "p": 0.525,
+       "interval": [
+        0.465,
+        0.585
+       ],
+       "why": "Margin-free bet365 0.500 (same-book) blended 60/40 with Stage 1 Poisson model 0.563",
+       "price": {
+        "decimal": 1.925,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331306-420829409~37/40&bet=1"
+       },
+       "breakEven": 0.5195,
+       "ev": 0.0108
+      }
+     ],
+     "mostLikely": "under",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.500 for Under 3.5"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.563 for Under 3.5"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "total-3.5-DraftKings",
+     "kind": "total",
+     "label": "Total goals 3.5",
+     "line": 3.5,
+     "unit": "goals",
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "over",
+       "label": "Over 3.5",
+       "p": 0.472,
+       "interval": [
+        0.412,
+        0.532
+       ],
+       "why": "Margin-free DraftKings 0.495 (same-book) blended 60/40 with Stage 1 Poisson model 0.437",
+       "price": {
+        "decimal": 1.909,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35077259?outcomes=0OU87390498O350_1"
+       },
+       "breakEven": 0.5238,
+       "ev": -0.0993
+      },
+      {
+       "id": "under",
+       "label": "Under 3.5",
+       "p": 0.528,
+       "interval": [
+        0.468,
+        0.588
+       ],
+       "why": "Margin-free DraftKings 0.505 (same-book) blended 60/40 with Stage 1 Poisson model 0.563",
+       "price": {
+        "decimal": 1.87,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35077259?outcomes=0OU87390498U350_3"
+       },
+       "breakEven": 0.5348,
+       "ev": -0.0123
+      }
+     ],
+     "mostLikely": "under",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "no-pick",
+     "supporting": [
+      "Same-book margin-free probability 0.505 for Under 3.5"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.563 for Under 3.5"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    }
+   ],
+   "coverage": [
+    {
+     "market": "Match result (1X2) (bet365)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884710/competitions/401884710/odds"
+    },
+    {
+     "market": "Match result (1X2) (DraftKings)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884710/competitions/401884710/odds"
+    },
+    {
+     "market": "Double chance (bet365)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884710/competitions/401884710/odds"
+    },
+    {
+     "market": "Total goals 3.5 (bet365)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884710/competitions/401884710/odds"
+    },
+    {
+     "market": "Total goals 3.5 (DraftKings)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884710/competitions/401884710/odds"
+    },
+    {
+     "market": "Draw no bet / Asian handicap",
+     "status": "unavailable",
+     "reason": "not in feed; book pages 403",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884710/competitions/401884710/odds"
+    },
+    {
+     "market": "BTTS / team totals",
+     "status": "excluded",
+     "reason": "DK prop feed does not label Yes/No or Over/Under; assigning would be a guess",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884710/competitions/401884710/odds/100/propBets"
+    },
+    {
+     "market": "Anytime goalscorer",
+     "status": "excluded",
+     "reason": "prices stale (last updated 2026-11-30..12-03) and lineups unconfirmed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884710/competitions/401884710/odds/100/propBets"
+    }
+   ],
+   "primary": {
+    "marketId": "dc-bet365",
+    "outcomeId": "draw-away",
+    "tier": "no-bet",
+    "why": "Highest lower bound of full-win probability (0.629) among meaningful priced outcomes; EV -11.4%, conservative EV -19.1% -> no bet"
+   },
+   "alternatives": [
+    {
+     "rank": 1,
+     "marketId": "total-3.5-DraftKings",
+     "outcomeId": "under",
+     "tier": "no-bet",
+     "why": "Runner-up distinct outcome, lower bound 0.468; EV -1.2%, conservative EV -12.4%"
+    }
+   ],
+   "eventVerdict": "NO BET",
+   "overallRisk": "HIGH",
+   "sources": [
+    {
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884710/competitions/401884710/odds",
+     "fetchedAt": "2026-12-05T21:56:20Z",
+     "kind": "odds-feed"
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/2026–27_Bundesliga",
+     "fetchedAt": "2026-12-05T21:50:00Z",
+     "kind": "league-table"
+    },
+    {
+     "url": "reports/specialist-stats.md",
+     "fetchedAt": "2026-12-05T22:05:00Z",
+     "kind": "stage-1-file"
+    },
+    {
+     "url": "reports/specialist-markets.md",
+     "fetchedAt": "2026-12-05T22:05:00Z",
+     "kind": "stage-2-file"
+    }
+   ],
+   "agents": [
+    {
+     "role": "statistics specialist (stage 1)",
+     "model": "claude-sonnet-5-5",
+     "participated": true,
+     "summary": "Season-table Poisson baseline, no odds"
+    },
+    {
+     "role": "markets specialist (stage 2)",
+     "model": "claude-opus-5-5",
+     "participated": true,
+     "summary": "ESPN odds feed prices DK + bet365, no probabilities"
+    },
+    {
+     "role": "final intelligence reviewer (stage 3)",
+     "model": "claude-opus-5-5",
+     "participated": true,
+     "summary": "Rechecked prices 21:56Z, blended, ranked, verdicts"
+    }
+   ],
+   "timing": "pre-event",
+   "disclaimer": "Probabilistic forecasts only; no outcome or profit is guaranteed. Bet responsibly and only where legal."
+  },
+  {
+   "schema": "imd-picks.report/5",
+   "reportId": "imd-picks-401884711-stage3",
+   "modelVersion": "stage3-blend-0.6mkt-0.4poisson",
+   "createdAt": "2026-12-05T22:05:00Z",
+   "event": {
+    "id": "sports:espn:401884711",
+    "sport": "soccer",
+    "name": "Borussia Dortmund at Schalke 04",
+    "start": "2026-12-06T14:30Z",
+    "participants": [
+     {
+      "id": "133",
+      "name": "Schalke 04"
+     },
+     {
+      "id": "124",
+      "name": "Borussia Dortmund"
+     }
+    ]
+   },
+   "markets": [
+    {
+     "id": "1x2-bet365",
+     "kind": "1x2",
+     "label": "Match result (1X2)",
+     "line": null,
+     "unit": null,
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home",
+       "label": "Schalke 04",
+       "p": 0.193,
+       "interval": [
+        0.133,
+        0.253
+       ],
+       "why": "Margin-free bet365 0.190 (same-book) blended 60/40 with Stage 1 Poisson model 0.197",
+       "price": {
+        "decimal": 5.0,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331303-420829212~4/1&bet=1"
+       },
+       "breakEven": 0.2,
+       "ev": -0.0341
+      },
+      {
+       "id": "draw",
+       "label": "Draw",
+       "p": 0.236,
+       "interval": [
+        0.176,
+        0.296
+       ],
+       "why": "Margin-free bet365 0.220 (same-book) blended 60/40 with Stage 1 Poisson model 0.259",
+       "price": {
+        "decimal": 4.333,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331303-420829214~10/3&bet=1"
+       },
+       "breakEven": 0.2308,
+       "ev": 0.021
+      },
+      {
+       "id": "away",
+       "label": "Borussia Dortmund",
+       "p": 0.571,
+       "interval": [
+        0.511,
+        0.631
+       ],
+       "why": "Margin-free bet365 0.590 (same-book) blended 60/40 with Stage 1 Poisson model 0.543",
+       "price": {
+        "decimal": 1.615,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331303-420829215~8/13&bet=1"
+       },
+       "breakEven": 0.6192,
+       "ev": -0.0775
+      }
+     ],
+     "mostLikely": "away",
+     "bestValue": null,
+     "confidence": "MODERATE",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "no-pick",
+     "supporting": [
+      "Same-book margin-free probability 0.590 for Borussia Dortmund"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.543 for Borussia Dortmund"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "1x2-DraftKings",
+     "kind": "1x2",
+     "label": "Match result (1X2)",
+     "line": null,
+     "unit": null,
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home",
+       "label": "Schalke 04",
+       "p": 0.197,
+       "interval": [
+        0.137,
+        0.257
+       ],
+       "why": "Margin-free DraftKings 0.197 (same-book) blended 60/40 with Stage 1 Poisson model 0.197",
+       "price": {
+        "decimal": 4.7,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35077258?outcomes=0ML87390376_1"
+       },
+       "breakEven": 0.2128,
+       "ev": -0.0733
+      },
+      {
+       "id": "draw",
+       "label": "Draw",
+       "p": 0.239,
+       "interval": [
+        0.179,
+        0.299
+       ],
+       "why": "Margin-free DraftKings 0.226 (same-book) blended 60/40 with Stage 1 Poisson model 0.259",
+       "price": {
+        "decimal": 4.1,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35077258?outcomes=0ML87390376_2"
+       },
+       "breakEven": 0.2439,
+       "ev": -0.0187
+      },
+      {
+       "id": "away",
+       "label": "Borussia Dortmund",
+       "p": 0.563,
+       "interval": [
+        0.503,
+        0.623
+       ],
+       "why": "Margin-free DraftKings 0.577 (same-book) blended 60/40 with Stage 1 Poisson model 0.543",
+       "price": {
+        "decimal": 1.606,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35077258?outcomes=0ML87390376_3"
+       },
+       "breakEven": 0.6227,
+       "ev": -0.095
+      }
+     ],
+     "mostLikely": "away",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.577 for Borussia Dortmund"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.543 for Borussia Dortmund"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "dc-bet365",
+     "kind": "double-chance",
+     "label": "Double chance",
+     "line": null,
+     "unit": null,
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home-draw",
+       "label": "Schalke 04 or Draw",
+       "p": 0.429,
+       "interval": [
+        0.369,
+        0.489
+       ],
+       "why": "Margin-free bet365 0.410 (same-book) blended 60/40 with Stage 1 Poisson model 0.457",
+       "price": {
+        "decimal": 2.25,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331303-424685485~5/4&bet=1"
+       },
+       "breakEven": 0.4444,
+       "ev": -0.0352
+      },
+      {
+       "id": "draw-away",
+       "label": "Draw or Borussia Dortmund",
+       "p": 0.807,
+       "interval": [
+        0.747,
+        0.867
+       ],
+       "why": "Margin-free bet365 0.810 (same-book) blended 60/40 with Stage 1 Poisson model 0.803",
+       "price": {
+        "decimal": 1.167,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331303-424685477~1/6&bet=1"
+       },
+       "breakEven": 0.8569,
+       "ev": -0.0584
+      },
+      {
+       "id": "home-away",
+       "label": "Schalke 04 or Borussia Dortmund",
+       "p": 0.764,
+       "interval": [
+        0.704,
+        0.824
+       ],
+       "why": "Margin-free bet365 0.780 (same-book) blended 60/40 with Stage 1 Poisson model 0.741",
+       "price": {
+        "decimal": 1.2,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331303-424685482~1/5&bet=1"
+       },
+       "breakEven": 0.8333,
+       "ev": -0.0828
+      }
+     ],
+     "mostLikely": "draw-away",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.810 for Draw or Borussia Dortmund"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.803 for Draw or Borussia Dortmund"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "total-2.5-DraftKings",
+     "kind": "total",
+     "label": "Total goals 2.5",
+     "line": 2.5,
+     "unit": "goals",
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "over",
+       "label": "Over 2.5",
+       "p": 0.522,
+       "interval": [
+        0.462,
+        0.582
+       ],
+       "why": "Margin-free DraftKings 0.597 (same-book) blended 60/40 with Stage 1 Poisson model 0.409",
+       "price": {
+        "decimal": 1.588,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35077258?outcomes=0OU87390464O250_1"
+       },
+       "breakEven": 0.6297,
+       "ev": -0.1715
+      },
+      {
+       "id": "under",
+       "label": "Under 2.5",
+       "p": 0.478,
+       "interval": [
+        0.418,
+        0.538
+       ],
+       "why": "Margin-free DraftKings 0.403 (same-book) blended 60/40 with Stage 1 Poisson model 0.591",
+       "price": {
+        "decimal": 2.35,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35077258?outcomes=0OU87390464U250_3"
+       },
+       "breakEven": 0.4255,
+       "ev": 0.1239
+      }
+     ],
+     "mostLikely": "over",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "no-pick",
+     "supporting": [
+      "Same-book margin-free probability 0.597 for Over 2.5"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.409 for Over 2.5"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "asian-total-3-bet365",
+     "kind": "asian-total",
+     "label": "Asian goal line 3 (whole line, push possible)",
+     "line": 3,
+     "unit": "goals",
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "whole line: exact total = push, stake returned",
+     "outcomes": [
+      {
+       "id": "over",
+       "label": "Over 3",
+       "p": 0.314,
+       "interval": [
+        0.254,
+        0.374
+       ],
+       "why": "Margin-free bet365 0.487 (same-book) blended 60/40 with Stage 1 Poisson model 0.205",
+       "price": {
+        "decimal": 1.975,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331304-420829229~39/40&bet=1"
+       },
+       "breakEven": 0.5063,
+       "ev": -0.1748,
+       "settle": {
+        "win": 0.314,
+        "push": 0.205,
+        "loss": 0.481
+       }
+      },
+      {
+       "id": "under",
+       "label": "Under 3",
+       "p": 0.481,
+       "interval": [
+        0.421,
+        0.541
+       ],
+       "why": "Margin-free bet365 0.513 (same-book) blended 60/40 with Stage 1 Poisson model 0.591",
+       "price": {
+        "decimal": 1.875,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331304-420829230~7/8&bet=1"
+       },
+       "breakEven": 0.5333,
+       "ev": 0.1069,
+       "settle": {
+        "win": 0.481,
+        "push": 0.205,
+        "loss": 0.314
+       }
+      }
+     ],
+     "mostLikely": "under",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.513 for Under 3"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.591 for Under 3"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    }
+   ],
+   "coverage": [
+    {
+     "market": "Match result (1X2) (bet365)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884711/competitions/401884711/odds"
+    },
+    {
+     "market": "Match result (1X2) (DraftKings)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884711/competitions/401884711/odds"
+    },
+    {
+     "market": "Double chance (bet365)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884711/competitions/401884711/odds"
+    },
+    {
+     "market": "Total goals 2.5 (DraftKings)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884711/competitions/401884711/odds"
+    },
+    {
+     "market": "Asian goal line 3 (whole line, push possible) (bet365)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884711/competitions/401884711/odds"
+    },
+    {
+     "market": "Draw no bet / Asian handicap",
+     "status": "unavailable",
+     "reason": "not in feed; book pages 403",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884711/competitions/401884711/odds"
+    },
+    {
+     "market": "BTTS / team totals",
+     "status": "excluded",
+     "reason": "DK prop feed does not label Yes/No or Over/Under; assigning would be a guess",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884711/competitions/401884711/odds/100/propBets"
+    },
+    {
+     "market": "Anytime goalscorer",
+     "status": "excluded",
+     "reason": "prices stale (last updated 2026-11-30..12-03) and lineups unconfirmed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884711/competitions/401884711/odds/100/propBets"
+    }
+   ],
+   "primary": {
+    "marketId": "1x2-bet365",
+    "outcomeId": "away",
+    "tier": "no-bet",
+    "why": "Highest lower bound of full-win probability (0.511) among meaningful priced outcomes; EV -7.8%, conservative EV -17.4% -> no bet"
+   },
+   "alternatives": [
+    {
+     "rank": 1,
+     "marketId": "total-2.5-DraftKings",
+     "outcomeId": "over",
+     "tier": "no-bet",
+     "why": "Runner-up distinct outcome, lower bound 0.462; EV -17.2%, conservative EV -26.7%"
+    }
+   ],
+   "eventVerdict": "NO BET",
+   "overallRisk": "MEDIUM",
+   "sources": [
+    {
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ger.1/events/401884711/competitions/401884711/odds",
+     "fetchedAt": "2026-12-05T21:56:20Z",
+     "kind": "odds-feed"
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/2026–27_Bundesliga",
+     "fetchedAt": "2026-12-05T21:50:00Z",
+     "kind": "league-table"
+    },
+    {
+     "url": "reports/specialist-stats.md",
+     "fetchedAt": "2026-12-05T22:05:00Z",
+     "kind": "stage-1-file"
+    },
+    {
+     "url": "reports/specialist-markets.md",
+     "fetchedAt": "2026-12-05T22:05:00Z",
+     "kind": "stage-2-file"
+    }
+   ],
+   "agents": [
+    {
+     "role": "statistics specialist (stage 1)",
+     "model": "claude-sonnet-5-5",
+     "participated": true,
+     "summary": "Season-table Poisson baseline, no odds"
+    },
+    {
+     "role": "markets specialist (stage 2)",
+     "model": "claude-opus-5-5",
+     "participated": true,
+     "summary": "ESPN odds feed prices DK + bet365, no probabilities"
+    },
+    {
+     "role": "final intelligence reviewer (stage 3)",
+     "model": "claude-opus-5-5",
+     "participated": true,
+     "summary": "Rechecked prices 21:56Z, blended, ranked, verdicts"
+    }
+   ],
+   "timing": "pre-event",
+   "disclaimer": "Probabilistic forecasts only; no outcome or profit is guaranteed. Bet responsibly and only where legal."
+  },
+  {
+   "schema": "imd-picks.report/5",
+   "reportId": "imd-picks-401874995-stage3",
+   "modelVersion": "stage3-blend-0.6mkt-0.4poisson",
+   "createdAt": "2026-12-05T22:05:00Z",
+   "event": {
+    "id": "sports:espn:401874995",
+    "sport": "soccer",
+    "name": "Parma at AC Milan",
+    "start": "2026-12-06T19:45Z",
+    "participants": [
+     {
+      "id": "103",
+      "name": "AC Milan"
+     },
+     {
+      "id": "115",
+      "name": "Parma"
+     }
+    ]
+   },
+   "markets": [
+    {
+     "id": "1x2-bet365",
+     "kind": "1x2",
+     "label": "Match result (1X2)",
+     "line": null,
+     "unit": null,
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home",
+       "label": "AC Milan",
+       "p": 0.76,
+       "interval": [
+        0.7,
+        0.82
+       ],
+       "why": "Margin-free bet365 0.770 (same-book) blended 60/40 with Stage 1 Poisson model 0.746",
+       "price": {
+        "decimal": 1.222,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331374-420836664~2/9&bet=1"
+       },
+       "breakEven": 0.8183,
+       "ev": -0.0708
+      },
+      {
+       "id": "draw",
+       "label": "Draw",
+       "p": 0.149,
+       "interval": [
+        0.089,
+        0.209
+       ],
+       "why": "Margin-free bet365 0.145 (same-book) blended 60/40 with Stage 1 Poisson model 0.156",
+       "price": {
+        "decimal": 6.5,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331374-420836674~11/2&bet=1"
+       },
+       "breakEven": 0.1538,
+       "ev": -0.0295
+      },
+      {
+       "id": "away",
+       "label": "Parma",
+       "p": 0.09,
+       "interval": [
+        0.03,
+        0.15
+       ],
+       "why": "Margin-free bet365 0.086 (same-book) blended 60/40 with Stage 1 Poisson model 0.097",
+       "price": {
+        "decimal": 11.0,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331374-420836675~10/1&bet=1"
+       },
+       "breakEven": 0.0909,
+       "ev": -0.008
+      }
+     ],
+     "mostLikely": "home",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.770 for AC Milan"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.746 for AC Milan"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "1x2-DraftKings",
+     "kind": "1x2",
+     "label": "Match result (1X2)",
+     "line": null,
+     "unit": null,
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home",
+       "label": "AC Milan",
+       "p": 0.756,
+       "interval": [
+        0.696,
+        0.816
+       ],
+       "why": "Margin-free DraftKings 0.762 (same-book) blended 60/40 with Stage 1 Poisson model 0.746",
+       "price": {
+        "decimal": 1.211,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35085947?outcomes=0ML87412516_1"
+       },
+       "breakEven": 0.8258,
+       "ev": -0.0846
+      },
+      {
+       "id": "draw",
+       "label": "Draw",
+       "p": 0.155,
+       "interval": [
+        0.095,
+        0.215
+       ],
+       "why": "Margin-free DraftKings 0.154 (same-book) blended 60/40 with Stage 1 Poisson model 0.156",
+       "price": {
+        "decimal": 6.0,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35085947?outcomes=0ML87412516_2"
+       },
+       "breakEven": 0.1667,
+       "ev": -0.0713
+      },
+      {
+       "id": "away",
+       "label": "Parma",
+       "p": 0.089,
+       "interval": [
+        0.029,
+        0.149
+       ],
+       "why": "Margin-free DraftKings 0.084 (same-book) blended 60/40 with Stage 1 Poisson model 0.097",
+       "price": {
+        "decimal": 11.0,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35085947?outcomes=0ML87412516_3"
+       },
+       "breakEven": 0.0909,
+       "ev": -0.0186
+      }
+     ],
+     "mostLikely": "home",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.762 for AC Milan"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.746 for AC Milan"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "dc-bet365",
+     "kind": "double-chance",
+     "label": "Double chance",
+     "line": null,
+     "unit": null,
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home-draw",
+       "label": "AC Milan or Draw",
+       "p": 0.91,
+       "interval": [
+        0.85,
+        0.97
+       ],
+       "why": "Margin-free bet365 0.914 (same-book) blended 60/40 with Stage 1 Poisson model 0.903",
+       "price": {
+        "decimal": 1.05,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331374-425464531~1/20&bet=1"
+       },
+       "breakEven": 0.9524,
+       "ev": -0.0448
+      },
+      {
+       "id": "draw-away",
+       "label": "Draw or Parma",
+       "p": 0.239,
+       "interval": [
+        0.179,
+        0.299
+       ],
+       "why": "Margin-free bet365 0.230 (same-book) blended 60/40 with Stage 1 Poisson model 0.253",
+       "price": {
+        "decimal": 4.0,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331374-425464525~3/1&bet=1"
+       },
+       "breakEven": 0.25,
+       "ev": -0.042
+      },
+      {
+       "id": "home-away",
+       "label": "AC Milan or Parma",
+       "p": 0.851,
+       "interval": [
+        0.791,
+        0.911
+       ],
+       "why": "Margin-free bet365 0.855 (same-book) blended 60/40 with Stage 1 Poisson model 0.844",
+       "price": {
+        "decimal": 1.111,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331374-425464529~1/9&bet=1"
+       },
+       "breakEven": 0.9001,
+       "ev": -0.055
+      }
+     ],
+     "mostLikely": "home-draw",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.914 for AC Milan or Draw"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.903 for AC Milan or Draw"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "hcp-1.5-dk",
+     "kind": "handicap",
+     "label": "Handicap (spread) AC Milan -1.5",
+     "line": -1.5,
+     "unit": "goals",
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home",
+       "label": "AC Milan -1.5",
+       "p": 0.552,
+       "interval": [
+        0.482,
+        0.622
+       ],
+       "why": "Margin-free DraftKings 0.570 (same-book) blended 60/40 with Stage 1 Poisson model 0.525",
+       "price": {
+        "decimal": 1.625,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35085947?outcomes=0HC87412641N150_1"
+       },
+       "breakEven": 0.6154,
+       "ev": -0.1032
+      },
+      {
+       "id": "away",
+       "label": "Parma +1.5",
+       "p": 0.448,
+       "interval": [
+        0.378,
+        0.518
+       ],
+       "why": "Margin-free DraftKings 0.430 (same-book) blended 60/40 with Stage 1 Poisson model 0.474",
+       "price": {
+        "decimal": 2.15,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35085947?outcomes=0HC87412641P150_3"
+       },
+       "breakEven": 0.4651,
+       "ev": -0.0368
+      }
+     ],
+     "mostLikely": "home",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "no-pick",
+     "supporting": [
+      "Same-book margin-free probability 0.570 for AC Milan -1.5"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.525 for AC Milan -1.5"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "total-3.5-DraftKings",
+     "kind": "total",
+     "label": "Total goals 3.5",
+     "line": 3.5,
+     "unit": "goals",
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "over",
+       "label": "Over 3.5",
+       "p": 0.407,
+       "interval": [
+        0.347,
+        0.467
+       ],
+       "why": "Margin-free DraftKings 0.401 (same-book) blended 60/40 with Stage 1 Poisson model 0.417",
+       "price": {
+        "decimal": 2.35,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35085947?outcomes=0OU87412636O350_1"
+       },
+       "breakEven": 0.4255,
+       "ev": -0.0429
+      },
+      {
+       "id": "under",
+       "label": "Under 3.5",
+       "p": 0.593,
+       "interval": [
+        0.533,
+        0.653
+       ],
+       "why": "Margin-free DraftKings 0.599 (same-book) blended 60/40 with Stage 1 Poisson model 0.583",
+       "price": {
+        "decimal": 1.571,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35085947?outcomes=0OU87412636U350_3"
+       },
+       "breakEven": 0.6365,
+       "ev": -0.069
+      }
+     ],
+     "mostLikely": "under",
+     "bestValue": null,
+     "confidence": "MODERATE",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "no-pick",
+     "supporting": [
+      "Same-book margin-free probability 0.599 for Under 3.5"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.583 for Under 3.5"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "asian-total-3-bet365",
+     "kind": "asian-total",
+     "label": "Asian goal line 3 (whole line, push possible)",
+     "line": 3,
+     "unit": "goals",
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "whole line: exact total = push, stake returned",
+     "outcomes": [
+      {
+       "id": "over",
+       "label": "Over 3",
+       "p": 0.404,
+       "interval": [
+        0.344,
+        0.464
+       ],
+       "why": "Margin-free bet365 0.506 (same-book) blended 60/40 with Stage 1 Poisson model 0.417",
+       "price": {
+        "decimal": 1.9,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331375-420836708~9/10&bet=1"
+       },
+       "breakEven": 0.5263,
+       "ev": -0.0114,
+       "settle": {
+        "win": 0.404,
+        "push": 0.221,
+        "loss": 0.375
+       }
+      },
+      {
+       "id": "under",
+       "label": "Under 3",
+       "p": 0.375,
+       "interval": [
+        0.315,
+        0.435
+       ],
+       "why": "Margin-free bet365 0.494 (same-book) blended 60/40 with Stage 1 Poisson model 0.361",
+       "price": {
+        "decimal": 1.95,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331375-420836709~19/20&bet=1"
+       },
+       "breakEven": 0.5128,
+       "ev": -0.0478,
+       "settle": {
+        "win": 0.375,
+        "push": 0.221,
+        "loss": 0.404
+       }
+      }
+     ],
+     "mostLikely": "over",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.506 for Over 3"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.417 for Over 3"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    }
+   ],
+   "coverage": [
+    {
+     "market": "Match result (1X2) (bet365)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401874995/competitions/401874995/odds"
+    },
+    {
+     "market": "Match result (1X2) (DraftKings)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401874995/competitions/401874995/odds"
+    },
+    {
+     "market": "Double chance (bet365)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401874995/competitions/401874995/odds"
+    },
+    {
+     "market": "Handicap (spread) AC Milan -1.5 (DraftKings)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401874995/competitions/401874995/odds"
+    },
+    {
+     "market": "Total goals 3.5 (DraftKings)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401874995/competitions/401874995/odds"
+    },
+    {
+     "market": "Asian goal line 3 (whole line, push possible) (bet365)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401874995/competitions/401874995/odds"
+    },
+    {
+     "market": "Draw no bet / Asian handicap",
+     "status": "unavailable",
+     "reason": "not in feed; book pages 403",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401874995/competitions/401874995/odds"
+    },
+    {
+     "market": "BTTS / team totals",
+     "status": "excluded",
+     "reason": "DK prop feed does not label Yes/No or Over/Under; assigning would be a guess",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401874995/competitions/401874995/odds/100/propBets"
+    },
+    {
+     "market": "Anytime goalscorer",
+     "status": "excluded",
+     "reason": "prices stale (last updated 2026-11-30..12-03) and lineups unconfirmed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401874995/competitions/401874995/odds/100/propBets"
+    }
+   ],
+   "primary": {
+    "marketId": "total-3.5-DraftKings",
+    "outcomeId": "under",
+    "tier": "no-bet",
+    "why": "Highest lower bound of full-win probability (0.533) among meaningful priced outcomes; EV -6.9%, conservative EV -16.3% -> no bet"
+   },
+   "alternatives": [
+    {
+     "rank": 1,
+     "marketId": "hcp-1.5-dk",
+     "outcomeId": "home",
+     "tier": "no-bet",
+     "why": "Runner-up distinct outcome, lower bound 0.482; EV -10.3%, conservative EV -21.7%"
+    }
+   ],
+   "eventVerdict": "NO BET",
+   "overallRisk": "MEDIUM",
+   "sources": [
+    {
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401874995/competitions/401874995/odds",
+     "fetchedAt": "2026-12-05T21:56:20Z",
+     "kind": "odds-feed"
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/2026–27_Serie_A",
+     "fetchedAt": "2026-12-05T21:50:00Z",
+     "kind": "league-table"
+    },
+    {
+     "url": "reports/specialist-stats.md",
+     "fetchedAt": "2026-12-05T22:05:00Z",
+     "kind": "stage-1-file"
+    },
+    {
+     "url": "reports/specialist-markets.md",
+     "fetchedAt": "2026-12-05T22:05:00Z",
+     "kind": "stage-2-file"
+    }
+   ],
+   "agents": [
+    {
+     "role": "statistics specialist (stage 1)",
+     "model": "claude-sonnet-5-5",
+     "participated": true,
+     "summary": "Season-table Poisson baseline, no odds"
+    },
+    {
+     "role": "markets specialist (stage 2)",
+     "model": "claude-opus-5-5",
+     "participated": true,
+     "summary": "ESPN odds feed prices DK + bet365, no probabilities"
+    },
+    {
+     "role": "final intelligence reviewer (stage 3)",
+     "model": "claude-opus-5-5",
+     "participated": true,
+     "summary": "Rechecked prices 21:56Z, blended, ranked, verdicts"
+    }
+   ],
+   "timing": "pre-event",
+   "disclaimer": "Probabilistic forecasts only; no outcome or profit is guaranteed. Bet responsibly and only where legal."
+  },
+  {
+   "schema": "imd-picks.report/5",
+   "reportId": "imd-picks-401875006-stage3",
+   "modelVersion": "stage3-blend-0.6mkt-0.4poisson",
+   "createdAt": "2026-12-05T22:05:00Z",
+   "event": {
+    "id": "sports:espn:401875006",
+    "sport": "soccer",
+    "name": "Udinese at Juventus",
+    "start": "2026-12-06T17:00Z",
+    "participants": [
+     {
+      "id": "111",
+      "name": "Juventus"
+     },
+     {
+      "id": "118",
+      "name": "Udinese"
+     }
+    ]
+   },
+   "markets": [
+    {
+     "id": "1x2-bet365",
+     "kind": "1x2",
+     "label": "Match result (1X2)",
+     "line": null,
+     "unit": null,
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home",
+       "label": "Juventus",
+       "p": 0.64,
+       "interval": [
+        0.58,
+        0.7
+       ],
+       "why": "Margin-free bet365 0.665 (same-book) blended 60/40 with Stage 1 Poisson model 0.602",
+       "price": {
+        "decimal": 1.42,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331371-420836463~21/50&bet=1"
+       },
+       "breakEven": 0.7042,
+       "ev": -0.0917
+      },
+      {
+       "id": "draw",
+       "label": "Draw",
+       "p": 0.212,
+       "interval": [
+        0.152,
+        0.272
+       ],
+       "why": "Margin-free bet365 0.210 (same-book) blended 60/40 with Stage 1 Poisson model 0.216",
+       "price": {
+        "decimal": 4.5,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331371-420836466~7/2&bet=1"
+       },
+       "breakEven": 0.2222,
+       "ev": -0.0445
+      },
+      {
+       "id": "away",
+       "label": "Udinese",
+       "p": 0.148,
+       "interval": [
+        0.088,
+        0.208
+       ],
+       "why": "Margin-free bet365 0.126 (same-book) blended 60/40 with Stage 1 Poisson model 0.181",
+       "price": {
+        "decimal": 7.5,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331371-420836467~13/2&bet=1"
+       },
+       "breakEven": 0.1333,
+       "ev": 0.1098
+      }
+     ],
+     "mostLikely": "home",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.665 for Juventus"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.602 for Juventus"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "1x2-DraftKings",
+     "kind": "1x2",
+     "label": "Match result (1X2)",
+     "line": null,
+     "unit": null,
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home",
+       "label": "Juventus",
+       "p": 0.635,
+       "interval": [
+        0.575,
+        0.695
+       ],
+       "why": "Margin-free DraftKings 0.656 (same-book) blended 60/40 with Stage 1 Poisson model 0.602",
+       "price": {
+        "decimal": 1.417,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35085954?outcomes=0ML87412524_1"
+       },
+       "breakEven": 0.7057,
+       "ev": -0.1008
+      },
+      {
+       "id": "draw",
+       "label": "Draw",
+       "p": 0.213,
+       "interval": [
+        0.153,
+        0.273
+       ],
+       "why": "Margin-free DraftKings 0.211 (same-book) blended 60/40 with Stage 1 Poisson model 0.216",
+       "price": {
+        "decimal": 4.4,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35085954?outcomes=0ML87412524_2"
+       },
+       "breakEven": 0.2273,
+       "ev": -0.0616
+      },
+      {
+       "id": "away",
+       "label": "Udinese",
+       "p": 0.152,
+       "interval": [
+        0.092,
+        0.212
+       ],
+       "why": "Margin-free DraftKings 0.133 (same-book) blended 60/40 with Stage 1 Poisson model 0.181",
+       "price": {
+        "decimal": 7.0,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35085954?outcomes=0ML87412524_3"
+       },
+       "breakEven": 0.1429,
+       "ev": 0.0651
+      }
+     ],
+     "mostLikely": "home",
+     "bestValue": null,
+     "confidence": "MODERATE",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "no-pick",
+     "supporting": [
+      "Same-book margin-free probability 0.656 for Juventus"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.602 for Juventus"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "dc-bet365",
+     "kind": "double-chance",
+     "label": "Double chance",
+     "line": null,
+     "unit": null,
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home-draw",
+       "label": "Juventus or Draw",
+       "p": 0.852,
+       "interval": [
+        0.792,
+        0.912
+       ],
+       "why": "Margin-free bet365 0.874 (same-book) blended 60/40 with Stage 1 Poisson model 0.819",
+       "price": {
+        "decimal": 1.1,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331371-425351541~1/10&bet=1"
+       },
+       "breakEven": 0.9091,
+       "ev": -0.0628
+      },
+      {
+       "id": "draw-away",
+       "label": "Draw or Udinese",
+       "p": 0.36,
+       "interval": [
+        0.3,
+        0.42
+       ],
+       "why": "Margin-free bet365 0.335 (same-book) blended 60/40 with Stage 1 Poisson model 0.398",
+       "price": {
+        "decimal": 2.75,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331371-425351536~7/4&bet=1"
+       },
+       "breakEven": 0.3636,
+       "ev": -0.0092
+      },
+      {
+       "id": "home-away",
+       "label": "Juventus or Udinese",
+       "p": 0.788,
+       "interval": [
+        0.728,
+        0.848
+       ],
+       "why": "Margin-free bet365 0.790 (same-book) blended 60/40 with Stage 1 Poisson model 0.784",
+       "price": {
+        "decimal": 1.182,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331371-425351539~2/11&bet=1"
+       },
+       "breakEven": 0.846,
+       "ev": -0.069
+      }
+     ],
+     "mostLikely": "home-draw",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.874 for Juventus or Draw"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.819 for Juventus or Draw"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "hcp-1.5-dk",
+     "kind": "handicap",
+     "label": "Handicap (spread) Juventus -1.5",
+     "line": -1.5,
+     "unit": "goals",
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home",
+       "label": "Juventus -1.5",
+       "p": 0.397,
+       "interval": [
+        0.327,
+        0.467
+       ],
+       "why": "Margin-free DraftKings 0.422 (same-book) blended 60/40 with Stage 1 Poisson model 0.360",
+       "price": {
+        "decimal": 2.2,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35085954?outcomes=0HC87412886N150_1"
+       },
+       "breakEven": 0.4545,
+       "ev": -0.126
+      },
+      {
+       "id": "away",
+       "label": "Udinese +1.5",
+       "p": 0.603,
+       "interval": [
+        0.533,
+        0.673
+       ],
+       "why": "Margin-free DraftKings 0.578 (same-book) blended 60/40 with Stage 1 Poisson model 0.640",
+       "price": {
+        "decimal": 1.606,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35085954?outcomes=0HC87412886P150_3"
+       },
+       "breakEven": 0.6227,
+       "ev": -0.032
+      }
+     ],
+     "mostLikely": "away",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "no-pick",
+     "supporting": [
+      "Same-book margin-free probability 0.578 for Udinese +1.5"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.640 for Udinese +1.5"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "total-2.5-bet365",
+     "kind": "total",
+     "label": "Total goals 2.5",
+     "line": 2.5,
+     "unit": "goals",
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "over",
+       "label": "Over 2.5",
+       "p": 0.537,
+       "interval": [
+        0.477,
+        0.597
+       ],
+       "why": "Margin-free bet365 0.526 (same-book) blended 60/40 with Stage 1 Poisson model 0.554",
+       "price": {
+        "decimal": 1.825,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331372-420836476~33/40&bet=1"
+       },
+       "breakEven": 0.5479,
+       "ev": -0.0196
+      },
+      {
+       "id": "under",
+       "label": "Under 2.5",
+       "p": 0.463,
+       "interval": [
+        0.403,
+        0.523
+       ],
+       "why": "Margin-free bet365 0.474 (same-book) blended 60/40 with Stage 1 Poisson model 0.446",
+       "price": {
+        "decimal": 2.025,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331372-420836477~41/40&bet=1"
+       },
+       "breakEven": 0.4938,
+       "ev": -0.0628
+      }
+     ],
+     "mostLikely": "over",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.526 for Over 2.5"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.554 for Over 2.5"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "total-2.5-DraftKings",
+     "kind": "total",
+     "label": "Total goals 2.5",
+     "line": 2.5,
+     "unit": "goals",
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "over",
+       "label": "Over 2.5",
+       "p": 0.537,
+       "interval": [
+        0.477,
+        0.597
+       ],
+       "why": "Margin-free DraftKings 0.526 (same-book) blended 60/40 with Stage 1 Poisson model 0.554",
+       "price": {
+        "decimal": 1.8,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35085954?outcomes=0OU87412881O250_1"
+       },
+       "breakEven": 0.5556,
+       "ev": -0.0327
+      },
+      {
+       "id": "under",
+       "label": "Under 2.5",
+       "p": 0.463,
+       "interval": [
+        0.403,
+        0.523
+       ],
+       "why": "Margin-free DraftKings 0.474 (same-book) blended 60/40 with Stage 1 Poisson model 0.446",
+       "price": {
+        "decimal": 2.0,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35085954?outcomes=0OU87412881U250_3"
+       },
+       "breakEven": 0.5,
+       "ev": -0.0748
+      }
+     ],
+     "mostLikely": "over",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.526 for Over 2.5"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.554 for Over 2.5"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    }
+   ],
+   "coverage": [
+    {
+     "market": "Match result (1X2) (bet365)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401875006/competitions/401875006/odds"
+    },
+    {
+     "market": "Match result (1X2) (DraftKings)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401875006/competitions/401875006/odds"
+    },
+    {
+     "market": "Double chance (bet365)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401875006/competitions/401875006/odds"
+    },
+    {
+     "market": "Handicap (spread) Juventus -1.5 (DraftKings)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401875006/competitions/401875006/odds"
+    },
+    {
+     "market": "Total goals 2.5 (bet365)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401875006/competitions/401875006/odds"
+    },
+    {
+     "market": "Total goals 2.5 (DraftKings)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401875006/competitions/401875006/odds"
+    },
+    {
+     "market": "Draw no bet / Asian handicap",
+     "status": "unavailable",
+     "reason": "not in feed; book pages 403",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401875006/competitions/401875006/odds"
+    },
+    {
+     "market": "BTTS / team totals",
+     "status": "excluded",
+     "reason": "DK prop feed does not label Yes/No or Over/Under; assigning would be a guess",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401875006/competitions/401875006/odds/100/propBets"
+    },
+    {
+     "market": "Anytime goalscorer",
+     "status": "excluded",
+     "reason": "prices stale (last updated 2026-11-30..12-03) and lineups unconfirmed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401875006/competitions/401875006/odds/100/propBets"
+    }
+   ],
+   "primary": {
+    "marketId": "1x2-DraftKings",
+    "outcomeId": "home",
+    "tier": "no-bet",
+    "why": "Highest lower bound of full-win probability (0.575) among meaningful priced outcomes; EV -10.1%, conservative EV -18.6% -> no bet"
+   },
+   "alternatives": [
+    {
+     "rank": 1,
+     "marketId": "hcp-1.5-dk",
+     "outcomeId": "away",
+     "tier": "no-bet",
+     "why": "Runner-up distinct outcome, lower bound 0.533; EV -3.2%, conservative EV -14.4%"
+    }
+   ],
+   "eventVerdict": "NO BET",
+   "overallRisk": "MEDIUM",
+   "sources": [
+    {
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/ita.1/events/401875006/competitions/401875006/odds",
+     "fetchedAt": "2026-12-05T21:56:20Z",
+     "kind": "odds-feed"
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/2026–27_Serie_A",
+     "fetchedAt": "2026-12-05T21:50:00Z",
+     "kind": "league-table"
+    },
+    {
+     "url": "reports/specialist-stats.md",
+     "fetchedAt": "2026-12-05T22:05:00Z",
+     "kind": "stage-1-file"
+    },
+    {
+     "url": "reports/specialist-markets.md",
+     "fetchedAt": "2026-12-05T22:05:00Z",
+     "kind": "stage-2-file"
+    }
+   ],
+   "agents": [
+    {
+     "role": "statistics specialist (stage 1)",
+     "model": "claude-sonnet-5-5",
+     "participated": true,
+     "summary": "Season-table Poisson baseline, no odds"
+    },
+    {
+     "role": "markets specialist (stage 2)",
+     "model": "claude-opus-5-5",
+     "participated": true,
+     "summary": "ESPN odds feed prices DK + bet365, no probabilities"
+    },
+    {
+     "role": "final intelligence reviewer (stage 3)",
+     "model": "claude-opus-5-5",
+     "participated": true,
+     "summary": "Rechecked prices 21:56Z, blended, ranked, verdicts"
+    }
+   ],
+   "timing": "pre-event",
+   "disclaimer": "Probabilistic forecasts only; no outcome or profit is guaranteed. Bet responsibly and only where legal."
+  },
+  {
+   "schema": "imd-picks.report/5",
+   "reportId": "imd-picks-401879209-stage3",
+   "modelVersion": "stage3-blend-0.6mkt-0.4poisson",
+   "createdAt": "2026-12-05T22:05:00Z",
+   "event": {
+    "id": "sports:espn:401879209",
+    "sport": "soccer",
+    "name": "Arsenal at Tottenham Hotspur",
+    "start": "2026-12-06T16:30Z",
+    "participants": [
+     {
+      "id": "367",
+      "name": "Tottenham Hotspur"
+     },
+     {
+      "id": "359",
+      "name": "Arsenal"
+     }
+    ]
+   },
+   "markets": [
+    {
+     "id": "1x2-bet365",
+     "kind": "1x2",
+     "label": "Match result (1X2)",
+     "line": null,
+     "unit": null,
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home",
+       "label": "Tottenham Hotspur",
+       "p": 0.273,
+       "interval": [
+        0.213,
+        0.333
+       ],
+       "why": "Margin-free bet365 0.237 (same-book) blended 60/40 with Stage 1 Poisson model 0.328",
+       "price": {
+        "decimal": 4.0,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331231-420820113~3/1&bet=1"
+       },
+       "breakEven": 0.25,
+       "ev": 0.0924
+      },
+      {
+       "id": "draw",
+       "label": "Draw",
+       "p": 0.288,
+       "interval": [
+        0.228,
+        0.348
+       ],
+       "why": "Margin-free bet365 0.278 (same-book) blended 60/40 with Stage 1 Poisson model 0.303",
+       "price": {
+        "decimal": 3.4,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331231-420820117~12/5&bet=1"
+       },
+       "breakEven": 0.2941,
+       "ev": -0.0206
+      },
+      {
+       "id": "away",
+       "label": "Arsenal",
+       "p": 0.439,
+       "interval": [
+        0.379,
+        0.499
+       ],
+       "why": "Margin-free bet365 0.485 (same-book) blended 60/40 with Stage 1 Poisson model 0.369",
+       "price": {
+        "decimal": 1.95,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331231-420820118~19/20&bet=1"
+       },
+       "breakEven": 0.5128,
+       "ev": -0.1442
+      }
+     ],
+     "mostLikely": "away",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.485 for Arsenal"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.369 for Arsenal"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "1x2-DraftKings",
+     "kind": "1x2",
+     "label": "Match result (1X2)",
+     "line": null,
+     "unit": null,
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home",
+       "label": "Tottenham Hotspur",
+       "p": 0.276,
+       "interval": [
+        0.216,
+        0.336
+       ],
+       "why": "Margin-free DraftKings 0.242 (same-book) blended 60/40 with Stage 1 Poisson model 0.328",
+       "price": {
+        "decimal": 3.95,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35114484?outcomes=0ML87484092_1"
+       },
+       "breakEven": 0.2532,
+       "ev": 0.0911
+      },
+      {
+       "id": "draw",
+       "label": "Draw",
+       "p": 0.282,
+       "interval": [
+        0.222,
+        0.342
+       ],
+       "why": "Margin-free DraftKings 0.269 (same-book) blended 60/40 with Stage 1 Poisson model 0.303",
+       "price": {
+        "decimal": 3.55,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35114484?outcomes=0ML87484092_2"
+       },
+       "breakEven": 0.2817,
+       "ev": 0.0028
+      },
+      {
+       "id": "away",
+       "label": "Arsenal",
+       "p": 0.441,
+       "interval": [
+        0.381,
+        0.501
+       ],
+       "why": "Margin-free DraftKings 0.489 (same-book) blended 60/40 with Stage 1 Poisson model 0.369",
+       "price": {
+        "decimal": 1.952,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35114484?outcomes=0ML87484092_3"
+       },
+       "breakEven": 0.5123,
+       "ev": -0.1386
+      }
+     ],
+     "mostLikely": "away",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.489 for Arsenal"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.369 for Arsenal"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "dc-bet365",
+     "kind": "double-chance",
+     "label": "Double chance",
+     "line": null,
+     "unit": null,
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home-draw",
+       "label": "Tottenham Hotspur or Draw",
+       "p": 0.561,
+       "interval": [
+        0.501,
+        0.621
+       ],
+       "why": "Margin-free bet365 0.515 (same-book) blended 60/40 with Stage 1 Poisson model 0.631",
+       "price": {
+        "decimal": 1.8,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331231-425301047~4/5&bet=1"
+       },
+       "breakEven": 0.5556,
+       "ev": 0.0101
+      },
+      {
+       "id": "draw-away",
+       "label": "Draw or Arsenal",
+       "p": 0.727,
+       "interval": [
+        0.667,
+        0.787
+       ],
+       "why": "Margin-free bet365 0.763 (same-book) blended 60/40 with Stage 1 Poisson model 0.672",
+       "price": {
+        "decimal": 1.222,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331231-425301027~2/9&bet=1"
+       },
+       "breakEven": 0.8183,
+       "ev": -0.1117
+      },
+      {
+       "id": "home-away",
+       "label": "Tottenham Hotspur or Arsenal",
+       "p": 0.712,
+       "interval": [
+        0.652,
+        0.772
+       ],
+       "why": "Margin-free bet365 0.722 (same-book) blended 60/40 with Stage 1 Poisson model 0.697",
+       "price": {
+        "decimal": 1.3,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331231-425301041~3/10&bet=1"
+       },
+       "breakEven": 0.7692,
+       "ev": -0.0745
+      }
+     ],
+     "mostLikely": "draw-away",
+     "bestValue": null,
+     "confidence": "MODERATE",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "no-pick",
+     "supporting": [
+      "Same-book margin-free probability 0.763 for Draw or Arsenal"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.672 for Draw or Arsenal"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "total-2.5-bet365",
+     "kind": "total",
+     "label": "Total goals 2.5",
+     "line": 2.5,
+     "unit": "goals",
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "over",
+       "label": "Over 2.5",
+       "p": 0.44,
+       "interval": [
+        0.38,
+        0.5
+       ],
+       "why": "Margin-free bet365 0.506 (same-book) blended 60/40 with Stage 1 Poisson model 0.340",
+       "price": {
+        "decimal": 1.9,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331232-420820132~9/10&bet=1"
+       },
+       "breakEven": 0.5263,
+       "ev": -0.1645
+      },
+      {
+       "id": "under",
+       "label": "Under 2.5",
+       "p": 0.56,
+       "interval": [
+        0.5,
+        0.62
+       ],
+       "why": "Margin-free bet365 0.494 (same-book) blended 60/40 with Stage 1 Poisson model 0.660",
+       "price": {
+        "decimal": 1.95,
+        "book": "bet365",
+        "observedAt": "2026-12-05T21:53:00Z",
+        "url": "https://www.bet365.com/dl/sportsbookredirect?affiliate=365_728984&bs=204331232-420820134~19/20&bet=1"
+       },
+       "breakEven": 0.5128,
+       "ev": 0.0925
+      }
+     ],
+     "mostLikely": "under",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.494 for Under 2.5"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.660 for Under 2.5"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "total-2.5-DraftKings",
+     "kind": "total",
+     "label": "Total goals 2.5",
+     "line": 2.5,
+     "unit": "goals",
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "over",
+       "label": "Over 2.5",
+       "p": 0.436,
+       "interval": [
+        0.376,
+        0.496
+       ],
+       "why": "Margin-free DraftKings 0.500 (same-book) blended 60/40 with Stage 1 Poisson model 0.340",
+       "price": {
+        "decimal": 1.909,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35114484?outcomes=0OU87484336O250_1"
+       },
+       "breakEven": 0.5238,
+       "ev": -0.168
+      },
+      {
+       "id": "under",
+       "label": "Under 2.5",
+       "p": 0.564,
+       "interval": [
+        0.504,
+        0.624
+       ],
+       "why": "Margin-free DraftKings 0.500 (same-book) blended 60/40 with Stage 1 Poisson model 0.660",
+       "price": {
+        "decimal": 1.909,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35114484?outcomes=0OU87484336U250_3"
+       },
+       "breakEven": 0.5238,
+       "ev": 0.077
+      }
+     ],
+     "mostLikely": "under",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "no-pick",
+     "supporting": [
+      "Same-book margin-free probability 0.500 for Under 2.5"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.660 for Under 2.5"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    }
+   ],
+   "coverage": [
+    {
+     "market": "Match result (1X2) (bet365)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/events/401879209/competitions/401879209/odds"
+    },
+    {
+     "market": "Match result (1X2) (DraftKings)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/events/401879209/competitions/401879209/odds"
+    },
+    {
+     "market": "Double chance (bet365)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/events/401879209/competitions/401879209/odds"
+    },
+    {
+     "market": "Total goals 2.5 (bet365)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/events/401879209/competitions/401879209/odds"
+    },
+    {
+     "market": "Total goals 2.5 (DraftKings)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/events/401879209/competitions/401879209/odds"
+    },
+    {
+     "market": "Draw no bet / Asian handicap",
+     "status": "unavailable",
+     "reason": "not in feed; book pages 403",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/events/401879209/competitions/401879209/odds"
+    },
+    {
+     "market": "BTTS / team totals",
+     "status": "excluded",
+     "reason": "DK prop feed does not label Yes/No or Over/Under; assigning would be a guess",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/events/401879209/competitions/401879209/odds/100/propBets"
+    },
+    {
+     "market": "Anytime goalscorer",
+     "status": "excluded",
+     "reason": "prices stale (last updated 2026-11-30..12-03) and lineups unconfirmed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/events/401879209/competitions/401879209/odds/100/propBets"
+    }
+   ],
+   "primary": {
+    "marketId": "dc-bet365",
+    "outcomeId": "home-away",
+    "tier": "no-bet",
+    "why": "Highest lower bound of full-win probability (0.652) among meaningful priced outcomes; EV -7.4%, conservative EV -15.2% -> no bet"
+   },
+   "alternatives": [
+    {
+     "rank": 1,
+     "marketId": "total-2.5-DraftKings",
+     "outcomeId": "under",
+     "tier": "no-bet",
+     "why": "Runner-up distinct outcome, lower bound 0.504; EV 7.7%, conservative EV -3.8%"
+    }
+   ],
+   "eventVerdict": "NO BET",
+   "overallRisk": "HIGH",
+   "sources": [
+    {
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/events/401879209/competitions/401879209/odds",
+     "fetchedAt": "2026-12-05T21:56:20Z",
+     "kind": "odds-feed"
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/2026–27_Premier_League",
+     "fetchedAt": "2026-12-05T21:50:00Z",
+     "kind": "league-table"
+    },
+    {
+     "url": "reports/specialist-stats.md",
+     "fetchedAt": "2026-12-05T22:05:00Z",
+     "kind": "stage-1-file"
+    },
+    {
+     "url": "reports/specialist-markets.md",
+     "fetchedAt": "2026-12-05T22:05:00Z",
+     "kind": "stage-2-file"
+    }
+   ],
+   "agents": [
+    {
+     "role": "statistics specialist (stage 1)",
+     "model": "claude-sonnet-5-5",
+     "participated": true,
+     "summary": "Season-table Poisson baseline, no odds"
+    },
+    {
+     "role": "markets specialist (stage 2)",
+     "model": "claude-opus-5-5",
+     "participated": true,
+     "summary": "ESPN odds feed prices DK + bet365, no probabilities"
+    },
+    {
+     "role": "final intelligence reviewer (stage 3)",
+     "model": "claude-opus-5-5",
+     "participated": true,
+     "summary": "Rechecked prices 21:56Z, blended, ranked, verdicts"
+    }
+   ],
+   "timing": "pre-event",
+   "disclaimer": "Probabilistic forecasts only; no outcome or profit is guaranteed. Bet responsibly and only where legal."
+  },
+  {
+   "schema": "imd-picks.report/5",
+   "reportId": "imd-picks-401882785-stage3",
+   "modelVersion": "stage3-blend-0.6mkt-0.4poisson",
+   "createdAt": "2026-12-05T22:05:00Z",
+   "event": {
+    "id": "sports:espn:401882785",
+    "sport": "soccer",
+    "name": "Real Madrid at Athletic Club",
+    "start": "2026-12-06T15:15Z",
+    "participants": [
+     {
+      "id": "93",
+      "name": "Athletic Club"
+     },
+     {
+      "id": "86",
+      "name": "Real Madrid"
+     }
+    ]
+   },
+   "markets": [
+    {
+     "id": "1x2-DraftKings",
+     "kind": "1x2",
+     "label": "Match result (1X2)",
+     "line": null,
+     "unit": null,
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "home",
+       "label": "Athletic Club",
+       "p": 0.214,
+       "interval": [
+        0.154,
+        0.274
+       ],
+       "why": "Margin-free DraftKings 0.181 (same-book) blended 60/40 with Stage 1 Poisson model 0.265",
+       "price": {
+        "decimal": 5.25,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35092370?outcomes=0ML87429151_1"
+       },
+       "breakEven": 0.1905,
+       "ev": 0.1258
+      },
+      {
+       "id": "draw",
+       "label": "Draw",
+       "p": 0.214,
+       "interval": [
+        0.154,
+        0.274
+       ],
+       "why": "Margin-free DraftKings 0.198 (same-book) blended 60/40 with Stage 1 Poisson model 0.240",
+       "price": {
+        "decimal": 4.8,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35092370?outcomes=0ML87429151_2"
+       },
+       "breakEven": 0.2083,
+       "ev": 0.0291
+      },
+      {
+       "id": "away",
+       "label": "Real Madrid",
+       "p": 0.571,
+       "interval": [
+        0.511,
+        0.631
+       ],
+       "why": "Margin-free DraftKings 0.622 (same-book) blended 60/40 with Stage 1 Poisson model 0.495",
+       "price": {
+        "decimal": 1.526,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35092370?outcomes=0ML87429151_3"
+       },
+       "breakEven": 0.6553,
+       "ev": -0.1284
+      }
+     ],
+     "mostLikely": "away",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "probability-only",
+     "supporting": [
+      "Same-book margin-free probability 0.622 for Real Madrid"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.495 for Real Madrid"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "hcp-1.5-dk",
+     "kind": "handicap",
+     "label": "Handicap (spread) Real Madrid -1.5",
+     "line": -1.5,
+     "unit": "goals",
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "away",
+       "label": "Real Madrid -1.5",
+       "p": 0.349,
+       "interval": [
+        0.279,
+        0.419
+       ],
+       "why": "Margin-free DraftKings 0.404 (same-book) blended 60/40 with Stage 1 Poisson model 0.266",
+       "price": {
+        "decimal": 2.3,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35092370?outcomes=0HC87429343N150_3"
+       },
+       "breakEven": 0.4348,
+       "ev": -0.1981
+      },
+      {
+       "id": "home",
+       "label": "Athletic Club +1.5",
+       "p": 0.651,
+       "interval": [
+        0.581,
+        0.721
+       ],
+       "why": "Margin-free DraftKings 0.596 (same-book) blended 60/40 with Stage 1 Poisson model 0.734",
+       "price": {
+        "decimal": 1.556,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35092370?outcomes=0HC87429343P150_1"
+       },
+       "breakEven": 0.6427,
+       "ev": 0.0135
+      }
+     ],
+     "mostLikely": "home",
+     "bestValue": null,
+     "confidence": "MODERATE",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "no-pick",
+     "supporting": [
+      "Same-book margin-free probability 0.596 for Athletic Club +1.5"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.734 for Athletic Club +1.5"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    },
+    {
+     "id": "total-3.5-DraftKings",
+     "kind": "total",
+     "label": "Total goals 3.5",
+     "line": 3.5,
+     "unit": "goals",
+     "period": "regulation (90 min + stoppage time)",
+     "settlement": "full win/loss, no push; extra time and penalties excluded",
+     "outcomes": [
+      {
+       "id": "over",
+       "label": "Over 3.5",
+       "p": 0.397,
+       "interval": [
+        0.337,
+        0.457
+       ],
+       "why": "Margin-free DraftKings 0.444 (same-book) blended 60/40 with Stage 1 Poisson model 0.326",
+       "price": {
+        "decimal": 2.15,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35092370?outcomes=0OU87429338O350_1"
+       },
+       "breakEven": 0.4651,
+       "ev": -0.1475
+      },
+      {
+       "id": "under",
+       "label": "Under 3.5",
+       "p": 0.603,
+       "interval": [
+        0.543,
+        0.663
+       ],
+       "why": "Margin-free DraftKings 0.556 (same-book) blended 60/40 with Stage 1 Poisson model 0.674",
+       "price": {
+        "decimal": 1.714,
+        "book": "DraftKings",
+        "observedAt": "2026-12-05T21:56:20Z",
+        "url": "https://sportsbook.draftkings.com/event/35092370?outcomes=0OU87429338U350_3"
+       },
+       "breakEven": 0.5834,
+       "ev": 0.0344
+      }
+     ],
+     "mostLikely": "under",
+     "bestValue": null,
+     "confidence": "LOW",
+     "evidenceQuality": "moderate: one or two US-facing book feeds + season-table Poisson model; no lineups/injuries",
+     "verdict": "no-pick",
+     "supporting": [
+      "Same-book margin-free probability 0.556 for Under 3.5"
+     ],
+     "opposing": [
+      "Stage 1 model gives 0.674 for Under 3.5"
+     ],
+     "risks": [
+      "No confirmed lineups or injury news at review time",
+      "Prices may move before kick-off"
+     ]
+    }
+   ],
+   "coverage": [
+    {
+     "market": "Match result (1X2) (DraftKings)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/esp.1/events/401882785/competitions/401882785/odds"
+    },
+    {
+     "market": "Handicap (spread) Real Madrid -1.5 (DraftKings)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/esp.1/events/401882785/competitions/401882785/odds"
+    },
+    {
+     "market": "Total goals 3.5 (DraftKings)",
+     "status": "analysed",
+     "reason": "complete same-book market observed in ESPN feed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/esp.1/events/401882785/competitions/401882785/odds"
+    },
+    {
+     "market": "Draw no bet / Asian handicap",
+     "status": "unavailable",
+     "reason": "not in feed; book pages 403",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/esp.1/events/401882785/competitions/401882785/odds"
+    },
+    {
+     "market": "BTTS / team totals",
+     "status": "excluded",
+     "reason": "DK prop feed does not label Yes/No or Over/Under; assigning would be a guess",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/esp.1/events/401882785/competitions/401882785/odds/100/propBets"
+    },
+    {
+     "market": "Anytime goalscorer",
+     "status": "excluded",
+     "reason": "prices stale (last updated 2026-11-30..12-03) and lineups unconfirmed",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/esp.1/events/401882785/competitions/401882785/odds/100/propBets"
+    },
+    {
+     "market": "bet365 (all)",
+     "status": "unavailable",
+     "reason": "no bet365 record in feed for this event",
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/esp.1/events/401882785/competitions/401882785/odds"
+    }
+   ],
+   "primary": {
+    "marketId": "hcp-1.5-dk",
+    "outcomeId": "home",
+    "tier": "no-bet",
+    "why": "Highest lower bound of full-win probability (0.581) among meaningful priced outcomes; EV 1.4%, conservative EV -9.5% -> no bet"
+   },
+   "alternatives": [
+    {
+     "rank": 1,
+     "marketId": "total-3.5-DraftKings",
+     "outcomeId": "under",
+     "tier": "no-bet",
+     "why": "Runner-up distinct outcome, lower bound 0.543; EV 3.4%, conservative EV -6.8%"
+    }
+   ],
+   "eventVerdict": "NO BET",
+   "overallRisk": "HIGH",
+   "sources": [
+    {
+     "url": "https://sports.core.api.espn.com/v2/sports/soccer/leagues/esp.1/events/401882785/competitions/401882785/odds",
+     "fetchedAt": "2026-12-05T21:56:20Z",
+     "kind": "odds-feed"
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/2026–27_La_Liga",
+     "fetchedAt": "2026-12-05T21:50:00Z",
+     "kind": "league-table"
+    },
+    {
+     "url": "reports/specialist-stats.md",
+     "fetchedAt": "2026-12-05T22:05:00Z",
+     "kind": "stage-1-file"
+    },
+    {
+     "url": "reports/specialist-markets.md",
+     "fetchedAt": "2026-12-05T22:05:00Z",
+     "kind": "stage-2-file"
+    }
+   ],
+   "agents": [
+    {
+     "role": "statistics specialist (stage 1)",
+     "model": "claude-sonnet-5-5",
+     "participated": true,
+     "summary": "Season-table Poisson baseline, no odds"
+    },
+    {
+     "role": "markets specialist (stage 2)",
+     "model": "claude-opus-5-5",
+     "participated": true,
+     "summary": "ESPN odds feed prices DK + bet365, no probabilities"
+    },
+    {
+     "role": "final intelligence reviewer (stage 3)",
+     "model": "claude-opus-5-5",
+     "participated": true,
+     "summary": "Rechecked prices 21:56Z, blended, ranked, verdicts"
+    }
+   ],
+   "timing": "pre-event",
+   "disclaimer": "Probabilistic forecasts only; no outcome or profit is guaranteed. Bet responsibly and only where legal."
+  }
+ ]
+}

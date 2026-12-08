@@ -1,6 +1,7 @@
 /**
  * Structured report schema v3 (multi-market) and its validator. Pure; used by the site, the backend and the tests.
- * Rules enforced: probabilities of a market's outcomes sum to 1 (±0.005); each interval contains its point estimate;
+ * Rules enforced: mutually exclusive outcomes sum to 1 (±0.005), the full overlapping double-chance set to 2;
+ * each interval contains its point estimate;
  * no-vig probabilities only from prices of the SAME market at the SAME book and observation; break-even = 1/decimal;
  * EV per unit = p * decimal - 1; edge = p - noVig; a "pick" needs a price, positive EV and evidence; a market with no
  * reliable price is reported without EV and can only be "no-pick" or "probability-only". Late reports are labelled.
@@ -56,12 +57,12 @@ export type Report = {
 
 export const breakEven = (decimal: number) => 1 / decimal;
 export const ev = (p: number, decimal: number) => p * decimal - 1;
-/** A non-half line (integer or quarter) can push or settle by halves; draw no bet and Asian markets always can. */
+/** Integer/quarter lines can push or settle by halves; an Asian half line is still a binary win/loss market. */
 export function canPush(m: { kind?: string; label?: string; line?: number | string }) {
   const name = `${m.kind ?? ""} ${m.label ?? ""}`;
-  if (/draw.?no.?bet|\bdnb\b|asian/i.test(name)) return true;
+  if (/draw.?no.?bet|\bdnb\b/i.test(name)) return true;
   const l = typeof m.line === "number" ? m.line : typeof m.line === "string" && m.line.trim() ? Number(m.line) : NaN;
-  return Number.isFinite(l) && Math.abs((Math.abs(l) % 1) - 0.5) > 1e-9;
+  return Number.isFinite(l) ? Math.abs((Math.abs(l) % 1) - 0.5) > 1e-9 : /asian/i.test(name);
 }
 /** Net return per unit for each settlement: win d−1, half win (d−1)/2, push 0, half loss −½, loss −1. */
 export const settleEv = (s: Settle, decimal: number) => s.win * (decimal - 1) + (s.halfWin ?? 0) * (decimal - 1) / 2 - (s.halfLoss ?? 0) / 2 - s.loss;
@@ -78,8 +79,8 @@ export function outcomeEv(m: Parameters<typeof canPush>[0], o: Pick<Outcome, "p"
   return canPush(m) ? undefined : ev(o.p, decimal);
 }
 const settleSum = (s: Settle) => s.win + (s.halfWin ?? 0) + (s.push ?? 0) + (s.halfLoss ?? 0) + s.loss;
-/** The market total that must be 1: Σ p, or for settled outcomes Σ (win + half win) plus the shared push probability. */
-export const marketTotal = (m: Market) => (m.outcomes.some((o) => o.settle) ? m.outcomes.reduce((a, o) => a + o.p + (o.settle?.halfWin ?? 0), 0) + (m.outcomes.find((o) => o.settle)?.settle?.push ?? 0) : m.outcomes.reduce((a, o) => a + o.p, 0));
+/** Σ p for binary/overlapping markets; settled exclusive outcomes also include half wins and the shared push. */
+export const marketTotal = (m: Market) => (!overlappingDoubleChance(m) && m.outcomes.some((o) => o.settle) ? m.outcomes.reduce((a, o) => a + o.p + (o.settle?.halfWin ?? 0), 0) + (m.outcomes.find((o) => o.settle)?.settle?.push ?? 0) : m.outcomes.reduce((a, o) => a + o.p, 0));
 /**
  * V18.2: the market family a coverage entry or market belongs to, so "Total goals 1.5" and "Total goals 2.5" (or three
  * copies of one entry) count once. Unrecognised names fall back to their words without numbers.
@@ -96,6 +97,23 @@ export function familyOf(name: string): string {
   const n = String(name ?? "");
   const f = FAMILIES.find(([re]) => re.test(n))?.[1] ?? (n.toLowerCase().replace(/[^a-z]+/g, " ").trim() || "unnamed");
   return PERIOD_FAM.test(n) ? `${f}:period` : f;
+}
+const isDoubleChance = (m: Pick<Market, "kind" | "label">) => familyOf(`${m.kind} ${m.label}`).split(":")[0] === "double-chance";
+/** The three pairs overlap: each of home win, draw and away win appears in exactly two selections. */
+function overlappingDoubleChance(m: Market): boolean {
+  if (!isDoubleChance(m) || m.outcomes.length !== 3) return false;
+  const pair = (o: Outcome) => {
+    for (const text of [o.id, o.label]) {
+      const key = String(text ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "").replace(/^(?:doublechance|dc)/, "").replace(/or/g, "");
+      if (["1x", "x1", "homedraw", "drawhome"].includes(key)) return "1x";
+      if (["x2", "2x", "drawaway", "awaydraw"].includes(key)) return "x2";
+      if (["12", "21", "homeaway", "awayhome"].includes(key)) return "12";
+    }
+    return undefined;
+  };
+  const pairs = m.outcomes.map(pair);
+  return pairs.every(Boolean) && new Set(pairs).size === 3
+    && m.outcomes.every(o => !o.settle || !(o.settle.push || o.settle.halfWin || o.settle.halfLoss));
 }
 const ckey = (x: string) => String(x ?? "").toLowerCase().replace(/[^a-z0-9.+-]+/g, "");
 /** V18.2: ids and labels of the markets the coverage records as analysed (and that the report delivered). */
@@ -126,20 +144,23 @@ export function auditGaps(r: Pick<Report, "coverage" | "markets">): string[] {
   if (bare.length) g.push(`unavailable or excluded market${bare.length > 1 ? "s" : ""} without a reason and evidence URL: ${[...new Set(bare.map((x) => String(x.market)))].join(", ")}`);
   return g;
 }
-/** Proportional no-vig from one market's full set of prices; null unless every outcome is priced at the same book and time. */
-export function noVig(prices: (Price | undefined)[]): number[] | null {
-  if (prices.length < 2 || prices.some((x) => !x || !(x.decimal > 1))) return null;
+/** Proportional no-vig at one book/time; exclusive outcomes total 1, the full overlapping double-chance set totals 2. */
+export function noVig(prices: (Price | undefined)[], total: 1 | 2 = 1): number[] | null {
+  if (prices.length < 2 || prices.some((x) => !x || !Number.isFinite(x.decimal) || !(x.decimal > 1))) return null;
   const p = prices as Price[];
   if (new Set(p.map((x) => x.book)).size !== 1 || new Set(p.map((x) => x.observedAt)).size !== 1) return null;
   const inv = p.map((x) => 1 / x.decimal), s = inv.reduce((a, b) => a + b, 0);
-  return inv.map((x) => x / s);
+  const result = inv.map((x) => total * x / s);
+  return result.every(x => x >= 0 && x <= 1) ? result : null;
 }
+const marketNoVig = (m: Market) => isDoubleChance(m) && m.outcomes.length === 3 && !overlappingDoubleChance(m)
+  ? null : noVig(m.outcomes.map(o => o.price), overlappingDoubleChance(m) ? 2 : 1);
 /** American odds -> decimal. */
 export const decimalOf = (american: number) => (american > 0 ? 1 + american / 100 : 1 + 100 / -american);
 
 /** Fills the derived numbers of a market from its probabilities and prices (never invents a price). */
 export function derive(m: Market): Market {
-  const nv = noVig(m.outcomes.map((o) => o.price));
+  const nv = marketNoVig(m);
   const outcomes = m.outcomes.map((o, i) => o.price ? { ...o, breakEven: breakEven(o.price.decimal), ev: outcomeEv(m, o, o.price.decimal), noVig: nv?.[i], edge: nv ? o.p - nv[i] : undefined } : { ...o, breakEven: undefined, ev: undefined, noVig: undefined, edge: undefined });
   const mostLikely = [...outcomes].sort((a, b) => b.p - a.p)[0]?.id ?? "";
   const priced = outcomes.filter((o) => o.ev !== undefined && o.ev > 0).sort((a, b) => (b.ev ?? 0) - (a.ev ?? 0));
@@ -183,6 +204,8 @@ export function validate(r: Report): string[] {
   for (const m of Array.isArray(r.markets) ? r.markets : []) {
     if (!m || typeof m !== "object") { e.push("no market analysis: a market entry is not an object"); continue; }
     if (!Array.isArray(m.outcomes) || m.outcomes.length < 2) { e.push(`${m.id}: no market analysis: a market needs at least two outcomes with probabilities`); continue; }
+    if (m.outcomes.some(o => !o || typeof o !== "object")) { e.push(`${m.id}: every outcome must be an object`); continue; }
+    if (m.outcomes.some(o => typeof o.id !== "string" || !o.id.trim()) || new Set(m.outcomes.map(o => o.id)).size !== m.outcomes.length) e.push(`${m.id}: outcome ids must be present and distinct`);
     if (!["pick", "lean", "no-pick", "probability-only"].includes(m.verdict)) e.push(`${m.id}: verdict must be pick, lean, no-pick or probability-only`);
     // V21: confidence is matched case-insensitively and "moderate" is the same level as "medium" (the Swarm writes
     // "LOW" / "MODERATE"); the delivered word is kept as written for display.
@@ -194,13 +217,15 @@ export function validate(r: Report): string[] {
       else if (!near(settleSum(st), 1, 0.005)) e.push(`${m.id}/${o.id}: settle probabilities sum to ${settleSum(st).toFixed(4)}`);
       if (!near(st.win, o.p, 0.0005)) e.push(`${m.id}/${o.id}: settle.win must equal p`);
     }
-    const sum = marketTotal(m);
-    if (!near(sum, 1, 0.005)) e.push(`${m.id}: probabilities sum to ${sum.toFixed(4)}`);
+    const sum = m.outcomes.every(o => typeof o.p === "number" && Number.isFinite(o.p)) ? marketTotal(m) : NaN;
+    const overlapping = overlappingDoubleChance(m);
+    if (isDoubleChance(m) && m.outcomes.length === 3 && !overlapping) e.push(`${m.id}: overlapping double chance requires distinct 1X, X2 and 12 outcomes without pushes`);
+    if (!near(sum, overlapping ? 2 : 1, 0.005)) e.push(`${m.id}: probabilities sum to ${sum.toFixed(4)}`);
     if (!m.settlement) e.push(`${m.id}: settlement rule missing`);
-    const nv = noVig(m.outcomes.map((o) => o.price));
+    const nv = marketNoVig(m);
     m.outcomes.forEach((o, i) => {
-      if (!(o.p >= 0 && o.p <= 1)) e.push(`${m.id}/${o.id}: p out of range`);
-      if (!(o.interval[0] <= o.p && o.p <= o.interval[1] && o.interval[0] >= 0 && o.interval[1] <= 1)) e.push(`${m.id}/${o.id}: interval must contain p`);
+      if (!(typeof o.p === "number" && Number.isFinite(o.p) && o.p >= 0 && o.p <= 1)) e.push(`${m.id}/${o.id}: p out of range`);
+      if (!(Array.isArray(o.interval) && o.interval.length === 2 && o.interval.every(x => typeof x === "number" && Number.isFinite(x)) && o.interval[0] <= o.p && o.p <= o.interval[1] && o.interval[0] >= 0 && o.interval[1] <= 1)) e.push(`${m.id}/${o.id}: interval must contain p`);
       for (const q of [o.price, ...(o.prices ?? [])].filter(Boolean) as Price[]) {
         if (!(typeof q.decimal === "number" && Number.isFinite(q.decimal) && q.decimal > 1)) e.push(`${m.id}/${o.id}: price must be a finite decimal above 1`);
         if (!q.book?.trim()) e.push(`${m.id}/${o.id}: price needs a named bookmaker`);
@@ -400,11 +425,13 @@ export function purchasedEventPaths(body: string): string[] {
   return [...text.matchAll(/(?:^|\n)\d+\. \[[^\]\n]+\] [^\n]+? \| starts \S+ \| espn (\S+) (\S+)/g)].map((m) => keys.get(m[1])?.path ?? m[1]);
 }
 const ALIAS: Record<string, string[]> = { soccer: ["football", "soccer"], mma: ["mma", "ufc"], racing: ["racing", "motorsport", "motorsports", "f1"] };
-/** The sport prefix of "<sport>:espn:<id>" fits a purchased feed path when it names the path's sport or league. */
-export function prefixFits(eventId: string, path: string) {
+/** A report names the purchased sport/league; legacy "sports" ids also need an explicit matching event sport. */
+export function prefixFits(eventId: string, path: string, eventSport?: unknown) {
   const pre = eventId.split(":")[0]?.toLowerCase() ?? "";
   const [sport, league] = path.toLowerCase().split("/");
-  return [sport, league, ...(ALIAS[sport] ?? [])].includes(pre);
+  const names = [sport, league, ...(ALIAS[sport] ?? [])];
+  // ESPN fixture numbers alone are not a sport identity. Callers also require the exact purchased ESPN id.
+  return pre === "sports" ? typeof eventSport === "string" && names.includes(eventSport.trim().toLowerCase()) : names.includes(pre);
 }
 /** The ESPN id inside a report event id "<sport>:espn:<espn id>"; undefined for any other shape. */
 export const espnIdOf = (eventId: unknown) => (typeof eventId === "string" ? /^[a-z0-9.-]+:espn:([^:\s]+)$/i.exec(eventId)?.[1] : undefined);
@@ -413,7 +440,7 @@ export const espnIdOf = (eventId: unknown) => (typeof eventId === "string" ? /^[
  * body hash the escrow committed. Missing, duplicate and unrelated events are each an error, so a partial delivery
  * can never be attested or settled as the complete paid delivery.
  */
-export function completenessErrors(reports: { event?: { id?: unknown } }[], purchased: string[] | undefined, events: number | undefined, paths?: string[]): string[] {
+export function completenessErrors(reports: { event?: { id?: unknown; sport?: unknown } }[], purchased: string[] | undefined, events: number | undefined, paths?: string[]): string[] {
   const errors: string[] = [];
   if (!purchased) return ["the purchased event list (the Intake request body committed by the escrow) is not available"];
   const want = [...new Set(purchased)];
@@ -425,7 +452,7 @@ export function completenessErrors(reports: { event?: { id?: unknown } }[], purc
     if (!id) { errors.push(`${String(r?.event?.id ?? "?")}: event id is not "<sport>:espn:<espn id>"`); continue; }
     seen.set(id, (seen.get(id) ?? 0) + 1);
     if (!want.includes(id)) errors.push(`${String(r.event!.id)}: not one of the purchased events`);
-    else if (paths?.length === purchased.length && !prefixFits(String(r.event!.id), paths[purchased.indexOf(id)])) errors.push(`${String(r.event!.id)}: not one of the purchased events (purchased espn ${paths[purchased.indexOf(id)]} ${id})`);
+    else if (paths?.length === purchased.length && !prefixFits(String(r.event!.id), paths[purchased.indexOf(id)], r.event!.sport)) errors.push(`${String(r.event!.id)}: not one of the purchased events (purchased espn ${paths[purchased.indexOf(id)]} ${id})`);
   }
   for (const [id, n] of seen) if (n > 1 && want.includes(id)) errors.push(`espn ${id}: ${n} reports for one purchased event`);
   const missing = want.filter((id) => !seen.has(id));

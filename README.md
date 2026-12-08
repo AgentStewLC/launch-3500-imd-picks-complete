@@ -1,5 +1,9 @@
 # IMD PICKS
 
+## Report repair (2026-12-08)
+
+The six-event December 5 delivery now has a regression replay covering the original forecasts, alternatives, probabilities, prices and confidence statements. The release fixes double-chance validation, guarded legacy event matching, recoverable source/price metadata, handicap quote matching, confidence conflicts and historical quote display. It includes a fresh production export and strengthens the build's report-test gate. See [release checks and scope](docs/validation/2026-12-08-report-repair.md).
+
 ## V20.2 (2026-12-02, this round): review fixes (untimed recorded odds, Unicode PDF text)
 
 **What changed**
