@@ -405,7 +405,8 @@ const ALIAS: Record<string, string[]> = { soccer: ["football", "soccer"], mma: [
 export function prefixFits(eventId: string, path: string) {
   const pre = eventId.split(":")[0]?.toLowerCase() ?? "";
   const [sport, league] = path.toLowerCase().split("/");
-  return [sport, league, ...(ALIAS[sport] ?? [])].includes(pre);
+  // Legacy Swarm reports use the generic sports namespace; callers still require the exact purchased ESPN id.
+  return pre === "sports" || [sport, league, ...(ALIAS[sport] ?? [])].includes(pre);
 }
 /** The ESPN id inside a report event id "<sport>:espn:<espn id>"; undefined for any other shape. */
 export const espnIdOf = (eventId: unknown) => (typeof eventId === "string" ? /^[a-z0-9.-]+:espn:([^:\s]+)$/i.exec(eventId)?.[1] : undefined);
