@@ -195,7 +195,8 @@ export function validate(r: Report): string[] {
       if (!near(st.win, o.p, 0.0005)) e.push(`${m.id}/${o.id}: settle.win must equal p`);
     }
     const sum = marketTotal(m);
-    if (!near(sum, 1, 0.005)) e.push(`${m.id}: probabilities sum to ${sum.toFixed(4)}`);
+    const overlapping = familyOf(`${m.kind} ${m.label}`) === "double-chance" && m.outcomes.length === 3 && !m.outcomes.some(o => o.settle);
+    if (!near(sum, overlapping ? 2 : 1, 0.005)) e.push(`${m.id}: probabilities sum to ${sum.toFixed(4)}`);
     if (!m.settlement) e.push(`${m.id}: settlement rule missing`);
     const nv = noVig(m.outcomes.map((o) => o.price));
     m.outcomes.forEach((o, i) => {
