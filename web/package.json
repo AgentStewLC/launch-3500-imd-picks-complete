@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "test:reports": "node --test tests/undated-odds-recovery.test.mjs tests/ufc-forecast-recovery.test.mjs tests/v21-original-swarm.test.mjs tests/v211-revision.test.mjs tests/v212-revision.test.mjs tests/report-validation-dec8.test.mjs tests/report-fidelity-dec8.test.mjs tests/summary-odds-dec8.test.mjs",
-    "prebuild": "npm run test:reports",
+    "test:checkout": "node --test tests/checkout.test.mjs tests/checkout-errors-dec11.test.mjs tests/checkout-recovery-dec11.test.mjs tests/checkout-pending-dec11.test.mjs tests/pricing.test.mjs tests/network-eth.test.mjs tests/wallet-choices.test.mjs tests/uniswap-direct.test.mjs",
+    "prebuild": "npm run test:reports && npm run test:checkout",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview"

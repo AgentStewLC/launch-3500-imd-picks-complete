@@ -86,33 +86,113 @@ const ERC20 = [{ type: "function", name: "approve", stateMutability: "nonpayable
 const IMD: Address = "0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7";
 const acct = (w: WalletClient) => { if (!w.account) throw new Error("Connect a wallet to pay"); return { account: w.account, chain: w.chain }; };
 
+/** A submitted transaction keeps its hash even when confirmation or browser storage fails. */
+export class CheckoutTransactionError extends Error {
+  readonly tx: Hash;
+  readonly status: "pending" | "reverted" | "unmatched";
+  readonly phase: "payment" | "approval";
+  constructor(tx: Hash, status: "pending" | "reverted" | "unmatched", phase: "payment" | "approval", message: string) {
+    super(message);
+    this.name = "CheckoutTransactionError";
+    this.tx = tx; this.status = status; this.phase = phase;
+  }
+}
+
+function submitted(tx: Hash, phase: "payment" | "approval", onSubmitted?: (tx: Hash) => void) {
+  try { onSubmitted?.(tx); }
+  catch {
+    throw new CheckoutTransactionError(tx, "pending", phase, phase === "payment"
+      ? "The payment was submitted, but its reference could not be saved. Keep this transaction hash and check My Research before trying again."
+      : "The approval was submitted, but its reference could not be saved. Keep this transaction hash and check it before trying again.");
+  }
+}
+
+async function confirmedReceipt(pc: PublicClient, tx: Hash, phase: "payment" | "approval") {
+  let receipt;
+  try { receipt = await pc.waitForTransactionReceipt({ hash: tx }); }
+  catch {
+    throw new CheckoutTransactionError(tx, "pending", phase, phase === "payment"
+      ? "The payment was submitted, but confirmation is still unknown. Check this transaction or My Research before trying again."
+      : "The approval was submitted, but confirmation is still unknown. Check this transaction before trying again.");
+  }
+  const actual = receipt.transactionHash ?? tx;
+  // A mined revert is final; it must never be mistaken for a failed receipt read.
+  if (receipt.status === "reverted") throw new CheckoutTransactionError(actual, "reverted", phase, phase === "payment"
+    ? "The payment reverted. No IMD was paid and no research job was created. The Ethereum network fee was still charged."
+    : "The approval reverted. No new IMD allowance was granted. The Ethereum network fee was still charged.");
+  if (receipt.status !== "success") throw new CheckoutTransactionError(actual, "pending", phase, phase === "payment"
+    ? "The payment was submitted, but confirmation is still unknown. Check this transaction or My Research before trying again."
+    : "The approval was submitted, but confirmation is still unknown. Check this transaction before trying again.");
+  return receipt;
+}
+
+const APPROVAL = parseAbiItem("event Approval(address indexed owner, address indexed spender, uint256 value)");
+/** Reconciles one submitted approval, including a replacement, without asking the wallet to send again. */
+export async function recoverApproval(pc: PublicClient, customer: Address, price: bigint, tx: Hash): Promise<Hash> {
+  const r = await confirmedReceipt(pc, tx, "approval");
+  const actual = r.transactionHash ?? tx;
+  const approved = r.logs.some(l => {
+    if (l.address.toLowerCase() !== IMD.toLowerCase()) return false;
+    try {
+      const d = decodeEventLog({ abi: [APPROVAL], data: l.data, topics: l.topics });
+      return d.args.owner.toLowerCase() === customer.toLowerCase() && d.args.spender.toLowerCase() === CHECKOUT.toLowerCase() && d.args.value === price;
+    } catch { return false; }
+  });
+  if (!approved) throw new CheckoutTransactionError(actual, "unmatched", "approval", "The transaction confirmed, but the expected IMD approval was not found. Check this transaction before trying again.");
+  return actual;
+}
+
 /** Approves exactly the price for the checkout contract (never an unlimited allowance). */
-export async function approveExact(pc: PublicClient, w: WalletClient, price: bigint): Promise<Hash> {
+export async function approveExact(pc: PublicClient, w: WalletClient, price: bigint, onSubmitted?: (tx: Hash) => void, beforeSubmit?: () => Promise<void>): Promise<Hash> {
+  const account = acct(w);
   await assertRecipient(pc);
-  const hash = await w.writeContract({ ...acct(w), address: IMD, abi: ERC20, functionName: "approve", args: [CHECKOUT, price] });
-  const r = await pc.waitForTransactionReceipt({ hash });
-  if (r.status !== "success") throw new Error("The approval failed on Ethereum. Nothing was charged.");
-  return hash;
+  await beforeSubmit?.();
+  const hash = await w.writeContract({ ...account, address: IMD, abi: ERC20, functionName: "approve", args: [CHECKOUT, price] });
+  submitted(hash, "approval", onSubmitted);
+  return recoverApproval(pc, account.account.address, price, hash);
 }
 
 export type Bought = { requestId: Hash; tx: Hash; block: bigint; price: bigint };
-/** Simulates first (a revert shows before anything is signed), then sends one `buy` and reads the request id from its receipt. */
-export async function buy(pc: PublicClient, w: WalletClient, a: { selectionId: string; events: number; body: string }): Promise<Bought> {
+export type BuyArgs = { selectionId: string; events: number; body: string };
+function buyDetails(a: BuyArgs) {
   const body = stringToHex(a.body);
-  if (a.events < 1 || a.events > MAX_EVENTS) throw new Error("Select 1 to 14 events.");
+  if (!Number.isInteger(a.events) || a.events < 1 || a.events > MAX_EVENTS) throw new Error("Select 1 to 14 events.");
   if ((body.length - 2) / 2 > MAX_BODY_BYTES) throw new Error("This selection is too long for one Swarm job. Remove an event and try again.");
   const price = priceFor(a.events);
   const args = [clientOrderIdOf(a.selectionId), a.events, price, body] as const;
+  return { body, price, args };
+}
+
+/** Reconciles the original submitted payment without any approval, simulation or new transaction. */
+export async function recoverBuy(pc: PublicClient, customer: Address, a: BuyArgs, tx: Hash): Promise<Bought> {
+  const { body, price, args } = buyDetails(a);
+  const r = await confirmedReceipt(pc, tx, "payment");
+  const actual = r.transactionHash ?? tx;
+  // A successful replacement may be a cancellation or an entirely different order.
+  const got = r.logs.map(l => purchasedIn([l])).find(p => p && p.customer.toLowerCase() === customer.toLowerCase()
+    && p.clientOrderId.toLowerCase() === args[0].toLowerCase() && Number(p.events) === a.events && p.price === price
+    && p.bodyHash.toLowerCase() === keccak256(body).toLowerCase());
+  if (!got) throw new CheckoutTransactionError(actual, "unmatched", "payment", "The transaction confirmed, but it does not match this research order. Check this transaction and My Research before trying again.");
+  return { requestId: got.requestId, tx: actual, block: r.blockNumber, price };
+}
+
+/** Simulates and estimates the same request, then submits one buy with explicit 20% gas headroom. */
+export async function buy(pc: PublicClient, w: WalletClient, a: BuyArgs, onSubmitted?: (tx: Hash) => void, beforeSubmit?: () => Promise<void>): Promise<Bought> {
+  const { args } = buyDetails(a);
+  const account = acct(w);
   // Recipient re-read immediately before simulating, and again right before the wallet is asked to sign.
   await assertRecipient(pc);
-  const { request } = await pc.simulateContract({ ...acct(w), address: CHECKOUT, abi: checkoutAbi, functionName: "buy", args });
+  const { request } = await pc.simulateContract({ ...account, address: CHECKOUT, abi: checkoutAbi, functionName: "buy", args });
+  const [estimate, block] = await Promise.all([pc.estimateContractGas(request), pc.getBlock({ blockTag: "latest" })]);
+  if (typeof estimate !== "bigint" || estimate <= 0n) throw new Error("Ethereum could not provide a valid gas estimate. Nothing was submitted. Try again when the network responds.");
+  if (typeof block.gasLimit !== "bigint" || block.gasLimit <= 0n) throw new Error("Ethereum could not confirm the current block gas limit. Nothing was submitted. Try again when the network responds.");
+  const gas = (estimate * 120n + 99n) / 100n;
+  if (gas > block.gasLimit) throw new Error("The estimated gas exceeds Ethereum's current block limit. Nothing was submitted. Try again later.");
   await assertRecipient(pc);
-  const tx = await w.writeContract(request);
-  const r = await pc.waitForTransactionReceipt({ hash: tx });
-  if (r.status !== "success") throw new Error("The payment transaction reverted, so nothing was charged.");
-  const got = purchasedIn(r.logs);
-  if (!got) throw new Error("The payment confirmed but its Swarm job id could not be read. Open My Research to recover it.");
-  return { requestId: got.requestId, tx, block: r.blockNumber, price };
+  await beforeSubmit?.();
+  const tx = await w.writeContract({ ...request, gas });
+  submitted(tx, "payment", onSubmitted);
+  return recoverBuy(pc, account.account.address, a, tx);
 }
 
 type RawLog = { address: Address; topics: readonly Hex[] | Hex[]; data: Hex };

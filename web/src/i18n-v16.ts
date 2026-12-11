@@ -10,6 +10,7 @@ import { FUNDING_STRINGS } from "./i18n-funding";
 import { HI_ALL } from "./i18n-hi";
 import { V161_DICTS } from "./i18n-v161";
 import { V1611_DICTS } from "./i18n-v1611";
+import { CHECKOUT_RECOVERY_STRINGS } from "./i18n-checkout-recovery";
 
 export const V16_KEYS = [
   "How it wins", "Why the Swarm chose this", "Wagering verdict", "Observed {d}", "{n} min old",
@@ -152,5 +153,5 @@ const galleryLabels: Record<string, [string, string]> = {
   ]
 };
 export const V16_DICTS: Record<string, Record<string, string>> = Object.fromEntries(
-  Object.entries(ROWS).map(([l, row]) => [l, { ...WALLET_REPORT_STRINGS[l], ...SCORE_STRINGS[l], ...(l === "hi" ? { ...HI_ALL, ...HI_CORE } : {}), ...V161_DICTS[l], ...Object.fromEntries(V16_KEYS.map((k, i) => [k, row[i]])), ...V1611_DICTS[l], ...(galleryLabels[l] && { "Previous sports": galleryLabels[l][0], "Next sports": galleryLabels[l][1] }), ...FUNDING_STRINGS[l], ...SOL_STRINGS[l], "Show more events": moreEvents[l] }]),
+  Object.entries(ROWS).map(([l, row]) => [l, { ...WALLET_REPORT_STRINGS[l], ...SCORE_STRINGS[l], ...(l === "hi" ? { ...HI_ALL, ...HI_CORE } : {}), ...V161_DICTS[l], ...Object.fromEntries(V16_KEYS.map((k, i) => [k, row[i]])), ...V1611_DICTS[l], ...(galleryLabels[l] && { "Previous sports": galleryLabels[l][0], "Next sports": galleryLabels[l][1] }), ...FUNDING_STRINGS[l], ...SOL_STRINGS[l], ...CHECKOUT_RECOVERY_STRINGS[l], "Show more events": moreEvents[l] }]),
 );

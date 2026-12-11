@@ -1,7 +1,8 @@
 // V9 tiered pricing with the V10 distribution: boundaries, exact splits, refunds and the job body's funding line. `node --test tests/` from web/.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PRICE_TIERS, checkTiers, imd, nextTierIn, priceFor, refundCoverage, splitOf, tierFor } from "../src/engine/pricing.ts";
+import { loadTs } from "./helpers/load-ts.mjs";
+const { PRICE_TIERS, checkTiers, imd, nextTierIn, priceFor, refundCoverage, splitOf, tierFor } = await loadTs("src/engine/pricing.ts");
 
 const E = 10n ** 18n;
 
