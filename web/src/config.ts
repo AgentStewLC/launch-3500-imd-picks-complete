@@ -211,7 +211,23 @@ export const KYBER_ROUTER: Address = "0x6131B5fae19EA4f9D964eAc0408E4408b66337b5
 
 export const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 export const etherscan = (kind: "tx" | "address" | "token", v: string) => `https://etherscan.io/${kind}/${v}`;
+const walletDeclined = (e: unknown): boolean => {
+  // RPC nodes can reject a transaction too (nonce, gas, funds). Only an explicit
+  // user-rejection code/type or message should be described as a wallet decline.
+  const seen = new Set<unknown>();
+  let cause = e;
+  for (let depth = 0; cause && typeof cause === "object" && depth < 8 && !seen.has(cause); depth++) {
+    seen.add(cause);
+    const x = cause as { code?: unknown; name?: string; cause?: unknown; message?: string; shortMessage?: string };
+    if (x.code === 4001 || x.code === "4001" || x.code === "ACTION_REJECTED" || x.name === "UserRejectedRequestError"
+      || /\buser (?:rejected|denied|declined)\b|\b(?:request|transaction|signature) (?:was )?(?:rejected|denied|declined) by (?:the )?user\b/i.test(x.shortMessage ?? x.message ?? ""))
+      return true;
+    cause = x.cause;
+  }
+  return false;
+};
 export const errText = (e: unknown) => {
+  if (walletDeclined(e)) return "Request declined in the wallet.";
   const m = (e as { shortMessage?: string; message?: string })?.shortMessage ?? (e as Error)?.message ?? String(e);
-  return /reject|denied|4001/i.test(m) ? "Request declined in the wallet." : m.split("\n")[0].slice(0, 180);
+  return m.split("\n")[0].slice(0, 180);
 };

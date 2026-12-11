@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { brandOf, installedWallets, openWalletUrl } from '../src/walletDiscovery.ts';
+import { loadTs } from './helpers/load-ts.mjs';
+const { brandOf, installedWallets, openWalletUrl } = await loadTs('src/walletDiscovery.ts');
 
 const provider = () => ({ request() { throw Error('Discovery must never request an account'); } });
 const announce = (name, rdns, p = provider()) => ({ info: { uuid: rdns, name, rdns, icon: '' }, provider: p });

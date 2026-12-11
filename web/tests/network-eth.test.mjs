@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nativeQuote, transferStatus } from "../src/engine/solanaBridge.ts";
-import { ethOrigin, networks, fundingKey } from "../src/networks.ts";
+import { loadTs } from "./helpers/load-ts.mjs";
+const { nativeQuote, transferStatus } = await loadTs("src/engine/solanaBridge.ts");
+const { ethOrigin, networks, fundingKey } = await loadTs("src/networks.ts");
 const buyer = "0x00000000000000000000000000000000000000AA";
 const deposit = "0x00000000000000000000000000000000000000BB";
 
