@@ -55,12 +55,12 @@ test("research fields beyond the core schema are recovered as labelled notes", (
   for (const l of ["Statistics and form", "Goaltending", "Injuries and availability", "Counter-evidence", "Price movement", "Reviewer challenges"]) assert.ok(e.notes.some((n) => n.label === l), l);
   assert.ok(doc.swarm.parlay && doc.swarm.parlay.observedPrice === null);
 });
-test("brief v8: no git commits, NO BET rule, alternatives in schema, within limits for 1-14 events", () => {
+test("brief v8: no git commits, forecast rule, alternatives in schema, within limits for 1-14 events", () => {
   const mk = (i) => ({ key: `hockey/nhl:${i}`, label: `Team A${i} at Team B${i}`, start: "2026-12-10T00:30:00Z", espnId: String(400000 + i), league: { name: "NHL", path: "hockey/nhl", sport: "hockey" } });
   for (const n of [1, 4, 9, 14]) {
     const r = m.jobBody(Array.from({ length: n }, (_, i) => mk(i)));
     assert.ok(r.fits, `fits ${n}`); assert.ok(r.limits.chars <= 6999);
-    assert.ok(!/git add|commit,/.test(r.body), "no git commit duty"); assert.match(r.body, /native artifact/); assert.match(r.body, /alternatives/); assert.match(r.body, /NO BET/);
+    assert.ok(!/git add|commit,/.test(r.body), "no git commit duty"); assert.match(r.body, /native artifact/); assert.match(r.body, /alternatives/); assert.doesNotMatch(r.body, /NO BET/i); assert.match(r.body, /FORECAST ONLY/); assert.match(r.body, /try 2 books/);
   }
 });
 

@@ -21,10 +21,10 @@ const canvasContext = () => {
 const storage = new Map();
 globalThis.localStorage ??= { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) };
 globalThis.document ??= { documentElement: {}, addEventListener() {}, createElement: tag => tag === "canvas" ? { width: 0, height: 0, getContext: canvasContext, toDataURL: () => "data:image/jpeg;base64,AAAA" } : { click() {}, remove() {} }, body: { appendChild() {} } };
-const built = await build({ stdin: { contents: `export { buildDoc, pushCapable, v3Checks } from "./src/reportdoc"; export { reportPicks } from "./src/toppicks"; export { forecastCards } from "./src/forecastCards"; export { downloadReportPdf } from "./src/reportpdf"; export { setLang, hasEntry, tr } from "./src/i18n";`, resolveDir: web, loader: "ts" }, bundle: true, platform: "node", format: "esm", write: false, logLevel: "error", define: { "import.meta.env": "{}" }, loader: { ".woff2": "empty", ".css": "empty" } });
+const built = await build({ stdin: { contents: `export { buildDoc, pushCapable, v3Checks } from "./src/reportdoc"; export { reportPicks } from "./src/toppicks"; export { forecastCards } from "./src/forecastCards"; export { canonicalGame } from "./src/swarm"; export { customerText } from "./src/reportdoc"; export { verdictOf } from "./src/verdict"; export { picksRows, downloadReportPdf } from "./src/reportpdf"; export { setLang, hasEntry, tr } from "./src/i18n";`, resolveDir: web, loader: "ts" }, bundle: true, platform: "node", format: "esm", write: false, logLevel: "error", define: { "import.meta.env": "{}" }, loader: { ".woff2": "empty", ".css": "empty" } });
 const path = join(mkdtempSync(join(tmpdir(), "imd-dec8-fidelity-")), "report.mjs");
 writeFileSync(path, built.outputFiles[0].text);
-const { buildDoc, pushCapable, v3Checks, reportPicks, forecastCards, downloadReportPdf, setLang, hasEntry, tr } = await import(pathToFileURL(path).href);
+const { buildDoc, pushCapable, v3Checks, reportPicks, forecastCards, customerText, canonicalGame, verdictOf, picksRows, downloadReportPdf, setLang, hasEntry, tr } = await import(pathToFileURL(path).href);
 const jsonText = readFileSync(join(web, "tests/fixtures/job-09f1c2d9/report.json"), "utf8");
 const md = readFileSync(join(web, "tests/fixtures/job-09f1c2d9/report.md"), "utf8");
 const source = JSON.parse(jsonText), deliveredAtMs = Date.parse("2026-12-05T22:05:00Z");
@@ -190,6 +190,7 @@ test("compact PDF exports all six primary forecasts and alternatives once, inclu
   draws.length = 0;
   const doc = buildDoc(md, [], { v3: JSON.parse(jsonText), known, deliveredAtMs });
   const file = await downloadReportPdf(doc, { fileName: "six-match-regression.pdf", requestId: "09f1c2d9-9770-4a38-99ec-3d366a7f4c81", title: "IMD PICKS", verify: "Verified original artifacts", leagues: doc.events.map(e => e.league), starts: doc.events.map(e => e.start), compact: true });
+  assert.doesNotMatch(draws.join(" "), /\bNO BET\b/i);
   assert.ok(file.pages <= 6, `six-event compact PDF has ${file.pages} pages`);
   assert.equal(draws.filter(s => s === "BEST PICK #1").length, 6);
   assert.equal(draws.filter(s => s.startsWith("Alternative #1")).length, 6);
@@ -212,5 +213,32 @@ test("confidence discrepancy note is available in every supported non-English la
     assert.ok(note.includes("LOW") && note.includes("MODERATE"));
     assert.doesNotMatch(note, /\{forecast\}|\{market\}/);
   }
+  setLang("en");
+});
+
+test("New and historical verdicts retain the forecast without promoting a wager", () => {
+  setLang("en");
+  for (const [verdict, tier] of [["FORECAST ONLY", "forecast-only"], ["NO BET", "no-bet"]]) {
+    const v3 = JSON.parse(jsonText);
+    for (const r of v3.reports) {
+      r.eventVerdict = verdict;
+      r.primary.tier = tier;
+      const game = canonicalGame(r);
+      assert.equal(game.verdict, "no-pick");
+      assert.ok(game.pick.selection);
+    }
+    const summary = reportPicks(buildDoc(md.replaceAll("NO BET", verdict), [], { v3, known, deliveredAtMs }));
+    const rows = picksRows(summary).rows;
+    assert.equal(rows.length, 6);
+    for (const [i, ev] of summary.events.entries()) {
+      assert.equal(ev.picks[0].selection, expected[i][0]);
+      assert.equal(ev.picks[0].p, expected[i][1]);
+      assert.equal(rows[i].at(-1), "Forecast only");
+      assert.doesNotMatch(JSON.stringify(verdictOf(translate, ev)), /NO BET/i);
+    }
+  }
+  assert.equal(customerText("Draw No Bet | NO BET: price"), "Draw No Bet | Forecast only: price");
+  setLang("fr");
+  assert.equal(tr("Forecast only"), "Pronostic seulement");
   setLang("en");
 });

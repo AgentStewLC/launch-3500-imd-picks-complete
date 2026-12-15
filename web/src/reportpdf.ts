@@ -404,7 +404,7 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
     return dashboardPdf(root, o);
   }
   await loadPdfFonts([JSON.stringify(doc), o.title, o.verify, o.langNote ?? "", o.followUp ?? "", ...o.starts.map((s) => (s && !Number.isNaN(Date.parse(s)) ? timeFmt(s) : "")),
-    ...["Research, not advice. No result is guaranteed. 18+ only.", "In English", "In English: the report has no translation of this text", "Wager supported", "Lean only", "No wager", "Primary Swarm prediction", "Market", "Selection", "Line", "Period", "Rule", "How it wins", "Alternative predictions", "Game markets", "Sources", "Page {n} of {m}", "not stated", "No line", "Outcome", "Swarm", "Verdict", "Event", "Bookmaker", "Implied", "Value", "Confidence", "Why the Swarm chose this", "Risks and uncertainty", "Bookmaker odds unavailable", "Uncalibrated estimate", "Download PDF", "Best bets ranked", "Best bet", "Odds", "Expected value", "Risk", "HIGH PROBABILITY", "BEST VALUE", "NO BET", "Low risk", "Moderate risk", "High risk", "Important warnings", "Risk mix", "{n} markets analysed", "Most probable winner", "Answer to the follow-up question", "Probability not stated", ...V32_KEYS, ...V33_KEYS, ...V36_KEYS, ...V37_KEYS].map((k) => tr(k, { n: 1, m: 2 }))].join(" "));
+    ...["Research, not advice. No result is guaranteed. 18+ only.", "In English", "In English: the report has no translation of this text", "Wager supported", "Lean only", "No wager", "Primary Swarm prediction", "Market", "Selection", "Line", "Period", "Rule", "How it wins", "Alternative predictions", "Game markets", "Sources", "Page {n} of {m}", "not stated", "No line", "Outcome", "Swarm", "Verdict", "Event", "Bookmaker", "Implied", "Value", "Confidence", "Why the Swarm chose this", "Risks and uncertainty", "Bookmaker odds unavailable", "Uncalibrated estimate", "Download PDF", "Best bets ranked", "Best bet", "Odds", "Expected value", "Risk", "HIGH PROBABILITY", "BEST VALUE", "Forecast only", "Low risk", "Moderate risk", "High risk", "Important warnings", "Risk mix", "{n} markets analysed", "Most probable winner", "Answer to the follow-up question", "Probability not stated", ...V32_KEYS, ...V33_KEYS, ...V36_KEYS, ...V37_KEYS].map((k) => tr(k, { n: 1, m: 2 }))].join(" "));
   const title = doc.title ?? o.title;
   const pg = new Pager(title, `${tr("Research, not advice. No result is guaranteed. 18+ only.")} · ${o.requestId.slice(0, 14)}…`);
   const x = pg.x;
@@ -543,7 +543,7 @@ function finishPdf(pg: Pager, title: string, name: string): PdfFile {
 }
 
 /** V21.1: the Swarm's stated event verdict as printed (BET / NO BET / as written), or a dash when none is stated. */
-const verdictWord = (x: EventPicks) => { const v = x.e.canon?.eventVerdict ?? (x.e.tier === "no-bet" ? "NO BET" : undefined); return !v ? "–" : /no[ -_]?bet|no[ -_]?pick/i.test(v) ? tr("NO BET") : /^bet$/i.test(v.trim()) ? tr("BET") : v; };
+const verdictWord = (x: EventPicks) => { const v = x.e.canon?.eventVerdict ?? (x.e.tier === "no-bet" ? "NO BET" : undefined); return !v ? "–" : /no[ -_]?bet|no[ -_]?pick|forecast[ _-]only/i.test(v) ? tr("Forecast only") : /^bet$/i.test(v.trim()) ? tr("BET") : v; };
 /** V21.1: the canonical forecast summary both PDFs print first (same rows, same words). */
 function forecastTable(pg: Pager, s: PicksSummary) {
   const ov = picksRows(s);
@@ -554,9 +554,9 @@ export function picksRows(s: PicksSummary) {
   return {
     head: ["#", tr("Event"), tr("BEST PICK #1"), tr("Winning probability"), tr("Odds"), tr("Expected value"), tr("Confidence"), tr("Swarm verdict")],
     // V21.1: one canonical row per event for both PDFs: the original primary, its odds, EV at the report's precision,
-    // confidence and the Swarm's own event verdict (NO BET shown as the decision, with the original forecast underneath).
-    rows: s.events.map((x) => { const b = x.noBet ? undefined : x.picks[0]; const v = x.noBet ? tr("NO BET") : verdictWord(x);
-      return [x.rank ? String(x.rank) : "–", `${x.e.label}${x.e.league ? `\n${x.e.league}` : ""}`, x.noBet ? `${tr("NO BET")}${x.noBet.reason ? `\n${x.noBet.reason}` : ""}` : b ? pickText(b) : x.gap ? tr("Original forecast could not be recovered") : tr("Analysis unavailable"), b ? pickPct(tr, b) : "–", b ? oddsText(tr, b) : "–", b?.ev !== undefined ? pickEv(b) : "–", b ? confText(tr, b.confidence) : "–", v]; }),
+    // confidence and the Swarm's own event verdict (forecast and price assessment kept separate).
+    rows: s.events.map((x) => { const b = x.noBet ? undefined : x.picks[0]; const v = x.noBet ? tr("Insufficient evidence") : verdictWord(x);
+      return [x.rank ? String(x.rank) : "–", `${x.e.label}${x.e.league ? `\n${x.e.league}` : ""}`, x.noBet ? `${tr("Insufficient evidence")}${x.noBet.reason ? `\n${x.noBet.reason}` : ""}` : b ? pickText(b) : x.gap ? tr("Original forecast could not be recovered") : tr("Analysis unavailable"), b ? pickPct(tr, b) : "–", b ? oddsText(tr, b) : "–", b?.ev !== undefined ? pickEv(b) : "–", b ? confText(tr, b.confidence) : "–", v]; }),
   };
 }
 /** V19: a bar chart of every event's three picks (BEST PICK #1 thick, alternatives thin), in the sport colour. */
@@ -676,7 +676,7 @@ function markdownBlocks(pg: Pager, md: string) {
 }
 function drawPicks(pg: Pager, ev: EventPicks, color: string) {
   if (ev.noBet) {
-    pg.text(`${tr("Swarm verdict")}: ${tr("NO BET")}`, { size: 24, weight: 700, color: "#C92A2A", gap: 2 });
+    pg.text(`${tr("Swarm verdict")}: ${tr("Insufficient evidence")}`, { size: 24, weight: 700, color: "#C92A2A", gap: 2 });
     pg.text(tr("The Swarm found insufficient evidence for a primary forecast on this event."), { size: 18, weight: 600, color: INK, gap: 2 });
     if (ev.noBet.reason) pg.text(tr("Reason given by the Swarm: {r}", { r: ev.noBet.reason }), { size: 17, color: MUTED, gap: 10 });
     for (const p of ev.picks) drawPick(pg, p, ev, color);

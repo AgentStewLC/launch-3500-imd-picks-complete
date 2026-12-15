@@ -103,7 +103,7 @@ export function NoBetNote({ x }: { x: EventPicks }) {
   const t = useT();
   return (
     <div className="pk-nobet">
-      <p><span className="vchip vchip-no">{t("Swarm verdict")}: {t("NO BET")}</span></p>
+      <p><span className="vchip vchip-no">{t("Swarm verdict")}: {t("Insufficient evidence")}</span></p>
       <p className="strong">{t("The Swarm found insufficient evidence for a primary forecast on this event.")}</p>
       {x.noBet?.reason && <p className="fine">{t("Reason given by the Swarm: {r}", { r: x.noBet.reason })}</p>}
     </div>
@@ -115,8 +115,8 @@ export function VerdictChip({ e }: { e: EventPicks["e"] }) {
   const t = useT();
   const v = e.canon?.eventVerdict ?? (e.tier === "no-bet" ? "NO BET" : undefined);
   if (!v) return null;
-  const no = /no[ -_]?bet|no[ -_]?pick/i.test(v);
-  return <span className={`vchip ${no ? "vchip-no" : "vchip-bet"}`}>{t("Swarm verdict")}: {no ? t("NO BET") : /^bet$/i.test(v.trim()) ? t("BET") : v}</span>;
+  const no = /no[ -_]?bet|no[ -_]?pick|forecast[ _-]only/i.test(v);
+  return <span className={`vchip ${no ? "vchip-no" : "vchip-bet"}`}>{t("Swarm verdict")}: {no ? t("Forecast only") : /^bet$/i.test(v.trim()) ? t("BET") : v}</span>;
 }
 
 /** V21: the Swarm's probability next to the bookmaker's implied probability (1 ÷ decimal), only when a price exists. */
@@ -143,7 +143,7 @@ function Summary({ s, warning }: { s: PicksSummary; warning?: string }) {
         {rows.map((x) => { const p = x.picks[0]; if (x.noBet || !p) return (
           <li key={x.e.n}>
             <span className="bb-rank num" aria-hidden="true">{x.rank ?? "–"}</span>
-            <div className="xsum-t"><p className="strong">{t("NO BET")}</p><p className="fine">{x.e.label}{x.e.start ? ` · ${when(x.e.start)}` : ""}</p></div>
+            <div className="xsum-t"><p className="strong">{t("Insufficient evidence")}</p><p className="fine">{x.e.label}{x.e.start ? ` · ${when(x.e.start)}` : ""}</p></div>
             <div className="xsum-f num"><span className="fine">{x.noBet?.reason ?? t("The Swarm found insufficient evidence for a primary forecast on this event.")}</span><span className="xsum-b"><VerdictChip e={x.e} /></span></div>
           </li>);
           return (

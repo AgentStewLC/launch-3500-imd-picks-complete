@@ -20,7 +20,7 @@ export type Verdict = "pick" | "lean" | "no-pick" | "insufficient" | "unknown";
 export type Primary = { selection: string; market?: string; line?: number; /** V16.1.1 */ unit?: string; key?: string; probability?: number; range?: [number, number]; confidence?: string; kind?: string; settlement?: string; /** V16.1 */ period?: string; lineText?: string; evidence?: string };
 export type BetTier = "high-probability" | "best-value" | "no-bet";
 /** V18: the Swarm's words for a best-bet class ("HIGH PROBABILITY", "best-value", "NO BET"); undefined when unrecognised. */
-export const tierWord = (s?: unknown): BetTier | undefined => { const x = String(s ?? ""); return /best[ -_]?available/i.test(x) ? undefined : /no[ -_]?bet|no[ -_]?pick/i.test(x) ? "no-bet" : /high[ -_]?prob/i.test(x) ? "high-probability" : /best[ -_]?value|^\s*value\b/i.test(x) ? "best-value" : undefined; };
+export const tierWord = (s?: unknown): BetTier | undefined => { const x = String(s ?? ""); return /best[ -_]?available/i.test(x) ? undefined : /no[ -_]?bet|no[ -_]?pick|forecast[ _-]only/i.test(x) ? "no-bet" : /high[ -_]?prob/i.test(x) ? "high-probability" : /best[ -_]?value|^\s*value\b/i.test(x) ? "best-value" : undefined; };
 export type DocEvent = {
   n: number; label: string; sides: string[]; league?: string; start?: string; espnId?: string;
   /** V16.1: the report's stable event id ("tennis:espn:186853") and sport prefix, when stated. */
@@ -72,7 +72,7 @@ export type SwarmMeta = { rankedEventIds?: string[]; warning?: string; parlay?: 
  * V19.4: delivered text as customers see it. Paying customers never see a "NO BET" label: a legacy event verdict is shown
  * as "Forecast only" with the Swarm's stated reason kept. The original downloadable report keeps its exact bytes.
  */
-export const customerText = (s: string) => s;
+export const customerText = (s: string) => s.replace(/(?<!draw\s)\bno[ _-]bet\b/gi, "Forecast only");
 export type ReportDoc = { title?: string; prepared?: string; intro: string; tail: string; events: DocEvent[]; disclaimer?: string; structured: boolean;
   /** V16.1: the report says its probabilities are uncalibrated. */ uncalibrated?: boolean;
   /** V16.1: research the report says did not run or was not checked, quoted. */ gaps?: string[];
@@ -156,7 +156,7 @@ function checkItems(val: string): string[] {
   return out.map((x) => x.trim()).filter(Boolean);
 }
 // Negated and "no bet" verdicts are recognised first; only an explicit affirmative verdict counts as a pick.
-const NO_BET = /\bno[ -]?(pick|bet|wager|play|value)\b|\bnot (recommended|advised|a (pick|bet|wager))\b|\b(do not|don't|dont) (bet|wager|play)\b|^(pass|avoid|skip)\b|probability[- ]only|forecast only|pas de pari|aucun pari|ne pas parier|non recommandé|sin apuesta|no apostar|no recomendad|sem aposta|não apostar|não recomendad|nessuna scommessa|non consigliat|non scommettere|без ставки|не рекомендуется|не ставить|ベットなし|見送り|推奨しない|不下注|不推荐|ไม่แนะนำ|ไม่เดิมพัน|दांव नहीं|अनुशंसित नहीं|no bet/i;
+const NO_BET = /\bno[ -]?(pick|bet|wager|play|value)\b|\bnot (recommended|advised|a (pick|bet|wager))\b|\b(do not|don't|dont) (bet|wager|play)\b|^(pass|avoid|skip)\b|probability[- ]only|forecast[ _-]only|pas de pari|aucun pari|ne pas parier|non recommandé|sin apuesta|no apostar|no recomendad|sem aposta|não apostar|não recomendad|nessuna scommessa|non consigliat|non scommettere|без ставки|не рекомендуется|не ставить|ベットなし|見送り|推奨しない|不下注|不推荐|ไม่แนะนำ|ไม่เดิมพัน|दांव नहीं|अनुशंसित नहीं|no bet/i;
 const LEAN = /\blean\b|léger penchant|légère préférence|inclinación|ligera preferencia|tendência|leve preferência|propensione|leggera preferenza|склонность|やや|倾向|เอนเอียง|झुकाव/i;
 const PICK = /^(pick|bet|wager|play|back|value (pick|bet)|best bet|recommended|recommended (pick|bet|wager)|wager supported|bet recommended|pari recommandé|apuesta recomendada|aposta recomendada|scommessa consigliata|рекомендуемая ставка|ставка рекомендуется|推奨ベット|推荐下注|แนะนำให้เดิมพัน|अनुशंसित दांव)$/i;
 export function verdictOf(s?: string): Verdict {
@@ -624,7 +624,7 @@ export function mdCanon(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
   const p1 = pick(1, row1, {
     decimal: Number(/decimal\s*\*{0,2}(\d+\.\d+)\*{0,2}/i.exec(probLine)?.[1]) || undefined,
     ev: pctNum(/central EV\s*\*{0,2}([+\-−]?\d+(?:\.\d+)?)%/i.exec(probLine)?.[1]),
-    tier: tierAfter && /high prob|best value|best available|no bet/i.test(tierAfter) ? tierAfter : undefined,
+    tier: tierAfter && /high prob|best value|best available|forecast[ -]only|no bet/i.test(tierAfter) ? tierAfter : undefined,
     confidence: confStated,
   });
   const picks: CanonPick[] = [p1];
