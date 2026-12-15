@@ -11,6 +11,16 @@
   }
   .cover .hero-art { position: absolute; inset: 0; z-index: -2; }
   .cover .hero-img { position: static; height: 100%; object-position: center 40%; animation: none; }
+  .cover .practice-link {
+    position: absolute; top: clamp(10px, 1.5vw, 22px); right: clamp(10px, 1.5vw, 22px);
+    display: flex; align-items: center; gap: 9px; padding: 8px 12px; min-height: 46px;
+    background: #081a1bea; color: var(--jade); border: 1px solid #83f9bf78; border-radius: 12px;
+    font: 700 .8rem/1.2 var(--font-display); letter-spacing: .06em; text-decoration: none;
+  }
+  .cover .practice-link small {
+    display: block; margin-top: 2px; color: var(--paper); font: 500 .75rem/1.25 var(--font-body); letter-spacing: normal;
+  }
+  .cover .practice-link:hover, .cover .practice-link:focus-visible { background: #10372e; border-color: var(--jade); }
   .cover .hero::after {
     background: linear-gradient(90deg, #061012ee, #071213ab 27%, #07121330 49%, transparent 64%);
     pointer-events: none;
@@ -116,6 +126,10 @@
     .cover .hero-art { width: 100%; position: relative; inset: auto; z-index: auto; display: block; background: #0a171a; }
     .cover .hero-img { display: block; width: 100%; height: auto; aspect-ratio: 2 / 1; object-position: center 28%; }
     .cover .hero-art::after { content: ""; position: absolute; inset: 60% 0 -1px; background: linear-gradient(transparent, #091616); }
+    .cover .practice-link {
+      position: relative; top: auto; right: auto; align-self: flex-end;
+      margin: -62px 12px 10px; max-width: calc(100% - 24px);
+    }
     .cover .hero::after { content: none; }
     .cover .hero-copy { width: 100%; max-width: none; padding: 0 20px 25px; gap: 12px; }
     .cover h1 { font-size: clamp(2.35rem, 9.3vw, 3.65rem); max-inline-size: 15ch; }
