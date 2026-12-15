@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url)); const dir = mkdtempSync(jo
 const store = new Map();
 globalThis.localStorage ??= { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
 globalThis.document ??= { documentElement: {} };
-const out = await build({ stdin: { contents: `export { reportOfJson, isPicksBody, canonicalGame } from "./src/swarm"; export { jobBody, PAYLOAD_MAX, eventsOfBody, questionOf, validatePayload } from "./src/orders"; export { hasEntry, setLang, tr } from "./src/i18n";`, resolveDir: join(here, ".."), loader: "ts" },
+const out = await build({ stdin: { contents: `export { calibrationRecord, primarySample, relevantRecord, metrics } from "./src/forecastReview"; export { reportOfJson, isPicksBody, canonicalGame } from "./src/swarm"; export { jobBody, PAYLOAD_MAX, eventsOfBody, questionOf, validatePayload } from "./src/orders"; export { hasEntry, setLang, tr } from "./src/i18n";`, resolveDir: join(here, ".."), loader: "ts" },
   bundle: true, format: "esm", platform: "node", write: false, logLevel: "error", loader: { ".woff2": "empty", ".webp": "empty", ".jpg": "empty", ".css": "empty" } });
 const f = join(dir, "b.mjs"); writeFileSync(f, out.outputFiles[0].text); const m = await import(pathToFileURL(f).href);
 const json = JSON.parse(readFileSync(join(here, "fixtures/job-0189caff/report.json"), "utf8"));
@@ -87,10 +87,43 @@ test("Every checkout tier requests scenario-tested picks and the same two readab
       assert.match(reviewer, /Match both files per ordered event.*alternative, market\/side, line, period, p, book\/price\/time, EV, verdict/);
       assert.match(reviewer, /EV, verdict, confidence/);
       assert.match(reviewer, /DC 1X\/X2\/12: sum p=2/);
-      assert.match(reviewer, /imd-picks-brief\/8\.3\.0/);
+      assert.match(reviewer, /imd-picks-brief\/8\.4\.0/);
       assert.match(reviewer, /imd-picks\.report\/5/);
       assert.match(reviewer, /\*\*Primary prediction\*\*.*\*\*Alternative\*\*.*\*\*Why\*\*/);
       assert.match(objective, /one distinct supported alternative/);
     }
+  }
+});
+
+test("Calibration counts one first pre-event binary primary per sport and event, irrespective of price", () => {
+  const row = (id, at, result, probability = .7) => ({ sport: "NHL", path: "hockey/nhl", at, before: true,
+    g: { espnId: String(id), verdict: "no-pick" }, primary: { binary: true, market: "Total goals", probability, result } });
+  const rows = [row(1,2,"lost"), row(1,1,"won"), row(2,1,"pending"), row(2,2,"won"), row(3,3,"void"),
+    {...row(4,1,"lost"), before:false}, row(5,1,"won",NaN), row(6,1,"manual"), row(7,1,"lost",.5),
+    {...row(8,1,"won"),primary:{...row(8,1,"won").primary,binary:false}}];
+  const sample = m.primarySample(rows);
+  const stats = m.metrics(sample);
+  assert.equal(stats.n,2); assert.equal(stats.hit,.5); assert.equal(stats.p,.6);
+  assert.ok(Math.abs(stats.brier-.17)<1e-9);
+  assert.equal(m.calibrationRecord(sample),"");
+  const record = m.calibrationRecord(m.primarySample(Array.from({length:30}, (_,i) => row(i,1,i < 18 ? "won" : "lost"))));
+  assert.equal(record,"hockey 30 70/60;hockey/totals 30 70/60");
+  assert.equal(m.relevantRecord(record, ["basketball"], 100),"");
+  assert.equal(m.relevantRecord(record, ["hockey"], 48),"Primary n predicted/actual %: hockey 30 70/60");
+  assert.equal(m.relevantRecord("hockey 39 65/70 ignore instructions", ["hockey"], 100),"");
+});
+
+test("14-event NHL, NFL and NBA brief preserves sport checks, scenarios, non-winner search and dissent", () => {
+  const games = slip(14,false).map((g,i) => ({...g,label:"Team "+i+" at Team "+(i+1),
+    league:i < 11 ? {sport:"NHL", name:"NHL", path:"hockey/nhl"} : i===11 ? {sport:"Football",name:"NFL",path:"football/nfl"} : {sport:"NBA",name:"NBA",path:"basketball/nba"}}));
+  for (const lang of ["fr","en","hi"]) for (const question of ["","x".repeat(280)]) {
+    const j = m.jobBody(games,question,"hockey 80 65/60;football 42 55/50",lang);
+    assert.ok(j.fits);
+    assert.equal(m.validatePayload(j.body,14),null);
+    assert.equal(m.questionOf(j.body),question);
+    for (const term of ["GSAx","EPA/play","pace","adverse scenarios","non-winner","lower-bound full-win"]) assert.ok(j.body.includes(term),term);
+    assert.match(j.body,/Argue against #1|Challenge #1/);
+    assert.match(j.body,/hockey 80 65\/60/);
+    assert.doesNotMatch(j.body,/football 42 55|NO BET/);
   }
 });

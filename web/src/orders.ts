@@ -3,6 +3,7 @@ import { IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, LEGS_V2, SWARM_SHARE, erc
 import type { Game } from "./games";
 import { eventsOf, legRequestId, objectiveOf, scanChunks } from "./swarm";
 import { cleanQuestion } from "./prefs";
+import { relevantRecord, sportChecks, sportKey } from "./forecastReview";
 import { BRIEF_VERSION } from "./predict";
 import { MASTER_RULES, protocolLines, sportFor } from "./sports";
 import { REPORT_SCHEMA, leagueKeys } from "./engine/report";
@@ -167,12 +168,11 @@ export const LEGACY_JOB_OUTPUTS = [...JOB_OUTPUTS, { name: "research", path: "ar
  */
 export function jobBody(games: Game[], question = "", feedback = "", lang = "en", attempt = 1, coupon = false) {
   const all = ([0, 1, 2, 3, 4] as const).map((l) => jobBodyAt(games, question, feedback, lang, l, attempt, coupon));
-  // Levels 0-1 as before (within the 6,500 target if possible, else the hard cap); level 2 only when neither fits the cap.
-  // V19.4: level 3 (shared wording said once, compact metadata) only when level 2 breaks the cap; level 4 (level 3
-  // without the optional calibration record) only when level 3 still does.
-  const keep = all.slice(0, 2);
-  const out = keep.find((x) => x.ok && x.limits.chars <= TOTAL_TARGET) ?? keep.find((x) => x.ok) ?? all.slice(2).find((x) => x.ok) ?? all[4];
-  const { ok, ...rest } = out;
+  // Prefer a shorter template with sport checks to a longer one that omits them.
+  const valid = all.filter(x => x.ok);
+  const out = valid.find(x => x.level < 2 && x.limits.chars <= TOTAL_TARGET)
+    ?? valid.find(x => x.hasChecks && x.hasHistory) ?? valid.find(x => x.hasChecks) ?? valid[0] ?? all[4];
+  const { ok, hasChecks: _checks, hasHistory: _history, ...rest } = out;
   return { ...rest, fits: ok, attempt };
 }
 
@@ -281,35 +281,37 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
   });
   const n = sorted.length;
   const t = tierFor(Math.min(Math.max(n, 1), 14));
+  const ids = [...new Set(sorted.map(g => sportKey(g.league.path, g.league.sport)).filter((x): x is NonNullable<typeof x> => !!x))];
+  const history = relevantRecord(feedback, ids, min ? 100 : 200);
   const objective = [
     `IMD PICKS research request: ${n} event${n > 1 ? "s" : ""}, times UTC. ${level < 2 ? "The Swarm researches and predicts only; IMD PICKS presents, translates and builds PDFs." : min ? "Swarm forecasts." : "Swarm researches/predicts only; IMD PICKS presents, translates, builds PDFs."}`,
-    level < 2 ? BRIEF_TEMPLATE : min ? briefMin(sorted.map((g) => g.league.sport), level >= 4) : BRIEF_TEMPLATE_COMPACT,
+    level < 2 ? BRIEF_TEMPLATE : min ? briefMin(ids, level >= 4) : BRIEF_TEMPLATE_COMPACT,
     // V18: level 2 (very long event names) drops the per-sport checklists; the market list above still applies.
-    ...(level < 2 ? protocolLines(sorted.map((g) => g.league.sport), 6).map(line =>
+    ...(level < 2 ? protocolLines(ids, 6).map(line =>
       line.startsWith("Cricket:") ? line + " Use Cricsheet for form in the same format."
         : line.startsWith("Boxing:") ? line + " Check OpenBoxing title history and layoffs." : line) : []),
     ...(attempt > 1 ? [min ? `Fresh research request #${attempt}: ${level >= 4 ? "new paid order" : "new paid order, same customer"}; recheck latest odds, injuries and lineups.` : `Fresh research request #${attempt}: a new, separately paid order by the same customer; recheck current odds, injuries and lineups with dated sources.`] : []),
     min ? `Tier ${t.tier} (customer paid ${imd(t.price)} IMD).` : `Tier ${t.tier}: customer paid ${imd(t.price)} IMD for up to 14 events.`,
-    ...(feedback && level < 4 ? [min ? `Verified settled record (calibration only, never evidence): ${feedback.slice(0, 100)}` : `Verified settled record (settled before this request; use only to correct calibration bias, never as evidence about these events): ${feedback.slice(0, level === 0 ? 240 : 160)}`] : []),
+    ...(history && level < 4 ? [`Calibration only, never evidence. Audit bias, no automatic shift. ${history}`] : []),
     ...(languageLine(lang) ? [min ? `Report language: ${REPORT_LANGS[lang]} (${lang}): report.md in it, report.json English; ${level >= 4 ? "names, numbers, links exact" : "names/numbers/prices/dates/links exact"}.` : `Report language: ${REPORT_LANGS[lang]} (${lang}): report.md in it, report.json in English; names, numbers, prices, dates and links exact.`] : []),
     ...(q ? [`${min ? Q_PREFIX_MIN : Q_PREFIX}${q}`, min ? "Answer in report.md and report.json followUp." : "Answer the follow-up question in report.md and in report.json as followUp."] : []),
     ...(min ? [`Leagues: ${leagues.map((l, k) => `${String.fromCharCode(65 + k)}=${l.name} (espn ${l.path})`).join("; ")}`] : ["Events:"]), ...lines,
   ].join("\n");
   // Specialists share dated facts; the reviewer challenges both before writing the customer files.
   // Specialists write their own files (never the named outputs, so no later stage overwrites a tracked file).
-  const stats = [
-    level >= 4 ? "Stage 1 of 3, statistics specialist: 12 min. No verdict. Before odds: opponent-adjusted form, injuries/rest; shrink small samples. Test scenarios for key unknown; p/range; confirmed/expected/unknown URL+UTC. Blocked source: one official club/league fallback, then gaps."
-      : "Stage 1 of 3, statistics specialist: 12 min. No verdict. Before odds: dated opponent-adjusted season form, home/away, injuries, rest; shrink small samples toward baseline. Test scenarios for key unknown (goalie, lineup, conditions); full-win p/range. Facts confirmed/expected/unknown, URL+UTC. Blocked source: one official club/league fallback, then log gaps. League averages alone are not team evidence.",
+  const baseStats = [
+    level >= 4 ? "Stage 1 of 3, statistics specialist: 12 min. No verdict. Before odds: opponent-adjusted form, injuries/rest; shrink small samples. Test base/adverse scenarios for key unknown; both p; confirmed/expected/unknown URL+UTC. Blocked source: one official club/league fallback, then gaps."
+      : "Stage 1 of 3, statistics specialist: 12 min. No verdict. Before odds: dated opponent-adjusted season form, home/away, injuries, rest; shrink small samples toward baseline. Test base/favorable/adverse scenarios for key unknown; show full-win p per scenario and assumptions. No invented weights. Facts confirmed/expected/unknown, URL+UTC. Blocked source: one official club/league fallback, then log gaps. League averages alone are not team evidence.",
     "artifacts/specialist-stats.md: '## N. <Away> vs <Home>' per event; '## Agent': role, model, gaps."
   ].join("\n");
   const markets = [
-    "Stage 2 of 3, markets specialist: 15 min total. Reuse specialist-stats.md facts. Try 3 market types; try 2 books; all sides at one book/time/line/period, rules, movement. Log gaps.",
+    "Stage 2 of 3, markets specialist: 15 min total. Reuse specialist-stats.md facts. Try 3 market types incl. non-winner; try 2 books; all sides at one book/time/line/period, rules, movement. Log gaps.",
     "artifacts/specialist-markets.md: same sections and Agent."
   ].join("\n");
   const stageLines = [
     level >= 4
-      ? "Stage 3 of 3, final intelligence reviewer: read both; record disagreements. Rank by lower-bound full-win p across scenarios; tie: evidence, value. Recheck fact/quote before cutoff. Use full margin-free probabilities. BET requires conservative EV>0. State OT. Draft report.md first; 18 min; reserve 20% for validation and submission."
-      : "Stage 3 of 3, final intelligence reviewer: check both files and record disagreements. If prices missing, retain independent forecasts. Test if a key absence changes the leader. Rank candidates by lower-bound full-win probability across plausible scenarios; tie by evidence then verified value. Verify the decisive fact and quote before cutoff. Compare complete same-book margin-free probabilities. Require positive conservative EV for BET. State OT rules. Draft report.md first; 18 min total, reserve at least 20% for validation and submission.",
+      ? "Stage 3 of 3, final intelligence reviewer: Read both. Challenge #1: failure case, switch point. Rank by lower-bound full-win p across scenarios; tie: evidence, value. Recheck fact/quote before cutoff. Use full margin-free probabilities. BET requires conservative EV>0. State OT. Draft report.md first; 18 min; reserve 20% for validation and submission."
+      : "Stage 3 of 3, final intelligence reviewer: check both files and record disagreements. If prices missing, retain independent forecasts. Argue against #1. State what flips it to #2; lower confidence if fragile. Rank candidates by lower-bound full-win probability across plausible scenarios; tie by evidence then verified value. Verify the decisive fact and quote before cutoff. Compare complete same-book margin-free probabilities. Require positive conservative EV for BET. State OT rules. Draft report.md first; 18 min total, reserve at least 20% for validation and submission.",
     "report.md per event, bold labels: **Primary prediction** (BEST PICK #1: market, selection, line, period), **Alternative** (runner-up + reason, or gap), **Tier**, **Probability** (0-1, interval), **Confidence**, **Risks**, **Why** (beats other markets), **Counter-evidence**, **Markets checked** (market: status, reason, URL; ';'-separated), table Market | Selection | Period | Line | Unit | Settlement | Settle split | Swarm % | Book | Decimal | Observed UTC | Source | Confidence | Evidence | Verdict | Why, **Sources**, **Verdict** (BET|FORECAST ONLY). Then '## Summary' (ranked, risks, warnings) and '## Parlay'.",
     `artifacts/report.json: {schema:"${REPORT_SCHEMA}",briefVersion:"${BRIEF_VERSION}",reports:[per event {schema:"${REPORT_SCHEMA}",reportId,modelVersion,createdAt,event:{id:"<sport>:espn:<id>",sport,name,start,participants:[{id,name}]},markets:[{id,kind,label,line,unit,period,settlement,outcomes:[{id,label,p,interval,why,settle?:{win,push,halfWin,halfLoss,loss},price:{decimal,book,observedAt,url},breakEven,ev}],mostLikely,bestValue,confidence,evidenceQuality,verdict:"pick"|"no-pick"|"probability-only",supporting[],opposing[],risks[]}],coverage:[{market,status:"analysed"|"unavailable"|"excluded",reason,url}],primary:{marketId,outcomeId,tier:"high-probability"|"best-value"|"forecast-only",why},alternatives:[{rank,marketId,outcomeId,tier,why}],eventVerdict:"BET"|"FORECAST ONLY",overallRisk,sources:[{url,fetchedAt,kind}],agents:[{role,model,participated,summary}],timing:"pre-event",disclaimer}]}. why: this outcome's own reason. Win/lose markets: sum p to 1 (ML A .6, B .4). DC 1X/X2/12: sum p=2. Settled (push/half) markets: p=settle.win per outcome; win+halfWin over outcomes plus the shared push once =1; each settle sums to 1 (DNB A p .58 settle{win .58,push .2,loss .22}, B p .22 settle{win .22,push .2,loss .58}). Real UTC ISO timestamps for fetchedAt/observedAt; omit undated quotes. Priced outcome: breakEven=1/decimal, ev per EV rule; agents: one per stage that ran.`,
     "Finish: parse JSON. Match both files per ordered event: primary (if unsupported: decision=insufficient-evidence + why), alternative, market/side, line, period, p, book/price/time, EV, verdict, confidence. Submit corrected native artifacts (no git commit); never resubmit accepted work.",
@@ -317,6 +319,8 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
   // V21.2: level 4 (last resort) states the report.md market table and the checked-markets list by reference to the
   // report.json fields, which carry them in full (settlement, unit, period, evidence, coverage); labels are kept.
   const tightStage = (l: string) => level < 4 ? l : l
+    .replace("Submit corrected native artifacts (no git commit); never resubmit accepted work.", "Submit native artifacts (no git commit) once.")
+    .replace("why: this outcome's own reason.", "why per outcome.")
     .replace("Real UTC ISO timestamps for fetchedAt/observedAt;", "UTC ISO fetchedAt/observedAt;")
     .replace("Priced outcome: breakEven=1/decimal, ev per EV rule;", "Prices: breakEven=1/decimal, ev per rule;")
     .replace(" (BEST PICK #1: market, selection, line, period)", " (BEST PICK #1)")
@@ -324,7 +328,20 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
     .replace("**Markets checked** (market: status, reason, URL; ';'-separated)", "**Markets checked** (as coverage)")
     .replace("table Market | Selection | Period | Line | Unit | Settlement | Settle split | Swarm % | Book | Decimal | Observed UTC | Source | Confidence | Evidence | Verdict | Why", "table Market | Selection | Line | Swarm % | Book | Decimal | Observed UTC | Source | Verdict | Why");
   const stage = (min ? stageLines.map(minStage).map(tightStage) : stageLines).join(min ? " " : "\n");
-  const body = JSON.stringify({ objective, shape: "chain", steps: [{ skill: "research-report", objective: stats }, { skill: "research-report", objective: markets }, { skill: "research-report", objective: stage }], outputs: JOB_OUTPUTS });
+  const serialize = (stats: string) => JSON.stringify({ objective, shape: "chain", steps: [{ skill: "research-report", objective: stats }, { skill: "research-report", objective: markets }, { skill: "research-report", objective: stage }], outputs: JOB_OUTPUTS });
+  // Reserve room for the complete order before adding the richest checks that fit all sports.
+  const checks = level < 2 ? [""] : [sportChecks(ids, false), sportChecks(ids, true), ""];
+  const enrich = checks.flatMap(s => {
+    const parts = [s];
+    if (level === 4 && history) parts.unshift([s, "Calibration only, never evidence. " + history].filter(Boolean).join("\n"));
+    return parts;
+  });
+  const stats = enrich.map(s => s ? baseStats + "\n" + s : baseStats).find(s => {
+    const body = serialize(s);
+    return s.length <= STEP_OBJECTIVE_MAX && charCount(body) <= PAYLOAD_MAX && bodyBytes(body) <= MAX_BODY_BYTES
+      && objective.length + s.length + RENDER_MARGIN <= OBJECTIVE_MAX;
+  }) ?? baseStats;
+  const body = serialize(stats);
   const bytes = bodyBytes(body);
   const rendered = objective.length + Math.max(stats.length, markets.length, stage.length) + RENDER_MARGIN;
   const total = charCount(objective) + charCount(stats) + charCount(markets) + charCount(stage);
@@ -335,7 +352,9 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
   // slipId: the stable duplicate-payment key (provider fixture ids + explicit attempt), unchanged from V16.
   const slipId = selectionId([...sorted.map((g) => eventKey(g.league.path, g.espnId)), ...extra]);
   const legacySlipIds = [selectionId([...sorted.map((g) => timedEventKey(g.league.path, g.espnId, g.start)), ...extra])];
-  return { body, bytes, level, limits, ok, slipId, legacySlipIds, question: q, legacyId: keccak256(toHex(body)), games: sorted.map((g) => ({ key: g.key, label: g.label, league: g.league.name, start: g.start })) };
+  const hasChecks = level < 2 || checks.some(s => !!s && stats.includes(s));
+  const hasHistory = !history || objective.includes(history) || stats.includes(history);
+  return { hasChecks, hasHistory, body, bytes, level, limits, ok, slipId, legacySlipIds, question: q, legacyId: keccak256(toHex(body)), games: sorted.map((g) => ({ key: g.key, label: g.label, league: g.league.name, start: g.start })) };
 }
 
 /**

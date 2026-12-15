@@ -4,7 +4,8 @@ import { SolHistory } from "./solanaFunding";
 ﻿import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { explorerJobUrl, jobInfo, resolveJobId, swarmLine, terminal, useSwarmStatus, type JobInfo, type SwarmStatus } from "./explorer";
 import { PHOTO_NOTE } from "./i18n-v161";
-import { backtestLine, runBacktest, type Backtest, type Snapshot } from "./backtest";
+import { calibrationRecord, metrics, primarySample } from "./forecastReview";
+import { runBacktest, type Backtest, type Snapshot } from "./backtest";
 import { formatUnits, parseEventLogs, verifyMessage, type Address, type Hash, type Hex } from "viem";
 import { BURN, DEVELOPER, ESCROW, ESCROW_FROM_BLOCK, IMD, INTAKE, OPERATORS, TOKENS, WALLET_2, confirmedWei, legsFor, erc20Abi, errText, etherscan, publicClient, short } from "./config";
 import { dateFmt, deleteSaved, loadSaved, pct, stampFmt, useSaved, useSlip, timeFmt } from "./games";
@@ -34,7 +35,7 @@ import { DeploymentCard, EscrowAttemptStatus, EscrowLedger, EscrowOrders, useEsc
 import { netPaid } from "./engine/sdk";
 import * as sdk from "./engine/sdk";
 import * as co from "./engine/checkout";
-import { validateBundle } from "./engine/report";
+import { canPush, validateBundle } from "./engine/report";
 import { PRICE_TIERS, escrowRefundOf, imd as imdText, splitOf } from "./engine/pricing";
 /** V10 admin chart: each tier's exact distribution, from the same integer split the contract uses. */
 const DISTRIBUTION = PRICE_TIERS.map((t) => { const s = splitOf(t.price), n = (x: bigint) => Number(imdText(x)); return { label: `${t.min}–${t.max} events · ${imdText(t.price)} IMD`, swarm: n(s.swarm), burn: n(s.burn), w: n(s.wallet1) }; });
@@ -790,8 +791,8 @@ const RESULT: Record<Settlement, string> = { won: "Won", lost: "Lost", void: "Vo
 /* ================= Track Record ================= */
 /** `primary`: the event's primary forecast, scored apart from the wagering verdict (a no-pick verdict is an abstention, not a void).
  * `legacy`: read from a verified (hash-matched) Markdown report that has no structured JSON. */
-type Settled = { g: ReportGame & { probability?: number; bookmakerProbability?: number; winnerProbability?: number; markets?: NormMarket[] }; result: Settlement; winner: Settlement | null; market: string; sport: string; before: boolean | null; requestId: Hash; payer?: string; block: bigint; at: number; start?: number; odds?: number;
-  primary?: { selection: string; market: string; probability?: number; confidence?: string; result: Settlement; reason?: GradedPick["reason"] }; legacy?: boolean };
+type Settled = { path?: string; g: ReportGame & { probability?: number; bookmakerProbability?: number; winnerProbability?: number; markets?: NormMarket[] }; result: Settlement; winner: Settlement | null; market: string; sport: string; before: boolean | null; requestId: Hash; payer?: string; block: bigint; at: number; start?: number; odds?: number;
+  primary?: { binary?: boolean; selection: string; market: string; probability?: number; confidence?: string; result: Settlement; reason?: GradedPick["reason"] }; legacy?: boolean };
 /** A wagering verdict of no-pick (or no pick at all) is an abstention. */
 export const abstained = (p: { g: { pick?: unknown; verdict?: unknown } }) => !p.g.pick || p.g.verdict === "no-pick" || p.g.verdict === "insufficient-evidence";
 type Unverified = { a: Analysis; why: string };
@@ -844,12 +845,12 @@ async function loadRecord() {
       const pick = { market: main.market, selection: main.selection, line: main.line, unit: main.unit,
         period: main.period, rule: main.rule, type: main.kind ? typeOfKind(main.kind) : undefined };
       return { selection: main.selection, market: main.market, probability: main.noP ? undefined : main.p,
-        confidence: main.confidence, pick };
+        confidence: main.confidence, binary: !canPush({ kind: main.kind, label: main.market, line: main.line }), pick };
     });
     const primRes = await Promise.all(games.map((g, i) => prim[i] ? settle({ ...g, verdict: "pick", pick: prim[i]!.pick }, sent(g)?.path, sent(g)?.start).catch((): GradedPick => ({ result: "pending" })) : Promise.resolve<GradedPick>({ result: "pending" })));
     games.forEach((g, i) => {
       const start = Date.parse(sent(g)?.start ?? "");
-      out.push({ g, payer: a.payer, legacy: !f.jsonOk, primary: prim[i] ? { ...prim[i]!, confidence: prim[i]!.confidence, result: primRes[i].result, reason: primRes[i].reason } : undefined, result: res[i].result, winner: win[i], market: marketName(g.pick?.market), sport: g.league ?? "Other", before: escrowLate ? false : Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt, start: Number.isFinite(start) ? start : undefined, odds: priceOf(g) });
+      out.push({ g, path: sent(g)?.path, payer: a.payer, legacy: !f.jsonOk, primary: prim[i] ? { ...prim[i]!, confidence: prim[i]!.confidence, result: primRes[i].result, reason: primRes[i].reason } : undefined, result: res[i].result, winner: win[i], market: marketName(g.pick?.market), sport: g.league ?? "Other", before: escrowLate ? false : Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt, start: Number.isFinite(start) ? start : undefined, odds: priceOf(g) });
     });
     const idx = games.map((g, i) => i).filter((i) => games[i].pick && games[i].verdict !== "no-pick");
     if (idx.length > 1) parlays.push({ requestId: a.requestId, legs: idx.map((i) => res[i].result), eligible: idx.every((i) => out[out.length - games.length + i].before === true) });
@@ -876,7 +877,7 @@ export function refreshRecord(force = false) {
   recEmit({ ...rec, loading: true, err: rec.data ? rec.err : undefined });
   recP = loadRecord().then((r) => {
     const backtest = runBacktest(snapshotsOf(r.preds));
-    setFeedback([feedbackLine(r.preds), backtestLine(backtest)].filter(Boolean).join(" "));
+    setFeedback(calibrationRecord(primarySample(r.preds)));
     recEmit({ data: { ...r, backtest }, at: Date.now(), loading: false });
   }, (e) => recEmit({ data: rec.data, err: rec.data ? undefined : String(e?.shortMessage ?? e?.message ?? e), at: rec.data ? Date.now() : 0, loading: false }))
     .finally(() => { recP = null; });
@@ -1028,11 +1029,13 @@ export function Record() {
   const wcB = brier(wc.filter((x) => x.p !== undefined).map((x) => ({ p: x.p!, hit: x.hit })));
   const pickB = brier(settled.filter((p) => p.g.probability !== undefined).map((p) => ({ p: p.g.probability!, hit: p.result === "won" })));
   const roi = useMemo(() => roiOf(settled), [settled]);
+  const sample = useMemo(() => primarySample(preds), [preds]);
+  const measured = metrics(sample);
   const calib = useMemo(() => {
     const b = new Map<number, { s: number; w: number; n: number }>();
-    settled.filter((p) => p.g.probability !== undefined).forEach((p) => { const k = Math.min(9, Math.floor(p.g.probability! * 10)); const v = b.get(k) ?? { s: 0, w: 0, n: 0 }; v.s += p.g.probability!; v.n++; if (p.result === "won") v.w++; b.set(k, v); });
+    sample.forEach(({p, hit}) => { const k = Math.min(9, Math.floor(p * 10)); const v = b.get(k) ?? { s: 0, w: 0, n: 0 }; v.s += p; v.n++; v.w += hit; b.set(k, v); });
     return [...b.values()].map((v) => ({ p: v.s / v.n, hit: v.w / v.n, n: v.n }));
-  }, [settled]);
+  }, [sample]);
   const par = (r.data?.parlays ?? []).filter((p) => p.eligible);
   const parSettled = par.filter((p) => p.legs.every((l) => l === "won" || l === "lost" || l === "void"));
   const decidedParlays = parSettled.filter(p => p.legs.some(l => l === "won" || l === "lost"));
@@ -1088,7 +1091,10 @@ export function Record() {
       <div className="chart-grid">
         <div className="card"><h2>{t("Accuracy by sport")}</h2><Bars data={bySport} max={1} empty={t("No settled picks yet.")} label={t("Accuracy by sport")} /></div>
         <div className="card"><h2>{t("Accuracy by market")}</h2><Bars data={byMarket} max={1} empty={t("No settled picks yet.")} label={t("Accuracy by market")} /></div>
-        <div className="card"><h2>{t("Probability calibration")}</h2><Calibration points={calib} empty={t("Calibration appears after the first settled picks.")} /></div>
+        <div className="card"><h2>{t("Probability calibration")} · {t("BEST PICK #1")}</h2>
+          <p className="fine">{t("First pre-event forecast per game, settled binary outcomes only.")}</p>
+          {measured && <p className="num">n = {measured.n} · {t("Winning probability")} {pct(measured.p, 1)} · {t("Hit rate")} {pct(measured.hit, 1)} · Brier {measured.brier.toFixed(3)}</p>}
+          <Calibration points={calib} empty={t("Calibration appears after the first settled picks.")} /></div>
         <div className="card"><h2>{t("Hypothetical net profit over time")}</h2><Line values={roi.series} empty={t("Needs at least two settled picks with a recorded price.")} label={t("Cumulative net profit, units")} />
           <p className="fine">{t("{n} of {m} settled picks have a usable recorded price.", { n: roi.priced, m: roi.settled })}</p></div>
       </div>
