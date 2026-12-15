@@ -949,3 +949,13 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 .stake-order { border-color: #377a69; background: #112b2a; }
 .stake-price { font-size: 1.4rem; color: #73e4b6; }
 @media(max-width: 500px) { .stake-actions > .btn { width: 100%; } .stake-box { gap: .8rem; } .stake-item { padding: .65rem; } }
+
+/* Keep report recovery and the fixed navigation legible on narrow screens. */
+.top,.mnav { background-color:#080e19 }
+.paid-list { gap:var(--s3) }
+.paid-report { flex-wrap:wrap }
+.paid-report .hist-main { gap:4px }
+@media(max-width:540px) {
+  .paid-report .btn { width:100%; min-height:44px }
+  .paid-report .hist-main { width:100% }
+}

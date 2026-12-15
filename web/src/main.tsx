@@ -289,14 +289,14 @@ function App() {
         {page === "#/sports" && (<><div className="sec-head sport-mast"><img src={`./img/${sportPhoto ? PHOTOS[sportPhoto] : "football"}.webp`} alt="" width={640} height={400} /><h1 className="page-h">{t("Sports")}</h1><a className="btn ghost small" href="#/live">{t("Live scores")}</a></div><div className="layout"><GamesList /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={() => checkout()} /></aside></div></>)}
         {page === "#/stake" && <StakePage key={hash} checkout={checkout} />}
         {page === "#/picks" && <Picks onCheckout={() => checkout()} />}
-        {page === "#/research" && (rec ? <RecoveredResearch jobId={rec} /> : mine ? <MyResearch slipId={mine} /> : pub ? <PrivateResearch requestId={pub[1] as `0x${string}`} block={BigInt(pub[2])} /> : <Dashboard />)}
+        {page === "#/research" && (rec ? <RecoveredResearch jobId={rec} /> : mine ? <MyResearch slipId={mine} /> : pub ? <PrivateResearch key={hash} requestId={pub[1] as `0x${string}`} block={BigInt(pub[2])} /> : <Dashboard />)}
         {page === "#/mine" && <Dashboard />}
         {page === "#/record" && <Record />}
         {page === "#/swap" && (<><h1 className="page-h">{t("Swap")}</h1><p className="muted lede-s">{t("Choose the network where your funds are held and the network where you want to receive them.")}</p><div className="swap-wrap"><Swap /></div></>)}
         {page === "#/admin" && <Admin />}
         {page === "#/how" && <How />}
       </main>
-      {slip.length > 0 && page !== "#/stake" && (
+      {slip.length > 0 && page !== "#/stake" && page !== "#/mine" && page !== "#/research" && (
         <div className="dock" role="region" aria-label={t("Selection")} hidden={pay}>
           {page === "#/picks" ? <button className="dock-l linkish plain" onClick={() => document.getElementById("picks-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{t("{n} selected · save", { n: slip.length })}</button>
             : page === "#/sports" || page === "#/" ? (

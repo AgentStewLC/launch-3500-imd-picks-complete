@@ -1,3 +1,4 @@
+import { firstLog } from "./logRange";
 /**
  * V14 atomic checkout SDK (contracts/src/ImdPicksCheckout.sol). One customer transaction pays the tier price, buys the
  * genuine Swarm job through the IdentityMD Intake (job.open@job-1, 0.5 IMD) and pays the burn and both developer
@@ -265,12 +266,10 @@ export async function purchaseOf(pc: PublicClient, requestId: Hash, paidAt: numb
   const back = BigInt(Math.max(0, Math.floor((Number(head.timestamp) - paidAt) / 12)));
   const lo = head.number - back - 64n, hi = head.number - (back * 9n) / 10n + 64n;
   const ev = checkoutAbi.find((x) => x.type === "event" && x.name === "Purchased")!;
-  for (let f = lo; f <= (hi > head.number ? head.number : hi); f += 5_000n) {
-    const to = f + 4_999n > head.number ? head.number : f + 4_999n;
-    const logs = (await pc.getLogs({ address: CHECKOUT, event: ev as never, args: { requestId } as never, fromBlock: f, toBlock: to })) as unknown as { blockNumber: bigint; transactionHash: Hash }[];
-    if (logs[0]) return { block: logs[0].blockNumber, tx: logs[0].transactionHash };
-  }
-  return null;
+  const log = await firstLog(async (fromBlock, toBlock) =>
+    await pc.getLogs({ address: CHECKOUT, event: ev as never, args: { requestId } as never, fromBlock, toBlock }) as unknown as { blockNumber: bigint; transactionHash: Hash }[],
+    lo, hi > head.number ? head.number : hi);
+  return log ? { block: log.blockNumber, tx: log.transactionHash } : null;
 }
 
 /** The split the contract pays for an event count (mirror of ImdPicksCheckout.splitOf). */
