@@ -1,0 +1,215 @@
+// PEPE RUN • Practice entry point, adapted from RobertKodes/pepe-run (bc8441f).
+import { ControlState, bindControls } from './controls.mjs';
+import { formatMeters, formatSpeed } from './hud.mjs';
+import { PracticeRecords } from './storage.mjs';
+import { PracticeSession } from './session.mjs';
+import { Renderer, loadSprites, worldIdAt } from './render.mjs';
+import { GameAudio } from './audio.mjs';
+import { FrameMeter } from './perf.mjs';
+export const ENGINE_URL = new URL('../../game/engine.mjs', import.meta.url).href;
+
+export async function boot(env = {}) {
+  const doc = env.doc || globalThis.document;
+  const win = env.win || globalThis.window;
+  const raf = env.raf || ((f) => globalThis.requestAnimationFrame(f));
+  const mono = env.now || (() => globalThis.performance.now());
+  const $ = (id) => doc.getElementById(id);
+  const el = {
+    stage: $('stage'), canvas: $('playfield'), overlay: $('overlay'), ovTitle: $('ov-title'), ovBody: $('ov-body'),
+    primary: $('primary'), pause: $('pause'), jump: $('btn-jump'), duck: $('btn-duck'), sound: $('sound'),
+    distance: $('hud-distance'), speed: $('hud-speed'), best: $('hud-best'), lives: $('hud-lives'), mode: $('hud-mode'),
+    status: $('status'), error: $('engine-error'), perf: $('perf'),
+  };
+
+  let engine = env.engine;
+  try {
+    if (!engine) engine = await import(ENGINE_URL);
+    if (typeof engine.createRun !== 'function' || typeof engine.stepRun !== 'function') throw new Error('engine exports missing');
+  } catch (err) {
+    el.error.hidden = false;
+    el.error.textContent = tr('The game could not load. Reload the page. (', 'Chargement impossible. Recharge la page. (') + err.message + ')';
+    return null;
+  }
+
+  const controls = new ControlState();
+  const records = env.records || new PracticeRecords();
+  const audio = env.audio || new GameAudio(import.meta.url);
+  const meter = new FrameMeter();
+  const showPerf = new URLSearchParams(win.location?.search || '').has('perf');
+  el.perf.hidden = !showPerf;
+
+  let hudKey = '';
+
+  const sprites = await (env.loadSprites || loadSprites)(import.meta.url);
+  const renderer = new (env.Renderer || Renderer)(el.canvas, sprites);
+  const backgrounds = sprites?.meta?.backgrounds || null;
+
+  const onEvent = (type, d) => {
+    if (type === 'start') meter.reset();
+    if (type === 'death' && globalThis.navigator?.vibrate) try { globalThis.navigator.vibrate(60); } catch { /* ignore */ }
+    if (type === 'death') displayScores(records);
+    audio.onGameEvent(type, type === 'death' ? { newBest: !!d.newBest } : d);
+    hudKey = '';
+  };
+  const practice = new PracticeSession({ engine, controls, records, seedFn: env.seedFn, onEvent });
+  // ---------------------------------------------------------------- overlay + HUD
+  function overlayFor() {
+    const best = records.best;
+    switch (practice.phase) {
+      case 'ready': return { title: 'PEPE RUN', body: tr('Jump the ground obstacles, duck under the flying ones.', 'Saute par-dessus les obstacles au sol et baisse-toi sous ceux qui volent.'), primary: tr('Play free', 'Jouer gratuitement'), hint: true };
+      case 'paused': return { title: tr('PAUSED', 'PAUSE'), body: tr('Practice is frozen.', 'Ta partie est en pause.'), primary: tr('Resume', 'Reprendre') };
+      case 'countdown': return { title: String(Math.max(1, practice.countdownSeconds)), body: tr('Get ready', 'Prépare-toi') };
+      case 'dead': {
+        const r = practice.result || {};
+        return { title: formatMeters(r.distanceMm ?? 0), body: (r.newBest ? tr('New personal best!', 'Nouveau record !') : tr('Personal best ', 'Record personnel ') + formatMeters(best) + '.'),
+          primary: tr('Run again', 'Rejouer') };
+      }
+      default: return null;
+    }
+  }
+  function updateHud() {
+    const s = practice;
+    const cur = s.cur;
+    const ov = overlayFor();
+    const key = [s.phase, cur ? Math.floor(cur.distanceMm / 1000) : 0, cur ? Math.round(cur.speedMmPerSec / 100) : 0, records.best,
+      ov && ov.title, ov && ov.body, ov && ov.primary].join('|');
+    if (key === hudKey) return;
+    hudKey = key;
+    el.distance.textContent = formatMeters(cur ? cur.distanceMm : 0);
+    el.speed.textContent = formatSpeed(cur ? cur.speedMmPerSec : 0);
+    el.best.textContent = formatMeters(records.best);
+    el.stage.dataset.phase = s.phase;
+    el.pause.hidden = practice.phase !== 'running';
+    el.overlay.hidden = !ov;
+    if (ov) {
+      el.ovTitle.textContent = ov.title || '';
+      el.ovBody.textContent = ov.body || '';
+      el.primary.hidden = !ov.primary;
+      el.primary.textContent = ov.primary || '';
+      el.primary.disabled = false;
+    }
+    el.status.textContent = ov ? [ov.title, ov.body].filter(Boolean).join('. ') : '';
+  }
+
+  // ---------------------------------------------------------------- input
+  const press = (action, nowMs) => {
+    if (action === 'input') return practice.input(nowMs);
+    if (action === 'start') return practice.primary(nowMs);
+    if (action === 'pause') return practice.togglePause(nowMs);
+    return undefined;
+  };
+  const unbind = bindControls({
+    target: win, controls, jumpEl: el.jump, duckEl: el.duck,
+    isTyping: (e) => e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName),
+    onGesture: () => { if (audio.enabled) audio.unlock(); },
+    onOrientation() { controls.releaseAll(); },
+    onAction(action, bit) {
+      if (action === 'mute') return void toggleSound();
+
+      return press(action, mono(), bit);
+    },
+  });
+  el.primary.addEventListener('click', () => {
+    practice.primary(mono());
+  });
+  el.pause.addEventListener('click', () => { practice.pause('user'); });
+  el.canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    if (practice.input(mono())) return;
+    controls.press('canvas:' + e.pointerId, 1);
+    controls.release('canvas:' + e.pointerId);
+  });
+
+  function toggleSound() {
+    if (audio.enabled) audio.disable();
+    else audio.enable()?.catch?.(() => {});
+    el.sound.setAttribute('aria-pressed', String(audio.enabled));
+    el.sound.textContent = audio.enabled ? tr('Sound on', 'Son activé') : tr('Sound off', 'Son coupé');
+  }
+  el.sound.addEventListener('click', toggleSound);
+
+  function visibility(hidden) {
+    audio.setHidden?.(hidden);
+    if (hidden) practice.pause('hidden');
+  }
+  doc.addEventListener('visibilitychange', () => visibility(!!doc.hidden));
+  win.addEventListener('blur', () => { practice.pause('blur'); controls.releaseAll(); });
+
+  const RO = env.ResizeObserver === undefined ? globalThis.ResizeObserver : env.ResizeObserver;
+  if (RO) new RO(() => renderer.resize()).observe(el.canvas);
+  renderer.resize();
+
+  // ---------------------------------------------------------------- loop
+  let running = true;
+  function frame(t) {
+    if (!running) return;
+    const s = practice;
+    const ticks = s.frame(t);
+    const view = s.cur ? s.view() : null;
+    if (view && audio.enabled && backgrounds) { const w = worldIdAt(backgrounds, view.distanceMm); if (w != null) try { audio.updateWorld(w); } catch { /* audio is optional */ } }
+    renderer.draw(view, { phase: s.phase });
+    updateHud();
+    if (s.phase === 'running') meter.sample(t, ticks); else meter.last = null;
+    if (showPerf && (s.cur ? s.cur.tick : 0) % 30 === 0) {
+      const st = meter.stats();
+      el.perf.textContent = `fps ${st.fps}  avg ${st.avgMs}ms  p95 ${st.p95Ms}ms  long ${st.longFrames}/${st.frames}`;
+    }
+    raf(frame);
+  }
+
+  displayScores(records);
+  updateHud();
+  audio.onGameEvent('menu', {});
+  raf(frame);
+
+  globalThis.peperunPerf = { stats: () => meter.stats(), reset: () => meter.reset() };
+  return { practice, controls, audio, renderer, records, stop() { running = false; unbind(); } };
+}
+
+const fr = location.hash === '#fr' || (!location.hash && navigator.language.startsWith('fr'));
+const tr = (en, french) => fr ? french : en;
+
+function displayScores(records) {
+  const list = document.getElementById('ranks');
+  const count = records.plays;
+  const date = new Intl.DateTimeFormat(fr ? 'fr-CA' : 'en-CA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  document.getElementById('plays').textContent = count + tr(count === 1 ? ' run' : ' runs', count === 1 ? ' course' : ' courses');
+  document.getElementById('empty').hidden = count > 0;
+  list.replaceChildren(...records.ranking.map((run, i) => {
+    const li = document.createElement('li');
+    const rank = document.createElement('span');
+    const time = document.createElement('time');
+    const distance = document.createElement('strong');
+    rank.textContent = '#' + (i + 1);
+    time.dateTime = new Date(run.at).toISOString();
+    time.textContent = date.format(run.at);
+    distance.textContent = formatMeters(run.distanceMm);
+    li.append(rank, time, distance);
+    return li;
+  }));
+  let saved = false;
+  try { saved = records.storage === window.localStorage; } catch { /* private browsing */ }
+  if (!saved) document.getElementById('local').textContent = tr('Storage unavailable. Scores last until you close or reload the page.', 'Stockage indisponible. Les scores seront effacés en fermant ou en rechargeant la page.');
+}
+
+if (fr) {
+  document.documentElement.lang = 'fr';
+  document.querySelectorAll('[data-fr]').forEach(node => { node.textContent = node.dataset.fr; });
+  document.getElementById('sound').title = 'Son (M)';
+  document.getElementById('hud-best').previousElementSibling.textContent = 'Record';
+  document.getElementById('hud-speed').previousElementSibling.textContent = 'Vitesse';
+  document.querySelector('.hud').setAttribute('aria-label', 'Course');
+  document.querySelector('.pad').setAttribute('aria-label', 'Commandes tactiles');
+  document.getElementById('playfield').setAttribute('aria-label', 'Piste de PEPE RUN');
+  for (const [id, label] of [['btn-duck', '▼ SE BAISSER'], ['btn-jump', '▲ SAUTER']]) {
+    const button = document.getElementById(id);
+    button.textContent = label;
+    button.setAttribute('aria-label', label.slice(2));
+  }
+}
+boot().catch(() => {
+  const error = document.getElementById('engine-error');
+  error.hidden = false;
+  error.textContent = tr('Unable to start. Reload the page.', 'Démarrage impossible. Recharge la page.');
+});

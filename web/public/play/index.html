@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#050805">
+  <title>PEPE RUN · IMD PICKS</title>
+  <link rel="icon" href="media/logo/favicon-32.png">
+  <link rel="apple-touch-icon" href="media/logo/apple-touch-icon.png">
+  <link rel="stylesheet" href="web/css/arcade.css">
+  <script type="module" src="web/js/main.mjs"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="back" rel="noreferrer noopener" href="https://imdpicks.com/">← IMD <strong>PICKS</strong></a>
+    <button id="sound" class="btn ghost small" type="button" aria-pressed="false" title="Sound (M)" data-fr="Son coupé">Sound off</button>
+  </header>
+  <main>
+    <section id="play" aria-labelledby="play-title">
+      <div class="identity">
+        <img class="logo" src="media/logo/logo.png" alt="" width="52" height="52">
+        <div><p class="slogan" data-fr="JEU GRATUIT">FREE PLAY</p><h1 id="play-title">PEPE RUN</h1></div>
+      </div>
+      <div class="stage" id="stage" data-phase="ready" data-owner="practice">
+        <canvas id="playfield" role="img" aria-label="PEPE RUN playfield">Your browser cannot draw the playfield.</canvas>
+        <dl class="hud" aria-label="Run status">
+          <div class="hud-main"><dt id="hud-mode">Distance</dt><dd id="hud-distance">0 m</dd></div>
+          <div><dt>Speed</dt><dd id="hud-speed">0.0 m/s</dd></div>
+          <div><dt>Best</dt><dd id="hud-best">0 m</dd></div>
+          <div class="hud-royal"><dd id="hud-lives" hidden></dd></div>
+        </dl>
+        <div class="overlay" id="overlay">
+          <p class="ov-title" id="ov-title">PEPE RUN</p>
+          <p class="ov-body" id="ov-body">Jump the ground obstacles, duck under the flying ones.</p>
+          <div class="ov-actions">
+            <button id="primary" disabled class="btn big" type="button">…</button>
+          </div>
+        </div>
+        <button id="pause" class="pause-btn" type="button" aria-label="Pause" title="Pause (P)" hidden>II</button>
+        <pre id="perf" class="perf" hidden></pre>
+      </div>
+
+      <div class="pad" role="group" aria-label="Touch controls">
+        <button id="btn-duck" class="padbtn duck" type="button" aria-pressed="false" aria-label="Duck (hold)">▼ DUCK</button>
+        <button id="btn-jump" class="padbtn jump" type="button" aria-pressed="false" aria-label="Jump">▲ JUMP</button>
+      </div>
+
+      <p id="status" class="sr-only" role="status" aria-live="polite"></p>
+      <p id="engine-error" role="alert" hidden></p>
+      <p class="guide keys" data-fr="Espace ou ↑ pour sauter · ↓ pour se baisser · P pour mettre en pause">Space or ↑ to jump · ↓ to duck · P to pause</p>
+      <p class="guide touch" data-fr="Maintiens ▼ pour te baisser. Tourne ton écran pour agrandir la piste.">Hold ▼ to duck. Turn your screen sideways for a wider track.</p>
+    </section>
+    <section class="scores" aria-labelledby="scores-title">
+      <div class="score-head"><h2 id="scores-title" data-fr="Mes 10 meilleurs scores">My top 10</h2><span id="plays"></span></div>
+      <p id="local" data-fr="Scores enregistrés uniquement dans ce navigateur.">Scores are saved only in this browser.</p>
+      <ol id="ranks"></ol>
+      <p id="empty" data-fr="Termine ta première course pour voir ton score ici.">Finish your first run to see your score here.</p>
+    </section>
+    <noscript>This game needs JavaScript. Active JavaScript pour jouer.</noscript>
+  </main>
+</body>
+</html>
