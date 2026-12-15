@@ -1,3 +1,5 @@
+import { firstLog, readRange } from "./engine/logRange";
+import { historyClient } from "./config";
 import { parseBundle, type Bundle } from "./engine/report";
 import { classifyLegs, type LegInput, type LegSettlement } from "./engine/legs";
 import { hexToString, keccak256, sha256, type Address, type Hash } from "viem";
@@ -454,10 +456,10 @@ export type Analysis = {
   outcome?: { status: number; resultHash: Hash; uri: string; tx: Hash; block: bigint };
 };
 export const STATUS = ["Report delivered", "Refused by the Swarm", "Ended without a result"];
-const STEP = 9_000n;
+const STEP = 4_096n;
 
 /**
- * Reads every block range from `from` to the head. A range that fails is retried once, then the whole scan
+ * Reads every block range from `from` to the head. A rejected range is subdivided and retried, then the whole scan
  * rejects: an unreadable ledger is reported as unreadable, never as an empty one.
  */
 async function chunks<T>(fn: (from: bigint, to: bigint) => Promise<T[]>, from: bigint = INTAKE_DEPLOY_BLOCK, head?: bigint) {
@@ -466,7 +468,7 @@ async function chunks<T>(fn: (from: bigint, to: bigint) => Promise<T[]>, from: b
   for (let f = from; f <= top; f += STEP) ranges.push([f, f + STEP - 1n > top ? top : f + STEP - 1n]);
   const out: T[] = [];
   for (let i = 0; i < ranges.length; i += 4) {
-    const got = await Promise.all(ranges.slice(i, i + 4).map(([f, t]) => fn(f, t).catch(() => fn(f, t)).catch((e) => {
+    const got = await Promise.all(ranges.slice(i, i + 4).map(([f, t]) => readRange(fn, f, t).catch((e) => {
       throw new Error(`Ethereum logs for blocks ${f}–${t} could not be read (${String((e as Error)?.message ?? e).split("\n")[0].slice(0, 80)}). Nothing is shown as zero; try again.`);
     })));
     got.forEach((x) => out.push(...x));
@@ -499,7 +501,7 @@ export function scanAnalyses(): Promise<Analysis[]> {
       const head = await publicClient.getBlockNumber();
       if (prev && head <= prev.head) return snapshot(prev);
       const from = prev ? prev.head + 1n : INTAKE_DEPLOY_BLOCK;
-      const req = await chunks((fromBlock, toBlock) => publicClient.getLogs({ address: INTAKE, event: intakeAbi[4], args: { action: JOB_ACTION }, fromBlock, toBlock }), from, head);
+      const req = await chunks((fromBlock, toBlock) => historyClient.getLogs({ address: INTAKE, event: intakeAbi[4], args: { action: JOB_ACTION }, fromBlock, toBlock }), from, head);
       const rows = new Map(prev?.rows ?? []);
       // V21.2: orders since V17 open "IMD PICKS research request: N events"; earlier ones carry the "IMD PICKS slip" marker.
       for (const r of req.map(toAnalysis)) if (r && isPicksBody(r.body) && !rows.has(r.requestId)) rows.set(r.requestId, r);
@@ -507,7 +509,7 @@ export function scanAnalyses(): Promise<Analysis[]> {
       if (open.length) {
         // A completion is never older than its request, and any completion before `from` was already read.
         const lo = prev ? from : open.reduce((m, r) => (r.block < m ? r.block : m), head);
-        const done = await chunks((fromBlock, toBlock) => publicClient.getLogs({ address: INTAKE, event: intakeAbi[5], args: { requestId: open.map((r) => r.requestId) }, fromBlock, toBlock }), lo, head);
+        const done = await chunks((fromBlock, toBlock) => historyClient.getLogs({ address: INTAKE, event: intakeAbi[5], args: { requestId: open.map((r) => r.requestId) }, fromBlock, toBlock }), lo, head);
         for (const c of done) { const r = rows.get(c.args.requestId as Hash); if (r && !r.outcome) rows.set(r.requestId, { ...r, outcome: { status: c.args.status!, resultHash: c.args.resultHash!, uri: c.args.uri!, tx: c.transactionHash, block: c.blockNumber } }); }
       }
       archive = { head, rows };
@@ -573,13 +575,20 @@ export async function scanLegs(rows: Analysis[], opts: { escrow?: Address | null
   return { attributed: attributed.sort(desc), unattributed: unattributed.sort(desc) };
 }
 
+/** Shared by checkout, notifications and report recovery. */
+export async function completionOf(requestId: Hash, block?: bigint) {
+  const head = await publicClient.getBlockNumber();
+  return firstLog((fromBlock, toBlock) => historyClient.getLogs({
+    address: INTAKE, event: intakeAbi[5], args: { requestId }, fromBlock, toBlock
+  }), block ?? head - 40_000n, head);
+}
+
 /** One analysis by request id and the block it was paid in: the public, shareable view. */
 export async function analysisById(requestId: Hash, block: bigint): Promise<Analysis | null> {
-  const [l] = await publicClient.getLogs({ address: INTAKE, event: intakeAbi[4], args: { requestId }, fromBlock: block, toBlock: block });
+  const [l] = await historyClient.getLogs({ address: INTAKE, event: intakeAbi[4], args: { requestId }, fromBlock: block, toBlock: block });
   if (!l) return null;
   const a = toAnalysis(l) ?? { requestId, payer: l.args.payer as Address, tx: l.transactionHash, block, amount: l.args.amount ?? 0n, body: "", games: 0 };
-  const done = await chunks((fromBlock, toBlock) => publicClient.getLogs({ address: INTAKE, event: intakeAbi[5], args: { requestId }, fromBlock, toBlock }), block);
-  const c = done[0];
+  const c = await completionOf(requestId, block);
   if (c) a.outcome = { status: c.args.status!, resultHash: c.args.resultHash!, uri: c.args.uri!, tx: c.transactionHash, block: c.blockNumber };
   return a;
 }

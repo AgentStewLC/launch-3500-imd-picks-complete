@@ -174,6 +174,12 @@ export async function loadRuntime(fetcher: typeof fetch = (i, init) => fetch(i, 
 
 /** Public, keyless, CORS-open RPCs. publicnode serves recent logs only; tenderly and mevblocker serve older ranges (checked 2026-11-28). */
 export const RPCS = ["https://ethereum-rpc.publicnode.com", "https://gateway.tenderly.co/public/mainnet", "https://rpc.mevblocker.io", "https://eth.llamarpc.com", "https://cloudflare-eth.com"];
+// Historical log reads use an independent queue and an archive-capable endpoint first.
+// Keep payment submission, balances and contract verification on the existing transport.
+export const historyClient = createPublicClient({ chain: CHAIN, transport: fallback(
+  [RPCS[2], RPCS[0], RPCS[1], ...RPCS.slice(3)].map(url => http(url, { timeout: 6500, retryCount: 0 })),
+  { retryCount: 0 }
+) });
 export const publicClient = createPublicClient({ chain: CHAIN, transport: fallback(RPCS.map((u) => http(u))) });
 
 export const erc20Abi = parseAbi([

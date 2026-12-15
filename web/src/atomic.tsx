@@ -79,7 +79,7 @@ function JobProgress({ requestId, block, tx, onOpen }: { requestId: Hash; block:
       <p className={bad ? "note err" : "fine"}>{line}</p>
       {p?.st === "admitted" && <p className="fine"><a href={explorerJobUrl(p.jobId)} target="_blank" rel="noreferrer">{t("Open job {x} in Explorer", { x: p.jobId.slice(0, 8) })}</a></p>}
       <p className="wrap-row">
-        {out?.status === 0 && block !== null && <a className="btn primary" href={reportHref(requestId, block)} onClick={onOpen}>{t("Open the report")}</a>}
+        {block !== null && (!out || out.status === 0) && <a className="btn primary" href={reportHref(requestId, block)} onClick={onOpen}>{t(out ? "Open the report" : "Open")}</a>}
         <a className="btn ghost small" href="#/mine" onClick={onOpen}>{t("My Research")}</a>
       </p>
     </div>

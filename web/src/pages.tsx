@@ -1,3 +1,4 @@
+import { receiptLinks } from "./notify";
 import { InlineScore } from "./inlineScore";
 import { EthTransferHistory } from "./ethFunding";
 import { SolHistory } from "./solanaFunding";
@@ -21,7 +22,7 @@ import { refusalOf } from "./refusal";
 import { STATUS, download as fetchBytes, rescan, analysisById, attachEvents, bestOf, blockTime, evOf, fetchReport, loadOptional, withArtifacts, normGame, parlay, retryMissing, scanAnalyses, scanLegs, setFeedback, settle, typeOfKind, winnerMarket, type NormMarket, type Analysis, type Fetched, type LegTx, type ReportGame, type Settlement, type GradedPick } from "./swarm";
 import { fmt, useAnnounced, useWallet } from "./wallet";
 import { sessionOf, signIn } from "./session";
-import { ARCHIVE_URL } from "./config";
+import { ARCHIVE_URL, historyClient } from "./config";
 import { CoveragePanel } from "./coveragepanel";
 import { reportPicks } from "./toppicks";
 import { tr, useLang, useT } from "./i18n";
@@ -150,8 +151,8 @@ function Receipt({ o }: { o: Order }) {
 }
 
 /**
- * V16.2.1: whether `addr` paid for this request: the Intake payer itself (direct orders), the checkout contract's order
- * list for this wallet (V14), or the escrow order's payer (V8). The developer/operator wallets may open any report.
+ * V16.2.1: whether `addr` paid for this request: the Intake payer itself (direct orders), the checkout contract's customer
+ * for this exact order (V14), or the escrow order's payer (V8). The developer/operator wallets may open any report.
  */
 export async function ownsRequest(addr: Address, requestId: Hash, block: bigint): Promise<boolean> {
   const me = addr.toLowerCase();
@@ -160,7 +161,10 @@ export async function ownsRequest(addr: Address, requestId: Hash, block: bigint)
   if (!a) return false;
   const payer = a.payer.toLowerCase();
   if (payer === me) return true;
-  if (payer === co.CHECKOUT.toLowerCase()) return (await co.ordersOf(publicClient as never, addr)).some((o) => o.requestId.toLowerCase() === requestId.toLowerCase());
+  if (payer === co.CHECKOUT.toLowerCase()) {
+    const [customer] = await publicClient.readContract({ address: co.CHECKOUT, abi: co.checkoutAbi, functionName: "orders", args: [requestId] });
+    return customer.toLowerCase() === me;
+  }
   if (ESCROW && payer === ESCROW.toLowerCase()) { const o = await sdk.orderOfRequest(publicClient, ESCROW, requestId); return !!o && o.payer.toLowerCase() === me; }
   return false;
 }
@@ -234,8 +238,13 @@ export function ResearchView({ requestId, block, order, owner }: { requestId: Ha
   const t = useT();
   const lang = useLang();
   const [tick, setTick] = useState(0);
-  useEffect(() => { const t = setInterval(() => setTick((x) => x + 1), 60_000); return () => clearInterval(t); }, []);
-  const a = useAsync(() => analysisById(requestId, block), [requestId, block, tick]);
+  const a = useAsync(() => analysisById(requestId, block), [requestId, block]);
+  useEffect(() => { if (tick && !a.data?.outcome && !a.loading) a.retry(); }, [tick]);
+  // A completed request is final. Keep its verified report on screen during later RPC outages.
+  useEffect(() => {
+    const timer = setInterval(() => setTick(x => x + 1), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const paidAt = useAsync(() => blockTime(block), [block]);
   const doneAt = useAsync(async () => (a.data?.outcome ? blockTime(a.data.outcome.block) : null), [a.data?.outcome?.block]);
   const escrowOrder = useEscrowOrderOf(requestId);
@@ -1294,6 +1303,35 @@ function Economy() {
 }
 
 /* ================= My Dashboard ================= */
+/** An order is readable even when an unrelated historical block range fails. */
+export function PaidReportRow({ order, analysis, receipt }: { order: co.CheckoutOrder; analysis?: Analysis; receipt?: bigint }) {
+  const t = useT();
+  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
+  const active = useRef(true);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const open = async () => {
+    setState("busy");
+    try {
+      const block = await co.purchaseBlock(historyClient as never, order.requestId, order.paidAt);
+      if (!block) throw new Error("Missing purchase");
+      if (active.current) location.hash = shareHash({ requestId: order.requestId, block });
+    } catch { if (active.current) setState("failed"); }
+  };
+  const block = analysis?.block ?? receipt;
+  const label = t(analysis?.outcome && analysis.outcome.status !== 0 ? "Open" : "Open the report");
+  return <article className="hist-row card paid-report">
+    <div className="hist-main">
+      <strong>{t(order.events === 1 ? "1 event" : "{n} events", { n: order.events })} · {imdText(order.price)} IMD</strong>
+      <time className="fine" dateTime={new Date(order.paidAt * 1000).toISOString()}>{stampFmt(order.paidAt * 1000)}</time>
+      <span className="fine">{short(order.requestId)} {analysis && <>· <Tx h={analysis.tx} /></>}</span>
+      {analysis?.outcome && <span className="fine">{t(STATUS[analysis.outcome.status] ?? "Ended without a result")}</span>}
+    </div>
+    {block ? <a className="btn primary small" href={shareHash({ requestId: order.requestId, block })}>{label}</a>
+      : <button className="btn primary small" disabled={state === "busy"} onClick={open}>{state === "busy" ? t("Reading Ethereum…") : state === "failed" ? t("Retry") : label}</button>}
+    {state === "failed" && !analysis && <p role="alert" className="fine">{t("Retry the download (no new payment)")}</p>}
+  </article>;
+}
+
 export function Dashboard() {
   const t = useT();
   const { address, openSheet, ethBalance, balance } = useWallet();
@@ -1310,6 +1348,7 @@ export function Dashboard() {
   }, [address, live]);
   const atomicOrders = atomic.data?.customer === address ? atomic.data?.orders ?? [] : [];
   const atomicIds = new Set(atomicOrders.map(o => o.requestId.toLowerCase()));
+  const receipts = address ? receiptLinks(address) : [];
   const mineIds = new Set([...(esc.data ?? []).map((c) => c.order.requestId.toLowerCase()), ...atomicIds]);
   const chain = { ...all, data: all.data?.filter((a) => (address && a.payer.toLowerCase() === address.toLowerCase()) || mineIds.has(a.requestId.toLowerCase())) };
   const [tick, setTick] = useState(0);
@@ -1346,6 +1385,14 @@ export function Dashboard() {
   return (
     <>
       <h1 className="page-h">{t("My Research")}</h1>
+      {address && <section className="stack paid-list">
+        {receipts.filter(r => !atomicIds.has(r.requestId.toLowerCase())).map(r =>
+          <a key={r.requestId} className="btn ghost" href={shareHash(r)}>{t("Open the report")} · {short(r.requestId)}</a>)}
+        {atomic.err && <ReadFailed inline what={t("Your analyses")} err={atomic.err} retry={atomic.retry} />}
+        {atomic.loading && !atomicOrders.length && <p role="status">{t("Reading Ethereum…")}</p>}
+        {atomicOrders.map(o => <PaidReportRow key={address + o.requestId} order={o} receipt={receipts.find(r => r.requestId.toLowerCase() === o.requestId.toLowerCase())?.block}
+          analysis={chain.data?.find(r => r.requestId.toLowerCase() === o.requestId.toLowerCase())} />)}
+      </section>}
       {!address ? <div className="card empty"><p>{t("Connect MetaMask or Rabby to see balances, research and transactions. Saved selections below work without a wallet.")}</p><button className="btn primary" onClick={() => openSheet(true)}>{t("Connect wallet")}</button></div> : (
         <div className="stats">
           <Stat k="ETH" v={fmt(ethBalance, 18, 4)} />
@@ -1368,17 +1415,12 @@ export function Dashboard() {
       </section>
       {address && (
         <>
-          {atomic.err && <ReadFailed what="V14 orders" err={atomic.err} retry={atomic.retry} />}
-          <section className="stack"><h2>V14 checkout orders</h2>
-            {atomic.loading && <p className="muted">Reading checkout orders…</p>}
-            {atomicOrders.map(o => { const a = chain.data?.find(r => r.requestId.toLowerCase() === o.requestId.toLowerCase()); return <div className="hist-row card" key={o.requestId}><span className="hist-main">{a ? <a href={shareHash(a)}>{o.events} events · {imdText(o.price)} IMD</a> : <span>{o.events} events · {imdText(o.price)} IMD</span>}<span className="fine">{short(o.requestId)}</span></span>{a && <Tx h={a.tx} />}</div>; })}
-          </section>
           <details className="card"><summary>Legacy escrow orders</summary><EscrowOrders {...esc} /></details>
           <section className="stack"><h2>{t("Research")}</h2>{orders.length ? <OrderList list={orders} /> : <p className="muted">{t("No analyses paid from {a} in this browser.", { a: short(address) })}</p>}</section>
           <section className="stack"><h2>{t("Recovered from Ethereum")}</h2>
             <p className="muted">{t("Every analysis this wallet paid for, read from public Intake logs, so reports survive a cleared browser, another device or a reconnected wallet. Checked again every two minutes.")}</p>
             {chain.loading && !chain.data && <p className="muted" role="status">{t("Reading the Intake's logs on Ethereum…")}</p>}
-            {chain.err && <ReadFailed what={t("Your analyses")} err={chain.err} retry={chain.retry} />}
+            {chain.err && <ReadFailed inline what={t("The analysis archive")} err={chain.err} retry={chain.retry} />}
             {chain.data && chain.data.length === 0 && <p className="muted">{t("No analyses from {a} on Ethereum yet.", { a: short(address) })}</p>}
             <ul className="history">{chain.data?.map((a) => <AnalysisRow key={a.requestId} a={a} />)}</ul>
           </section>

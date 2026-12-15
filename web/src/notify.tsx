@@ -26,8 +26,18 @@ function save(addr: string, items: Item[]) { try { localStorage.setItem(KEY(addr
 /** Called after a payment confirms: start watching this request for this wallet. Idempotent. */
 export function watchRequest(addr: string, requestId: Hash, block?: bigint | null) {
   const items = load(addr);
-  if (items.some((i) => i.requestId === requestId)) return;
+  const old = items.find(i => i.requestId === requestId);
+  if (old) {
+    if (block && !old.block) save(addr, items.map(i => i === old ? { ...i, block: String(block) } : i));
+    return;
+  }
   save(addr, [...items, { requestId, block: block ? block.toString() : undefined }]);
+}
+/** Navigation hints only. PrivateResearch still checks the connected wallet on chain. */
+export function receiptLinks(addr: string) {
+  return load(addr).flatMap(i => typeof i?.requestId === "string" && /^0x[0-9a-f]{64}$/i.test(i.requestId)
+    && typeof i.block === "string" && /^[1-9]\d{0,15}$/.test(i.block)
+    ? [{ requestId: i.requestId, block: BigInt(i.block) }] : []).reverse();
 }
 /** The shared opt-in (prefs.ts): the bell, the report page and the dashboard all read the same switch. */
 export const optedIn = optedInPref;

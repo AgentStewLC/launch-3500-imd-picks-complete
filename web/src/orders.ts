@@ -1,7 +1,7 @@
 import { TransactionNotFoundError, TransactionReceiptNotFoundError, hexToString, keccak256, parseEventLogs, toHex, type Address, type Hash, type TransactionReceipt } from "viem";
 import { IMD, INTAKE, INTAKE_DEPLOY_BLOCK, JOB_ACTION, LEGS_V2, SWARM_SHARE, erc20Abi, intakeAbi, legsFor, publicClient, type LegStep } from "./config";
 import type { Game } from "./games";
-import { eventsOf, legRequestId, objectiveOf, scanChunks } from "./swarm";
+import { completionOf, eventsOf, legRequestId, objectiveOf, scanChunks } from "./swarm";
 import { cleanQuestion } from "./prefs";
 import { relevantRecord, sportChecks, sportKey } from "./forecastReview";
 import { BRIEF_VERSION } from "./predict";
@@ -682,12 +682,7 @@ export function discardUnseen(o: Order, step: StepId): Order {
 export type Outcome = { status: number; resultHash: Hash; uri: string; tx: Hash } | null;
 /** The Swarm's answer, written on-chain by the plane's writer through Intake.complete. */
 export async function outcomeOf(requestId: Hash, fromBlock?: bigint): Promise<Outcome> {
-  const head = await publicClient.getBlockNumber();
-  const start = fromBlock ?? head - 40_000n;
-  for (let f = start; f <= head; f += 9_000n) {
-    const logs = await publicClient.getLogs({ address: INTAKE, event: intakeAbi[5], args: { requestId }, fromBlock: f, toBlock: f + 8_999n > head ? head : f + 8_999n });
-    if (logs[0]) return { status: logs[0].args.status!, resultHash: logs[0].args.resultHash!, uri: logs[0].args.uri!, tx: logs[0].transactionHash };
-  }
-  return null;
+  const log = await completionOf(requestId, fromBlock);
+  return log ? { status: log.args.status!, resultHash: log.args.resultHash!, uri: log.args.uri!, tx: log.transactionHash } : null;
 }
 export const STATUS = ["Report delivered", "Refused by the Swarm", "Ended without a result"];
