@@ -208,8 +208,15 @@ if (fr) {
     button.setAttribute('aria-label', label.slice(2));
   }
 }
-boot().catch(() => {
-  const error = document.getElementById('engine-error');
-  error.hidden = false;
-  error.textContent = tr('Unable to start. Reload the page.', 'Démarrage impossible. Recharge la page.');
-});
+// IMD PICKS links to the original Pages alias with an explicit language.
+// Keep both entry points on the same origin for local scores.
+if (location.hostname === 'pepe-run.launch-3500-imd-picks-complete.pages.dev' &&
+    location.pathname === '/play/' && (location.hash === '#en' || location.hash === '#fr')) {
+  location.replace('https://play.imdpicks.com/play/' + location.hash);
+} else {
+  boot().catch(() => {
+    const error = document.getElementById('engine-error');
+    error.hidden = false;
+    error.textContent = tr('Unable to start. Reload the page.', 'Démarrage impossible. Recharge la page.');
+  });
+}
