@@ -1,5 +1,9 @@
 {
   "version": 1,
-  "include": ["/api/fixtures/*", "/api/checkout/direct-uniswap"],
+  "include": [
+    "/api/fixtures/*",
+    "/api/checkout/direct-uniswap",
+    "/api/pepe-run/practice"
+  ],
   "exclude": []
 }

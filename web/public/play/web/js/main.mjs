@@ -44,7 +44,10 @@ export async function boot(env = {}) {
   const renderer = new (env.Renderer || Renderer)(el.canvas, sprites);
   const backgrounds = sprites?.meta?.backgrounds || null;
 
+  let extras;
   const onEvent = (type, d) => {
+    if (type === 'start') extras?.start();
+    if (type === 'death') {try {extras?.finish();} catch { /* Keep local scores playable. */ }}
     if (type === 'start') meter.reset();
     if (type === 'death' && globalThis.navigator?.vibrate) try { globalThis.navigator.vibrate(60); } catch { /* ignore */ }
     if (type === 'death') displayScores(records);
@@ -52,6 +55,9 @@ export async function boot(env = {}) {
     hudKey = '';
   };
   const practice = new PracticeSession({ engine, controls, records, seedFn: env.seedFn, onEvent });
+  import('./practice-extras.mjs?v=weekv1').then(({practiceExtras}) => {
+    extras = practiceExtras({doc,win,engine,practice,sprites,tr});
+  }).catch(()=>{ $('share-result').textContent = tr('Leaderboard unavailable.','Classement indisponible.'); });
   // ---------------------------------------------------------------- overlay + HUD
   function overlayFor() {
     const best = records.best;
@@ -161,6 +167,7 @@ export async function boot(env = {}) {
   function syncLanguage() {
     fr = win.location.hash === '#fr';
     localize();
+    extras?.render();
     el.sound.textContent = audio.enabled ? tr('Sound on', 'Son activé') : tr('Sound off', 'Son coupé');
     displayScores(records);
     hudKey = '';

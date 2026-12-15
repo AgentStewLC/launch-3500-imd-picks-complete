@@ -156,3 +156,35 @@ h2 { font-size: clamp(16px, 2.8vw, 22px); line-height: 1.25; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 #plays { white-space: nowrap; }
 @media (max-width: 360px) { h2 { font-size: 14px; } .score-head { flex-wrap: wrap; } }
+
+/* Weekly practice, separate from the private top ten. */
+.practice-plus {margin-top:22px; border-top:1px solid var(--line);padding:18px 0 0}
+.wardrobe,.weekly-head,.share-controls {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.wardrobe {margin-bottom:20px;padding:9px 14px 9px 8px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.wardrobe .skin-blurb {flex:1;min-width:152px}
+.skin-blurb label {font-weight:800;color:var(--green)}
+#skin-demo {width:56px;height:56px;image-rendering:pixelated}
+.weekly-head {justify-content:space-between}
+.practice-pill {border:1px solid var(--gold-dim);padding:3px 8px;color:var(--gold);font-size:12px;border-radius:4px}
+.practice-plus p {font:14px/1.45 system-ui,sans-serif;color:var(--muted)}
+.practice-plus .weekly-terms {margin:5px 0 12px}
+.practice-plus input,.wardrobe select {border:1px solid #437038;border-radius:6px;background:var(--panel-2);color:var(--text);font:16px var(--font);padding:8px 12px;min-width:0;max-width:100%;height:42px}
+.share-controls .btn {min-height:40px}
+.share-controls input {width:230px}
+#runner-tag::placeholder {color:var(--muted)}
+#sharing-rules {margin:10px 0 5px;max-width:75ch}
+#share-result {color:var(--gold);font-weight:650}
+#share-result[data-error=yes] {color:#ff949f}
+#public-ranks {margin:12px 0 0;display:grid;gap:6px;list-style:none;padding:0}
+#public-ranks li {padding:12px;display:flex;gap:12px;align-items:center;border-radius:7px;border:1px solid var(--line);background:var(--panel)}
+#public-ranks li.lead {border-color:var(--gold-dim);background:linear-gradient(90deg,#201b09,var(--panel))}
+#public-ranks span {font-weight:800;color:var(--green);width:3ch}
+#public-ranks .lead span,#public-ranks .lead strong {color:var(--gold)}
+#public-ranks b {min-width:0;overflow-wrap:anywhere}
+#public-ranks strong {margin-left:auto;white-space:nowrap}
+@media(max-width:580px) {
+ .wardrobe select,.share-controls input {width:100%}
+ .share-controls .btn {flex:1 1 auto;font-size:13px}
+ .weekly-head h2 {font-size:17px}
+ #public-ranks li {font-size:14px;gap:6px;padding:10px}
+}

@@ -10,8 +10,8 @@
   <link rel="canonical" href="https://play.imdpicks.com/play/">
   <link rel="icon" href="media/logo/favicon-32.png?v=6c0287f6a1">
   <link rel="apple-touch-icon" href="media/logo/apple-touch-icon.png?v=cc07a9bde7">
-  <link rel="stylesheet" href="web/css/arcade.css?v=97644ef7d9">
-  <script type="module" src="web/js/main.mjs?v=11ce19afc5"></script>
+  <link rel="stylesheet" href="web/css/arcade.css?v=weekv1">
+  <script type="module" src="web/js/main.mjs?v=weekv1"></script>
 </head>
 <body>
   <header class="top">
@@ -56,9 +56,32 @@
       <p class="guide keys" data-fr="Espace ou ↑ pour sauter · ↓ pour se baisser · P pour mettre en pause">Space or ↑ to jump · ↓ to duck · P to pause</p>
       <p class="guide touch" data-fr="Maintiens ▼ pour te baisser. Tourne ton écran pour agrandir la piste.">Hold ▼ to duck. Turn your screen sideways for a wider track.</p>
     </section>
+    <section class="practice-plus" aria-labelledby="weekly-title">
+      <div class="wardrobe" id="wardrobe" hidden>
+        <canvas width="64" height="64" id="skin-demo" aria-hidden="true"></canvas>
+        <div class="skin-blurb"><label for="skin-choice" data-fr="Essayer un skin">Try a skin</label>
+        <p data-fr="Entraînement uniquement. Aucun achat ni avantage.">Practice preview only. No purchase or advantage.</p></div>
+        <select id="skin-choice"></select>
+      </div>
+      <div class="weekly-head">
+        <h2 id="weekly-title" data-fr="Classement mondial">Global leaderboard</h2>
+        <span class="practice-pill" data-fr="Entraînement">Free practice</span>
+      </div>
+      <p class="weekly-terms" data-fr="Top 25 de la semaine. Remise à zéro le dimanche à 20 h UTC. Sans cagnotte.">This week’s top 25. Resets Sunday at 20:00 UTC. No prizes.</p>
+      <div class="share-controls">
+        <label class="sr-only" for="runner-tag" data-fr="Pseudo public">Public username</label>
+        <input type="text" id="runner-tag" maxlength="16" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="sharing-rules">
+        <button id="share-run" class="btn small" disabled type="button" data-fr="Publier ma course">Share my run</button>
+        <button id="open-board" class="btn small ghost" type="button" data-fr="Voir le classement">View leaderboard</button>
+        <button id="hide-run" class="btn small ghost" hidden type="button" data-fr="Retirer mon score">Remove my score</button>
+      </div>
+      <p id="sharing-rules" data-fr="Partage facultatif. Ton pseudo et ta meilleure distance de la semaine sur ce navigateur seront publics. Choisis un pseudo sans renseignements personnels.">Sharing is optional. Your username and this browser’s best shared distance this week will be public. Keep personal details out of your name.</p>
+      <p id="share-result" role="status" aria-live="polite"></p>
+      <ol id="public-ranks" hidden></ol>
+    </section>
     <section class="scores" aria-labelledby="scores-title">
       <div class="score-head"><h2 id="scores-title" data-fr="Mes 10 meilleurs scores">My top 10</h2><span id="plays"></span></div>
-      <p id="local" data-fr="Scores enregistrés uniquement dans ce navigateur.">Scores are saved only in this browser.</p>
+      <p id="local" data-fr="Cette liste personnelle reste sur ce navigateur.">This personal list stays in this browser.</p>
       <ol id="ranks"></ol>
       <p id="empty" data-fr="Termine ta première course pour voir ton score ici.">Finish your first run to see your score here.</p>
     </section>
