@@ -45,8 +45,8 @@ test("F a6f78d65: 14 long-named events fit 6,999 in Hindi with a full follow-up,
     const b = JSON.parse(j.body), all = b.objective + "\n" + b.steps.map((x) => x.objective).join("\n");
     assert.equal(m.questionOf(j.body), q.replace(/\s+/g, " ").trim(), "full follow-up kept");
     assert.equal(m.eventsOfBody(j.body).length, 14);
-    for (const s of ["Report language: Hindi (hi)", "event verdict NO BET, forecasts kept", "native artifacts (no git commit)", "EV=p*odds-1", "HIGH PROBABILITY", "BEST VALUE", "BTTS", "unless requested and verified"]) assert.ok(all.includes(s), `${epl} ${s}`);
-    assert.ok(!all.includes("Never answer NO BET"));
+    for (const s of ["Report language: Hindi (hi)", "FORECAST ONLY", "native artifacts (no git commit)", "EV=p*odds-1", "HIGH PROBABILITY", "BEST VALUE", "BTTS", "unless requested and verified"]) assert.ok(all.includes(s), `${epl} ${s}`);
+    assert.doesNotMatch(all, /NO BET/i);
     assert.match(b.steps[2].objective, /lower.bound.*full.win/i);
     assert.match(b.steps[2].objective, /positive conservative EV|conservative EV>0/i);
   }
@@ -87,7 +87,7 @@ test("Every checkout tier requests scenario-tested picks and the same two readab
       assert.match(reviewer, /Match both files per ordered event.*alternative, market\/side, line, period, p, book\/price\/time, EV, verdict/);
       assert.match(reviewer, /EV, verdict, confidence/);
       assert.match(reviewer, /DC 1X\/X2\/12: sum p=2/);
-      assert.match(reviewer, /imd-picks-brief\/8\.2\.1/);
+      assert.match(reviewer, /imd-picks-brief\/8\.3\.0/);
       assert.match(reviewer, /imd-picks\.report\/5/);
       assert.match(reviewer, /\*\*Primary prediction\*\*.*\*\*Alternative\*\*.*\*\*Why\*\*/);
       assert.match(objective, /one distinct supported alternative/);

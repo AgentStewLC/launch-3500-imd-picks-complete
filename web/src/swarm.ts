@@ -232,7 +232,7 @@ export function canonicalGame(r: Bundle["reports"][number]): ReportGame | undefi
   const verdict = String((r as { eventVerdict?: string }).eventVerdict ?? "").toUpperCase();
   const dec = o.price?.decimal;
   return { espnId: r.event.id.split(":").pop(), league: r.event.sport, label: r.event.name, start: r.event.start,
-    verdict: verdict === "NO BET" || d!.tier === "no-bet" ? "no-pick" : "pick", confidence: m.confidence, probability: o.p,
+    verdict: /^(no[ _-]bet|forecast[ _-]only|no[ _-]pick|probability[ _-]only)$/i.test(verdict.trim()) || /^(no[ _-]bet|forecast[ _-]only)$/i.test(d!.tier ?? "") ? "no-pick" : "pick", confidence: m.confidence, probability: o.p,
     bookmakerProbability: o.breakEven ?? (dec && dec > 1 ? 1 / dec : undefined), risks: m.risks,
     pick: { market: m.label, selection: o.label, side: null, type: typeOfKind(m.kind), line: m.line, unit: m.unit, period: m.period, rule: m.settlement, ...(dec ? { odds: dec } : {}) } as ReportGame["pick"] };
 }

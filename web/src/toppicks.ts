@@ -14,7 +14,7 @@
  * so both formats show exactly the same picks, figures and reasons.
  */
 import { candidatesOf, currentQuotes, outcomeKeyOf, usableQuote, riskOf, PENALTY, RULES, pickLabel, isWinnerMarket, type Candidate, type Risk } from "./bestbet";
-import { american, decText, isPrimaryPrice, isStamp, primaryPrice, nestedReasons, norm, sentences, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
+import { customerText, american, decText, isPrimaryPrice, isStamp, primaryPrice, nestedReasons, norm, sentences, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
 export { isStamp };
 import { familyOf } from "./engine/report";
 
@@ -248,7 +248,7 @@ export function canonPicks(e: DocEvent): TopPick[] {
       odds: x.decimal !== undefined ? { decimal: x.decimal, book: x.book ?? "", at: x.at ?? "", url: x.url } : undefined, implied: x.implied, ev: x.ev,
       confidence: conf.c, confidenceDerived: conf.derived, confidenceConflict: x.confidenceConflict, risk, riskWhy: stated ? [] : r0.why, qualifying: x.ev !== undefined && x.ev > 0,
       primary: x.rank === 1, winnerMarket: isWinnerMarket(x.market), prop: /player|prop/i.test(x.market),
-      why: [...new Set([x.why, x.outcomeWhy].filter((w): w is string => !!w))], cautions, score: 0,
+      why: [...new Set([x.why, x.outcomeWhy].filter((w): w is string => !!w).map(customerText))], cautions, score: 0,
       canonical: true, undatedQuote: x.undatedQuote, tierStated: x.tier, riskStated: c.overallRisk, kind: x.kind,
     };
   });
@@ -273,7 +273,7 @@ export function eventPicks(e: DocEvent, cutoff?: string): EventPicks {
   // recovery gap. Neither falls through to the outcome pool, so no market is ever promoted in place of the Swarm's.
   if (e.canon) {
     const picks = canonPicks(e);
-    if (e.canon.insufficient) return { e, picks, status: "nobet", markets, outcomes: outcomesAll, noBet: { verdict: e.canon.eventVerdict ?? "NO BET", reason: e.canon.decisionWhy } };
+    if (e.canon.insufficient) return { e, picks, status: "nobet", markets, outcomes: outcomesAll, noBet: { verdict: e.canon.eventVerdict ?? "NO BET", reason: e.canon.decisionWhy && customerText(e.canon.decisionWhy) } };
     if (picks[0]?.rank === 1) return { e, picks, status: "ok", markets, outcomes: outcomesAll };
     return { e, picks: [], status: "undelivered", markets, outcomes: outcomesAll, gap: e.canon.gap ?? "The declared primary forecast could not be read from the verified report." };
   }
@@ -357,9 +357,9 @@ export const pickPct = (t: Tr, x: Pick<TopPick, "p" | "noP">) => (x.noP ? t("Pro
 export const label = (pick: TopPick) => pickLabel({ ...pick, period: undefined, rule: undefined, unit: undefined });
 export const settlementText = (pick: TopPick) => pick.rule || pick.period;
 export function forecastStatus(t: Tr, ev: EventPicks, pick: TopPick): string | undefined {
-  const declined = /no[ -_]?bet|no[ -_]?pick/i;
+  const declined = /no[ -_]?bet|no[ -_]?pick|forecast[ _-]only/i;
   if (ev.noBet || declined.test(ev.e.canon?.eventVerdict ?? "") || declined.test(pick.tierStated ?? "")
-    || ev.e.tier === "no-bet" || (ev.e.decision ?? ev.e.verdict) === "no-pick") return t("NO BET");
+    || ev.e.tier === "no-bet" || (ev.e.decision ?? ev.e.verdict) === "no-pick") return t("Forecast only");
   if (!pick.qualifying || pick.ev === undefined || pick.ev <= 0) return t("Forecast only");
   return undefined;
 }

@@ -12,7 +12,7 @@ import { RULES, pickLabel, type BoardSummary, type Candidate, type EventBet, typ
 import { colorOf } from "./reportdash";
 
 type T = ReturnType<typeof useT>;
-export const tierText = (t: T, k: Tier) => (k === "high-probability" ? t("HIGH PROBABILITY") : k === "best-value" ? t("BEST VALUE") : t("NO BET"));
+export const tierText = (t: T, k: Tier) => (k === "high-probability" ? t("HIGH PROBABILITY") : k === "best-value" ? t("BEST VALUE") : t("Forecast only"));
 export const riskText = (t: T, r: Risk) => (r === "low" ? t("Low risk") : r === "moderate" ? t("Moderate risk") : t("High risk"));
 const WHY: Record<string, (t: T) => string> = {
   "probability below 40%": (t) => t("probability below 40%"), "probability below 60%": (t) => t("probability below 60%"),
@@ -91,7 +91,7 @@ export function BestBetBoard({ s, onGo }: { s: BoardSummary; onGo?: (n: number) 
       <div className="bb-top">
         <h2 id="bb-h">{t("Best bets ranked")}</h2>
         <p className="fine">{t("{b} of {n} events have a qualifying bet.", { b: bets, n })} {t("{n} markets analysed", { n: s.marketsAnalysed })}</p>
-        {s.purchased !== undefined && s.delivered !== undefined && s.delivered < s.purchased && <p className="note err" role="note">{t("Partial report: {d} of {p} purchased events have a delivered analysis; the rest are listed as NO BET.", { d: s.delivered, p: s.purchased })}</p>}
+        {s.purchased !== undefined && s.delivered !== undefined && s.delivered < s.purchased && <p className="note err" role="note">{t("Analysis delivered for {d} of {p} purchased events.", { d: s.delivered, p: s.purchased })}</p>}
       </div>
       <div className="chips bb-filter no-print" role="group" aria-label={t("Filter best bets")}>
         {counts.map(([k, c]) => <button key={k} type="button" className="chip" aria-pressed={f === k} onClick={() => setF(k)}>{k === "all" ? t("All") : tierText(t, k)} <span className="count num">{c}</span></button>)}

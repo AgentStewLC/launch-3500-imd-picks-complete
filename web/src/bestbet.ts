@@ -198,7 +198,7 @@ export function judgeEvent(e: DocEvent, opts: JudgeOpts = {}): EventBet {
   // V18.2: only an explicit event-level decision vetoes every market; a market's own verdict applies to that market alone.
   const decision = e.decision ?? e.verdict;
   if (decision === "insufficient") return no("The Swarm found insufficient evidence for this event.");
-  if (decision === "no-pick" || swarmTier === "no-bet") return no("The Swarm's verdict is NO BET for this event.");
+  if (decision === "no-pick" || swarmTier === "no-bet") return no("The Swarm did not recommend a wager on this event. These selections are forecasts.");
   if (decision === "lean") return no("The Swarm rated this event a lean only, not a bet.");
   const gaps = marketAudit(e).gaps;
   if (gaps.length) return no("Market coverage is incomplete ({g}), so no betting recommendation is verified.", { g: gaps.join("; ") });
@@ -250,5 +250,5 @@ export function board(doc: Pick<ReportDoc, "events"> & { cutoff?: string; purcha
 export const pickLabel = (c: Pick<Candidate, "selection" | "market" | "line" | "period"> & { rule?: string; unit?: string }) => `${c.selection} · ${c.market}${c.line !== undefined && !c.market.includes(String(c.line)) && !c.selection.includes(String(Math.abs(c.line))) ? ` ${c.line > 0 && !/total|over|under/i.test(c.market) ? "+" : ""}${c.line}` : ""}${c.period && periodKey(c.period) !== "full" ? ` · ${c.period}` : ""}${c.unit ? ` · ${c.unit}` : ""}${c.rule ? ` · ${c.rule}` : ""}`;
 /** V18.1: the one wagering decision every surface shows: a bet only when the board ranks one, otherwise NO BET. */
 export const finalVerdict = (b?: EventBet): "pick" | "no-pick" => (b?.best ? "pick" : "no-pick");
-export const TIER_LABEL: Record<Tier, string> = { "high-probability": "HIGH PROBABILITY", "best-value": "BEST VALUE", "no-bet": "NO BET" };
+export const TIER_LABEL: Record<Tier, string> = { "high-probability": "HIGH PROBABILITY", "best-value": "BEST VALUE", "no-bet": "Forecast only" };
 export const RISK_LABEL: Record<Risk, string> = { low: "Low risk", moderate: "Moderate risk", high: "High risk" };

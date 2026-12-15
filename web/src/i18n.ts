@@ -101,12 +101,17 @@ const FR: Record<string, string> = {
   "Next up": "À suivre", "Closed": "Fermé", "Done": "Fait", "To do": "À faire", "Next step": "Étape suivante",
 };
 
+const forecastLabels: Partial<Record<Lang, string>> = {
+  fr: "Pronostic seulement", es: "Solo pronóstico", pt: "Apenas previsão", it: "Solo pronostico",
+  ru: "Только прогноз", ja: "予測のみ", zh: "仅供预测", th: "การคาดการณ์เท่านั้น", hi: "केवल पूर्वानुमान", pcm: "Na forecast only",
+};
 const dictsFor = (l: Lang): Record<string, string>[] =>
   l === "fr" ? [V16_DICTS.fr, FR, FR_FLOW, FR_NEW, FR_PAY, FR_UI, SAME] : [V16_DICTS[l], (DICTS as Record<string, Record<string, string>>)[l], (PAY_DICTS as Record<string, Record<string, string>>)[l], (UI_DICTS as Record<string, Record<string, string>>)[l]].filter(Boolean);
 /** True when `l` has its own entry for the English source string `s` (English and en-NG use the source text). */
-export const hasEntry = (l: Lang, s: string) => l === "en" || l === "en-NG" || dictsFor(l).some((d) => s in d);
+export const hasEntry = (l: Lang, s: string) => l === "en" || l === "en-NG" || (s === "Forecast only" && !!forecastLabels[l]) || dictsFor(l).some((d) => s in d);
 
 export function tr(s: string, v?: Record<string, string | number>) {
+  if (s === "Forecast only") return forecastLabels[lang] ?? s;
   let out = lang === "en" || lang === "en-NG" ? s : V16_DICTS[lang]?.[s] !== undefined ? V16_DICTS[lang][s] : lang === "fr" ? FR[s] ?? FR_FLOW[s] ?? FR_NEW[s] ?? FR_PAY[s] ?? FR_UI[s] ?? SAME[s] ?? s : (DICTS as Record<string, Record<string, string>>)[lang]?.[s] ?? (PAY_DICTS as Record<string, Record<string, string>>)[lang]?.[s] ?? (UI_DICTS as Record<string, Record<string, string>>)[lang]?.[s] ?? s;
   if (v) for (const k in v) out = out.split(`{${k}}`).join(String(v[k]));
   return out;
