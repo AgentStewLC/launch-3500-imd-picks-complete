@@ -75,7 +75,7 @@ export function practiceExtras({doc,win,engine,practice,sprites,tr}) {
     busy=true;render();
     try{
       const res=await win.fetch('/api/pepe-run/practice',{method:body?'POST':'GET',credentials:'omit',cache:'no-store',
-        headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(12000)});
+        headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,signal:win.AbortSignal?.timeout?.(12000)});
       const data=await res.json();
       if(!res.ok||!Array.isArray(data.rows))throw Error(data.error||'OFFLINE');
       display(data.rows);
@@ -104,7 +104,7 @@ export function practiceExtras({doc,win,engine,practice,sprites,tr}) {
   tag.addEventListener('keydown',e=>{if(e.key==='Enter'&&!share.disabled){e.preventDefault();send('share');}});
   render();
   return {render, start(){started=week();},finish(){
-    if(week()!==started)return;
+    if (week()!==started) { last=null; render(); return; }
     last={week:started,seed:practice.seed,inputs:engine.encodeInputs(practice.masks),meters:Math.floor(practice.result.distanceMm/1000)};
     notice=null;output.dataset.error='no';render();
   }};
