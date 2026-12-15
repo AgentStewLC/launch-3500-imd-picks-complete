@@ -31,7 +31,7 @@ export const MEDIA = {
   effects: '../../media/characters/character-effects.png',
   obstacles: '../../media/obstacles/obstacles-atlas.png',
   backgrounds: '../../media/backgrounds/backgrounds.png',
-  logo: '../../media/logo/logo.png',
+  logo: '../../media/logo/logo.png?v=3f8e8e6b75',
 };
 // Legacy v1 sheet (superseded by the engine-matched atlas above; kept for older tooling/tests).
 export const LEGACY_OBSTACLE_SHEET = '../../media/obstacles/obstacles.png';
