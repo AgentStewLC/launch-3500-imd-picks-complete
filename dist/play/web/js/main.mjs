@@ -158,16 +158,31 @@ export async function boot(env = {}) {
     raf(frame);
   }
 
-  displayScores(records);
-  updateHud();
+  function syncLanguage() {
+    fr = win.location.hash === '#fr';
+    localize();
+    el.sound.textContent = audio.enabled ? tr('Sound on', 'Son activé') : tr('Sound off', 'Son coupé');
+    displayScores(records);
+    hudKey = '';
+    updateHud();
+  }
+  function switchLanguage() {
+    win.history.replaceState(win.history.state, '', fr ? '#en' : '#fr');
+    syncLanguage();
+    language.blur();
+  }
+  language.disabled = false;
+  language.addEventListener('click', switchLanguage);
+  win.addEventListener('hashchange', syncLanguage);
+  syncLanguage();
   audio.onGameEvent('menu', {});
   raf(frame);
 
   globalThis.peperunPerf = { stats: () => meter.stats(), reset: () => meter.reset() };
-  return { practice, controls, audio, renderer, records, stop() { running = false; unbind(); } };
+  return { practice, controls, audio, renderer, records, stop() { running = false; unbind(); language.removeEventListener("click", switchLanguage); win.removeEventListener("hashchange", syncLanguage); } };
 }
 
-const fr = location.hash === '#fr' || (!location.hash && navigator.language.startsWith('fr'));
+let fr = location.hash === '#fr';
 const tr = (en, french) => fr ? french : en;
 
 function displayScores(records) {
@@ -193,21 +208,31 @@ function displayScores(records) {
   if (!saved) document.getElementById('local').textContent = tr('Storage unavailable. Scores last until you close or reload the page.', 'Stockage indisponible. Les scores seront effacés en fermant ou en rechargeant la page.');
 }
 
-if (fr) {
-  document.documentElement.lang = 'fr';
-  document.querySelectorAll('[data-fr]').forEach(node => { node.textContent = node.dataset.fr; });
-  document.getElementById('sound').title = 'Son (M)';
-  document.getElementById('hud-best').previousElementSibling.textContent = 'Record';
-  document.getElementById('hud-speed').previousElementSibling.textContent = 'Vitesse';
-  document.querySelector('.hud').setAttribute('aria-label', 'Course');
-  document.querySelector('.pad').setAttribute('aria-label', 'Commandes tactiles');
-  document.getElementById('playfield').setAttribute('aria-label', 'Piste de PEPE RUN');
-  for (const [id, label] of [['btn-duck', '▼ SE BAISSER'], ['btn-jump', '▲ SAUTER']]) {
+const language = document.getElementById('language');
+const captions = Array.from(document.querySelectorAll('[data-fr]'), node => [node, node.textContent]);
+function localize() {
+  document.documentElement.lang = tr('en', 'fr');
+  language.textContent = tr('FR', 'EN');
+  language.lang = tr('fr', 'en');
+  language.title = tr('Français', 'English');
+  language.setAttribute('aria-label', language.title);
+  for (const [node, english] of captions) node.textContent = tr(english, node.dataset.fr);
+  document.getElementById('sound').title = tr('Sound (M)', 'Son (M)');
+  document.getElementById('hud-best').previousElementSibling.textContent = tr('Best', 'Record');
+  document.getElementById('hud-speed').previousElementSibling.textContent = tr('Speed', 'Vitesse');
+  document.querySelector('.hud').setAttribute('aria-label', tr('Run status', 'Course'));
+  document.querySelector('.pad').setAttribute('aria-label', tr('Touch controls', 'Commandes tactiles'));
+  document.getElementById('playfield').setAttribute('aria-label', tr('PEPE RUN playfield', 'Piste de PEPE RUN'));
+  for (const [id, label, aria] of [
+    ['btn-duck', tr('▼ DUCK', '▼ SE BAISSER'), tr('Duck (hold)', 'Se baisser (maintenir)')],
+    ['btn-jump', tr('▲ JUMP', '▲ SAUTER'), tr('Jump', 'Sauter')],
+  ]) {
     const button = document.getElementById(id);
     button.textContent = label;
-    button.setAttribute('aria-label', label.slice(2));
+    button.setAttribute('aria-label', aria);
   }
 }
+localize();
 // IMD PICKS links to the original Pages alias with an explicit language.
 // Keep both entry points on the same origin for local scores.
 if (location.hostname === 'pepe-run.launch-3500-imd-picks-complete.pages.dev' &&

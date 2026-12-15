@@ -10,13 +10,16 @@
   <link rel="canonical" href="https://play.imdpicks.com/play/">
   <link rel="icon" href="media/logo/favicon-32.png?v=6c0287f6a1">
   <link rel="apple-touch-icon" href="media/logo/apple-touch-icon.png?v=cc07a9bde7">
-  <link rel="stylesheet" href="web/css/arcade.css">
-  <script type="module" src="web/js/main.mjs?v=8d532b0db9"></script>
+  <link rel="stylesheet" href="web/css/arcade.css?v=97644ef7d9">
+  <script type="module" src="web/js/main.mjs?v=11ce19afc5"></script>
 </head>
 <body>
   <header class="top">
     <a class="back" rel="noreferrer noopener" href="https://imdpicks.com/">← IMD <strong>PICKS</strong></a>
-    <button id="sound" class="btn ghost small" type="button" aria-pressed="false" title="Sound (M)" data-fr="Son coupé">Sound off</button>
+    <div class="top-actions">
+      <button id="language" class="btn ghost small" type="button" lang="fr" title="Français" aria-label="Français" disabled>FR</button>
+      <button id="sound" class="btn ghost small" type="button" aria-pressed="false" title="Sound (M)" data-fr="Son coupé">Sound off</button>
+    </div>
   </header>
   <main>
     <section id="play" aria-labelledby="play-title">

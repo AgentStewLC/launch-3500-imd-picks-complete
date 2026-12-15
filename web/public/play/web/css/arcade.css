@@ -102,7 +102,13 @@ h1 { font-size: clamp(20px, 4.4vw, 30px); letter-spacing: 3px; color: var(--gree
 .back { display: inline-flex; align-items: center; gap: .3em; min-height: 44px; color: #fff; font: bold 16px system-ui,sans-serif; text-decoration: none; }
 .back strong { color: #40e5ac; }
 .back:hover { text-decoration: underline; }
-#sound { min-height: 42px; }
+#sound, #language { min-height: 42px; }
+#language { min-width: 42px; }
+@media (max-width: 365px) {
+  .top, .top-actions { gap: 5px; }
+  .top .btn.small { padding-inline: 6px; }
+  .back { font-size: 14px; }
+}
 .identity { display: flex; align-items: center; gap: 12px; margin: clamp(16px, 4vh, 40px) 0 16px; }
 .logo { width: 52px; height: 52px; }
 .slogan { font-weight: bold; letter-spacing: 2px; }
@@ -138,7 +144,7 @@ h2 { font-size: clamp(16px, 2.8vw, 22px); line-height: 1.25; }
 }
 @media (orientation: landscape) and (max-height: 500px) {
   .top { padding-block: 0; }
-  #sound { min-height: 34px; }
+  #sound, #language { min-height: 34px; }
   .identity, .touch { display: none; }
   .stage { min-height: 150px; margin-top: 4px; height: clamp(150px, 100dvh - 130px, 25vw); }
   .overlay { gap: 4px; }
