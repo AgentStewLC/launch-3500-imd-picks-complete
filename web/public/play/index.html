@@ -11,7 +11,22 @@
   <link rel="icon" href="media/logo/favicon-32.png?v=6c0287f6a1">
   <link rel="apple-touch-icon" href="media/logo/apple-touch-icon.png?v=cc07a9bde7">
   <link rel="stylesheet" href="web/css/arcade.css?v=weekv1">
-  <script type="module" src="web/js/main.mjs?v=weekv1"></script>
+  <link rel="modulepreload" href="game/engine.mjs">
+  <link rel="modulepreload" href="game/course-rng.mjs">
+  <link rel="modulepreload" href="game/replay-codec.mjs">
+  <link rel="modulepreload" href="shared/achievements/index.mjs">
+  <link rel="modulepreload" href="backend/protocol/vendor/noble-hashes-1.8.0/sha3.js">
+  <link rel="modulepreload" href="backend/protocol/vendor/noble-hashes-1.8.0/_u64.js">
+  <link rel="modulepreload" href="backend/protocol/vendor/noble-hashes-1.8.0/utils.js">
+  <link rel="modulepreload" href="web/js/controls.mjs">
+  <link rel="modulepreload" href="web/js/hud.mjs">
+  <link rel="modulepreload" href="web/js/storage.mjs">
+  <link rel="modulepreload" href="web/js/session.mjs">
+  <link rel="modulepreload" href="web/js/audio.mjs">
+  <link rel="modulepreload" href="web/js/perf.mjs">
+  <link rel="modulepreload" href="web/js/render.mjs?v=fast1">
+  <link rel="modulepreload" href="web/js/practice-extras.mjs?v=fast1">
+  <script type="module" src="web/js/main.mjs?v=fast1"></script>
 </head>
 <body>
   <header class="top">

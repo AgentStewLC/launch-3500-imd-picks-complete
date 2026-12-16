@@ -3,7 +3,7 @@ import { ControlState, bindControls } from './controls.mjs';
 import { formatMeters, formatSpeed } from './hud.mjs';
 import { PracticeRecords } from './storage.mjs';
 import { PracticeSession } from './session.mjs';
-import { Renderer, loadSprites, worldIdAt } from './render.mjs';
+import { Renderer, loadSprites, worldIdAt } from './render.mjs?v=fast1';
 import { GameAudio } from './audio.mjs';
 import { FrameMeter } from './perf.mjs';
 export const ENGINE_URL = new URL('../../game/engine.mjs', import.meta.url).href;
@@ -21,6 +21,12 @@ export async function boot(env = {}) {
     status: $('status'), error: $('engine-error'), perf: $('perf'),
   };
 
+  // Keep these references stable while the renderer uses its built-in fallbacks.
+  let extras;
+  const sprites = { meta: {} };
+  if (!env.loadSprites) {
+    loadSprites(import.meta.url, sprites, () => extras?.initSkins()).catch(() => {});
+  }
   let engine = env.engine;
   try {
     if (!engine) engine = await import(ENGINE_URL);
@@ -40,11 +46,9 @@ export async function boot(env = {}) {
 
   let hudKey = '';
 
-  const sprites = await (env.loadSprites || loadSprites)(import.meta.url);
+  if (env.loadSprites) Object.assign(sprites, await env.loadSprites(import.meta.url));
   const renderer = new (env.Renderer || Renderer)(el.canvas, sprites);
-  const backgrounds = sprites?.meta?.backgrounds || null;
 
-  let extras;
   const onEvent = (type, d) => {
     if (type === 'start') extras?.start();
     if (type === 'death') {try {extras?.finish();} catch { /* Keep local scores playable. */ }}
@@ -55,7 +59,7 @@ export async function boot(env = {}) {
     hudKey = '';
   };
   const practice = new PracticeSession({ engine, controls, records, seedFn: env.seedFn, onEvent });
-  import('./practice-extras.mjs?v=weekv1').then(({practiceExtras}) => {
+  import('./practice-extras.mjs?v=fast1').then(({practiceExtras}) => {
     extras = practiceExtras({doc,win,engine,practice,sprites,tr});
   }).catch(()=>{ $('share-result').textContent = tr('Leaderboard unavailable.','Classement indisponible.'); });
   // ---------------------------------------------------------------- overlay + HUD
@@ -153,6 +157,7 @@ export async function boot(env = {}) {
     const s = practice;
     const ticks = s.frame(t);
     const view = s.cur ? s.view() : null;
+    const backgrounds = sprites.meta.backgrounds;
     if (view && audio.enabled && backgrounds) { const w = worldIdAt(backgrounds, view.distanceMm); if (w != null) try { audio.updateWorld(w); } catch { /* audio is optional */ } }
     renderer.draw(view, { phase: s.phase });
     updateHud();

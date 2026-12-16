@@ -56,13 +56,18 @@ async function loadJson(url) {
 }
 
 /** { characters, effects, obstacles, backgrounds, logo, meta: { characters, obstacles, backgrounds } } */
-export async function loadSprites(base) {
+export async function loadSprites(base, target = { meta: {} }, onCharacters) {
   const abs = (rel) => new URL(rel, base).href;
-  const [imgs, metas] = await Promise.all([
-    Promise.all(Object.entries(MEDIA).map(async ([k, rel]) => [k, await loadImage(abs(rel))])),
-    Promise.all(Object.entries(MEDIA_META).map(async ([k, rel]) => [k, await loadJson(abs(rel))])),
-  ]);
-  return { ...Object.fromEntries(imgs), meta: Object.fromEntries(metas) };
+  // Publish each atlas with its metadata. A slow background must not delay the runner.
+  await Promise.all(Object.entries(MEDIA).map(async ([key, rel]) => {
+    const [image, meta] = await Promise.all([
+      loadImage(abs(rel)), MEDIA_META[key] ? loadJson(abs(MEDIA_META[key])) : null,
+    ]);
+    if (MEDIA_META[key]) target.meta[key] = meta;
+    target[key] = image;
+    if (key === 'characters') onCharacters?.();
+  }));
+  return target;
 }
 
 export function prefersReducedMotion() {
@@ -457,7 +462,7 @@ export class Renderer {
     this.lastHeight = v.heightPx;
     const pose = stepPose(this.pose, v, chars, prevH);
     const dead = phase === 'dead' || v.alive === false;
-    const place = characterPlacement(v.heightPx, chars && chars.anchor, pose.bobPx);
+    const place = characterPlacement(v.heightPx, chars?.anchor, pose.bobPx);
     const img = this.sprites.characters;
     const age = v.terminalAgeMs ?? 0;
     const blink = dead && !this.reduced && age < 360 && Math.floor(age / 120) % 2 === 0;
