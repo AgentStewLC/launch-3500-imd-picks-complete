@@ -14,6 +14,12 @@ async function hit(body,from=origin) {
  const res=await worker.fetch(req,env,{});
  return {status:res.status,...await res.json()};
 }
+for (const host of ['https://imdpicks.com','https://preview.example']) {
+  const res=await worker.fetch(new Request(host+'/api/pepe-run/practice'),env,{});
+  assert.equal(res.status,404);
+}
+assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table'").get().n,0);
+sql.exec('CREATE TABLE practice_v1 (test TEXT)');
 const first=await hit();
 assert.deepEqual(first.rows,[]);
 const a={key:'a'.repeat(64),name:'GreenRun',week:first.week,seed:1,inputs:'0:251',meters:987654};

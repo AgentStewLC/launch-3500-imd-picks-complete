@@ -57,7 +57,7 @@ const freeReply = (body,status=200) => Response.json(body,{status,headers:{
   'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
   'Cross-Origin-Resource-Policy':'same-origin','Referrer-Policy':'no-referrer'
 }});
-let readyScores, boardCache;
+let readyScores;
 const practiceBursts = new Map();
 async function digestFree(value) {
   const hash = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
@@ -72,12 +72,14 @@ function modestTraffic(request,now) {
   return ++prev.count<=12;
 }
 async function freeScores(request,env,url) {
+  // Only the game's public origin may read or publish to this board.
+  // Older preview builds have their own table and cannot submit practice results here.
+  if (url.origin !== 'https://play.imdpicks.com') return freeReply({error:'NOT_FOUND'},404);
   const db=env.PEPE_PRACTICE;
   const now=Date.now(), week=freeWeek(now), end=331200000+(week+1)*604800000;
   const method=request.method;
   if(url.search || !['GET','POST'].includes(method)) return freeReply({error:'METHOD'},405);
   if (!db) return freeReply({error:'OFFLINE'},503);
-  if(method==='GET' && boardCache?.week===week && boardCache.until>now) return freeReply(boardCache.data);
   let change;
   if (method==='POST') {
     if(request.headers.get('Origin')!==url.origin ||
@@ -109,18 +111,18 @@ async function freeScores(request,env,url) {
   }
   try {
     if(!readyScores) readyScores=db.batch([
-      db.prepare('CREATE TABLE IF NOT EXISTS practice_v1 (week INTEGER NOT NULL, player TEXT NOT NULL, name TEXT NOT NULL COLLATE NOCASE, meters INTEGER NOT NULL, replay TEXT NOT NULL, posted INTEGER NOT NULL, PRIMARY KEY(week,player), UNIQUE(week,name), UNIQUE(week,replay))'),
-      db.prepare('CREATE INDEX IF NOT EXISTS weekly_best_v1 ON practice_v1(week,meters DESC,posted ASC)')
+      db.prepare('CREATE TABLE IF NOT EXISTS play_practice_v1 (week INTEGER NOT NULL, player TEXT NOT NULL, name TEXT NOT NULL COLLATE NOCASE, meters INTEGER NOT NULL, replay TEXT NOT NULL, posted INTEGER NOT NULL, PRIMARY KEY(week,player), UNIQUE(week,name), UNIQUE(week,replay))'),
+      db.prepare('CREATE INDEX IF NOT EXISTS play_weekly_best_v1 ON play_practice_v1(week,meters DESC,posted ASC)')
     ]).catch(err=>{readyScores=null;throw err;});
     await readyScores;
     let best;
     if(change) {
       if(change.remove) {
-        await db.prepare('DELETE FROM practice_v1 WHERE week=? AND player=?').bind(week,change.player).run();
+        await db.prepare('DELETE FROM play_practice_v1 WHERE week=? AND player=?').bind(week,change.player).run();
       } else {
         // A new name never grants another spot. Keep the best result and its original timestamp.
         const result=await db.prepare(
-          'INSERT INTO practice_v1(week,player,name,meters,replay,posted) VALUES(?,?,?,?,?,?) '+
+          'INSERT INTO play_practice_v1(week,player,name,meters,replay,posted) VALUES(?,?,?,?,?,?) '+
           'ON CONFLICT(week,player) DO UPDATE SET name=excluded.name, '+
           'replay=CASE WHEN excluded.meters>meters THEN excluded.replay ELSE replay END, '+
           'posted=CASE WHEN excluded.meters>meters THEN excluded.posted ELSE posted END, '+
@@ -128,18 +130,16 @@ async function freeScores(request,env,url) {
         ).bind(week,change.player,change.name,change.meters,change.replay,now).first();
         best=result.meters;
       }
-      boardCache=undefined;
       // Bounded cleanup after rollover. No replay, device key or wallet address is stored in clear.
-      await db.prepare('DELETE FROM practice_v1 WHERE rowid IN (SELECT rowid FROM practice_v1 WHERE week < ? LIMIT 10)').bind(week).run().catch(()=>{});
+      await db.prepare('DELETE FROM play_practice_v1 WHERE rowid IN (SELECT rowid FROM play_practice_v1 WHERE week < ? LIMIT 10)').bind(week).run().catch(()=>{});
     }
-    const {results}=await db.prepare('SELECT name,meters FROM practice_v1 WHERE week=? ORDER BY meters DESC,posted ASC LIMIT 25').bind(week).all();
+    const {results}=await db.prepare('SELECT name,meters FROM play_practice_v1 WHERE week=? ORDER BY meters DESC,posted ASC LIMIT 25').bind(week).all();
     let rank=0;
     const rows=results.map(({name,meters},i)=>{
       if(i===0 || meters!==results[i-1].meters)rank=i+1;
       return {rank,name,meters};
     });
     const data={week,end,rows};
-    boardCache={week,until:now+30000,data};
     return freeReply({...data,best});
   } catch(error) {
     const reason=String(error?.message||'');
