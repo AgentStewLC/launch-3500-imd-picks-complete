@@ -21,12 +21,12 @@
   <link rel="modulepreload" href="web/js/controls.mjs">
   <link rel="modulepreload" href="web/js/hud.mjs">
   <link rel="modulepreload" href="web/js/storage.mjs">
-  <link rel="modulepreload" href="web/js/session.mjs">
+  <link rel="modulepreload" href="web/js/session.mjs?v=owned1">
   <link rel="modulepreload" href="web/js/audio.mjs">
   <link rel="modulepreload" href="web/js/perf.mjs">
   <link rel="modulepreload" href="web/js/render.mjs?v=fast1">
-  <link rel="modulepreload" href="web/js/practice-extras.mjs?v=fast1">
-  <script type="module" src="web/js/main.mjs?v=fast1"></script>
+  <link rel="modulepreload" href="web/js/practice-extras.mjs?v=owned1">
+  <script type="module" src="web/js/main.mjs?v=owned1"></script>
 </head>
 <body>
   <header class="top">
@@ -74,9 +74,9 @@
     <section class="practice-plus" aria-labelledby="weekly-title">
       <div class="wardrobe" id="wardrobe" hidden>
         <canvas width="64" height="64" id="skin-demo" aria-hidden="true"></canvas>
-        <div class="skin-blurb"><label for="skin-choice" data-fr="Essayer un skin">Try a skin</label>
-        <p data-fr="Entraînement uniquement. Aucun achat ni avantage.">Practice preview only. No purchase or advantage.</p></div>
-        <select id="skin-choice"></select>
+        <div class="skin-blurb"><strong data-fr="Classic · Inclus">Classic · Included</strong>
+        <p data-fr="Les autres skins doivent être achetés, même en mode gratuit.">Other skins require a purchase, even in free play.</p></div>
+        <span class="practice-pill" data-fr="Boutique fermée">Shop closed</span>
       </div>
       <div class="weekly-head">
         <h2 id="weekly-title" data-fr="Classement mondial">Global leaderboard</h2>

@@ -106,8 +106,8 @@ export function interpolate(prev, cur, alpha) {
 }
 
 export class PracticeSession {
-  constructor({ engine, controls, records, seedFn = randomSeed, onEvent = () => {}, skinId = 0 }) {
-    this.skinId = skinId;
+  constructor({ engine, controls, records, seedFn = randomSeed, onEvent = () => {} }) {
+    // Free play has no verified purchase inventory yet. Ignore old preview selections.
     this.engine = engine;
     this.controls = controls;
     this.records = records;
@@ -133,7 +133,7 @@ export class PracticeSession {
   start(nowMs = 0) {
     this.seed = this.seedFn();
     this.run = this.engine.createRun(this.seed, false);
-    this.cur = snapshot(this.run, { skinId: this.skinId });
+    this.cur = snapshot(this.run);
     this.prev = this.cur;
     this.acc = 0;
     this.lastNow = nowMs;
@@ -222,7 +222,7 @@ export class PracticeSession {
     const next = this.engine.stepRun(this.run, buttons);
     if (next) this.run = next;
     this.prev = before;
-    this.cur = snapshot(this.run, { skinId: this.skinId });
+    this.cur = snapshot(this.run);
     const c = this.cur;
     this.learnScale(before, c);
     if (before.heightPx <= 0 && c.heightPx > 0) this.emit('jump', {});

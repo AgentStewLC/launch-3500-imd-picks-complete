@@ -2,7 +2,7 @@
 import { ControlState, bindControls } from './controls.mjs';
 import { formatMeters, formatSpeed } from './hud.mjs';
 import { PracticeRecords } from './storage.mjs';
-import { PracticeSession } from './session.mjs';
+import { PracticeSession } from './session.mjs?v=owned1';
 import { Renderer, loadSprites, worldIdAt } from './render.mjs?v=fast1';
 import { GameAudio } from './audio.mjs';
 import { FrameMeter } from './perf.mjs';
@@ -59,7 +59,7 @@ export async function boot(env = {}) {
     hudKey = '';
   };
   const practice = new PracticeSession({ engine, controls, records, seedFn: env.seedFn, onEvent });
-  import('./practice-extras.mjs?v=fast1').then(({practiceExtras}) => {
+  import('./practice-extras.mjs?v=owned1').then(({practiceExtras}) => {
     extras = practiceExtras({doc,win,engine,practice,sprites,tr});
   }).catch(()=>{ $('share-result').textContent = tr('Leaderboard unavailable.','Classement indisponible.'); });
   // ---------------------------------------------------------------- overlay + HUD

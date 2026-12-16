@@ -6,31 +6,17 @@ export function practiceExtras({doc,win,engine,practice,sprites,tr}) {
   const week=()=>Math.floor((Date.now()-331200000)/604800000);
   const read=k=>{try{return win.localStorage.getItem(k)||'';}catch{return '';}};
   const write=(k,v)=>{try{win.localStorage.setItem(k,String(v));return read(k)===String(v);}catch{return false;}};
-  let last, busy=false, selected=0, submitted, notice=null, started=0;
+  let last, busy=false, submitted, notice=null, started=0;
   tag.value=read(alias);
   function initSkins() {
-    const choose=$('skin-choice'), catalog=sprites?.meta?.characters?.skins || [];
-    const putSkin=()=>{
-      const n=Number(choose.value);
-      selected=Number.isInteger(n)&&n>=0&&n<=20?n:0;
-      const ctx=$('skin-demo').getContext('2d');
-      if(ctx && sprites.characters) {
-        ctx.clearRect(0,0,64,64);
-        ctx.drawImage(sprites.characters,0,catalog[selected].row*64,64,64,0,0,64,64);
-      }
-      practice.skinId=selected;
-    };
-    if(catalog.length>=21 && sprites.characters) {
-      for(const item of catalog.slice(0,21)){
-        const opt=doc.createElement('option');opt.value=String(item.row);opt.textContent=item.name;
-        choose.append(opt);
-      }
-      choose.value=read('pr.free.look.v1')||'0';
-      if(choose.selectedIndex<0) choose.value='0';
-      putSkin();
-      choose.addEventListener('change',()=>{putSkin();write('pr.free.look.v1',selected);choose.blur();});
-      $('wardrobe').hidden=false;
-    }
+    // This public build has no checkout. The previous local preview choice never proves ownership.
+    const classic = sprites?.meta?.characters?.skins?.[0];
+    if (!sprites?.characters || classic?.row !== 0) return;
+    const ctx = $('skin-demo')?.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0,0,64,64);
+    ctx.drawImage(sprites.characters,0,0,64,64,0,0,64,64);
+    $('wardrobe').hidden=false;
   }
   initSkins();
   function message(en,fr,error=false) {
