@@ -10,6 +10,7 @@ import { REPORT_SCHEMA, isResearchPath, leagueKeys, purchasedEvents, researchDat
 import { MAX_BODY_BYTES } from "./engine/checkout";
 import { imd, splitOf, tierFor } from "./engine/pricing";
 import { requestTimedOut, unreachableReason } from "./capacity";
+import { publicServiceUrl } from "./serviceUrl";
 
 /** English names of the report languages, for the brief. Nigerian English is written as English with Nigerian conventions. */
 export const REPORT_LANGS: Record<string, string> = { en: "English", fr: "French", es: "Spanish", ru: "Russian", ja: "Japanese", zh: "Simplified Chinese", pt: "Portuguese", it: "Italian", th: "Thai", "en-NG": "Nigerian English", pcm: "Nigerian Pidgin", hi: "Hindi" };
@@ -557,7 +558,7 @@ export async function admissionCheck(body: string, base: string | null, fetcher:
   const unverified = "The admission check could not verify this selection. Nothing was charged.";
   const signal = AbortSignal.timeout(15_000);
   try {
-    const r = await fetcher(`${base}/admission/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "job.open", input: JSON.parse(body) }), signal });
+    const r = await fetcher(publicServiceUrl(base, "/admission/check"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "job.open", input: JSON.parse(body) }), signal });
     const j = (await r.json().catch((error) => {
       if (requestTimedOut(error, signal)) throw error;
       return null;
@@ -569,7 +570,7 @@ export async function admissionCheck(body: string, base: string | null, fetcher:
     return admissionDecision(j) ?? { ok: false, unavailable: true, reason: unverified };
   } catch (e) {
     if (requestTimedOut(e, signal)) return { ok: false, unavailable: true, reason: "The admission check timed out. Nothing was charged." };
-    if ((await unreachableReason(`${base}/capacity`, fetcher)) === "worker-response-unreadable") return { ok: false, unavailable: true, reason: "The delivery service responded, but its admission answer could not be read. Nothing was charged." };
+    if ((await unreachableReason(publicServiceUrl(base, "/capacity"), fetcher)) === "worker-response-unreadable") return { ok: false, unavailable: true, reason: "The delivery service responded, but its admission answer could not be read. Nothing was charged." };
     return { ok: false, unavailable: true, reason: `The admission check could not be reached (${String((e as Error)?.message ?? e).slice(0, 80)}).` };
   }
 }

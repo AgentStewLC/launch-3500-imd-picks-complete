@@ -46,6 +46,8 @@ if (typeof document !== "undefined") document.documentElement.lang = lang;
 const FR: Record<string, string> = {
   "The delivery service did not answer the capacity check in time": "Le service de livraison n’a pas répondu à temps au contrôle de capacité",
   "The delivery service responded, but its capacity status could not be read": "Le service de livraison a répondu, mais son état de capacité n’a pas pu être lu",
+  "The delivery service could not return a valid capacity status": "Le service de livraison n’a pas pu fournir un état de capacité valide",
+  "The delivery service is temporarily unavailable": "Le service de livraison est temporairement indisponible",
   "The admission check timed out. Nothing was charged.": "Le contrôle d’admission a dépassé le délai prévu. Aucun montant n’a été débité.",
   "The delivery service responded, but its admission answer could not be read. Nothing was charged.": "Le service de livraison a répondu, mais sa réponse d’admission n’a pas pu être lue. Aucun montant n’a été débité.",
   "All sports, leagues & esports": "Tous les sports, ligues et esports",

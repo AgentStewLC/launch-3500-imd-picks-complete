@@ -6,6 +6,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { ARCHIVE_URL } from "./config";
+import { publicServiceUrl } from "./serviceUrl";
 
 export type Capacity = { mode?: "atomic" | "escrow"; accepting: boolean; reasons: string[]; queue: number; maxOpen: number; at: number; receivedAt?: number };
 let cap: Capacity | null = null;
@@ -55,17 +56,18 @@ export function requestTimedOut(error: unknown, signal?: AbortSignal): boolean {
 export function refreshCapacity(fetcher: typeof fetch = (i, init) => fetch(i, init)): Promise<Capacity | null> {
   if (!ARCHIVE_URL || typeof fetch === "undefined") return Promise.resolve(null);
   const version = ++refreshVersion;
+  const url = publicServiceUrl(ARCHIVE_URL, "/capacity");
   const request = (async (): Promise<Capacity | null> => {
     const signal = AbortSignal.timeout(CAPACITY_TIMEOUT_MS);
     let next: Capacity;
     try {
-      const r = await fetcher(`${ARCHIVE_URL}/capacity`, { cache: "no-store", signal });
+      const r = await fetcher(url, { cache: "no-store", signal });
       next = r.ok ? parseCapacity(await r.json().catch((error) => {
         if (requestTimedOut(error, signal)) throw error;
         return null;
       })) : closed(`http-${r.status}`);
     } catch (error) {
-      next = closed(requestTimedOut(error, signal) ? "capacity-timeout" : await unreachableReason(`${ARCHIVE_URL}/capacity`, fetcher));
+      next = closed(requestTimedOut(error, signal) ? "capacity-timeout" : await unreachableReason(url, fetcher));
     }
     // An older poll must not overwrite a newer answer. Its caller also waits for the newest read, so a payment
     // preflight cannot use an older accepting reply after a later refresh has closed (or is still checking) the gate.

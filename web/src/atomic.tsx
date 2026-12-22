@@ -122,6 +122,9 @@ const LABEL: Record<string, string> = {
   "malformed-capacity": "The settlement Worker's status answer could not be read",
   "capacity-timeout": "The delivery service did not answer the capacity check in time",
   "worker-response-unreadable": "The delivery service responded, but its capacity status could not be read",
+  "http-502": "The delivery service could not return a valid capacity status",
+  "http-503": "The delivery service is temporarily unavailable",
+  "http-504": "The delivery service did not answer the capacity check in time",
   unreachable: "The settlement Worker could not be reached",
   "worker-origin-blocked": "The settlement Worker is online but does not allow this site's address (CORS); the operator must redeploy it",
 };
