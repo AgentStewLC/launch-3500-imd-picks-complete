@@ -35,6 +35,14 @@ export type Price = { decimal: number; book: string; observedAt: string; url?: s
  * quarter lines). Probabilities of: full win (= the outcome's p), half win, stake refunded, half loss, full loss; sum 1.
  */
 export type Settle = { win: number; halfWin?: number; push?: number; halfLoss?: number; loss: number };
+const settlementParts = (s: Settle) => [s.win, s.halfWin === undefined ? 0 : s.halfWin, s.push === undefined ? 0 : s.push, s.halfLoss === undefined ? 0 : s.halfLoss, s.loss];
+/** The display and validator use the same tolerances; omitted optional parts mean zero, never a missing win or loss. */
+export function validSettlement(s: Settle, p?: number): boolean {
+  const parts = settlementParts(s);
+  return parts.every(x => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1)
+    && Math.abs(parts.reduce((a, x) => a + x, 0) - 1) <= 0.005
+    && (p === undefined || (Number.isFinite(p) && Math.abs(s.win - p) <= 0.0005));
+}
 /** V18.1: one market the Swarm checked for an event, with its status and the reason when it was not analysed. */
 export type Coverage = { market: string; status: "analysed" | "unavailable" | "excluded"; reason?: string; url?: string };
 /** `prices`: further comparable observations of the identical market, line, period and settlement (optional). */
@@ -75,7 +83,7 @@ export const evWithheld = (o: Pick<Outcome, "ev" | "evUnavailableReason" | "sett
 
 export function outcomeEv(m: Parameters<typeof canPush>[0], o: Pick<Outcome, "p" | "ev" | "evUnavailableReason" | "settle">, decimal: number): number | undefined {
   if (evWithheld(o)) return undefined;
-  if (o.settle) return settleEv(o.settle, decimal);
+  if (o.settle) return validSettlement(o.settle, o.p) ? settleEv(o.settle, decimal) : undefined;
   return canPush(m) ? undefined : ev(o.p, decimal);
 }
 const settleSum = (s: Settle) => s.win + (s.halfWin ?? 0) + (s.push ?? 0) + (s.halfLoss ?? 0) + s.loss;
@@ -169,7 +177,7 @@ export function derive(m: Market): Market {
 
 const near = (a: number, b: number, tol = 1e-6) => Math.abs(a - b) <= tol;
 // Published reports may round unit EV and break-even probability to four decimal places.
-function matchesDerived(stated: unknown, expected: number): boolean {
+export function matchesDerived(stated: unknown, expected: number): boolean {
   if (typeof stated !== "number" || !Number.isFinite(stated) || !Number.isFinite(expected)) return false;
   if (near(stated, expected)) return true;
   const rounded = Number(stated.toFixed(4)) === stated;
@@ -212,8 +220,8 @@ export function validate(r: Report): string[] {
     if (!confKey(m.confidence)) e.push(`${m.id}: confidence must be low, medium or high`);
     if (!Array.isArray(m.risks)) e.push(`${m.id}: risks must be listed (an empty list when none)`);
     for (const o of m.outcomes) if (o?.settle) {
-      const st = o.settle; const xs = [st.win, st.halfWin ?? 0, st.push ?? 0, st.halfLoss ?? 0, st.loss];
-      if (!xs.every((x) => typeof x === "number" && x >= 0 && x <= 1)) e.push(`${m.id}/${o.id}: settle probabilities must be between 0 and 1`);
+      const st = o.settle; const xs = settlementParts(st);
+      if (!xs.every((x) => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1)) e.push(`${m.id}/${o.id}: settle probabilities must be between 0 and 1`);
       else if (!near(settleSum(st), 1, 0.005)) e.push(`${m.id}/${o.id}: settle probabilities sum to ${settleSum(st).toFixed(4)}`);
       if (!near(st.win, o.p, 0.0005)) e.push(`${m.id}/${o.id}: settle.win must equal p`);
     }

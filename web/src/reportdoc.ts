@@ -7,13 +7,15 @@
  * Only call it with verified inputs: the caller passes text whose hash matched and structured data whose hash matched.
  */
 import type { ReportGame } from "./swarm";
-import { auditGaps, analysedMarkets, breakEven, bundledEvent, canPush, espnIdOf, evWithheld, familyOf, outcomeEv, prefixFits, settleEv, validate, validateBundle, type Bundle, type Report, type Settle } from "./engine/report";
+import { auditGaps, analysedMarkets, breakEven, bundledEvent, canPush, espnIdOf, familyOf, outcomeEv, prefixFits, settleEv, validSettlement, validate, validateBundle, type Bundle, type Report, type Settle } from "./engine/report";
 
 export type Price = { market: string; line?: number; /** V16.1.1 market specification, as stated */ unit?: string; period?: string; rule?: string; outcome: string; key?: string; probability?: number; range?: [number, number]; book?: string; decimal?: number; at?: string; implied?: number; ev?: number; prop: boolean; /** V16.1: the report's own words when it observed no price ("not observed"). */ unavailable?: string;
   /** V18.1: the quote's source page, its own market's confidence, evidence, verdict and first supporting reason. */
   url?: string; confidence?: string; evidence?: string; mverdict?: string; support?: string; /** V19.1: the Swarm's own reason for this exact outcome (Markdown "Why" column or structured outcome why). */ why?: string;
   /** V18.1: settlement probabilities (push/half markets); settleMissing = push-capable market without them (EV withheld). */
   settle?: Settle; settleMissing?: boolean;
+  /** Display-only explanation when an observed quote cannot support value; the original report row stays unchanged. */
+  valueNote?: string;
   /** V21.1: the row's declared role in the Markdown Verdict column (1 = BEST PICK #1 / primary, 2-3 = Alternative #n). */ vrank?: number };
 export type Link = { label: string; url: string; at?: string; /** V16.1: "report" when the report lists the source once for all events. */ scope?: "event" | "report" };
 export type Verdict = "pick" | "lean" | "no-pick" | "insufficient" | "unknown";
@@ -53,6 +55,8 @@ export type CoverageEntry = { market: string; status: string; reason?: string; u
  */
 export type CanonPick = { rank: number; key: string; market: string; selection: string; line?: number; unit?: string; period?: string; rule?: string;
   p: number; range?: [number, number]; decimal?: number; book?: string; at?: string; url?: string; implied?: number; ev?: number; evStated: boolean; undatedQuote?: boolean;
+  /** The same settlement evidence used by the fallback price path; a legacy binary EV cannot replace a missing split. */
+  settle?: Settle; settleMissing?: boolean;
   confidence?: string; evidence?: string; tier?: string; why?: string; outcomeWhy?: string;
   /** An explicit forecast confidence differs from the broader market's confidence. */
   confidenceConflict?: { forecast: string; market: string };
@@ -79,7 +83,7 @@ export type ReportDoc = { title?: string; prepared?: string; intro: string; tail
   /** V16.1: report-wide sources (a "## Sources" list), shown on every card as report-wide. */ sources?: Link[];
   /** V16.1: what the report says about the combined probability, quoted. */ combined?: string;
   /** V16.1: problems found while reading (malformed or partial report). Nothing is filled in for them. */ problems?: string[];
-  /** V18.1: the confirmed delivery time (quotes after it are not current) and purchased vs delivered event counts. */ cutoff?: string; purchased?: number; delivered?: number;
+  /** V18.1: confirmed delivery time, or the report's explicit research cutoff, and purchased vs delivered counts. */ cutoff?: string; purchased?: number; delivered?: number;
   /** V21: the delivered report-wide Swarm fields (event ranking, warning, parlay disclosure, methodology). */ swarm?: SwarmMeta };
 /** An event the customer sent (from the on-chain brief), used to recognise unnumbered and localized matchup headings. */
 export type Known = { label: string; espnId?: string; league?: string; start?: string; /** V16.1.2: ESPN feed path ("tennis/wta"); the report's sport prefix must fit it. */ path?: string };
@@ -118,7 +122,7 @@ const PRIMARY_LABEL = /^(primary (forecast|prediction)|main (forecast|prediction
 const WINNER_LABEL = /^((outright|likely|most probable) winner|vainqueur (probable|estimé)|ganador probable|vencedor provável|vincitore probabile|вероятный победитель|勝者予想|最有力|最可能获胜|ผู้ชนะที่เป็นไปได้|संभावित विजेता)/i;
 const SOURCES_LABEL = /^(sources?|fuentes|fontes|fonti|источники|情報源|出典|来源|แหล่งที่มา|स्रोत)\b/i;
 const CONF_WORD = "(?:confiden\\w*|confian\\w*|fiducia|уверенн\\w*|信頼度?|置信度?|ความมั่นใจ|विश्वास)";
-const SCHED = /^(Scheduled|Starts|Kick-?off|First pitch|Puck drop|Prévu|Programado|Agendado|Previsto|Начало|開始|开始|เริ่ม|निर्धारित)/i;
+const SCHED = /^(Scheduled|Starts?\b|Kick-?off|First pitch|Puck drop|Prévu|Programado|Agendado|Previsto|Начало|開始|开始|เริ่ม|निर्धारित)/i;
 
 /** Maps a stated confidence ("medium confidence", "confiance moyenne") to the interface level, or keeps the words. */
 export function confLevel(s?: string) {
@@ -208,10 +212,11 @@ function pricesOf(t: { head: string[]; rows: string[][] }, prop: boolean): Price
       ...(cper >= 0 && dash(r[cper]) ? { period: dash(r[cper]) } : {}), ...(cl >= 0 && numOf(dash(r[cl])) !== undefined ? { line: numOf(dash(r[cl])) } : {}), ...(cu >= 0 && dash(r[cu]) ? { unit: dash(r[cu]) } : {}), ...(cr >= 0 && dash(r[cr]) ? { rule: dash(r[cr]) } : {}),
       ...(cs >= 0 && /https?:\/\//.test(r[cs] ?? "") ? { url: /(https?:\/\/[^\s)\]]+)/.exec(r[cs])![1] } : {}), ...(cc >= 0 && dash(r[cc]) ? { confidence: confLevel(dash(r[cc])) } : {}),
       // V18.2: the row's own evidence quality, market verdict and settlement distribution (push/half markets).
-      ...(cev >= 0 && dash(r[cev]) ? { evidence: dash(r[cev]) } : {}), ...(cv >= 0 && dash(r[cv]) ? { mverdict: verdictOf(dash(r[cv])) } : {}), ...(cw >= 0 && dash(r[cw]) ? { support: plain(dash(r[cw])!), why: plain(dash(r[cw])!) } : {}), ...(csp >= 0 && splitOf(r[csp]) ? { settle: splitOf(r[csp]) } : {}), ...(cv >= 0 && roleOf(r[cv]) ? { vrank: roleOf(r[cv]) } : {}) };
+      ...(cev >= 0 && dash(r[cev]) ? { evidence: dash(r[cev]) } : {}), ...(cv >= 0 && dash(r[cv]) ? { mverdict: verdictOf(dash(r[cv])) } : {}), ...(cw >= 0 && dash(r[cw]) ? { support: plain(dash(r[cw])!), why: plain(dash(r[cw])!) } : {}), ...(csp >= 0 && dash(r[csp]) ? { settle: splitOf(r[csp]), settleMissing: !splitOf(r[csp]) } : {}), ...(cv >= 0 && roleOf(r[cv]) ? { vrank: roleOf(r[cv]) } : {}) };
   }).filter((p) => p.outcome).map((p): Price => {
     // V18.2: the same settlement-aware EV as structured reports; a push-capable row without its split has no EV.
     const q = p as Price;
+    if (q.settleMissing || (q.settle && !validSettlement(q.settle, q.probability))) return { ...q, ev: undefined, settleMissing: true };
     if (q.settle && typeof q.decimal === "number" && q.decimal > 1) return { ...q, ev: settleEv(q.settle, q.decimal) };
     return pushCapable(q) ? { ...q, ev: undefined, settleMissing: typeof q.decimal === "number" && q.decimal > 1 } : q;
   });
@@ -227,19 +232,21 @@ export const pushCapable = (p: Pick<Price, "market" | "line" | "rule">) => {
   return canPush({ kind: p.market, label: p.market, line: p.line }) || /refund|push|void|half|stake(s)? returned|money back/i.test(rule);
 };
 /**
- * V18.2: a Markdown settlement split ("win 50% push 25% loss 25%", "half-win 10% …"). Kept only when the five parts sum
- * to 100% (±1); otherwise the market's settlement is unknown and its EV is withheld.
+ * V18.2: a Markdown settlement split ("win 50% push 25% loss 25%", "half-win 10% …", or the delivered W/P/L aliases). Kept only when the five parts sum
+ * to 100% (±0.5 percentage points) and every part is in range; otherwise its EV is withheld.
  */
 export function splitOf(cell?: string): Settle | undefined {
-  const m = [...(cell ?? "").matchAll(/(half[- ]?win|half[- ]?loss|win|push|void|loss)\s*:?\s*(\d+(?:[.,]\d+)?)\s*%?/gi)];
-  if (!m.length) return undefined;
+  const text = cell ?? "";
+  const m = [...text.matchAll(/\b(half[- ]?win|half[- ]?loss|win|push|void|loss|hw|hl|w|p|l)\b\s*:?\s*([+\u2212-]?(?:\d+(?:[.,]\d+)?|[.,]\d+))\s*(%)?(?=$|[\s,;|/)\]]|\.(?!\d))/gi)];
+  const named = text.match(/\b(?:half[- ]?win|half[- ]?loss|win|push|void|loss|hw|hl|w|p|l)\b/gi) ?? [];
+  if (!m.length || m.length !== named.length) return undefined;
   const v: Record<string, number> = {};
-  for (const x of m) { const k = x[1].toLowerCase().replace(/[- ]/g, "").replace("void", "push"); v[k] = (v[k] ?? 0) + Number(x[2].replace(",", ".")); }
-  const pct = Object.values(v).some((x) => x > 1);
+  const aliases: Record<string, string> = { w: "win", p: "push", l: "loss", hw: "halfwin", hl: "halfloss", void: "push" };
+  for (const x of m) { const name = x[1].toLowerCase().replace(/[- ]/g, ""), k = aliases[name] ?? name; if (v[k] !== undefined) return undefined; v[k] = Number(x[2].replace("\u2212", "-").replace(",", ".")); }
+  const pct = m.some(x => x[3] === "%") || Object.values(v).some((x) => x > 1);
   const n = (k: string) => (v[k] === undefined ? undefined : pct ? v[k] / 100 : v[k]);
   const s: Settle = { win: n("win") ?? NaN, halfWin: n("halfwin"), push: n("push"), halfLoss: n("halfloss"), loss: n("loss") ?? NaN };
-  const sum = s.win + (s.halfWin ?? 0) + (s.push ?? 0) + (s.halfLoss ?? 0) + s.loss;
-  return Number.isFinite(sum) && Math.abs(sum - 1) <= 0.01 ? s : undefined;
+  return validSettlement(s) ? s : undefined;
 }
 const linkRe = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)(?:\s*\(([^)]+)\))?/g;
 const linksOf = (s: string): Link[] => [...s.matchAll(linkRe)].map((m) => ({ label: m[1], url: m[2], at: m[3] }));
@@ -312,6 +319,11 @@ export function parseMarkdown(md: string, known: Known[] = []): ReportDoc {
   const firstTable = prose.findIndex((l) => /^\s*\|/.test(l));
   const introFrom = firstTable >= 0 && firstTable < (starts[0] ?? lines.length) ? tableAt(prose, firstTable).end : 1;
   const intro = lines.slice(introFrom, starts[0] ?? lines.length).join("\n").trim();
+  // An explicit UTC research cutoff is report metadata, never the reader's clock
+  // or an inferred quote time. A confirmed delivery time supersedes it in reconcile.
+  const cutoffText = prose.slice(0, starts[0] ?? prose.length).map(plain).join("\n");
+  const cutoffs = [...new Set([...cutoffText.matchAll(/\bresearch cutoff\s*:\s*(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?:Z|\s+UTC)\b/gi)].map(x => `${x[1]}T${x[2]}Z`).filter(isStamp))];
+  const cutoff = cutoffs.length === 1 ? cutoffs[0] : undefined;
   // Overview table: supplies a verdict or a probability when an event section does not state one.
   if (firstTable >= 0 && firstTable < (starts[0] ?? lines.length)) {
     const t = tableAt(prose, firstTable), c = (re: RegExp) => t.head.findIndex((x) => re.test(x));
@@ -416,7 +428,7 @@ export function parseMarkdown(md: string, known: Known[] = []): ReportDoc {
     if (row && Math.abs(row.probability! - e.primary!.probability!) > 0.005) problems.push(`Event ${e.n} (${e.label}): the stated probability ${Math.round(e.primary!.probability! * 1000) / 10}% for “${e.primary!.selection}” differs from the odds table's ${Math.round(row.probability! * 1000) / 10}%.`);
   }
   if (known.length && events.length && events.length < known.length) problems.push(`The order lists ${known.length} events; the report covers ${events.length}.`);
-  return { title, prepared: prepared ?? /Created\s+(\d{4}-\d{2}-\d{2}T[0-9:]+Z?)/.exec(text)?.[1], intro, tail: tailLines.join("\n").trim(), events, disclaimer: disclaimer?.trim(), structured: false,
+  return { title, prepared: prepared ?? /Created\s+(\d{4}-\d{2}-\d{2}T[0-9:]+Z?)/.exec(text)?.[1], intro, cutoff, tail: tailLines.join("\n").trim(), events, disclaimer: disclaimer?.trim(), structured: false,
     uncalibrated: /\buncalibrated\b|non calibr|no calibrad|não calibrad|не откалибр|未校准|未較正|ไม่ได้ปรับเทียบ|अंशांकित नहीं/i.test(text) || undefined,
     gaps: gaps.length ? gaps : undefined, sources: reportWide.length ? reportWide : undefined, combined: combinedLine ? plain(combinedLine) : undefined, problems: problems.length ? problems : undefined };
 }
@@ -463,13 +475,15 @@ function proseForecasts(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
     const p = model?.p ?? row?.probability;
     if (p === undefined || p <= 0 || p >= 1) return undefined;
     const quote = row && row.book && isStamp(row.at) && row.decimal && row.decimal > 1 ? row : undefined;
-    const ev = quote ? quote.ev ?? (!pushCapable(quote) ? pctNum(/\bEV\s*([+\u2212-]?\d+(?:\.\d+)?)\s*%/i.exec(quote.why ?? "")?.[1]) : undefined) : undefined;
+    const settleMissing = row?.settleMissing || (row?.settle && !validSettlement(row.settle, p));
+    const ev = quote && !settleMissing ? quote.ev ?? (!pushCapable(quote) ? pctNum(/\bEV\s*([+\u2212-]?\d+(?:\.\d+)?)\s*%/i.exec(quote.why ?? "")?.[1]) : undefined) : undefined;
     const pickConfidence = rank === 1 ? confidence?.split(/[.;]/)[0] : row?.confidence;
     const confidenceConflict = rank === 1 && pickConfidence && row?.confidence && confLevel(pickConfidence) !== confLevel(row.confidence)
       ? { forecast: pickConfidence, market: row.confidence } : undefined;
     return { rank, key: `prose:${signedName(market)}|${line ?? row?.line ?? ""}|${norm(period ?? row?.period ?? "")}/${signedName(selection)}`, market, selection, line: line ?? row?.line,
       period: period ?? row?.period, rule: row?.rule, unit: row?.unit, p, range: model?.range ?? row?.range,
       decimal: quote?.decimal, book: quote?.book, at: quote?.at, url: quote?.url, implied: quote?.implied ?? (quote?.decimal ? 1 / quote.decimal : undefined), ev, evStated: ev !== undefined,
+      settle: row?.settle, settleMissing,
       confidence: pickConfidence, confidenceConflict, tier: rank === 1 ? tier : row?.mverdict === "no-pick" ? "NO BET" : undefined,
       why: rank === 1 ? field("Why|Reasoning|Rationale") : row?.why };
   };
@@ -513,6 +527,13 @@ function proseForecasts(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
 }
 // Signed handicaps and settlement periods identify different bets even when the team is the same.
 const forecastName = (s: string) => norm(s.replace(/([+\u2212-])(?=\d)/g, sign => sign === "+" ? " plus " : " minus "));
+// The delivered NHL Markdown defines W/L as normal completion with exceptional
+// voids excluded; JSON spells that same binary rule out. Other clauses, absent
+// rules and push/half settlements stay distinct. Period and line match separately.
+const forecastSettlement = (s: string) => {
+  const value = forecastName(s);
+  return ["w l", "win loss", "win loss normal completion no push or halves"].includes(value) ? "win loss" : value;
+};
 const forecastPeriod = (s: string) => {
   const value = norm(s);
   if (/^(?:ft|full time(?: 90 min (?:and )?stoppage(?: time)?)?|temps reglementaire(?: 90 min arrets)?|90 arrets|regulation 90 min stoppage time)$/.test(value)) return "regulation";
@@ -583,10 +604,13 @@ export function mdCanon(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
   const evOfRow = (p: Price) => pctNum(/^EV\s*([+\-−]?\d+(?:\.\d+)?)%/i.exec(p.why ?? "")?.[1]);
   const pick = (rank: number, p: Price, stated: { decimal?: number; ev?: number; tier?: string; confidence?: string; why?: string }): CanonPick => {
     const decimal = refine(typeof p.decimal === "number" && p.decimal > 1 ? p.decimal : undefined, stated.decimal);
-    const ev = stated.ev ?? evOfRow(p);
+    const settleMissing = p.settleMissing || (p.settle && !validSettlement(p.settle, p.probability));
+    const ev = settleMissing ? undefined : p.settle && decimal !== undefined ? settleEv(p.settle, decimal)
+      : pushCapable(p) ? undefined : stated.ev ?? p.ev ?? evOfRow(p);
     return { rank, key: keyOf(p), market: p.market, selection: p.outcome, line: p.line, unit: p.unit, period: p.period, rule: p.rule, p: p.probability!, range: p.range,
       decimal, book: decimal !== undefined ? p.book : undefined, at: decimal !== undefined ? p.at : undefined, url: decimal !== undefined ? p.url : undefined,
       implied: decimal !== undefined ? 1 / decimal : undefined, ev: decimal !== undefined ? ev : undefined, evStated: decimal !== undefined && ev !== undefined,
+      settle: p.settle, settleMissing: settleMissing || (decimal !== undefined && !p.settle && pushCapable(p)),
       confidence: stated.confidence ?? p.confidence, evidence: p.evidence, tier: stated.tier, why: stated.why ?? whyOf(p) };
   };
   const base = { eventVerdict, overallRisk, source: "markdown" as const };
@@ -688,7 +712,7 @@ function parseSection(sec: string[], n: number): DocEvent {
   // V16.1: a stable id and start stated in the heading ("ESPN event tennis:espn:186853, start 2026-11-30T13:30:00.000Z").
   const idM = /\b([a-z][a-z0-9-]*):espn:(\d+)\b/i.exec(head);
   const headStart = /\bstart\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z)/i.exec(head)?.[1];
-  const sched = sec.find((l) => SCHED.test(l.trim()));
+  const sched = sec.map(plain).find((l) => SCHED.test(l.trim()));
   const espnLine = sec.slice(0, 8).find((l) => /ESPN\s+(?:id\s+)?\d{5,}/i.test(l));
   const espnId = idM?.[2] ?? (espnLine ? /ESPN\s+(?:id\s+)?(\d{5,})/i.exec(espnLine)?.[1] : undefined);
   const start = sched ? /(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?(?:\s*UTC|Z)?)/.exec(sched)?.[1] : undefined;
@@ -1079,12 +1103,17 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
       const pr = cx.price && usablePrice(cx.price) ? cx.price : undefined;
       // V21.1: a price the structured artifact lacks is recovered from the verified Markdown only when exactly one of its
       // declared forecasts names the same market, line, period and selection with a timestamped quote; JSON values stay.
-      const mdHits = pr || recovery?.withheld.has(cm.id + "/" + cx.id) ? [] : (md?.canon?.picks ?? []).filter((q) => q.decimal !== undefined && isStamp(q.at) && norm(q.market) === norm(cm.label) && forecastName(q.selection) === forecastName(cx.label) && q.line === lineOf(cm.line) && (!q.period || !spec(cm).period || forecastPeriod(q.period) === forecastPeriod(spec(cm).period!)));
+      const mdHits = pr || recovery?.withheld.has(cm.id + "/" + cx.id) ? [] : (md?.canon?.picks ?? []).filter((q) => q.decimal !== undefined && isStamp(q.at)
+        && norm(q.market) === norm(cm.label) && forecastName(q.selection) === forecastName(cx.label) && q.line === lineOf(cm.line)
+        && forecastPeriod(q.period ?? "") === forecastPeriod(spec(cm).period ?? "")
+        && norm(q.unit ?? "") === norm(spec(cm).unit ?? "") && forecastSettlement(q.rule ?? "") === forecastSettlement(spec(cm).rule ?? ""));
       const rec = mdHits.length === 1 ? mdHits[0] : undefined;
       const evS = typeof cx.ev === "number" && Number.isFinite(cx.ev) ? cx.ev : undefined;
       const be = typeof cx.breakEven === "number" && Number.isFinite(cx.breakEven) ? cx.breakEven : undefined;
       const dec = pr?.decimal ?? rec?.decimal;
-      const ev = dec === undefined || evWithheld(cx) ? undefined : evS ?? (pr ? undefined : rec?.ev) ?? outcomeEv(cm, cx, dec);
+      const computed = dec === undefined || (!cx.settle && pushCapable({ market: cm.label, line: lineOf(cm.line), rule: cm.settlement })) ? undefined : outcomeEv(cm, cx, dec);
+      const recoveredEv = !pr && rec?.p === cx.p ? rec.ev : undefined;
+      const ev = computed === undefined ? undefined : evS ?? recoveredEv ?? computed;
       // A confidence stated for this exact forecast is more specific than a
       // market-wide rating. The verified companion can supply that statement
       // only when selection, market, line, period and probability all agree.
@@ -1099,9 +1128,10 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
         ? { forecast: forecastConfidence, market: marketConfidence } : undefined;
       return { rank, key: `${cm.id}/${cx.id}`, kind: str(cm.kind), market: cm.label, selection: cx.label, line: lineOf(cm.line), ...(({ unit, period, rule }) => ({ unit, period, rule }))(spec(cm)),
         p: cx.p, range: cx.interval, undatedQuote: recovery?.withheld.has(cm.id + "/" + cx.id) || undefined, decimal: dec, book: pr?.book ?? rec?.book, at: pr?.observedAt ?? rec?.at, url: pr?.url ?? rec?.url,
-        implied: dec !== undefined ? be ?? 1 / dec : undefined, ev, evStated: dec !== undefined && !calculatedEv.has(`${cm.id}/${cx.id}`) && (evS !== undefined || (!pr && rec?.evStated === true)),
+        implied: dec !== undefined ? be ?? 1 / dec : undefined, ev, evStated: ev !== undefined && !calculatedEv.has(`${cm.id}/${cx.id}`) && (evS !== undefined || (recoveredEv !== undefined && rec?.evStated === true)),
+        settle: cx.settle, settleMissing: dec !== undefined && computed === undefined,
         confidence, confidenceConflict, evidence: str(cm.evidenceQuality), tier: str(d.tier), why: str(typeof d.why === "string" ? d.why.trim() : undefined), outcomeWhy: str(typeof cx.why === "string" ? cx.why.trim() : undefined),
-        recovered: rec ? ["odds", "bookmaker", "observation time", ...(ev !== undefined && evS === undefined && rec.ev !== undefined ? ["EV"] : [])] : undefined };
+        recovered: rec ? ["odds", "bookmaker", "observation time", ...(ev !== undefined && evS === undefined && recoveredEv !== undefined ? ["EV"] : [])] : undefined };
     };
     const altDecl = Array.isArray((r as { alternatives?: unknown }).alternatives) ? ((r as unknown as { alternatives: { rank?: unknown; marketId?: unknown; outcomeId?: unknown; tier?: unknown; why?: unknown }[] }).alternatives) : [];
     const altSorted = altDecl.map((a, k) => ({ a, k })).sort((x, y) => (Number(x.a?.rank) || 99 + x.k) - (Number(y.a?.rank) || 99 + y.k)).map((x) => x.a);
@@ -1196,7 +1226,7 @@ export function buildDoc(md: string | undefined, games: ReportGame[] = [], opts:
  * "Analysis unavailable" rows (no Swarm assessment, never a betting verdict), and the partial delivery is stated with its counts.
  */
 function reconcile(doc: ReportDoc, opts: { known?: Known[]; deliveredAtMs?: number }): ReportDoc {
-  const cutoff = opts.deliveredAtMs !== undefined && Number.isFinite(opts.deliveredAtMs) ? new Date(opts.deliveredAtMs).toISOString() : undefined;
+  const cutoff = opts.deliveredAtMs !== undefined && Number.isFinite(opts.deliveredAtMs) ? new Date(opts.deliveredAtMs).toISOString() : doc.cutoff;
   // V18.2: a purchase is identified by provider path plus fixture id; label and start only for a fixture without an id.
   // Two meetings of the same teams are two purchases.
   const idKey = (k: Known) => (k.espnId ? `id|${(k.path ?? "").toLowerCase()}|${k.espnId}` : `label|${norm(k.label)}|${k.start ?? ""}`);
@@ -1288,14 +1318,15 @@ export const usablePrice = (q: { decimal?: number; book?: string; observedAt?: s
  * the same structured market and outcome ids. A price from another market (regulation time, another total) never counts.
  */
 export function primaryPrice(e: DocEvent): Price | undefined {
+  return e.prices.find((p) => typeof p.decimal === "number" && Number.isFinite(p.decimal) && p.decimal > 1 && isPrimaryQuote(e, p));
+}
+
+/** The exact quote identity. Unlike forecast association, a missing line or required rule cannot match a priced bet. */
+export function isPrimaryQuote(e: Pick<DocEvent, "primary">, p: Price): boolean {
   const P = e.primary;
-  if (!P) return undefined;
-  // Props count when they are the exact same market and outcome (structured ids, or the complete identity).
-  const cands = e.prices.filter((p) => typeof p.decimal === "number" && p.decimal > 1);
-  if (P.key) return cands.find((p) => p.key === P.key);
-  if (!P.market) return undefined;
-  // Exact identity only; when no quote states the same market, line, unit, period and rule there is no primary price.
-  return cands.find((p) => sameIdentity(p, P));
+  if (!P?.market || (P.key && p.key && P.key !== p.key)) return false;
+  return sameForecastMarket(p.market, P.market) && mkey(p.outcome) === mkey(P.selection) && sameLine(p.line, P.line)
+    && periodKey(p.period) === periodKey(P.period) && norm(p.unit ?? "") === norm(P.unit ?? "") && forecastSettlement(p.rule ?? "") === forecastSettlement(P.settlement ?? "");
 }
 /** "full" for an unstated or full-game period; otherwise the normalised period ("first period" = "1st period"). */
 const periodKey = (s?: string) => {

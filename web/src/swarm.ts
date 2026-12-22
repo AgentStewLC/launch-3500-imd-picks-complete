@@ -12,10 +12,13 @@ import { legacyFromV2, type MarketType, type ReportV2 } from "./predict";
 
 /* ---------- Swarm report (report.json as the job brief asks for it; every field optional, nothing filled in) ---------- */
 export type Source = { url?: string; title?: string; accessedAt?: string };
+/** Quote provenance stays attached to the exact forecast that supplied it. Missing fields are never synthesized. */
+export type RecordedQuote = { odds?: number | string; oddsFormat?: "decimal" | "american"; sportsbook?: string; observedAt?: string; quoteUrl?: string };
+export type ForecastTarget = { marketId?: string; outcomeId?: string; market?: string; selection?: string; side?: string | null; type?: MarketType; line?: number | string; participantId?: string; unit?: string; period?: string; rule?: string };
 export type ReportGame = {
   espnId?: string; league?: string; label?: string; start?: string; verdict?: string;
   /** `type`, `line` and `participantId` are set when the pick comes from a schema-2 market; settlement then dispatches on `type`. */
-  pick?: { market?: string; selection?: string; side?: string | null; type?: MarketType; line?: number | string; participantId?: string; unit?: string; period?: string; rule?: string } | null;
+  pick?: (ForecastTarget & RecordedQuote) | null;
   /** Risks the report names for this event (main risk, fight-week status), besides upsetRisk. */
   risks?: string[];
   probability?: number; bookmakerProbability?: number; edge?: number; confidence?: number | string; uncertainty?: number | string;
@@ -25,8 +28,8 @@ export type ReportGame = {
   /** Every market the Swarm evaluated for this event, not only the recommended one. */
   markets?: MarketCall[];
 };
-export type MarketCall = {
-  market?: string; type?: MarketType; selection?: string; line?: number | string; sportsbook?: string; observedAt?: string; odds?: number | string; probability?: number; bookmakerProbability?: number;
+export type MarketCall = ForecastTarget & RecordedQuote & {
+  probability?: number; bookmakerProbability?: number;
   value?: number; confidence?: number | string; uncertainty?: number | string; dataQuality?: number | string; correlation?: string; recommended?: boolean;
 };
 export type Report = { /** V8.1: the Swarm's own imd-picks.report/3 bundle, when it delivered one. */ v3?: Bundle; /** The Swarm's own schema-2 report, when it delivered one; the fields beside it are flattened from it. */ v2?: ReportV2; /** Set when the predictions were parsed from report.md's summary table. */ recoveredFrom?: "summary-table"; generatedAt?: string; agents?: { count?: number; roles?: string[] }; games?: ReportGame[]; parlay?: { probability?: number; correlationNote?: string; weakest?: string }; strongest?: string; weakest?: string; followUp?: string };
@@ -156,7 +159,7 @@ export function fromSummaryTable(md: string): Report | undefined {
         // Both sides of the bout with the table's own win estimates. The table prices only the side with the higher EV,
         // so only that outcome carries odds, value and the Bet flag; the other side's price stays unknown.
         markets: names.map((n, k) => k === si
-          ? { market: "Moneyline", selection: n, odds: dec > 1 ? dec : undefined, probability: ps[k], bookmakerProbability: book, value: Number.isFinite(ev) ? ev : undefined, recommended: bet }
+          ? { market: "Moneyline", selection: n, odds: dec > 1 ? dec : undefined, oddsFormat: dec > 1 ? "decimal" : undefined, probability: ps[k], bookmakerProbability: book, value: Number.isFinite(ev) ? ev : undefined, recommended: bet }
           : { market: "Moneyline", selection: n, probability: ps[k], recommended: false }),
       });
     }
@@ -193,8 +196,8 @@ export function enrichFromSections(md: string, games: ReportGame[]): ReportGame[
     const evidence = para("Evidence"), assessment = para("Assessment"), risk = para("Main risk"), status = para("Head-to-head and fight-week status");
     const markets = g.markets?.map((mk) => {
       const p = prices.get(norm(mk.selection ?? ""));
-      if (!p || (mk.odds !== undefined && Math.abs(Number(mk.odds) - p.dec) > 0.0005)) return mk;
-      return { ...mk, odds: mk.odds ?? p.dec, bookmakerProbability: mk.bookmakerProbability ?? 1 / p.dec, sportsbook: p.book, ...(observed ? { observedAt: observed } : {}) };
+      if (!p || mk.oddsFormat === "american" || (mk.odds !== undefined && Math.abs(Number(mk.odds) - p.dec) > 0.0005)) return mk;
+      return { ...mk, odds: mk.odds ?? p.dec, oddsFormat: "decimal" as const, bookmakerProbability: mk.bookmakerProbability ?? 1 / p.dec, sportsbook: p.book, ...(observed ? { observedAt: observed } : {}) };
     });
     return {
       ...g, espnId: g.espnId ?? espnId, markets,
@@ -236,7 +239,8 @@ export function canonicalGame(r: Bundle["reports"][number]): ReportGame | undefi
   return { espnId: r.event.id.split(":").pop(), league: r.event.sport, label: r.event.name, start: r.event.start,
     verdict: /^(no[ _-]bet|forecast[ _-]only|no[ _-]pick|probability[ _-]only)$/i.test(verdict.trim()) || /^(no[ _-]bet|forecast[ _-]only)$/i.test(d!.tier ?? "") ? "no-pick" : "pick", confidence: m.confidence, probability: o.p,
     bookmakerProbability: o.breakEven ?? (dec && dec > 1 ? 1 / dec : undefined), risks: m.risks,
-    pick: { market: m.label, selection: o.label, side: null, type: typeOfKind(m.kind), line: m.line, unit: m.unit, period: m.period, rule: m.settlement, ...(dec ? { odds: dec } : {}) } as ReportGame["pick"] };
+    pick: { marketId: m.id, outcomeId: o.id, market: m.label, selection: o.label, side: null, type: typeOfKind(m.kind), line: m.line, unit: m.unit, period: m.period, rule: m.settlement,
+      ...(dec ? { odds: dec, oddsFormat: "decimal", sportsbook: o.price?.book, observedAt: o.price?.observedAt, quoteUrl: o.price?.url } : {}) } };
 }
 /**
  * A v3 bundle flattened to the games the existing views read; the bundle itself is kept whole for export. V21.2: a
@@ -253,7 +257,9 @@ const legacyFromV3 = (b: Bundle): Report => ({ v3: b, generatedAt: b.reports[0]?
     const pickM = r.markets.find((m) => m.verdict === "pick" && m.bestValue);
     const pick = pickM?.outcomes.find((x) => x.id === pickM.bestValue);
     return { espnId: r.event.id.split(":").pop(), league: r.event.sport, label: r.event.name, start: r.event.start, verdict: pickM ? "pick" : "no-pick", likelyWinner: top?.label,
-      probability: pick ? pick.p : top?.p, pick: pickM && pick ? { market: pickM.label, selection: pick.label, side: null } : null, risks: w?.risks } as ReportGame;
+      probability: pick ? pick.p : top?.p, pick: pickM && pick ? { marketId: pickM.id, outcomeId: pick.id, market: pickM.label, selection: pick.label, side: null,
+        type: typeOfKind(pickM.kind), line: pickM.line, unit: pickM.unit, period: pickM.period, rule: pickM.settlement,
+        ...(pick.price ? { odds: pick.price.decimal, oddsFormat: "decimal", sportsbook: pick.price.book, observedAt: pick.price.observedAt, quoteUrl: pick.price.url } : {}) } : null, risks: w?.risks } as ReportGame;
   }) });
 const asReport = (v: unknown): Report | undefined => {
   if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;

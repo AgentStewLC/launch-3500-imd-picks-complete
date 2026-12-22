@@ -345,15 +345,26 @@ export function legacyFromV2(v: ReportV2): Report {
     generatedAt: v.generatedAt ?? undefined, agents: v.agents?.reported ? { count: v.agents.count ?? undefined, roles: v.agents.roles } : undefined,
     games: (v.events ?? []).map((e) => {
       const rec = e.markets?.flatMap((m) => m.outcomes.filter((o) => o.id === m.recommended || o.recommended).map((o) => ({ m, o })))[0];
+      // Carry the original outcome's price and target together. A later price lookup must not borrow a sibling line,
+      // period or bookmaker after this projection has discarded the fields that distinguish them.
+      const recorded = (m: Market, o: Outcome): MarketCall => ({
+        marketId: m.id, outcomeId: o.id, market: m.label, type: m.type, selection: o.label,
+        side: e.participants?.find(p => p.id === o.participantId)?.role.replace(/^side-.*/, "") || null,
+        line: o.line ?? m.line ?? undefined, participantId: o.participantId ?? undefined,
+        unit: (m as { unit?: string }).unit ?? undefined, period: (m as { period?: string }).period ?? undefined, rule: m.settlement?.rule ?? undefined,
+        odds: o.odds?.decimal ?? o.odds?.american ?? undefined,
+        oddsFormat: o.odds?.decimal != null ? "decimal" : o.odds?.american != null ? "american" : undefined, sportsbook: o.odds?.sportsbook ?? undefined,
+        observedAt: o.odds?.observedAt ?? undefined, quoteUrl: (o.odds as (Odds & { url?: string | null }) | undefined)?.url ?? undefined,
+      });
       return {
         espnId: e.espnId ?? undefined, league: e.league ?? undefined, label: e.label, start: e.start ?? undefined, verdict: e.verdict,
         likelyWinner: e.likelyWinner?.name, winnerProbability: e.likelyWinner?.probability ?? undefined,
         // The structured market type, participant and line travel with the pick, so settlement uses the market's own rule.
-        pick: rec ? { market: rec.m.label, selection: rec.o.label, side: e.participants?.find((p) => p.id === rec.o.participantId)?.role.replace(/^side-.*/, "") || null, type: rec.m.type ?? marketType(rec.m.label), line: rec.o.line ?? rec.m.line ?? undefined, participantId: rec.o.participantId ?? undefined, unit: (rec.m as { unit?: string }).unit ?? undefined, period: (rec.m as { period?: string }).period ?? undefined, rule: rec.m.settlement?.rule ?? undefined } : null,
+        pick: rec ? { ...recorded(rec.m, rec.o), type: rec.m.type ?? marketType(rec.m.label) } : null,
         probability: rec?.o.probability ?? undefined, bookmakerProbability: rec?.o.breakEven ?? (rec?.o.odds?.decimal ? 1 / rec.o.odds.decimal : undefined), edge: rec?.o.edge ?? undefined,
         confidence: e.confidence ?? undefined, uncertainty: e.uncertainty ?? undefined, dataQuality: e.evidenceQuality ?? undefined,
         supporting: e.supporting, opposing: e.opposing, upsetRisk: e.risks?.join("; ") || undefined, sources: e.sources,
-        markets: (e.markets ?? []).flatMap((m) => m.outcomes.map((o) => ({ market: m.label, type: m.type, selection: o.label, line: o.line ?? m.line ?? undefined, odds: o.odds?.decimal ?? undefined, probability: o.probability ?? undefined, bookmakerProbability: o.breakEven ?? undefined, value: o.ev ?? o.statedEv ?? undefined, confidence: e.confidence ?? undefined, recommended: o.id === m.recommended || o.recommended }))),
+        markets: (e.markets ?? []).flatMap((m) => m.outcomes.map((o) => ({ ...recorded(m, o), probability: o.probability ?? undefined, bookmakerProbability: o.breakEven ?? undefined, value: o.ev ?? o.statedEv ?? undefined, confidence: e.confidence ?? undefined, recommended: o.id === m.recommended || o.recommended }))),
       };
     }),
   };
