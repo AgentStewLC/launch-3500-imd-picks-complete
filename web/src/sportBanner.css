@@ -1,0 +1,78 @@
+/* The banner spans the event grid and selection sidebar. Its title follows the active sport filter. */
+@media screen {
+  #root .sports-layout > .sport-banner {
+    grid-column: 1 / -1; position: relative; isolation: isolate; display: grid; align-items: center;
+    min-width: 0; min-height: 280px; overflow: hidden; border: 1px solid var(--line-2);
+    border-radius: 10px; background: #0b130d; color: var(--text);
+  }
+  #root .sport-banner::before {
+    content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+    background: linear-gradient(90deg, #09110bf7 18%, #09110bee 34%, #09110b9c 48%, #09110b14 72%),
+      linear-gradient(0deg, #09110b66, transparent 48%);
+  }
+  #root .sport-banner::after {
+    content: ""; position: absolute; inset: auto 0 0; z-index: 3; height: 2px; pointer-events: none;
+    background: linear-gradient(90deg, var(--mint), #a3ff7238 42%, transparent 80%);
+  }
+  #root .sport-banner-grid {
+    position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background-image: linear-gradient(#a3ff7211 1px, transparent 1px), linear-gradient(90deg, #a3ff7211 1px, transparent 1px);
+    background-size: 38px 38px;
+  }
+  #root .sport-banner-art {
+    display: block; position: absolute; inset: 0 0 0 auto; width: 65%; height: 100%; z-index: 0;
+  }
+  #root .sport-banner-art img {
+    display: block; width: 100%; height: 100%; object-fit: cover; object-position: var(--banner-focus, center);
+    filter: saturate(.88); animation: none;
+  }
+  #root .sport-banner-brand {
+    position: absolute; z-index: 2; top: 19px; right: 21px; display: flex; align-items: center; gap: 6px;
+    padding: 6px 8px; border: 1px solid #d7e9ce45; border-radius: 3px; background: #09110bbd;
+    color: #e8f0e2; font: 500 .63rem/1 var(--font-mono, ui-monospace, monospace); letter-spacing: .07em;
+  }
+  #root .sport-banner-brand b { color: var(--mint); font-weight: 600; }
+  #root .sport-banner-brand svg { margin-inline-start: 8px; color: var(--mint); }
+  #root .sport-banner-copy {
+    position: relative; z-index: 2; display: grid; justify-items: start; gap: 12px;
+    padding: 31px clamp(24px, 3.4vw, 48px); width: min(60%, 690px); min-width: 0;
+  }
+  #root .sport-banner-eyebrow {
+    display: inline-flex; align-items: center; gap: 9px; color: var(--mint);
+    font: 500 .68rem/1.5 var(--font-mono, ui-monospace, monospace); letter-spacing: .11em; text-transform: uppercase;
+  }
+  #root .sport-banner-eyebrow::before { content: ""; display: block; width: 5px; height: 5px; background: currentColor; flex: none; }
+  #root .sport-banner h1 {
+    max-width: 100%; margin: 0; color: var(--text); font-family: var(--font-display); font-size: clamp(2.7rem, 5.1vw, 4.7rem);
+    font-weight: 700; line-height: .99; letter-spacing: -.055em; overflow-wrap: anywhere; text-wrap: balance;
+  }
+  #root .sport-banner-copy > p { max-width: 35ch; color: #c4d1bf; font-size: .88rem; line-height: 1.5; }
+  #root .sport-banner .sport-banner-live {
+    min-height: 44px; margin-top: 4px; gap: 9px; padding-inline: 13px; border-color: #6c8062;
+    background: #0b150de8; color: var(--text); font-size: .77rem; white-space: normal; line-height: 1.25;
+  }
+  #root .sport-banner-live > span { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--mint); }
+  #root .sport-banner-live svg { flex: none; margin-inline-start: 6px; }
+  #root .sport-banner-live:hover { background: #1c2a1b; border-color: var(--mint); }
+  #root .sport-banner--no-art::before { background: linear-gradient(90deg, #09110bdb, #10211866); }
+
+  @media (min-width: 651px) and (max-width: 900px) {
+    #root .sport-banner-copy { width: 64%; padding: 28px; }
+    #root .sport-banner-art { width: 64%; }
+    #root .sport-banner h1 { font-size: clamp(2.6rem, 5.5vw, 3.5rem); }
+  }
+  @media (max-width: 650px) {
+    #root .sports-layout > .sport-banner { display: flex; flex-direction: column; align-items: stretch; min-height: 0; }
+    #root .sport-banner-art { position: relative; inset: auto; width: 100%; height: clamp(165px, 47vw, 230px); }
+    #root .sport-banner-art img { object-position: var(--banner-mobile-focus, var(--banner-focus, center)); }
+    #root .sport-banner-art::after { content: ""; position: absolute; inset: 55% 0 -1px; background: linear-gradient(transparent, #0b130d); }
+    #root .sport-banner::before { display: none; }
+    #root .sport-banner-brand { top: 12px; right: 12px; }
+    #root .sport-banner-copy { width: 100%; padding: 10px 21px 23px; gap: 11px; }
+    #root .sport-banner-eyebrow { font-size: .65rem; }
+    #root .sport-banner h1 { font-size: clamp(2.4rem, 9vw, 3.6rem); line-height: 1.04; }
+    #root .sport-banner-copy > p { max-width: 37ch; font-size: .87rem; }
+    #root .sport-banner .sport-banner-live { margin-top: 1px; }
+    #root .sport-banner--no-art .sport-banner-copy { padding-top: 62px; }
+  }
+}
