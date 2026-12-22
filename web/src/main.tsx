@@ -6,6 +6,8 @@ import "./editorial.css";
 import "./sports-experience.css";
 import "./sports-surfaces.css";
 import { ArenaStrip, ArrowIcon, PricingExperience, ReportExperience, SportGlyph } from "./sports-experience";
+import { SportBanner } from "./sportBanner";
+import { SPORT_PHOTOS as PHOTOS } from "./sportArt";
 import { IMD, etherscan, loadRuntime, short } from "./config";
 import { startCapacity } from "./capacity";
 import { startLatency } from "./games";
@@ -54,11 +56,6 @@ export function Mark({ size = 30 }: { size?: number }) {
   );
 }
 const Brand = () => <span className="logo"><Mark /><span className="logo-word">IMD <span className="logo-accent">PICKS</span></span></span>;
-
-/** One photo per sport (credits and licences: docs/PHOTO_CREDITS.md). Keys are SPORTS names and the research-only sports' names. */
-const PHOTOS: Record<string, string> = { NBA: "nba", NHL: "nhl", NFL: "nfl", MLB: "mlb", Tennis: "tennis", Football: "football", UFC: "ufc-octagon",
-  Cricket: "cricket", Golf: "golf", Motorsports: "motorsports", Rugby: "rugby", Volleyball: "volleyball", Boxing: "boxing", Esports: "esports",
-  Floorball: "floorball", "Water polo": "water-polo", Handball: "handball", "Horse racing": "horse-racing", "Table tennis": "table-tennis", Badminton: "badminton", Darts: "darts", Snooker: "snooker" };
 
 function SportsGallery({ sports }: { sports: string[] }) {
   const t = useT();
@@ -282,7 +279,6 @@ function App() {
   const rec = /^#\/recovered\/([0-9a-fA-F-]{36})$/.exec(hash)?.[1];
   const liveScores = hash === "#/live" || hash.startsWith("#/live?");
   const page = hash.startsWith("#/stake?") ? "#/stake" : liveScores ? "#/live" : mine || pub || rec ? "#/research" : /^#\/sports\/[^/]+$/.test(hash) ? "#/sports" : HIDDEN.includes(hash) ? hash : NAV.find((n) => n.hash === hash)?.hash ?? "#/";
-  const sportPhoto = Object.keys(PHOTOS).find(s => hash === `#/sports/${encodeURIComponent(s)}`);
   // V16.7.1: the control that opened checkout (the dock's button, a panel button) stays mounted while the sheet is open
   // and gets focus back when it closes, after the nested wallet chooser has returned focus to its own opener.
   const opener = useRef<HTMLElement | null>(null);
@@ -315,7 +311,7 @@ function App() {
       <main id="main" className={page === "#/" ? "wrap editorial-home" : "wrap"} tabIndex={-1}>
         {page === "#/" && <Home onCheckout={() => checkout()} />}
         {page === "#/live" && <Scoreboard query={hash.split("?")[1] ?? ""} />}
-        {page === "#/sports" && (<><div className="sec-head sport-mast"><img src={`./img/${sportPhoto ? PHOTOS[sportPhoto] : "football"}.webp`} alt="" width={640} height={400} /><div><span className="arena-eyebrow">{t("Choose your lineup")}</span><h1 className="page-h">{t("Sports")}</h1><p>{t("Your sports. Your selection.")}</p></div><a className="btn ghost" href="#/live"><span className="score-signal" aria-hidden="true" />{t("Live scores")}</a></div><div className="layout"><GamesList /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={() => checkout()} /></aside></div></>)}
+        {page === "#/sports" && <div className="layout sports-layout"><GamesList renderBanner={sport => <SportBanner sport={sport} />} /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={() => checkout()} /></aside></div>}
         {page === "#/stake" && <StakePage key={hash} checkout={checkout} />}
         {page === "#/picks" && <Picks onCheckout={() => checkout()} />}
         {page === "#/research" && (rec ? <RecoveredResearch jobId={rec} /> : mine ? <MyResearch slipId={mine} /> : pub ? <PrivateResearch key={hash} requestId={pub[1] as `0x${string}`} block={BigInt(pub[2])} /> : <Dashboard />)}

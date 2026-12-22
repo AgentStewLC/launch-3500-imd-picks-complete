@@ -1,6 +1,6 @@
 import { InlineScore } from "./inlineScore";
 import { hasLiveScores, scoreWindow } from "./scoreboard";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ARCHIVE_URL, MAX_GAMES } from "./config";
 import { usePaidGate } from "./gate";
 import { MIN_SAMPLES, TIERS, countdownParts, deadlineState, leadFor, recheck, recheckAgainstFeed, type LatencyStats } from "./engine/deadline";
@@ -519,13 +519,18 @@ export function GameCard({ g, on, onPick }: { g: Game; on: boolean; onPick: (g: 
   );
 }
 
-export function GamesList({ limit, compact }: { limit?: number; compact?: boolean }) {
+export function GamesList({ limit, compact, renderBanner }: { limit?: number; compact?: boolean; renderBanner?: (sport: string) => ReactNode }) {
   const t = useT();
   const { data, err, retry } = useSchedule();
   const all = data?.events ?? null;
   const favs = useFavorites();
   // V16.2: a home tile opens its exact category (#/sports/<Sport>); research-only sports open their coverage card.
-  const fromHash = () => { const m = /^#\/sports\/([^/]+)$/.exec(typeof location !== "undefined" ? location.hash : ""); return m ? decodeURIComponent(m[1]) : null; };
+  const fromHash = () => {
+    const hash = typeof location !== "undefined" ? location.hash : "";
+    if (hash === "#/sports") return "All";
+    const m = /^#\/sports\/([^/]+)$/.exec(hash);
+    try { return m ? decodeURIComponent(m[1]) : null; } catch { return "All"; }
+  };
   const [sport, setSport] = useState(() => fromHash() ?? "All");
   useEffect(() => { const f = () => { const h = fromHash(); if (h) { setSport(h); setLeague("all"); setCountry("all"); } }; addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   const [country, setCountry] = useState("all");
@@ -573,6 +578,9 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
     setHint(r === "full" ? t("You can select at most {n} events. Remove one to add this.", { n: MAX_GAMES }) : r === "too-soon" ? t("This event is past its research deadline for a selection of this size.") : r === "unconfirmed" ? t(g.mlbOnly ? "Listed by the MLB Stats API. Research opens when ESPN lists this game." : g.mlbHold ? "ESPN's start time does not match the MLB Stats API yet. Research opens when both sources agree." : g.dateOnly ? "Start time not published yet. Selection opens when the source confirms it." : "Field and tee times not published yet. Selection opens when ESPN publishes them.") : r === "added" ? t("Added {x}.", { x: g.label }) : t("Removed {x}.", { x: g.label }));
   };
   return (
+    <>
+    {/* The banner uses the same state as the event filter, including in-page chip selections. */}
+    {renderBanner?.(sport)}
     <section aria-labelledby="games-h" className="games">
       <h2 id="games-h" className={compact ? "" : "sr"}>{t("Upcoming events")}</h2>
       {!compact && (
@@ -620,6 +628,7 @@ export function GamesList({ limit, compact }: { limit?: number; compact?: boolea
       </ul>
       {limit === undefined && shown.length < matchingGames.length && <button type="button" className="btn ghost" onClick={() => setVisibleCount(n => n + PAGE_SIZE)}>{t("Show more events")} ({shown.length}/{matchingGames.length})</button>}
     </section>
+    </>
   );
 }
 
