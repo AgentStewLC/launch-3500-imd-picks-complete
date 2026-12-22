@@ -6,6 +6,8 @@
  * EV per unit = p * decimal - 1; edge = p - noVig; a "pick" needs a price, positive EV and evidence; a market with no
  * reliable price is reported without EV and can only be "no-pick" or "probability-only". Late reports are labelled.
  */
+import type { ResearchRequestData } from "../feed";
+
 export const REPORT_SCHEMA_V3 = "imd-picks.report/3";
 /**
  * V16.1.2: schema 4, written by every new job. It adds what the failed tennis job skipped and a prompt alone cannot
@@ -45,6 +47,12 @@ export function validSettlement(s: Settle, p?: number): boolean {
 }
 /** V18.1: one market the Swarm checked for an event, with its status and the reason when it was not analysed. */
 export type Coverage = { market: string; status: "analysed" | "unavailable" | "excluded"; reason?: string; url?: string };
+/** The Swarm's explicit review of customer-supplied event data, never a schedule-feed verification. */
+export type RequestReview = {
+  sourceUrl: string; verification: "verified" | "unverified"; verifiedStart?: string; verificationUrl?: string;
+  market: string; selection: string; period: string; coverage: "analysed" | "unavailable" | "excluded";
+  reason: string; marketId?: string; outcomeId?: string;
+};
 /** `prices`: further comparable observations of the identical market, line, period and settlement (optional). */
 export type Outcome = { id: string; label: string; /** V19.2: the Swarm's own reason for this outcome (optional). */ why?: string; p: number; interval: [number, number]; settle?: Settle; price?: Price; prices?: Price[]; noVig?: number; breakEven?: number; ev?: number | null; evUnavailableReason?: string; edge?: number };
 export type Market = {
@@ -61,6 +69,7 @@ export type Report = {
   /** Schema 4 (optional in schema 3). */
   primary?: PrimaryDecl; factors?: Factor[]; attempts?: Attempt[];
   /** V18.1: every relevant market checked (analysed, unavailable or excluded). */ coverage?: Coverage[];
+  /** Required only for a customer research event. Its claims remain attributed to the Swarm. */ requestReview?: RequestReview;
 };
 
 export const breakEven = (decimal: number) => 1 / decimal;
@@ -197,11 +206,17 @@ export function validate(r: Report): string[] {
   if (r.schema === REPORT_SCHEMA_V4) e.push(...v4Errors(r));
   else if (r.schema === REPORT_SCHEMA) e.push(...v5Errors(r));
   if (!r.event?.id || !r.event.participants?.every((p) => p.id)) e.push("event and participant ids are required");
+  if (typeof r.event?.id === "string" && r.event.id.includes(":research:") && !isResearchEventId(r.event.id)) e.push("customer research: invalid namespaced event identity");
   if (!r.modelVersion) e.push("modelVersion is required");
   if (r.deliveredAt && Date.parse(r.deliveredAt) >= Date.parse(r.event.start) && r.timing !== "late") e.push("a report delivered at or after the start must be labelled late");
   if (r.timing === "pre-event" && !r.deliveredAt) e.push("pre-event timing needs deliveredAt");
   if (!r.agents?.length || !r.agents.some((a) => a.participated)) e.push("agent participation must be recorded");
-  if (!r.sources?.length) e.push("sources are required");
+  // An unsuccessful customer verification must not invent a successfully fetched source to satisfy this gate.
+  // Its dated attempts remain required, and it may deliver no probabilities or prices.
+  const documentedFailure = isResearchEventId(r.event?.id) && r.requestReview?.verification === "unverified"
+    && insufficient && Array.isArray(r.markets) && r.markets.length === 0
+    && Array.isArray(r.attempts) && r.attempts.some(a => validVerificationAttempt(a, r.deliveredAt));
+  if (!r.sources?.length && !(Array.isArray(r.sources) && documentedFailure)) e.push("sources are required");
   for (const s of r.sources ?? []) {
     if (!/^https?:\/\/\S+$/.test(s?.url ?? "")) e.push("every source needs an http(s) URL");
     if (Number.isNaN(Date.parse(s?.fetchedAt ?? ""))) e.push(`source ${s?.url || "(blank)"}: fetchedAt must be a valid time`);
@@ -267,6 +282,7 @@ export function validate(r: Report): string[] {
     if (!["analysed", "unavailable", "excluded"].includes(c.status)) e.push(`coverage/${c.market}: status must be analysed, unavailable or excluded`);
     else if (c.status !== "analysed" && !String(c.reason ?? "").trim()) e.push(`coverage/${c.market}: an unavailable or excluded market needs its reason`);
   }
+  e.push(...researchReportErrors(r));
   return e;
 }
 
@@ -421,28 +437,109 @@ export function objectiveText(body: string): string {
 export function leagueKeys(objective: string): Map<string, { name: string; path: string }> {
   const out = new Map<string, { name: string; path: string }>();
   const m = /(?:^|\n)Leagues: ([^\n]+)/.exec(objective);
-  if (m) for (const x of m[1].matchAll(/(?:^|; )([A-Z])=(.+?) \(espn ([^\s)]+)\)(?=;|$)/g)) out.set(x[1], { name: x[2], path: x[3] });
+  if (m) for (const x of m[1].matchAll(/(?:^|; )([A-Z])=(.+?) \((?:espn|research) ([^\s)]+)\)(?=;|$)/g)) out.set(x[1], { name: x[2], path: x[3] });
   return out;
 }
+export const isResearchPath = (path?: string) => /^research\/[a-z][a-z0-9-]*$/.test(path ?? "");
+export const isResearchEventId = (id: unknown) => typeof id === "string" && /^[a-z][a-z0-9-]*:research:r-[a-f0-9]{64}$/.test(id);
+/** The internal fixture key may be a provider id or an explicitly namespaced customer request. */
+export const reportEventIdOf = (id: unknown) => typeof id === "string" && isResearchEventId(id) ? id.split(":")[2] : espnIdOf(id);
+/** Customer data is parsed as data only. Its URL, price and time are never promoted to observed evidence. */
+export function researchDataOf(value: unknown): ResearchRequestData | undefined {
+  let v: unknown = value;
+  if (typeof value === "string") { try { v = JSON.parse(value); } catch { return; } }
+  if (!v || typeof v !== "object" || Array.isArray(v)) return;
+  const x = v as Record<string, unknown>;
+  for (const k of ["categoryId", "categoryName", "sourceUrl", "market", "period", "selection"])
+    if (typeof x[k] !== "string" || (k !== "selection" && !(x[k] as string).trim()) || (x[k] as string).length > 2048 || /[\u0000-\u001f]/.test(x[k] as string)) return;
+  if (!["sport", "esport", "simulation", "special"].includes(String(x.categoryKind))) return;
+  try { const u = new URL(x.sourceUrl as string); if (!/^https?:$/.test(u.protocol) || u.username || u.password) return; } catch { return; }
+  for (const k of ["line", "decimalOdds"]) if (x[k] !== undefined && (typeof x[k] !== "number" || !Number.isFinite(x[k]))) return;
+  if (x.decimalOdds !== undefined && (x.decimalOdds as number) <= 1) return;
+  for (const k of ["unit", "settlement", "observedAt"]) if (x[k] !== undefined && (typeof x[k] !== "string" || (x[k] as string).length > 2048 || /[\u0000-\u001f]/.test(x[k] as string))) return;
+  if (x.observedAt !== undefined && !Number.isFinite(Date.parse(x.observedAt as string))) return;
+  return x as unknown as ResearchRequestData;
+}
+export type PurchasedEvent = { league: string; label: string; start: string; provider: "espn" | "research"; path: string; id: string; research?: ResearchRequestData };
+/** Reads the exact new-format event rows; existing ESPN/provider rows retain their original identities. */
+export function purchasedEvents(body: string): PurchasedEvent[] {
+  const text = objectiveText(body), keys = leagueKeys(text);
+  return [...text.matchAll(/(?:^|\n)\d+\. \[([^\]\n]+)\] ([^\n]+?) \| starts (\S+) \| (espn|research) (\S+) (\S+)(?: \| customer ([^\n]+))?/g)].map(m => ({
+    league: keys.get(m[1])?.name ?? m[1], label: m[2], start: m[3], provider: m[4] as "espn" | "research",
+    path: keys.get(m[5])?.path ?? m[5], id: m[6], ...(m[4] === "research" ? { research: researchDataOf(m[7]) } : {}),
+  }));
+}
+export const purchasedResearchEvents = (body: string) => purchasedEvents(body).filter(e => e.provider === "research");
 export function purchasedEventIds(body: string): string[] {
-  return [...objectiveText(body).matchAll(/(?:^|\n)\d+\. \[[^\]\n]+\] [^\n]+? \| starts \S+ \| espn (\S+) (\S+)/g)].map((m) => m[2]);
+  return purchasedEvents(body).map(e => e.id);
 }
 /** V16.1.2: the ESPN feed path of each purchased event, in body order ("basketball/nba"), aligned with purchasedEventIds. */
 export function purchasedEventPaths(body: string): string[] {
-  const text = objectiveText(body), keys = leagueKeys(text);
-  return [...text.matchAll(/(?:^|\n)\d+\. \[[^\]\n]+\] [^\n]+? \| starts \S+ \| espn (\S+) (\S+)/g)].map((m) => keys.get(m[1])?.path ?? m[1]);
+  return purchasedEvents(body).map(e => e.path);
 }
 const ALIAS: Record<string, string[]> = { soccer: ["football", "soccer"], mma: ["mma", "ufc"], racing: ["racing", "motorsport", "motorsports", "f1"] };
 /** A report names the purchased sport/league; legacy "sports" ids also need an explicit matching event sport. */
 export function prefixFits(eventId: string, path: string, eventSport?: unknown) {
   const pre = eventId.split(":")[0]?.toLowerCase() ?? "";
   const [sport, league] = path.toLowerCase().split("/");
+  if (sport === "research") return isResearchEventId(eventId) && pre === league;
+  if (isResearchEventId(eventId) || eventId.includes(":research:")) return false;
   const names = [sport, league, ...(ALIAS[sport] ?? [])];
   // ESPN fixture numbers alone are not a sport identity. Callers also require the exact purchased ESPN id.
   return pre === "sports" ? typeof eventSport === "string" && names.includes(eventSport.trim().toLowerCase()) : names.includes(pre);
 }
 /** The ESPN id inside a report event id "<sport>:espn:<espn id>"; undefined for any other shape. */
 export const espnIdOf = (eventId: unknown) => (typeof eventId === "string" ? /^[a-z0-9.-]+:espn:([^:\s]+)$/i.exec(eventId)?.[1] : undefined);
+const sameClaim = (a: unknown, b: unknown) => typeof a === "string" && typeof b === "string" && a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
+const validVerificationAttempt = (a: Attempt | undefined, deliveredAt?: string) => a?.kind === "event-verification"
+  && typeof a.source === "string" && !!a.source.trim() && /^https?:\/\/\S+$/.test(a.url ?? "")
+  && isoUtc(a.at) && (!deliveredAt || Date.parse(a.at) <= Date.parse(deliveredAt))
+  && ["blocked", "not-found", "failed", "partial"].includes(a.result) && typeof a.reason === "string" && !!a.reason.trim();
+/** An unverified customer event can yield an explanation, never invented forecasts or prices. */
+export function researchReportErrors(r: Report): string[] {
+  if (!isResearchEventId(r.event?.id)) return [];
+  const e: string[] = [], q = r.requestReview;
+  if (!q || typeof q !== "object") return ["customer research: requestReview is required"];
+  if (!["verified", "unverified"].includes(q.verification)) e.push("customer research: verification must be verified or unverified");
+  if (!/^https?:\/\/\S+$/.test(q.sourceUrl ?? "")) e.push("customer research: the supplied source URL must be recorded");
+  if (typeof q.market !== "string" || !q.market.trim() || typeof q.period !== "string" || !q.period.trim() || typeof q.selection !== "string") e.push("customer research: the requested market, period and selection must be recorded");
+  if (!["analysed", "unavailable", "excluded"].includes(q.coverage) || typeof q.reason !== "string" || !q.reason.trim()) e.push("customer research: requested-market coverage and its reason are required");
+  if (q.verification === "unverified") {
+    const attempts = Array.isArray(r.attempts) ? r.attempts.filter(a => a?.kind === "event-verification") : [];
+    if (!attempts.length || attempts.some(a => !validVerificationAttempt(a, r.deliveredAt))) e.push("customer research: unsuccessful event verification needs source, URL, actual UTC attempt, result and reason");
+    if (q.coverage === "analysed") e.push("customer research: an unverified event cannot have analysed market coverage");
+  }
+  if (q.verification !== "verified" || q.coverage !== "analysed") {
+    if (r.primary?.decision !== "insufficient-evidence" || r.markets?.length || (r as Report & { alternatives?: unknown[] }).alternatives?.length)
+      e.push("customer research: unverified or unsupported requests require insufficient-evidence without numeric forecasts or prices");
+  } else {
+    if (!q.verifiedStart || !Number.isFinite(Date.parse(q.verifiedStart)) || Date.parse(q.verifiedStart) !== Date.parse(r.event.start)) e.push("customer research: the independently verified start must match the reported event");
+    const source = Array.isArray(r.sources) ? r.sources.find(s => s?.url === q.verificationUrl) : undefined;
+    if (!source || !Number.isFinite(Date.parse(source.fetchedAt)) || (r.deliveredAt && Date.parse(source.fetchedAt) > Date.parse(r.deliveredAt))) e.push("customer research: dated independent event verification must be cited");
+    const m = Array.isArray(r.markets) ? r.markets.find(x => x?.id === q.marketId) : undefined;
+    if (!m || !Array.isArray(m.outcomes) || !m.outcomes.some(o => o?.id === q.outcomeId)) e.push("customer research: analysed request must identify its market and outcome");
+  }
+  return e;
+}
+/** Compare the report's review with the immutable customer data committed in the paid body. */
+export function researchRequestErrors(r: Report, request: { start?: string; research?: ResearchRequestData }): string[] {
+  if (!isResearchEventId(r.event?.id)) return [];
+  const data = request.research, q = r.requestReview;
+  if (!data) return ["customer research: the original request data is unavailable"];
+  if (!q) return [];
+  const e: string[] = [];
+  if (q.sourceUrl !== data.sourceUrl || !sameClaim(q.market, data.market) || !sameClaim(q.period, data.period) || !sameClaim(q.selection, data.selection)) e.push("customer research: requestReview does not match the supplied source and exact market request");
+  if (request.start && Date.parse(r.event.start) !== Date.parse(request.start)) e.push("customer research: the supplied event time changed; do not substitute another fixture");
+  if (data.categoryKind === "simulation" && (q.verification === "verified" || r.markets?.length)) e.push("customer research: opaque simulated outcomes cannot be forecast or assigned an edge");
+  if (q.coverage === "analysed" && data.selection) {
+    const m = Array.isArray(r.markets) ? r.markets.find(x => x?.id === q.marketId) : undefined;
+    const o = Array.isArray(m?.outcomes) ? m.outcomes.find(x => x?.id === q.outcomeId) : undefined;
+    if (!m || !sameClaim(m.label, data.market) || !sameClaim(m.period, data.period) || !o || !sameClaim(o.label, data.selection)
+        || (data.line !== undefined && m.line !== data.line) || (data.unit && !sameClaim(m.unit, data.unit)) || (data.settlement && !sameClaim(m.settlement, data.settlement)))
+      e.push("customer research: analysed market must preserve the requested selection, line, period, unit and settlement rules");
+  }
+  return e;
+}
 /**
  * V9.1 completeness: exactly one report per purchased event. `purchased` are the ESPN ids from the Intake request whose
  * body hash the escrow committed. Missing, duplicate and unrelated events are each an error, so a partial delivery
@@ -456,8 +553,8 @@ export function completenessErrors(reports: { event?: { id?: unknown; sport?: un
   if (events !== undefined && want.length !== events) errors.push(`the purchased request lists ${want.length} events but the order is for ${events}`);
   const seen = new Map<string, number>();
   for (const r of reports) {
-    const id = espnIdOf(r?.event?.id);
-    if (!id) { errors.push(`${String(r?.event?.id ?? "?")}: event id is not "<sport>:espn:<espn id>"`); continue; }
+    const id = reportEventIdOf(r?.event?.id);
+    if (!id) { errors.push(`${String(r?.event?.id ?? "?")}: event id is not "<sport>:espn:<espn id>" or "<sport>:research:<research id>"`); continue; }
     seen.set(id, (seen.get(id) ?? 0) + 1);
     if (!want.includes(id)) errors.push(`${String(r.event!.id)}: not one of the purchased events`);
     else if (paths?.length === purchased.length && !prefixFits(String(r.event!.id), paths[purchased.indexOf(id)], r.event!.sport)) errors.push(`${String(r.event!.id)}: not one of the purchased events (purchased espn ${paths[purchased.indexOf(id)]} ${id})`);
@@ -467,7 +564,7 @@ export function completenessErrors(reports: { event?: { id?: unknown; sport?: un
   if (missing.length) errors.push(`${missing.length} purchased event${missing.length > 1 ? "s have" : " has"} no report: espn ${missing.join(", ")}`);
   return errors;
 }
-export function validateBundle(b: Bundle, confirmedAtMs: number, opts: { deliverByMs?: number; maxEvents?: number; purchased?: string[]; purchasedPaths?: string[]; requireComplete?: boolean } = {}): { errors: string[]; reports: Report[] } {
+export function validateBundle(b: Bundle, confirmedAtMs: number, opts: { deliverByMs?: number; maxEvents?: number; purchased?: string[]; purchasedPaths?: string[]; researchRequests?: PurchasedEvent[]; requireComplete?: boolean } = {}): { errors: string[]; reports: Report[] } {
   const errors: string[] = [];
   if (!b.reports.length) errors.push("the bundle has no reports");
   if (opts.maxEvents && b.reports.length > opts.maxEvents) errors.push(`the bundle has ${b.reports.length} reports for ${opts.maxEvents} events`);
@@ -477,6 +574,10 @@ export function validateBundle(b: Bundle, confirmedAtMs: number, opts: { deliver
     const fixed = { ...bundledEvent(b.schema, r), deliveredAt: new Date(confirmedAtMs).toISOString() } as Report;
     if (late && r.timing !== "late") errors.push(`${r?.event?.id ?? "?"}: confirmed at ${fixed.deliveredAt}, after the deadline or start, but not labelled late`);
     for (const e of validate(fixed)) errors.push(`${r?.event?.id ?? "?"}: ${e}`);
+    if (isResearchEventId(r?.event?.id) && (opts.requireComplete || opts.researchRequests)) {
+      const request = opts.researchRequests?.find(x => x.id === reportEventIdOf(r.event.id) && prefixFits(r.event.id, x.path));
+      for (const e of researchRequestErrors(fixed, request ?? {})) errors.push(`${r.event.id}: ${e}`);
+    }
     return late ? { ...fixed, timing: "late" as const } : fixed;
   });
   return { errors, reports };

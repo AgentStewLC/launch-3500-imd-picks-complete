@@ -1,6 +1,7 @@
 import { firstLog, readRange } from "./engine/logRange";
 import { historyClient } from "./config";
-import { parseBundle, type Bundle } from "./engine/report";
+import { isResearchEventId, leagueKeys, parseBundle, researchDataOf, type Bundle } from "./engine/report";
+import type { ResearchRequestData } from "./feed";
 import { classifyLegs, type LegInput, type LegSettlement } from "./engine/legs";
 import { hexToString, keccak256, sha256, type Address, type Hash } from "viem";
 import { authHeaders } from "./session";
@@ -17,6 +18,8 @@ export type RecordedQuote = { odds?: number | string; oddsFormat?: "decimal" | "
 export type ForecastTarget = { marketId?: string; outcomeId?: string; market?: string; selection?: string; side?: string | null; type?: MarketType; line?: number | string; participantId?: string; unit?: string; period?: string; rule?: string };
 export type ReportGame = {
   espnId?: string; league?: string; label?: string; start?: string; verdict?: string;
+  /** Explicit research identity; espnId remains the legacy internal fixture-key field, never proof of an ESPN source. */
+  eventId?: string; sourceKind?: "research"; research?: ResearchRequestData;
   /** `type`, `line` and `participantId` are set when the pick comes from a schema-2 market; settlement then dispatches on `type`. */
   pick?: (ForecastTarget & RecordedQuote) | null;
   /** Risks the report names for this event (main risk, fight-week status), besides upsetRisk. */
@@ -210,13 +213,18 @@ export function enrichFromSections(md: string, games: ReportGame[]): ReportGame[
   });
 }
 /** Fills espnId, league and start from the paid job body for predictions that name the event only by its label. */
-export function attachEvents<G extends ReportGame>(games: G[], events: { label: string; league?: string; espnId?: string; start: string }[]): G[] {
+export function attachEvents<G extends ReportGame>(games: G[], events: { label: string; league?: string; espnId?: string; start: string; path?: string; eventId?: string; research?: ResearchRequestData }[]): G[] {
   const norm = (x: string) => x.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
   return games.map((g) => {
+    const requested = events.find(e => e.path?.startsWith("research/") && g.espnId && e.espnId === g.espnId && (!g.eventId || !e.eventId || g.eventId === e.eventId));
+    if (requested) return { ...g, eventId: requested.eventId ?? g.eventId, sourceKind: "research", research: requested.research };
     if (g.espnId || !g.label) return g;
     const parts = norm(g.label).split(/ (?:vs|v|at) /);
-    const e = events.find((x) => parts.length === 2 && parts.every((p) => norm(x.label).includes(p)));
-    return e ? { ...g, espnId: e.espnId, league: g.league ?? e.league, start: g.start ?? e.start } : g;
+    const matches = events.filter((x) => parts.length === 2 && parts.every((p) => norm(x.label).includes(p)));
+    const e = matches[0];
+    if (e?.path?.startsWith("research/") && (matches.length !== 1 || (g.start && Date.parse(g.start) !== Date.parse(e.start)))) return g;
+    return e ? { ...g, espnId: e.espnId, league: g.league ?? e.league, start: g.start ?? e.start,
+      ...(e.path?.startsWith("research/") ? { eventId: e.eventId, sourceKind: "research" as const, research: e.research } : {}) } : g;
   });
 }
 /** An IMD PICKS order body: the current "IMD PICKS research request:" prefix or the pre-V17 "IMD PICKS slip" marker. */
@@ -236,7 +244,7 @@ export function canonicalGame(r: Bundle["reports"][number]): ReportGame | undefi
   if (!m || !o) return undefined;
   const verdict = String((r as { eventVerdict?: string }).eventVerdict ?? "").toUpperCase();
   const dec = o.price?.decimal;
-  return { espnId: r.event.id.split(":").pop(), league: r.event.sport, label: r.event.name, start: r.event.start,
+  return { espnId: r.event.id.split(":").pop(), ...(isResearchEventId(r.event.id) ? { eventId: r.event.id, sourceKind: "research" as const } : {}), league: r.event.sport, label: r.event.name, start: r.event.start,
     verdict: /^(no[ _-]bet|forecast[ _-]only|no[ _-]pick|probability[ _-]only)$/i.test(verdict.trim()) || /^(no[ _-]bet|forecast[ _-]only)$/i.test(d!.tier ?? "") ? "no-pick" : "pick", confidence: m.confidence, probability: o.p,
     bookmakerProbability: o.breakEven ?? (dec && dec > 1 ? 1 / dec : undefined), risks: m.risks,
     pick: { marketId: m.id, outcomeId: o.id, market: m.label, selection: o.label, side: null, type: typeOfKind(m.kind), line: m.line, unit: m.unit, period: m.period, rule: m.settlement,
@@ -253,10 +261,10 @@ const legacyFromV3 = (b: Bundle): Report => ({ v3: b, generatedAt: b.reports[0]?
     const top = w?.outcomes.find((x) => x.id === w.mostLikely);
     const canon = canonicalGame(r);
     if (canon) return { ...canon, likelyWinner: top?.label, winnerProbability: top?.p };
-    if (r.primary?.decision === "insufficient-evidence") return { espnId: r.event.id.split(":").pop(), league: r.event.sport, label: r.event.name, start: r.event.start, verdict: "no-pick", pick: null, likelyWinner: top?.label, winnerProbability: top?.p, risks: w?.risks } as ReportGame;
+    if (r.primary?.decision === "insufficient-evidence") return { espnId: r.event.id.split(":").pop(), ...(isResearchEventId(r.event.id) ? { eventId: r.event.id, sourceKind: "research" as const } : {}), league: r.event.sport, label: r.event.name, start: r.event.start, verdict: "no-pick", pick: null, likelyWinner: top?.label, winnerProbability: top?.p, risks: w?.risks } as ReportGame;
     const pickM = r.markets.find((m) => m.verdict === "pick" && m.bestValue);
     const pick = pickM?.outcomes.find((x) => x.id === pickM.bestValue);
-    return { espnId: r.event.id.split(":").pop(), league: r.event.sport, label: r.event.name, start: r.event.start, verdict: pickM ? "pick" : "no-pick", likelyWinner: top?.label,
+    return { espnId: r.event.id.split(":").pop(), ...(isResearchEventId(r.event.id) ? { eventId: r.event.id, sourceKind: "research" as const } : {}), league: r.event.sport, label: r.event.name, start: r.event.start, verdict: pickM ? "pick" : "no-pick", likelyWinner: top?.label,
       probability: pick ? pick.p : top?.p, pick: pickM && pick ? { marketId: pickM.id, outcomeId: pick.id, market: pickM.label, selection: pick.label, side: null,
         type: typeOfKind(pickM.kind), line: pickM.line, unit: pickM.unit, period: pickM.period, rule: pickM.settlement,
         ...(pick.price ? { odds: pick.price.decimal, oddsFormat: "decimal", sportsbook: pick.price.book, observedAt: pick.price.observedAt, quoteUrl: pick.price.url } : {}) } : null, risks: w?.risks } as ReportGame;
@@ -611,10 +619,12 @@ export function objectiveOf(body: string) {
  * Both give the same canonical league path and competition id, so a selection paid with either is recognised.
  */
 export function eventsOf(body: string) {
-  return [...objectiveOf(body).matchAll(/(?:^|\n)\d+\. \[([^\]]+)\] (.+?) (?:\||—) starts (\S+)(?: \| espn (\S+) (\S+)| \(ESPN id (\d+):([^:\s)]+):([^:\s)]+)\))?/g)].map((m) => ({
+  const keys = leagueKeys(objectiveOf(body));
+  return [...objectiveOf(body).matchAll(/(?:^|\n)\d+\. \[([^\]]+)\] (.+?) (?:\||—) starts (\S+)(?: \| (espn|research) (\S+) (\S+)(?: \| customer ([^\n]+))?| \(ESPN id (\d+):([^:\s)]+):([^:\s)]+)\))?/g)].map((m) => ({
     league: m[1], label: m[2], start: m[3],
-    path: m[4] ?? (m[6] !== undefined ? LEAGUES.find((l) => l.id === Number(m[6]))?.path : undefined),
-    espnId: m[5] ?? m[8],
+    path: m[5] ?? (m[8] !== undefined ? LEAGUES.find((l) => l.id === Number(m[8]))?.path : undefined),
+    espnId: m[6] ?? m[10],
+    ...(m[4] === "research" ? { research: researchDataOf(m[7]), eventId: `${(keys.get(m[5])?.path ?? m[5]).split("/")[1]}:research:${m[6]}`, sourceKind: "research" as const } : {}),
   }));
 }
 
@@ -728,6 +738,7 @@ export function cricketWinner(c: EspnCompetition, pick: NonNullable<ReportGame["
 
 /** Settles a winner (moneyline) pick from ESPN's final result. Other markets are listed as needing manual settlement, never guessed. */
 export async function settle(g: ReportGame, path?: string, start?: string): Promise<GradedPick> {
+  if (path?.startsWith("research/") || g.sourceKind === "research" || g.eventId?.includes(":research:") || /^r-[a-f0-9]{64}$/.test(g.espnId ?? "")) return manualGrade("Event or results source unavailable");
   const lg = path ? LEAGUES.find((l) => l.path === path) : g.league ? leagueByName(g.league) : undefined;
   if (!g.pick || g.verdict === "no-pick" || !g.pick.selection) return { result: "void" };
   // V16.3 revision: Worker-fed fixtures (openboxing/, tsdb/, oddsapi/, …) are routed to their provider's verified result.

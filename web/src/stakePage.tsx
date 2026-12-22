@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { timeFmt, tooSoon, useSchedule } from "./games";
 import { useLang } from "./i18n";
 import { priceText } from "./tiers";
+import { openResearchRequest } from "./researchForm";
+import { categoryForStakeUrl } from "./sportsCatalog";
 import { makeCoupon, matchingGames, matchesDate, readIdeas, readSlip, receiptLinks, receiptTime, reviewSlip, safePick,
   sharedSelection, shareSelection, stakeLink, statedLegCount, suggestedGames, type Coupon, type SlipLine } from "./stakeSlip";
 
@@ -57,6 +59,13 @@ export function StakePage({ checkout }: { checkout: (coupon: Coupon) => void }) 
     }
     let parsed: SlipLine[] = [];
     if (/^https:\/\//i.test(value.trim())) {
+      try {
+        const u = new URL(value.trim());
+        if (u.protocol === "https:" && ["stake.com", "www.stake.com"].includes(u.hostname) && !u.username && !u.password && !u.port &&
+          /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?sports\/[^/]+\/[^/]+/i.test(u.pathname) && !u.searchParams.has("iid") && !u.searchParams.has("betId")) {
+          openResearchRequest({ sourceUrl: u.href, categoryId: categoryForStakeUrl(u.href)?.id }); return;
+        }
+      } catch { /* Continue with first-party selection links. */ }
       try { const u = new URL(value.trim()); if (u.origin === location.origin || u.origin === "https://imdpicks.com") parsed = sharedSelection(u.hash); } catch { /* Display help below. */ }
       if (!parsed.length) { setInput(value); setNotice(say("Use a Stake sports receipt or an IMD PICKS selection link.", "Utilise un lien de coupon sportif Stake ou de sélection IMD PICKS.")); return; }
     } else {
@@ -132,6 +141,11 @@ export function StakePage({ checkout }: { checkout: (coupon: Coupon) => void }) 
       {photo && <details><summary>{say("View my screenshot","Voir ma capture")}</summary><img src={photo} alt={say("Your slip","Ton coupon")}/></details>}
       {notice && <p role="status" className="fine">{notice}</p>}
     </section>
+    <section className="stake-box stake-unlisted">
+      <h2>{say("Your event isn’t in the schedule?", "Ton événement ne figure pas au calendrier ?")}</h2>
+      <p>{say("Request research for KHL, another league, esports or an exact market from Stake. Add the public event link, start time and market details for the Swarm to verify.", "Demande une recherche sur la KHL, une autre ligue, l’esport ou un marché précis de Stake. Indique le lien public, l’heure et les détails à vérifier.")}</p>
+      <button type="button" className="btn primary" onClick={() => openResearchRequest()}>{say("Research an unlisted event", "Analyser un événement absent")}</button>
+    </section>
     <section className="stake-box" aria-labelledby="stake-selection">
       <div className="stake-section-title"><h2 id="stake-selection">{say("Your selection","Ta sélection")}</h2>
         {rows.length>0 && <span>{ready.length} / {rows.length} {say("ready","prêts")}</span>}</div>
@@ -157,6 +171,7 @@ export function StakePage({ checkout }: { checkout: (coupon: Coupon) => void }) 
           {game && <span className="fine">{game.league.name} · {timeFmt(game.start)}</span>}
           {closed ? <p className="fine">{say("Outside the pregame research window · excluded from the price","Hors délai pour une analyse d’avant-match · exclu du prix")}</p> : <>
             {needsForm && <div className="stake-edit">
+              {state === "match" && line.fixture && <button type="button" className="btn ghost small" onClick={() => openResearchRequest({ event: line.fixture, selection: line.swarmPick ? undefined : line.pick, start: line.start && Number.isFinite(new Date(line.start).getTime()) ? new Date(line.start).toISOString() : undefined })}>{say("Research this unlisted event", "Analyser cet événement absent")}</button>}
               <label>{say("Filter by team or league","Filtrer par équipe ou ligue")}<input type="search" value={filter} onChange={e=>setFilter(e.target.value)} /></label>
               <label>{say("Confirm the game and date","Confirme le match et la date")}<select value={game?.key||""} onChange={e=>{edit(i,{key:e.target.value,manual:false,excluded:false});setFilter("");}}>
                 <option value="">{say("Choose a scheduled game","Choisir un match du calendrier")}</option>

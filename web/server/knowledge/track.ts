@@ -25,6 +25,8 @@ export function registerReport(db: Db, reports: Report[] | Bundle, d: { requestI
   if (d.late) return { inserted, skipped: list.length, reason: "late: outside the pre-event record" };
   const ins = db.prepare("INSERT OR IGNORE INTO predictions (id, event_id, market, outcome, probability, model_version, report_hash, recorded_at, event_start, request_id, market_p, decimal_odds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   for (const r of list) {
+    // Customer event times are claims; these requests have no automatic result feed or calibration sample.
+    if (r.event.id.includes(":research:")) { skipped++; continue; }
     const start = Date.parse(r.event.start);
     if (!(d.confirmedAtMs < start) || r.timing !== "pre-event") { skipped++; continue; }
     for (const m of r.markets) {
@@ -41,6 +43,7 @@ export function registerReport(db: Db, reports: Report[] | Bundle, d: { requestI
 type ResultPayload = { sides: { key: string; score: string | null; winner: boolean | null }[] };
 /** The knowledge event a report's event id refers to: exact id, or the same ESPN id (event or grouped competition). */
 function resolveEvent(db: Db, eventId: string) {
+  if (eventId.includes(":research:")) return undefined;
   const tail = eventId.split(":").pop() ?? eventId;
   return db.prepare("SELECT id FROM events WHERE id = ? OR id LIKE ? OR id LIKE ? ORDER BY id LIMIT 1").get(eventId, `%:espn:${tail}`, `%-${tail}`) as { id: string } | undefined;
 }
@@ -49,6 +52,7 @@ export function settlePredictions(db: Db, now: number) {
   const put = db.prepare("INSERT OR IGNORE INTO settlements (prediction_id, result, result_source, known_at) VALUES (?, ?, ?, ?)");
   let settled = 0, waiting = 0;
   for (const p of open) {
+    if (p.event_id.includes(":research:")) { waiting++; continue; }
     const ev = resolveEvent(db, p.event_id);
     const row = ev && (db.prepare("SELECT source_id, source_url, fetched_at, payload FROM observations WHERE event_id = ? AND kind = 'result' ORDER BY fetched_at DESC LIMIT 1").get(ev.id) as { source_id: string; source_url: string; fetched_at: number; payload: string } | undefined);
     if (!row) { waiting++; continue; }

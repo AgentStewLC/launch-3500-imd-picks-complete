@@ -13,6 +13,7 @@ import { loadWorker, type WorkerRead } from "./coveragepanel";
 import { fixtureLeagues, fixturePage, fixtureGames, recheckFixtures } from "./fixtureFeeds";
 import { officialBoxingCard } from "./boxingCards";
 import { SPORTS20 } from "./sports";
+import { findCategory, gameInCategory, SPORTS_CATALOG } from "./sportsCatalog";
 import { countdownBand } from "./conditions";
 import { MLB_ENABLED, loadMlbBounded, mlbDateOnlyOpen, setMlbFallback } from "./mlb";
 import { MlbBoard, MlbStats } from "./mlbpanel";
@@ -524,7 +525,7 @@ export function GamesList({ limit, compact, renderBanner }: { limit?: number; co
   const { data, err, retry } = useSchedule();
   const all = data?.events ?? null;
   const favs = useFavorites();
-  // V16.2: a home tile opens its exact category (#/sports/<Sport>); research-only sports open their coverage card.
+  // Existing league routes remain exact; the directory also opens categories without a scheduled feed.
   const fromHash = () => {
     const hash = typeof location !== "undefined" ? location.hash : "";
     if (hash === "#/sports") return "All";
@@ -538,10 +539,18 @@ export function GamesList({ limit, compact, renderBanner }: { limit?: number; co
   const [day, setDay] = useState("any");
   const [q, setQ] = useState("");
   const [hint, setHint] = useState<string | null>(null);
+  const category = findCategory(sport);
+  const matchesSport = (g: Pick<Game, "league">, label = sport) => {
+    if (label === "All" || label === "Favorites") return true;
+    if (["NFL", "NBA", "MLB", "UFC"].includes(label)) return g.league.sport === label;
+    const selected = findCategory(label);
+    return selected ? gameInCategory(selected, g) : g.league.sport === label;
+  };
+  const requestHref = "#/request" + (category ? "?category=" + encodeURIComponent(category.id) : "");
   const s = useSlip();
   const picked = useMemo(() => new Set(s.map((g) => g.key)), [s]);
   // V16.3: filters adapt to the actual inventory: leagues and countries come from the loaded events of this sport.
-  const inSport = (all ?? []).filter((g) => sport === "All" || sport === "Favorites" || g.league.sport === sport);
+  const inSport = (all ?? []).filter((g) => matchesSport(g));
   const leagues = [...new Map(inSport.map((g) => [g.league.name, g.league])).values()].sort((a, b) => a.name.localeCompare(b.name));
   const countries = [...new Set(inSport.map((g) => g.country).filter((x): x is string => !!x))].sort();
   const filtered = league !== "all" || country !== "all" || day !== "any" || q !== "";
@@ -549,7 +558,7 @@ export function GamesList({ limit, compact, renderBanner }: { limit?: number; co
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   useEffect(() => { setVisibleCount(PAGE_SIZE); }, [sport, league, country, day, q]);
   const matchingGames = useMemo(() => {
-    const base = (all ?? []).filter((g) => (sport === "All" || sport === "Favorites" || g.league.sport === sport) && (sport !== "Favorites" || g.competitors.some((c) => favs.includes(c.name)))
+    const base = (all ?? []).filter((g) => matchesSport(g) && (sport !== "Favorites" || g.competitors.some((c) => favs.includes(c.name)))
       && (league === "all" || g.league.name === league) && (country === "all" || g.country === country) && inScheduleWindow(g, day));
     return search(base, q).sort(compareScheduleDates);
   }, [all, sport, league, country, q, day, favs]);
@@ -557,20 +566,20 @@ export function GamesList({ limit, compact, renderBanner }: { limit?: number; co
   const sugg = useMemo(() => suggest(all ?? [], q), [all, q]);
   // V16.3: a sport tab shows only when it has at least one selectable upcoming event (not closed, not unconfirmed);
   // it returns by itself when fixtures do. The count is the selectable events.
-  const sportKeys = useMemo(() => [...new Set([...SPORTS, ...(all ?? []).map((g) => g.league.sport)])], [all]);
-  const counts = useMemo(() => Object.fromEntries(sportKeys.map((x) => [x, (all ?? []).filter((g) => g.league.sport === x && !g.unconfirmed && !tooSoon(g)).length])), [all, sportKeys]);
+  const sportKeys = useMemo(() => [...new Set([...SPORTS, ...(all ?? []).map((g) => g.league.sport), ...(sport !== "All" && sport !== "Favorites" ? [sport] : [])])], [all, sport]);
+  const counts = useMemo(() => Object.fromEntries(sportKeys.map((x) => [x, (all ?? []).filter((g) => matchesSport(g, x) && !g.unconfirmed && !tooSoon(g)).length])), [all, sportKeys]);
   // Show published fixtures with pending times in their sport even when none can be selected.
-  const tabs = sportKeys.filter((x) => (counts[x] ?? 0) > 0 || x === sport || (all ?? []).some((g) => g.league.sport === x && g.unconfirmed));
+  const tabs = sportKeys.filter((x) => (counts[x] ?? 0) > 0 || x === sport || (all ?? []).some((g) => matchesSport(g, x) && g.unconfirmed));
   const favCount = (all ?? []).filter((g) => g.competitors.some((c) => favs.includes(c.name))).length;
   // A league that did not answer is unknown, not empty: no zero count and no "no events" sentence is shown for it.
   // V16.1.2: an optional league whose every request failed is unreadable too (not "no events"); a sport or league view
   // that depends on one shows "Schedule unavailable" with its retry control.
   const failedNames = data?.failed ?? [];
   const downNames = [...failedNames, ...(data?.unavailable ?? [])];
-  const sportDown = (x: string) => LEAGUES.some((l) => l.sport === x && downNames.includes(l.name));
-  const viewDownNames = sport === "All" || sport === "Favorites" ? failedNames : league === "all" ? downNames.filter((n) => LEAGUES.some((l) => l.name === n && l.sport === sport)) : downNames.filter((n) => n === league);
+  const sportDown = (x: string) => LEAGUES.some((l) => matchesSport({ league: l }, x) && downNames.includes(l.name));
+  const viewDownNames = sport === "All" || sport === "Favorites" ? failedNames : league === "all" ? downNames.filter((n) => LEAGUES.some((l) => l.name === n && matchesSport({ league: l }))) : downNames.filter((n) => n === league);
   const viewDown = viewDownNames.length > 0;
-  const viewGaps = (data?.gaps ?? []).filter((x) => (sport === "All" || sport === "Favorites" ? false : league === "all" ? LEAGUES.some((l) => l.name === x.league && l.sport === sport) : x.league === league));
+  const viewGaps = (data?.gaps ?? []).filter((x) => (sport === "All" || sport === "Favorites" ? false : league === "all" ? LEAGUES.some((l) => l.name === x.league && matchesSport({ league: l })) : x.league === league));
   const gapDay = (d: string) => dateFmt(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T12:00:00Z`);
   const unavailable = <span className="count num" title={t("Schedule unavailable")}>–<span className="sr">{t("Schedule unavailable")}</span></span>;
   const onPick = (g: Game) => {
@@ -585,9 +594,17 @@ export function GamesList({ limit, compact, renderBanner }: { limit?: number; co
       <h2 id="games-h" className={compact ? "" : "sr"}>{t("Upcoming events")}</h2>
       {!compact && (
         <div className="filters">
+          <div className="sport-directory">
+            <label>{t("All sports, leagues & esports")}<select aria-label={t("All sports, leagues & esports")} value={category?.id ?? ""} onChange={e => { const next = findCategory(e.target.value); setSport(next?.name || "All"); reset(); }}>
+              <option value="">{t("All scheduled sports")}</option>
+              {["Sports", "Esports", "Racing", "Specials"].map(group => <optgroup key={group} label={t(group)}>{SPORTS_CATALOG.filter(c => c.group === group).map(c => <option key={c.id} value={c.id}>{t(c.name)}</option>)}</optgroup>)}
+            </select></label>
+            <a className="btn primary" href={requestHref}>{t("Research an unlisted event")}</a>
+            <p className="sport-directory-note">{t("Live schedules cover selected competitions. Bring an event and its market for research in any category.")}</p>
+          </div>
           <div className="chips" role="group" aria-label={t("Filter by sport")}>
             {["All", ...tabs, ...(favs.length ? ["Favorites"] : [])].map((x) => (
-              <button key={x} className="chip" aria-pressed={sport === x} onClick={() => { setSport(x); setLeague("all"); setCountry("all"); }}>{t(x === "MLB" ? "Baseball" : x)}{all && x !== "All" ? ((x === "Favorites" ? favCount === 0 && failedNames.length > 0 : counts[x] === 0 && sportDown(x)) ? unavailable : <span className="count num">{x === "Favorites" ? favCount : counts[x] || t((all ?? []).some(g => g.league.sport === x && g.dateOnly) ? "Time pending" : "Schedule")}</span>) : null}</button>
+              <button key={x} className="chip" aria-pressed={sport === x} onClick={() => { setSport(x); setLeague("all"); setCountry("all"); }}>{t(x === "MLB" ? "Baseball" : x)}{all && x !== "All" ? ((x === "Favorites" ? favCount === 0 && failedNames.length > 0 : counts[x] === 0 && sportDown(x)) ? unavailable : <span className="count num">{x === "Favorites" ? favCount : counts[x] || t((all ?? []).some(g => matchesSport(g, x) && g.dateOnly) ? "Time pending" : "Research")}</span>) : null}</button>
             ))}
           </div>
           <div className="filter-row">
@@ -618,7 +635,7 @@ export function GamesList({ limit, compact, renderBanner }: { limit?: number; co
       {!all && !err && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}
       {all && sport === "Favorites" && favs.length === 0 && <p className="muted pad">{t("No favorites yet. Tap the star beside a team or athlete in a matchup.")}</p>}
       {all && sport === "MLB" && !!data?.pending.length && shown.length === 0 && <p className="muted pad" role="status">{t("Loading the MLB schedule…")}</p>}
-      {all && shown.length === 0 && !viewDown && !(sport === "Favorites" && favs.length === 0) && !(sport === "MLB" && data?.pending.length) && <p className="muted pad">{t(q ? "No upcoming {s}events match that search." : "No upcoming {s}events in this window.", { s: sport === "All" ? "" : `${t(sport)} ` })} {sport === "Cricket" ? t("Cricket fixtures cover the next 14 days.") : t("Team sports list the next 7 days, UFC and tennis the next 30.")}</p>}
+      {all && shown.length === 0 && !viewDown && !(sport === "Favorites" && favs.length === 0) && !(sport === "MLB" && data?.pending.length) && <div className="muted pad"><p>{category && !filtered ? t("No verified fixtures are listed here for {s} right now.", { s: category.name }) : t(q ? "No upcoming {s}events match that search." : "No upcoming {s}events in this window.", { s: sport === "All" ? "" : `${t(sport)} ` })}</p>{!compact && <a className="btn ghost" href={requestHref}>{t("Bring an event for research")}</a>}</div>}
       <ul className="grid">
         {shown.flatMap((g, i) => {
           const dayKey = eventDay(g);

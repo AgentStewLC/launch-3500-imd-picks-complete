@@ -14,6 +14,7 @@ import { startLatency } from "./games";
 import { useCheckoutLive } from "./live";
 import { usePaidGate } from "./gate";
 import { StakePage } from "./stakePage";
+import { ResearchRequestPage } from "./researchRequestPage";
 import type { Coupon } from "./stakeSlip";
 import { AtomicCheckout } from "./atomic";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
@@ -91,6 +92,7 @@ function SportsGallery({ sports }: { sports: string[] }) {
         <span className="tile-name">{t(s)}</span><span className="tile-arrow"><ArrowIcon diagonal /></span>
       </a></li>
     ))}</ul>
+    <a className="experience-link" href="#/sports">{t("Explore all sports & esports")} <ArrowIcon /></a>
   </section>;
 }
 
@@ -135,7 +137,7 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
   // Discovery is the supported sport catalogue, not an availability claim. A partial schedule feed must not
   // erase other sports from the photographic navigation; event eligibility remains in GamesList.
   const tiles = useMemo(() => {
-    return [...new Set(["UFC", "NHL", "NFL", "NBA", "Football", "Tennis", ...SPORTS, ...(data?.events ?? []).map((g) => g.league.sport)])];
+    return [...new Set(["UFC", "NHL", "KHL", "NFL", "NBA", "Football", "Tennis", ...SPORTS, ...(data?.events ?? []).map((g) => g.league.sport)])];
   }, [data]);
   const next = [...open.filter((g) => noVig(g.odds)), ...open.filter((g) => !noVig(g.odds))].slice(0, 4);
   const delivered = recent?.filter((r) => r.outcome?.status === 0).length ?? 0;
@@ -278,7 +280,7 @@ function App() {
   const pub = /^#\/r\/(0x[0-9a-fA-F]{64})\/(\d+)$/.exec(hash);
   const rec = /^#\/recovered\/([0-9a-fA-F-]{36})$/.exec(hash)?.[1];
   const liveScores = hash === "#/live" || hash.startsWith("#/live?");
-  const page = hash.startsWith("#/stake?") ? "#/stake" : liveScores ? "#/live" : mine || pub || rec ? "#/research" : /^#\/sports\/[^/]+$/.test(hash) ? "#/sports" : HIDDEN.includes(hash) ? hash : NAV.find((n) => n.hash === hash)?.hash ?? "#/";
+  const page = hash === "#/request" || hash.startsWith("#/request?") ? "#/request" : hash.startsWith("#/stake?") ? "#/stake" : liveScores ? "#/live" : mine || pub || rec ? "#/research" : /^#\/sports\/[^/]+$/.test(hash) ? "#/sports" : HIDDEN.includes(hash) ? hash : NAV.find((n) => n.hash === hash)?.hash ?? "#/";
   // V16.7.1: the control that opened checkout (the dock's button, a panel button) stays mounted while the sheet is open
   // and gets focus back when it closes, after the nested wallet chooser has returned focus to its own opener.
   const opener = useRef<HTMLElement | null>(null);
@@ -313,6 +315,7 @@ function App() {
         {page === "#/live" && <Scoreboard query={hash.split("?")[1] ?? ""} />}
         {page === "#/sports" && <div className="layout sports-layout"><GamesList renderBanner={sport => <SportBanner sport={sport} />} /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={() => checkout()} /></aside></div>}
         {page === "#/stake" && <StakePage key={hash} checkout={checkout} />}
+        {page === "#/request" && <ResearchRequestPage key={hash} checkout={checkout} />}
         {page === "#/picks" && <Picks onCheckout={() => checkout()} />}
         {page === "#/research" && (rec ? <RecoveredResearch jobId={rec} /> : mine ? <MyResearch slipId={mine} /> : pub ? <PrivateResearch key={hash} requestId={pub[1] as `0x${string}`} block={BigInt(pub[2])} /> : <Dashboard />)}
         {page === "#/mine" && <Dashboard />}
@@ -321,7 +324,7 @@ function App() {
         {page === "#/admin" && <Admin />}
         {page === "#/how" && <How />}
       </main>
-      {slip.length > 0 && page !== "#/stake" && page !== "#/mine" && page !== "#/research" && (
+      {slip.length > 0 && page !== "#/stake" && page !== "#/request" && page !== "#/mine" && page !== "#/research" && (
         <div className="dock" role="region" aria-label={t("Selection")} hidden={pay}>
           {page === "#/picks" ? <button className="dock-l linkish plain" onClick={() => document.getElementById("picks-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{t("{n} selected · save", { n: slip.length })}</button>
             : page === "#/sports" || page === "#/" ? (

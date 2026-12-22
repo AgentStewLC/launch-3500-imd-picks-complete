@@ -9,6 +9,8 @@
  * is carried verbatim in `original`, so converting never rewrites what was predicted.
  */
 import type { MarketCall, Report, ReportGame, Source } from "./swarm";
+import type { ResearchRequestData } from "./feed";
+import { isResearchEventId } from "./engine/report";
 
 export const SCHEMA = "imd-picks.prediction/2.0.0";
 /** Version of the research brief the site sends (orders.ts jobBody). */
@@ -37,6 +39,7 @@ export type Market = {
 export type Participant = { id: string; name: string; role: "home" | "away" | "side-a" | "side-b" };
 export type Event = {
   eventId: string; espnId: string | null; league: string | null; sport: string | null; label: string; start: string | null;
+  sourceKind?: "research"; providerId?: string; research?: ResearchRequestData;
   participants: Participant[];
   likelyWinner: { participantId: string | null; name: string; probability: number | null } | null;
   markets: Market[]; verdict: Verdict;
@@ -212,7 +215,7 @@ const outcome = (marketId: string, label: string, p: Omit<Partial<Outcome>, "odd
 };
 
 /* ---------- legacy conversion ---------- */
-type Sent = { espnId?: string; path?: string; league?: string; label: string; start: string };
+type Sent = { espnId?: string; eventId?: string; path?: string; league?: string; label: string; start: string; research?: ResearchRequestData };
 export function participantsOf(label: string, eventId: string): Participant[] {
   const at = /\s+(?:at|@)\s+/i.test(label);
   const parts = label.split(/\s+(?:vs\.?|v\.?|at|@)\s+/i).map((x) => x.trim()).filter(Boolean);
@@ -222,6 +225,7 @@ export function participantsOf(label: string, eventId: string): Participant[] {
 }
 const pidOf = (ps: Participant[], name?: string | null) => (name ? ps.find((p) => same(p.name, name))?.id ?? null : null);
 const sportOf = (path?: string | null, league?: string | null) => {
+  if (path?.startsWith("research/")) return path.split("/")[1];
   const x = `${path ?? ""} ${league ?? ""}`.toLowerCase();
   return /mma|ufc/.test(x) ? "ufc" : /hockey|nhl/.test(x) ? "nhl" : /basketball|nba/.test(x) ? "nba" : /football\/nfl|\bnfl\b/.test(x) ? "nfl" : /baseball|mlb/.test(x) ? "mlb" : /tennis|atp|wta/.test(x) ? "tennis" : /soccer|football|premier|liga|serie|bundesliga|ligue|champions|mls/.test(x) ? "football" : null;
 };
@@ -229,10 +233,13 @@ const verdictOf = (g: ReportGame): Verdict => (g.verdict === "insufficient-evide
 const list = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") as string[] : typeof v === "string" && v ? [v] : []);
 
 export function eventFromLegacy(g: ReportGame, sent?: Sent, at?: string): Event {
-  const espnId = g.espnId ?? sent?.espnId ?? null;
+  const providerId = g.espnId ?? sent?.espnId ?? null;
   const path = sent?.path ?? null;
+  const research = g.sourceKind === "research" || !!g.research || !!sent?.research || !!path?.startsWith("research/") || isResearchEventId(g.eventId);
+  const espnId = research ? null : providerId;
   const label = g.label ?? sent?.label ?? "";
-  const eventId = espnId ? `espn:${path ?? g.league ?? "event"}:${espnId}` : `label:${slug(label)}@${(g.start ?? sent?.start ?? "").slice(0, 10)}`;
+  const eventId = research ? g.eventId ?? sent?.eventId ?? `${path?.split("/")[1] ?? "research"}:research:${providerId ?? "unknown"}`
+    : espnId ? `espn:${path ?? g.league ?? "event"}:${espnId}` : `label:${slug(label)}@${(g.start ?? sent?.start ?? "").slice(0, 10)}`;
   const ps = participantsOf(label, eventId);
   const groups = new Map<string, MarketCall[]>();
   for (const m of g.markets ?? []) {
@@ -264,8 +271,9 @@ export function eventFromLegacy(g: ReportGame, sent?: Sent, at?: string): Event 
   const src = (g.sources ?? []).map((s) => (typeof s === "string" ? { url: s } : s));
   return {
     eventId, espnId, league: g.league ?? sent?.league ?? null, sport: sportOf(path, g.league ?? sent?.league), label, start: g.start ?? sent?.start ?? null, participants: ps,
+    ...(research ? { sourceKind: "research" as const, providerId: providerId ?? undefined, research: g.research ?? sent?.research } : {}),
     likelyWinner: g.likelyWinner ? { participantId: pidOf(ps, g.likelyWinner), name: g.likelyWinner, probability: prob(g.winnerProbability) } : null,
-    markets, verdict: verdictOf(g),
+    markets: research ? markets.map(m => ({ ...m, settlement: { ...m.settlement, automatic: false } })) : markets, verdict: verdictOf(g),
     confidence: g.confidence ?? null, uncertainty: g.uncertainty ?? null, evidenceQuality: g.dataQuality ?? null,
     supporting: list(g.supporting), opposing: list(g.opposing), risks: [...list(g.risks), ...(g.upsetRisk !== undefined ? [`Upset risk: ${g.upsetRisk}`] : [])], sources: src,
     original: JSON.parse(JSON.stringify(g)) as ReportGame,
@@ -322,7 +330,11 @@ export function toV2(r: Report | ReportV2, ctx: { origin?: Origin; requestId?: s
   const now = ctx.now ?? new Date().toISOString();
   if ((r as ReportV2).schema?.startsWith("imd-picks.prediction/2")) {
     const v = r as ReportV2;
-    const events = v.events.map((e) => ({ ...e, markets: e.markets.map((m) => finishMarket({ id: m.id, type: m.type ?? marketType(m.label), label: m.label, line: m.line ?? null, outcomes: m.outcomes.map((o) => ({ ...outcome(m.id, o.label, { ...o, probability: prob(o.probability), interval: Array.isArray(o.interval) && o.interval.length === 2 ? [prob(o.interval[0]) ?? 0, prob(o.interval[1]) ?? 1] : null, odds: { ...o.odds, decimal: parseOdds(o.odds?.decimal ?? o.odds?.american) } }), id: o.id ?? outcome(m.id, o.label, {}).id })) })) }));
+    const events = v.events.map((e) => {
+      const research = e.sourceKind === "research" || isResearchEventId(e.eventId);
+      const markets = e.markets.map((m) => finishMarket({ id: m.id, type: m.type ?? marketType(m.label), label: m.label, line: m.line ?? null, outcomes: m.outcomes.map((o) => ({ ...outcome(m.id, o.label, { ...o, probability: prob(o.probability), interval: Array.isArray(o.interval) && o.interval.length === 2 ? [prob(o.interval[0]) ?? 0, prob(o.interval[1]) ?? 1] : null, odds: { ...o.odds, decimal: parseOdds(o.odds?.decimal ?? o.odds?.american) } }), id: o.id ?? outcome(m.id, o.label, {}).id })) }));
+      return { ...e, ...(research ? { sourceKind: "research" as const, espnId: null, providerId: e.providerId ?? e.espnId ?? e.eventId.split(":").pop() } : {}), markets: research ? markets.map(m => ({ ...m, settlement: { ...m.settlement, automatic: false } })) : markets };
+    });
     const out = { ...v, converter: CONVERTER, convertedAt: now, origin: "swarm-v2" as const, source: src, originalReport, events };
     return { ...out, summary: summarize(events), validation: validate(out) };
   }
@@ -357,7 +369,7 @@ export function legacyFromV2(v: ReportV2): Report {
         observedAt: o.odds?.observedAt ?? undefined, quoteUrl: (o.odds as (Odds & { url?: string | null }) | undefined)?.url ?? undefined,
       });
       return {
-        espnId: e.espnId ?? undefined, league: e.league ?? undefined, label: e.label, start: e.start ?? undefined, verdict: e.verdict,
+        espnId: e.providerId ?? e.espnId ?? undefined, ...(e.sourceKind === "research" || isResearchEventId(e.eventId) ? { sourceKind: "research" as const, eventId: e.eventId, research: e.research } : {}), league: e.league ?? undefined, label: e.label, start: e.start ?? undefined, verdict: e.verdict,
         likelyWinner: e.likelyWinner?.name, winnerProbability: e.likelyWinner?.probability ?? undefined,
         // The structured market type, participant and line travel with the pick, so settlement uses the market's own rule.
         pick: rec ? { ...recorded(rec.m, rec.o), type: rec.m.type ?? marketType(rec.m.label) } : null,

@@ -1,0 +1,53 @@
+.research-request-page { width: min(100%, 1140px); margin-inline: auto; }
+.request-heading { display: grid; gap: 14px; padding-block: 20px 32px; max-width: 780px; }
+.request-heading h1 { font-size: clamp(2.1rem, 6vw, 4.25rem); line-height: 1.04; letter-spacing: -.045em; margin: 0; }
+.request-heading p { max-width: 660px; margin: 0; color: var(--muted); font-size: 1.08rem; line-height: 1.65; }
+.request-heading .experience-link { justify-self: start; margin-bottom: 12px; }
+.request-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 24px; align-items: start; }
+.request-form,.request-summary { min-width: 0; display: grid; gap: 20px; padding: clamp(18px, 3vw, 30px); border: 1px solid #303832; border-radius: 20px; background: #111713; }
+.request-form h2,.request-summary h2,.request-items h3 { margin: 0; }
+.request-summary { background: #16201a; }
+.request-summary h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.request-summary h2 .num { color: #a3ff72; font-size: .9rem; }
+.request-form label,.request-market-fields { display: grid; min-width: 0; gap: 8px; }
+.request-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+.request-form :is(input:not([type=radio]),select) { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; min-height: 48px; padding: 12px; border: 1px solid #49574c; border-radius: 9px; background: #0b110e; color: #f2f5ef; font: inherit; font-size: max(16px, 1rem); color-scheme: dark; }
+.request-form input::placeholder { color: #87998d; opacity: 1; }
+.request-form .fine,.request-summary .fine { line-height: 1.5; overflow-wrap: anywhere; }
+.request-form p,.request-summary p { margin: 0; }
+.request-info { border-left: 2px solid #a3ff72; padding-left: 14px; color: #c8d5cc; font-size: .92rem; line-height: 1.6; }
+.request-market { display: grid; min-width: 0; gap: 14px; padding: 20px 0 0; margin: 6px 0 0; border: 0; border-top: 1px solid #354239; }
+.request-market legend { padding: 0 8px 0 0; font-weight: 700; }
+.request-form .request-radio { display: flex; align-items: flex-start; gap: 10px; line-height: 1.5; cursor: pointer; }
+.request-radio input { flex: 0 0 auto; width: 18px; height: 18px; margin-top: 3px; accent-color: #a3ff72; }
+.request-market-fields { gap: 16px; padding-top: 8px; }
+.request-market-fields details { min-width: 0; }
+.request-market-fields summary { cursor: pointer; min-height: 44px; padding-block: 10px; }
+.request-market-fields details .fine { margin-top: 12px; }
+.request-actions,.request-item-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.request-actions .btn { white-space: normal; }
+.request-items { list-style: none; padding: 0; margin: 0; display: grid; gap: 16px; }
+.request-items li { display: grid; gap: 9px; padding-bottom: 18px; border-bottom: 1px solid #35473a; overflow-wrap: anywhere; min-width: 0; }
+.request-items h3 { font-size: 1rem; line-height: 1.45; }
+.request-items p { font-size: .9rem; line-height: 1.5; }
+.request-item-actions { gap: 24px; }
+.request-item-actions button { min-height: 36px; }
+.request-total { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.request-total strong { color: #a3ff72; font-size: 1.3rem; }
+.request-empty { padding-block: 18px; color: #b2c3b7; }
+.request-form .note ul { padding-left: 20px; margin: 0; }
+.sport-directory { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 16px; align-items: end; padding: 18px; margin-bottom: 20px; border: 1px solid #36443a; border-radius: 14px; background: #142018; }
+.sport-directory label { display: grid; gap: 7px; min-width: 0; font-size: .9rem; font-weight: 600; }
+.sport-directory select { min-width: 0; width: 100%; min-height: 46px; padding: 10px; border: 1px solid #526356; border-radius: 8px; color: #f4f8f1; background: #0c160f; font: inherit; font-size: 16px; }
+.sport-directory .btn { min-height: 46px; white-space: normal; }
+.sport-directory-note { grid-column: 1 / -1; margin: 0; color: #bacbbe; font-size: .86rem; line-height: 1.5; }
+.stake-unlisted { border-color: #5a7c48; background: #152017; }
+.stake-unlisted .btn { justify-self: start; }
+@media(max-width:800px) { .request-layout { grid-template-columns: minmax(0,1fr); } }
+@media(max-width:520px) {
+  .request-fields,.sport-directory { grid-template-columns: minmax(0,1fr); }
+  .request-heading { padding-top: 12px; }
+  .request-form,.request-summary { padding: 18px; border-radius: 14px; }
+  .request-actions .btn { width: 100%; }
+  .sport-directory .btn { width: 100%; }
+}

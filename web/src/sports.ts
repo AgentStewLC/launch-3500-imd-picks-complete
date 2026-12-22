@@ -1,5 +1,5 @@
 /**
- * V16 Master Intelligence: the twenty-sport registry. One entry per sport carries what the site needs to show it
+ * Master Intelligence registry. The first 22 entries retain their historic order and IDs. One entry per sport carries what the site needs to show it
  * (name, colour, aliases, scoring unit) and what the Swarm brief needs to research it (protocol factors, markets,
  * settlement rules and a directory of permitted free sources). Nothing here predicts anything: the IMD Swarm does
  * all research and forecasting; this file only tells it what to check and tells the reader what a market means.
@@ -10,9 +10,15 @@
  * Pure module (no React, no network) so Node can test it directly.
  */
 
+type AddedSportId =
+  | "alpine-skiing" | "athletics" | "aussie-rules" | "bandy" | "beach-soccer" | "beach-volleyball" | "biathlon" | "bowls"
+  | "cross-country" | "cycling" | "field-hockey" | "futsal" | "gaelic-football" | "gaelic-hurling" | "kabaddi" | "lacrosse"
+  | "netball" | "rugby-sevens" | "ski-jumping" | "squash" | "wrestling" | "greyhound-racing" | "harness-racing" | "chess"
+  | "sports-esports" | "simulated-sports" | "specials" | "other-sports";
+
 export type SportId =
   | "football" | "basketball" | "tennis" | "cricket" | "american-football" | "baseball" | "hockey" | "mma" | "boxing" | "motorsports"
-  | "esports" | "rugby" | "volleyball" | "golf" | "handball" | "horse-racing" | "table-tennis" | "badminton" | "darts" | "snooker" | "floorball" | "water-polo";
+  | "esports" | "rugby" | "volleyball" | "golf" | "handball" | "horse-racing" | "table-tennis" | "badminton" | "darts" | "snooker" | "floorball" | "water-polo" | AddedSportId;
 
 export type SourceKind = "schedule" | "results" | "stats" | "news" | "odds" | "official" | "weather";
 export type Source = { name: string; url: string; kind: SourceKind; note?: string };
@@ -55,6 +61,51 @@ const BOOKS: Source[] = [
 /** Bookmakers the brief asks the Swarm to compare, in display order. Others are allowed when public and reliable. */
 export const BOOKMAKERS = BOOKS.map((b) => b.name);
 const WEATHER: Source = { name: "Open-Meteo", url: "https://open-meteo.com/", kind: "weather", note: "free, no key" };
+
+/** Research protocols do not imply that a selectable schedule or reusable data licence exists. */
+const QUOTED_RULES = "the verified event format and the exact quoted market's settlement rules";
+const RULE_SOURCE: Source = { name: "Stake sportsbook rules", url: "https://stake.com/policies/sportsbook", kind: "official", note: "bookmaker settlement reference; not a schedule or performance-data feed" };
+function researchSport(id: AddedSportId, name: string, aliases: string[], factors: string[], unit = "point", color = "#84CC16"): Sport {
+  return { id, name, aliases, color, unit: { one: unit, many: unit === "position" ? "positions" : unit + "s" },
+    period: QUOTED_RULES, coverage: "research", factors: [...factors, "independently verify the event, participants, format and current source timestamps"],
+    markets: ["event winner when supported", "only quoted handicaps and totals with verified units", "outrights with a confirmed field"],
+    settlement: ["Verify the precise scoring period, extra time or tiebreak treatment, withdrawals and cancellation rules before describing a winning condition", "Do not infer a completed result or a supported market from a category label"],
+    sources: [RULE_SOURCE, ...BOOKS] };
+}
+const ADDITIONAL_SPORTS: readonly Sport[] = [
+  researchSport("alpine-skiing", "Alpine skiing", ["alpine skiing", "downhill", "slalom", "giant slalom", "super g"], ["discipline and course-specific results", "confirmed field, start order and recent training", "snow, weather and equipment changes"], "position", "#38BDF8"),
+  researchSport("athletics", "Athletics", ["athletics", "track and field", "diamond league", "marathon"], ["exact discipline, distance and field", "recent comparable performances and fitness", "qualifying rounds, venue and weather"], "position"),
+  researchSport("aussie-rules", "Aussie rules", ["aussie rules", "australian rules", "australian football", "afl", "aflw"], ["selected squad and injuries", "opponent-adjusted scoring and venue", "travel, rest and competition format"]),
+  researchSport("bandy", "Bandy", ["bandy"], ["confirmed teams and goalkeeper", "opponent-adjusted scoring and special situations", "surface, weather and match format"], "goal", "#38BDF8"),
+  researchSport("beach-soccer", "Beach soccer", ["beach soccer", "beach football"], ["confirmed squads and competition format", "opponent-adjusted scoring and goalkeeper", "surface conditions, travel and rest"], "goal"),
+  researchSport("beach-volleyball", "Beach volleyball", ["beach volleyball", "beach volley"], ["confirmed player pairing and recent changes", "surface-specific form and serve/receive", "wind, heat, fatigue and match format"], "set"),
+  researchSport("biathlon", "Biathlon", ["biathlon"], ["race discipline and start list", "ski pace and shooting accuracy under comparable conditions", "range wind, course and recent workload"], "position", "#38BDF8"),
+  researchSport("bowls", "Bowls", ["bowls", "lawn bowls", "indoor bowls"], ["singles or team format and scoring rules", "surface-specific form and strength of opposition", "confirmed entrants and recent workload"]),
+  researchSport("cross-country", "Cross-country skiing", ["cross-country", "cross country", "cross country skiing", "cross-country skiing", "nordic skiing"], ["distance, technique and start format", "course-specific pace and confirmed field", "snow, weather and recent workload"], "position", "#38BDF8"),
+  researchSport("cycling", "Cycling", ["cycling", "road cycling", "track cycling"], ["race or stage profile and confirmed riders", "team roles, recent form and accumulated fatigue", "weather, route changes and withdrawal status"], "position"),
+  researchSport("field-hockey", "Field hockey", ["field hockey", "hockey on grass"], ["confirmed teams, goalkeeper and injuries", "penalty-corner conversion and opponent-adjusted scoring", "surface, travel and competition format"], "goal"),
+  researchSport("futsal", "Futsal", ["futsal", "indoor football"], ["confirmed teams, goalkeeper and rotations", "opponent-adjusted scoring and accumulated fouls", "rest, venue and match format"], "goal"),
+  researchSport("gaelic-football", "Gaelic football", ["gaelic football", "gaa football"], ["competition-specific scoring and match format", "confirmed squad and recent opponent strength", "venue, rest and weather"]),
+  researchSport("gaelic-hurling", "Gaelic hurling", ["gaelic hurling", "hurling", "gaa hurling", "camogie"], ["competition-specific scoring and match format", "confirmed squad and recent opponent strength", "venue, rest and weather"]),
+  researchSport("kabaddi", "Kabaddi", ["kabaddi", "pro kabaddi"], ["starting lineup and raider/defender availability", "raid and tackle efficiency against comparable opponents", "bonus, super-tackle and match-format rules"]),
+  researchSport("lacrosse", "Lacrosse", ["lacrosse", "box lacrosse", "field lacrosse"], ["box or field format and confirmed squad", "goalkeeper, possession and opponent-adjusted scoring", "rest, travel and competition rules"], "goal"),
+  researchSport("netball", "Netball", ["netball", "super netball"], ["confirmed players and positional rotations", "shooting efficiency, turnovers and opponent strength", "competition scoring rules, rest and travel"], "goal"),
+  researchSport("rugby-sevens", "Rugby sevens", ["rugby sevens", "rugby union sevens", "rugby 7s", "rugby seven"], ["confirmed seven-player squad and bench", "tournament-round workload and recent opposition", "sevens-specific duration, scoring and extra-time rules"]),
+  researchSport("ski-jumping", "Ski jumping", ["ski jumping"], ["hill, discipline and confirmed start list", "recent comparable jumps and qualification", "wind and gate compensation, weather and format"], "position", "#38BDF8"),
+  researchSport("squash", "Squash", ["squash", "psa squash"], ["rankings and recent comparable opponents", "head-to-head, playing style and fitness", "court conditions, rest and match format"], "game"),
+  researchSport("wrestling", "Wrestling", ["wrestling", "freestyle wrestling", "greco roman wrestling", "wwe"], ["distinguish competitive wrestling from scripted entertainment", "confirmed participants, weight class and event rules", "comparable public records; do not invent undisclosed outcomes"], "outcome"),
+  researchSport("greyhound-racing", "Greyhound racing", ["greyhound racing", "greyhounds", "dog racing"], ["confirmed runners, traps and scratchings", "distance, going and comparable recent times", "race grade, field and bookmaker place terms"], "position", "#FBBF24"),
+  researchSport("harness-racing", "Harness racing", ["harness racing", "harness", "trotting", "pacing"], ["confirmed runners, driver and scratchings", "gait, draw, distance, class and recent times", "track, going and bookmaker place terms"], "position", "#FBBF24"),
+  researchSport("chess", "Chess", ["chess", "competitive chess"], ["time control, format and confirmed players", "ratings and recent comparable games", "draw, tiebreak and tournament advancement rules"], "game", "#22D3EE"),
+  researchSport("sports-esports", "Sports esports", ["sports esports", "fifa", "ea sports fc", "efootball", "esoccer", "nba2k", "nba 2k", "ebasketball", "ecricket", "enhl", "madden", "etouchdown"], ["verify the human gamer handles, game title, version and tournament", "use gamer-specific records; real club or athlete form is not the contestant's record", "verify game clock, period length, disconnect rules and current patch"], "score unit", "#22D3EE"),
+  researchSport("simulated-sports", "Simulated sports", ["simulated sports", "simulated reality", "simulated reality league", "srl", "fifa bots", "nba2k bots", "soccer srl", "tennis srl", "cricket srl"], ["verify the simulation provider, version and event identity separately from real teams", "require independently validated comparable simulation records before any probability or claimed predictive edge", "otherwise report insufficient evidence without numerical predictions; real-team statistics do not validate simulated outcomes"], "outcome", "#A78BFA"),
+  researchSport("specials", "Specials", ["specials", "special markets", "politics", "entertainment", "awards"], ["verify the exact question, deadline and authoritative resolution source", "use directly relevant public evidence with timestamps and counterevidence", "state uncertainty and leave unverifiable outcomes without a numerical prediction"], "outcome", "#A78BFA"),
+  researchSport("other-sports", "Other sports", ["other sports", "other sport"], ["identify the sport, competition, participants and governing rules", "find independently verifiable records for the exact event type", "report insufficient evidence if the requested outcome cannot be supported"], "outcome"),
+];
+/** Title aliases extend the existing esports family without changing any historical registry entry or index. */
+const ESPORT_TITLES = ["arena of valor", "call of duty", "cs2 duels", "counter-strike 2 duels", "dota 2 duels", "king of glory", "kings of glory", "honor of kings",
+  "mobile legends", "mobile legends bang bang", "starcraft 2", "starcraft ii", "warcraft 3", "warcraft iii", "wild rift", "league of legends wild rift",
+  "rainbow six", "rainbow six siege", "crossfire", "halo", "overwatch", "overwatch 2", "apex legends", "age of empires", "rocket league", "cs go wingman"];
 
 export const SPORTS20: readonly Sport[] = Object.freeze([
   { id: "football", name: "Football", color: "#84CC16", aliases: ["soccer", "futbol", "futebol", "calcio", "football", "premier league", "laliga", "la liga", "champions league", "ucl", "mls", "bundesliga", "serie a", "ligue 1", "world cup", "europa league"],
@@ -187,6 +238,7 @@ export const SPORTS20: readonly Sport[] = Object.freeze([
     factors: ["goalkeeper availability", "man-up conversion and exclusions", "opponent strength", "travel and rest"],
     markets: ["regulation winner", "goal handicap", "total goals"], settlement: ["Verify the four-period score separately from penalty shootouts"],
     sources: [{ name: "Federazione Italiana Nuoto", url: "https://www.federnuoto.it/", kind: "official" }, { name: "SportsEvents24", url: "https://sportsevents24.com/", kind: "schedule" }, ...BOOKS] },
+  ...ADDITIONAL_SPORTS,
 ] as Sport[]);
 
 /** Legacy V14/V15 sport labels (used in stored keys, i18n and the league table) mapped to the registry. */
@@ -200,10 +252,17 @@ export const sportById = (id: SportId) => SPORTS20.find((s) => s.id === id)!;
 /** Registry entry for a legacy sport label, league name or free text (e.g. "NHL", "Premier League", "ATP"). */
 export function sportFor(label?: string): Sport | undefined {
   if (!label) return undefined;
+  const l = fold(label);
+  if (/(?:^|[ -])(?:srl|bots?|simulated)(?:[ -]|$)/.test(l)) return sportById("simulated-sports");
   const direct = LEGACY_SPORT[label] ?? SPORTS20.find((s) => s.id === label || s.name.toLowerCase() === label.toLowerCase())?.id;
   if (direct) return sportById(direct);
-  const l = fold(label);
-  return SPORTS20.find((s) => s.aliases.includes(l)) ?? SPORTS20.find((s) => s.aliases.some((a) => a.length > 3 && l.includes(a)));
+  if (ESPORT_TITLES.includes(l)) return sportById("esports");
+  // A specific discipline or simulation must win over a broad family (beach volleyball, FIFA Bots, SRL tennis).
+  const exact = [...SPORTS20].reverse().find((s) => s.aliases.some(a => fold(a) === l));
+  if (exact) return exact;
+  return [...SPORTS20.flatMap(s => s.aliases.map(a => ({ s, a: fold(a) }))), ...ESPORT_TITLES.map(a => ({ s: sportById("esports"), a }))]
+    .filter(({ a }) => a.length > 3 && l.includes(a))
+    .sort((a, b) => b.a.length - a.a.length)[0]?.s;
 }
 /** Accent-insensitive, case-insensitive fold used everywhere in search. */
 export const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}+.\-]+/gu, " ").replace(/\s+/g, " ").trim();
@@ -217,6 +276,7 @@ export const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g
  * the sport-specific evidence the requester listed; the shared protocol (orders.ts SHARED_PROTOCOL) covers the rest.
  */
 export const SPORT_BRIEF: Record<SportId, string> = {
+  ...Object.fromEntries(ADDITIONAL_SPORTS.map(s => [s.id, s.factors.slice(0, 3).join("; ")])) as Record<AddedSportId, string>,
   hockey: "confirmed goalies, GSAx, 5v5 xG, special teams (PP/PK), back-to-backs",
   football: "xG/xGA, pressing, set pieces, lineups and rotation, fixture congestion",
   basketball: "pace, offensive/defensive ratings, usage, rest and back-to-backs, rotation minutes",
@@ -242,6 +302,7 @@ export const SPORT_BRIEF: Record<SportId, string> = {
 };
 /** V16.4: the settlement rule in its shortest faithful form, for the most compact request level (6). */
 export const SETTLE_SHORT: Record<SportId, string> = {
+  ...Object.fromEntries(ADDITIONAL_SPORTS.map(s => [s.id, "verified event format and quoted market rules"])) as Record<AddedSportId, string>,
   football: "90 min + stoppage", basketball: "full game incl. OT", tennis: "match as completed", cricket: "format rules (DLS if applied)",
   "american-football": "full game incl. OT", baseball: "incl. extra innings", hockey: "incl. OT/shootout unless a regulation market",
   mma: "official bout result", boxing: "official bout result", motorsports: "official classified result", esports: "full series",
@@ -279,6 +340,7 @@ export const MASTER_RULES = [
   "Odds: compare only identical market, line, period and settlement rule across books (Stake, BET99, bet365, Pinnacle, DraftKings, FanDuel, BetMGM, Betway and other public, reliable books); record bookmaker, decimal and American price and observation time; never bypass geo, login or paywall restrictions and never invent a price.",
   "For every event give: market, selection, line, unit and period exactly; a one-sentence winning condition; probability with interval; confidence with a reason; and a 2-3 sentence explanation of why this forecast (supporting facts, logic, main uncertainty). Distinguish the most probable outcome, the strongest supported forecast and the estimated value.",
   "Calibration: probabilities are uncalibrated estimates unless you cite a settled track record of comparable calls; say so. Do not use information published after this request. Thresholds you propose are proposals, not proven requirements.",
+  "Esports and simulations: preserve gamer handles, game version, simulation provider and event type. Never substitute real-team records for gamer or simulation records. For bot or simulated outcomes, require independently validated comparable records before giving a probability or claiming a predictive edge; otherwise report insufficient evidence without numerical predictions. Special markets require their exact resolution rule and source.",
 ];
 
 /** Sports the site can currently list for selection (schedule coverage), and those with protocol-only coverage. */
