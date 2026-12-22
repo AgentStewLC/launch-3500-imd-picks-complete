@@ -242,3 +242,27 @@ test("New and historical verdicts retain the forecast without promoting a wager"
   assert.equal(tr("Forecast only"), "Pronostic seulement");
   setLang("en");
 });
+
+test("14 selections: partial odds count only the ten original verified primary quotes", () => {
+  const doc = buildDoc(md, [], { v3: JSON.parse(jsonText), known, deliveredAtMs });
+  const summary = reportPicks(doc), original = summary.events[0];
+  const events = Array.from({ length: 14 }, (_, i) => ({
+    ...original,
+    e: { ...original.e, n: i + 1, label: "Event " + (i + 1) },
+    picks: original.picks.map(p => p.rank === 1 && i >= 10 ? { ...p, odds: undefined } : p),
+  }));
+  const cards = forecastCards(translate, { ...summary, events }, doc.cutoff);
+  assert.equal(cards.total, "Incomplete");
+  assert.equal(cards.combined.priced, 10);
+  assert.equal(cards.combined.missing, 4);
+  assert.equal(cards.combined.decimal, null);
+  assert.equal(cards.breakEven, undefined);
+  assert.deepEqual(cards.missingEvents, ["Event 11", "Event 12", "Event 13", "Event 14"]);
+  assert.match(cards.partial, /10\/14.*not executable/);
+  assert.ok(cards.legs.every(l => l.primary && l.alternative), "predictions and alternatives survive missing prices");
+  const expected = original.picks[0].odds.decimal ** 10;
+  assert.ok(Math.abs(cards.combined.partialDecimal - expected) < .001);
+  const zero = forecastCards(translate, { ...summary, events: events.slice(10) }, doc.cutoff);
+  assert.equal(zero.partial, undefined);
+  assert.equal(zero.combined.priced, 0);
+});

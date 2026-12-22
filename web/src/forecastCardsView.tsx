@@ -32,7 +32,7 @@ function MainPickResult({ game, pick }: { game: Fixture; pick: TopPick }) {
 
 export function ForecastCards({ picks, cutoff, sent = [] }: { picks: PicksSummary; cutoff?: string; sent?: Fixture[] }) {
   const t = useT();
-  const { legs, total, note, breakEven } = forecastCards(t, picks, cutoff);
+  const { legs, total, note, breakEven, partial, missingEvents } = forecastCards(t, picks, cutoff);
   return <section className="forecast-cards" aria-label={t("Your forecasts at a glance")}>
     <ol>{legs.map(({ id, event, league, primary, alternative, missing, riskNote }, i) => {
       const row = picks.events[i];
@@ -79,6 +79,6 @@ export function ForecastCards({ picks, cutoff, sent = [] }: { picks: PicksSummar
       {game?.path && game.espnId && pick && Date.parse(game.start) <= Date.now() &&
           <MainPickResult key={[game.path, game.espnId, pick.key].join("|")} game={game} pick={pick} />}
       </li>); })}</ol>
-    {legs.length > 1 && <div className="forecast-total"><h2>{t("Approximate combined odds")}</h2><strong>{total}</strong>{breakEven && <p>{t("Break-even")} · {breakEven}</p>}<p>{note}</p></div>}
+    {legs.length > 1 && <div className="forecast-total"><h2>{t("Approximate combined odds")}</h2><strong>{total}</strong>{breakEven && <p>{t("Break-even")} · {breakEven}</p>}<p>{note}</p>{partial && <p>{partial}</p>}{missingEvents.length > 0 && <details><summary>{t("Selections without verified odds")}</summary><ul>{missingEvents.map((event, i) => <li key={i}>{event}</li>)}</ul></details>}</div>}
   </section>;
 }
