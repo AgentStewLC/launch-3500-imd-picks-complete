@@ -3,6 +3,9 @@ import { StrictMode, useEffect, useMemo, useRef, useState, type CSSProperties } 
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import "./editorial.css";
+import "./sports-experience.css";
+import "./sports-surfaces.css";
+import { ArenaStrip, ArrowIcon, PricingExperience, ReportExperience, SportGlyph } from "./sports-experience";
 import { IMD, etherscan, loadRuntime, short } from "./config";
 import { startCapacity } from "./capacity";
 import { startLatency } from "./games";
@@ -12,7 +15,7 @@ import { StakePage } from "./stakePage";
 import type { Coupon } from "./stakeSlip";
 import { AtomicCheckout } from "./atomic";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
-import { GameCard, GamesList, Matchup, RemovePick, Slip, SPORTS, type Game, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
+import { GameCard, GamesList, Logo, Matchup, RemovePick, Slip, SPORTS, type Game, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
 import { priceText } from "./tiers";
 import { Scoreboard } from "./scoreboardView";
 import { Swap } from "./swap";
@@ -43,10 +46,10 @@ export function Mark({ size = 30 }: { size?: number }) {
   // Original mark: a rising probability curve breaking out of a frame, the "beyond the odds" moment.
   return (
     <svg className="logo-mark" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-      <rect x="2" y="2" width="60" height="60" rx="18" fill="#111C2C" />
-      <path d="M14 46 C24 46 26 30 34 30 S44 22 50 14" fill="none" stroke="#40E5AC" strokeWidth="6" strokeLinecap="round" />
+      <rect x="2" y="2" width="60" height="60" rx="10" fill="#142014" stroke="#a3ff72" strokeOpacity=".4" />
+      <path d="M14 46 C24 46 26 30 34 30 S44 22 50 14" fill="none" stroke="#a3ff72" strokeWidth="6" strokeLinecap="round" />
       <circle cx="50" cy="14" r="6" fill="#FFFFFF" />
-      <path d="M14 52h22" stroke="#40E5AC" strokeOpacity=".45" strokeWidth="4" strokeLinecap="round" />
+      <path d="M14 52h22" stroke="#a3ff72" strokeOpacity=".45" strokeWidth="4" strokeLinecap="round" />
     </svg>
   );
 }
@@ -77,7 +80,7 @@ function SportsGallery({ sports }: { sports: string[] }) {
       behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   };
   return <section className="stack gallery" aria-labelledby="sp-h">
-    <div className="sec-head"><h2 id="sp-h">{t("Browse available sports")}</h2>
+    <div className="sec-head"><div><span className="arena-eyebrow">{t("Explore the sports")}</span><h2 id="sp-h">{t("Your sports. Your selection.")}</h2></div>
       {!(ends.start && ends.end) && <div className="gallery-controls">
         <button type="button" aria-label={t("Previous sports")} aria-controls="sport-gallery" disabled={ends.start} onClick={() => move(-1)}>←</button>
         <button type="button" aria-label={t("Next sports")} aria-controls="sport-gallery" disabled={ends.end} onClick={() => move(1)}>→</button>
@@ -87,7 +90,8 @@ function SportsGallery({ sports }: { sports: string[] }) {
       <li key={s}><a className="tile" href={`#/sports/${encodeURIComponent(s)}`}>
         {PHOTOS[s] ? <img src={`./img/${PHOTOS[s]}.webp`} alt="" loading="lazy" width={640} height={400} />
           : <span className="tile-art" style={{ "--c": sportFor(s)?.color ?? "#40E5AC" } as CSSProperties} aria-hidden="true" />}
-        <span className="tile-name">{t(s)}</span>
+        <span className="tile-sport-mark"><SportGlyph sport={s} /></span>
+        <span className="tile-name">{t(s)}</span><span className="tile-arrow"><ArrowIcon diagonal /></span>
       </a></li>
     ))}</ul>
   </section>;
@@ -131,16 +135,17 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
   // V16.8 revision: an MLB fixture that is not selectable (time unconfirmed, not on ESPN yet, or the sources disagree) is
   // not research-ready, so it is left out of Next up; it stays in the Baseball calendar with its published date.
   const open = (data?.events ?? []).filter((g) => !tooSoon(g) && !g.unconfirmed);
-  // A sport with a published schedule is browseable while its start times are pending.
+  // Discovery is the supported sport catalogue, not an availability claim. A partial schedule feed must not
+  // erase other sports from the photographic navigation; event eligibility remains in GamesList.
   const tiles = useMemo(() => {
-    const sel = new Set((data?.events ?? []).filter(g => g.unconfirmed || !tooSoon(g)).map(g => g.league.sport));
-    return [...new Set([...SPORTS, ...(data?.events ?? []).map((g) => g.league.sport)])].filter((s) => sel.has(s));
+    return [...new Set(["UFC", "NHL", "NFL", "NBA", "Football", "Tennis", ...SPORTS, ...(data?.events ?? []).map((g) => g.league.sport)])];
   }, [data]);
   const next = [...open.filter((g) => noVig(g.odds)), ...open.filter((g) => !noVig(g.odds))].slice(0, 4);
   const delivered = recent?.filter((r) => r.outcome?.status === 0).length ?? 0;
   return (
     <>
-      <div className="cover">
+      <ArenaStrip />
+      <div className="cover arena-cover">
         <section className="hero" aria-labelledby="hero-h">
           <picture className="hero-art">
             <source media="(max-width: 650px)" srcSet="./img/swarm-ice-mobile.webp" width={850} height={572} />
@@ -148,41 +153,42 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
           </picture>
           <PracticeLink />
           <div className="hero-copy">
-            <a className="cover-credit" href="https://imd.fun/" target="_blank" rel="noreferrer">IMD.FUN <span aria-hidden="true">↗</span></a>
-            <h1 id="hero-h">{t("Get a Swarm best-bet report").split(/(Swarm)/i).map((part, i) =>
-              part.toLowerCase() === "swarm" ? <em key={i}>{part}</em> : part)}</h1>
-            <p className="lede">{t("Choose 1–14 events for a report that compares priced markets and flags when to pass, from 1 IMD plus gas.")}</p>
-            <div className="cta"><a className="btn primary" href="#/sports">{t("Select events")}</a><a className="btn ghost" href="#/live">{t("Live scores")}</a>{liveSlip(slip).length > 0 && <button className="btn ghost" onClick={onCheckout}>{gate ? t("Research {n} for {p} IMD", { n: liveSlip(slip).length, p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>}</div>
+            <span className="arena-eyebrow">IMD PICKS <span aria-hidden="true">/</span> {t("Sports intelligence")}</span>
+            <h1 id="hero-h">{t("Beyond the Odds.")}</h1>
+            <p className="hero-tagline">{t("Into the game.")}</p>
+            <p className="lede">{t("Explore sports. Choose your events. See the Swarm’s predictions, alternatives and reasoning in one clear report.")}</p>
+            <div className="cta"><a className="btn primary" href="#/sports">{t("Build your report")} <ArrowIcon /></a><a className="btn ghost" href="#/live"><span className="score-signal" aria-hidden="true" />{t("Live scores")}</a>{liveSlip(slip).length > 0 && <button className="btn ghost" onClick={onCheckout}>{gate ? t("Research {n} for {p} IMD", { n: liveSlip(slip).length, p: priceText(liveSlip(slip).length) }) : t("Preview checkout")}</button>}</div>
             {!gate && <p className="fine pause-note" role="status">{t("Paid research is paused. You can browse events and save selections.")}</p>}
+            <div className="hero-specs"><span><b className="num">{priceText(1)} IMD</b> {t("{n} events", { n: "1–4" })}</span><span>{t("Plus network gas")}</span></div>
           </div>
         </section>
         <aside className="hero-side" aria-labelledby="nu-h">
-          <div className="sec-head"><h2 id="nu-h" className="hs-h">{t("Next up")}</h2><a href="#/sports" className="fine">{t("Browse sports")}</a></div>
+          <div className="sec-head"><div><span className="arena-eyebrow">{t("Research your next game")}</span><h2 id="nu-h" className="hs-h">{t("Next up")}</h2></div><span className="panel-cross" aria-hidden="true">+</span></div>
           {!data && !schedErr && <ul className="hs-list" aria-hidden="true">{[0, 1, 2].map((i) => <li key={i} className="hs-row skeleton" />)}</ul>}
           {/* V9.1: an outage leaves the inventory unknown, so it is never shown as an empty slate. */}
           {((data && next.length === 0 && data.failed.length > 0) || (!data && schedErr)) && <div className="load-fail" role="alert"><p className="err-text">{t("Could not load upcoming events.")}</p><button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button></div>}
           {data && next.length === 0 && data.failed.length === 0 && <p className="fine">{t("No events open for research right now. Each event shows when its research closes.")}</p>}
-          {next.length > 0 && <ul className="hs-list">{next.slice(0, 4).map((g) => {
-              const nv = noVig(g.odds);
-              return <li key={g.key}><a href="#/sports" className="hs-row"><span className="league">{g.league.name}</span><span className="hs-name">{g.label}</span>
-                <span className="fine num">{timeFmt(g.start)}{nv ? ` · ${pct(nv.away)} / ${pct(nv.home)}` : ""}</span></a></li>;
-            })}</ul>}
+          {next.length > 0 && <ul className="hs-list">{next.slice(0, 4).map((g) => <li key={g.key}><a href={`#/sports/${encodeURIComponent(g.league.sport)}`} className="hs-row"><span className="league">{g.league.name}</span><span className="hs-match"><span className="hs-marks" aria-hidden="true">{g.competitors.slice(0, 2).map(c => <Logo c={c} size={25} key={c.name} />)}</span><span className="hs-name">{g.label}</span></span>
+            <time className="fine num" dateTime={g.start}>{timeFmt(g.start)}</time></a></li>)}</ul>}
+          <a className="hs-footer" href="#/sports">{t("Browse sports")} <ArrowIcon /></a>
         </aside>
       </div>
-      {tiles.length > 0 && <SportsGallery sports={tiles} />}
+      <SportsGallery sports={tiles} />
       <section className="stack" aria-labelledby="up-h">
-        <div className="sec-head"><h2 id="up-h">{t("Upcoming events")}</h2><a href="#/sports">{data?.events.length ? t("All {n} events", { n: data.events.length }) : t("Browse sports")}</a></div>
+        <div className="sec-head"><div><span className="arena-eyebrow">{t("Choose your lineup")}</span><h2 id="up-h">{t("Upcoming events")}</h2></div><a className="experience-link" href="#/sports">{data?.events.length ? t("All {n} events", { n: data.events.length }) : t("Browse sports")} <ArrowIcon /></a></div>
         {!data && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}
         <ul className="grid">{next.map((g) => <li key={g.key}><GameCard g={g} on={picked.has(g.key)} onPick={toggle} /></li>)}</ul>
         {data && data.failed.length > 0 && next.length === 0 && <div className="load-fail spaced" role="alert"><p className="err-text">{t("ESPN schedules could not be loaded.")}</p><button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button></div>}
         {data && data.failed.length === 0 && next.length === 0 && <p className="note" role="status">{t("No events open for research right now. Each event shows when its research closes.")}</p>}
         {next.length > 0 && <p className="fine">{t("Percentages beside each name are the bookmaker's no-vig probabilities from the ESPN line, not the Swarm's.")}</p>}
       </section>
-      <section className="steps three" aria-label={t("How it works")}>
+      <ReportExperience />
+      <PricingExperience />
+      <section className="arena-how" aria-labelledby="arena-how-h"><div className="sec-head"><div><span className="arena-eyebrow">{t("How it works")}</span><h2 id="arena-how-h">{t("From selection to perspective.")}</h2></div><a className="experience-link" href="#/how">{t("View the process")} <ArrowIcon /></a></div><div className="steps three">
         <div className="card step"><span className="step-n num">1</span><h3>{t("You select")}</h3><p>{t("Browse upcoming events and add up to 14 to your selection.")}</p></div>
         <div className="card step"><span className="step-n num">2</span><h3>{t("The Swarm researches")}</h3><p>{t("Specialists, a model, both sides argued and a critic. No pick when there is no edge.")}</p></div>
         <div className="card step"><span className="step-n num">3</span><h3>{t("Reports linked to your wallet")}</h3><p>{t("Open My Research with the wallet you used to order to find your reports and picks.")}</p></div>
-      </section>
+      </div></section>
       <section className="chart-grid two-col">
         <div className="card">
           <div className="sec-head"><h2>{t("Research activity")}</h2></div>
@@ -309,7 +315,7 @@ function App() {
       <main id="main" className={page === "#/" ? "wrap editorial-home" : "wrap"} tabIndex={-1}>
         {page === "#/" && <Home onCheckout={() => checkout()} />}
         {page === "#/live" && <Scoreboard query={hash.split("?")[1] ?? ""} />}
-        {page === "#/sports" && (<><div className="sec-head sport-mast"><img src={`./img/${sportPhoto ? PHOTOS[sportPhoto] : "football"}.webp`} alt="" width={640} height={400} /><h1 className="page-h">{t("Sports")}</h1><a className="btn ghost small" href="#/live">{t("Live scores")}</a></div><div className="layout"><GamesList /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={() => checkout()} /></aside></div></>)}
+        {page === "#/sports" && (<><div className="sec-head sport-mast"><img src={`./img/${sportPhoto ? PHOTOS[sportPhoto] : "football"}.webp`} alt="" width={640} height={400} /><div><span className="arena-eyebrow">{t("Choose your lineup")}</span><h1 className="page-h">{t("Sports")}</h1><p>{t("Your sports. Your selection.")}</p></div><a className="btn ghost" href="#/live"><span className="score-signal" aria-hidden="true" />{t("Live scores")}</a></div><div className="layout"><GamesList /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={() => checkout()} /></aside></div></>)}
         {page === "#/stake" && <StakePage key={hash} checkout={checkout} />}
         {page === "#/picks" && <Picks onCheckout={() => checkout()} />}
         {page === "#/research" && (rec ? <RecoveredResearch jobId={rec} /> : mine ? <MyResearch slipId={mine} /> : pub ? <PrivateResearch key={hash} requestId={pub[1] as `0x${string}`} block={BigInt(pub[2])} /> : <Dashboard />)}

@@ -1,6 +1,10 @@
 # Photo credits
 
-Every sport photo in `web/public/img/` (copied to `dist/img/` by the build) is used under the licence below. Each file was cropped and resized to 640×400 and re-encoded as WebP; no other changes were made. Team or sponsor marks visible in a photo belong to their owners and do not imply endorsement.
+Sport photographs in `web/public/img/` (copied to `dist/img/` by the build) are used under the licences below. Gallery photographs are 640×400 WebP files; the stadium hero is 1600×900. Team or sponsor marks visible in a photo belong to their owners and do not imply endorsement. Images illustrate sports and are not presented as photographs of a particular upcoming matchup.
+
+## Original IMD PICKS hockey artwork
+
+`swarm-ice.webp` (1800×750) and `swarm-ice-mobile.webp` (850×572) are the existing original AI-generated hockey cover artwork created for IMD PICKS, as identified in the public `web/public/photo-credits.html`. The sports-experience redesign reuses these files without editing their pixels.
 
 ## Original seven sports and hero
 
