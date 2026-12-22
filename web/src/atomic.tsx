@@ -120,6 +120,8 @@ const LABEL: Record<string, string> = {
   "worker-escrow-mode": "The settlement Worker is in legacy escrow mode. New orders are paused",
   "worker-outdated": "The settlement Worker runs an outdated build and must be redeployed",
   "malformed-capacity": "The settlement Worker's status answer could not be read",
+  "capacity-timeout": "The delivery service did not answer the capacity check in time",
+  "worker-response-unreadable": "The delivery service responded, but its capacity status could not be read",
   unreachable: "The settlement Worker could not be reached",
   "worker-origin-blocked": "The settlement Worker is online but does not allow this site's address (CORS); the operator must redeploy it",
 };

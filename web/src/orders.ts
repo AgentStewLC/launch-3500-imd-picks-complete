@@ -9,7 +9,7 @@ import { MASTER_RULES, protocolLines, sportFor } from "./sports";
 import { REPORT_SCHEMA, isResearchPath, leagueKeys, purchasedEvents, researchDataOf } from "./engine/report";
 import { MAX_BODY_BYTES } from "./engine/checkout";
 import { imd, splitOf, tierFor } from "./engine/pricing";
-import { unreachableReason } from "./capacity";
+import { requestTimedOut, unreachableReason } from "./capacity";
 
 /** English names of the report languages, for the brief. Nigerian English is written as English with Nigerian conventions. */
 export const REPORT_LANGS: Record<string, string> = { en: "English", fr: "French", es: "Spanish", ru: "Russian", ja: "Japanese", zh: "Simplified Chinese", pt: "Portuguese", it: "Italian", th: "Thai", "en-NG": "Nigerian English", pcm: "Nigerian Pidgin", hi: "Hindi" };
@@ -555,17 +555,21 @@ export function validatePayload(body: string, expectedEvents?: number): string |
 export async function admissionCheck(body: string, base: string | null, fetcher: typeof fetch = fetch): Promise<{ ok: boolean; reason?: string; plan?: number; unavailable?: boolean }> {
   if (!base) return { ok: false, unavailable: true, reason: "The admission check service is not configured for this build." };
   const unverified = "The admission check could not verify this selection. Nothing was charged.";
+  const signal = AbortSignal.timeout(15_000);
   try {
-    const r = await fetcher(`${base}/admission/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "job.open", input: JSON.parse(body) }), signal: AbortSignal.timeout(15_000) });
-    const j = (await r.json().catch(() => null)) as { error?: string; detail?: string; ok?: unknown; action?: unknown; blockers?: unknown; plan?: unknown } | null;
+    const r = await fetcher(`${base}/admission/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "job.open", input: JSON.parse(body) }), signal });
+    const j = (await r.json().catch((error) => {
+      if (requestTimedOut(error, signal)) throw error;
+      return null;
+    })) as { error?: string; detail?: string; ok?: unknown; action?: unknown; blockers?: unknown; plan?: unknown } | null;
     // V16.5: 404/405 mean the configured Worker has no admission route (a build older than V16.1.1 answers 405):
     // the check is unavailable, not a refusal of this selection.
     if (r.status === 404 || r.status === 405) return { ok: false, unavailable: true, reason: "The settlement Worker has no admission check (outdated Worker build). Nothing was charged." };
     if (!r.ok) return { ok: false, unavailable: r.status >= 500, reason: (j && (j.detail ?? j.error)) ?? `HTTP ${r.status}` };
     return admissionDecision(j) ?? { ok: false, unavailable: true, reason: unverified };
   } catch (e) {
-    // V16.6: a Worker that is online but omits this origin (or POST) from its CORS answer looks like a network error.
-    if ((await unreachableReason(`${base}/capacity`, fetcher)) === "worker-origin-blocked") return { ok: false, unavailable: true, reason: "The settlement Worker is online but refused this site's admission check (CORS). Nothing was charged." };
+    if (requestTimedOut(e, signal)) return { ok: false, unavailable: true, reason: "The admission check timed out. Nothing was charged." };
+    if ((await unreachableReason(`${base}/capacity`, fetcher)) === "worker-response-unreadable") return { ok: false, unavailable: true, reason: "The delivery service responded, but its admission answer could not be read. Nothing was charged." };
     return { ok: false, unavailable: true, reason: `The admission check could not be reached (${String((e as Error)?.message ?? e).slice(0, 80)}).` };
   }
 }
