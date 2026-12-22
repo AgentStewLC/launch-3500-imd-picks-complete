@@ -1,5 +1,6 @@
 import type { Game, League } from "./feed";
 import type { ProvCompetition } from "./results";
+import { readSchedule } from "./scheduleRead.ts";
 
 export const fixtureLeagues: League[] = [
   { id: 23, sport: "Floorball", name: "F-liiga Men", path: "se24/20371", teams: true, optional: true },
@@ -14,12 +15,14 @@ type FixturePage = { data: Row[]; partial: boolean; checkedAt: string };
 export async function fixturePage(lg: League, day?: string, signal?: AbortSignal): Promise<FixturePage> {
   if (!fixtureLeagues.some(l => l.path === lg.path)) throw Error("Unknown competition");
   const url = "/api/fixtures/" + lg.path.slice(5) + (day ? "/" + day : "");
-  const res = await fetch(url, { signal: signal ?? AbortSignal.timeout(10000), cache: "no-store" });
-  if (!res.ok) throw Error("Fixture feed HTTP " + res.status);
-  const page = await res.json() as FixturePage;
-  const age = Date.now() - Date.parse(page.checkedAt);
-  if (!Array.isArray(page.data) || !Number.isFinite(age) || age < -60000 || age > (day ? 15 * 60000 : 25 * 3600000)) throw Error("Fixture feed expired");
-  return page;
+  return readSchedule(async (readSignal) => {
+    const res = await fetch(url, { signal: readSignal, cache: "no-store" });
+    if (!res.ok) throw Error("Fixture feed HTTP " + res.status);
+    const page = await res.json() as FixturePage;
+    const age = Date.now() - Date.parse(page.checkedAt);
+    if (!Array.isArray(page.data) || !Number.isFinite(age) || age < -60000 || age > (day ? 15 * 60000 : 25 * 3600000)) throw Error("Fixture feed expired");
+    return page;
+  }, signal);
 }
 
 function teams(row: Row) {

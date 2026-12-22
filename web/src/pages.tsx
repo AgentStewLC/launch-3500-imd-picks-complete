@@ -9,6 +9,7 @@ import { calibrationRecord, metrics, primarySample } from "./forecastReview";
 import { legacyRecordGames, priceOf, roiOf } from "./recordPrice";
 export { decimalOdds, priceOf, roiOf } from "./recordPrice";
 import { runBacktest, type Backtest, type Snapshot } from "./backtest";
+import { createRecordReader, readRecordRows, type RecordProgress } from "./recordRead";
 import { formatUnits, parseEventLogs, verifyMessage, type Address, type Hash, type Hex } from "viem";
 import { BURN, DEVELOPER, ESCROW, ESCROW_FROM_BLOCK, IMD, INTAKE, OPERATORS, TOKENS, WALLET_2, confirmedWei, legsFor, erc20Abi, errText, etherscan, publicClient, short } from "./config";
 import { dateFmt, deleteSaved, loadSaved, pct, stampFmt, useSaved, useSlip, timeFmt } from "./games";
@@ -812,12 +813,12 @@ type Unverified = { a: Analysis; why: string };
  * the record. A prediction counts toward performance only when its report was recorded on Ethereum before the
  * start of the event as it was sent in the paid job body; later or unknown timing stays listed as ineligible.
  */
-async function loadRecord() {
+async function loadRecord(progress: (p: RecordProgress) => void) {
   const rows = (await scanAnalyses()).filter((a) => a.outcome?.status === 0 && a.outcome.uri);
-  const out: Settled[] = [];
-  const unverified: Unverified[] = [];
-  const parlays: { requestId: Hash; legs: Settlement[]; eligible: boolean }[] = [];
-  for (const a of rows) {
+  const checked = await readRecordRows(rows, async (a) => {
+    const out: Settled[] = [];
+    const unverified: Unverified[] = [];
+    const parlays: { requestId: Hash; legs: Settlement[]; eligible: boolean }[] = [];
     const f = await fetchReport(a.outcome!.uri, a.outcome!.resultHash, a.requestId).catch((e) => ({ err: String((e as Error)?.message ?? e) }));
     // V16: a verified legacy Markdown report (hash-matched, no structured JSON) enters the record through the same
     // reader the report page uses; its primary forecasts are listed and scored, its verdicts kept apart.
@@ -825,7 +826,7 @@ async function loadRecord() {
     const legacyGames: ReportGame[] = legacyRecordGames(legacyDoc);
     if ("err" in f || (!f.jsonOk && !legacyGames.length)) {
       unverified.push({ a, why: "err" in f ? `report could not be downloaded (${f.err})` : f.hashOk === false ? "report does not match its on-chain hash" : f.hashOk === null ? "no hash was written on-chain" : f.jsonSource === "sibling" ? "predictions are in a report.json the hash does not cover" : "no structured predictions in the hashed report" });
-      continue;
+      return { preds: out, parlays, unverified };
     }
     const games = f.jsonOk ? attachEvents((f.json?.games ?? []).map(normGame), eventsOf(a.body)) : attachEvents(legacyGames.map(normGame).map((g, k) => ({ ...g, _primary: (legacyGames[k] as unknown as { _primary: unknown })._primary })) as ReturnType<typeof normGame>[], eventsOf(a.body));
     const recordedAt = await blockTime(a.outcome!.block).catch(() => 0);
@@ -860,39 +861,32 @@ async function loadRecord() {
     });
     const idx = games.map((g, i) => i).filter((i) => games[i].pick && games[i].verdict !== "no-pick");
     if (idx.length > 1) parlays.push({ requestId: a.requestId, legs: idx.map((i) => res[i].result), eligible: idx.every((i) => out[out.length - games.length + i].before === true) });
-  }
-  return { analyses: rows.length, preds: out.sort((a, b) => a.at - b.at), parlays, unverified };
+    return { preds: out, parlays, unverified };
+  }, (completed, total) => progress({ stage: "reports", completed, total }));
+  return { analyses: rows.length, preds: checked.flatMap(r => r.preds).sort((a, b) => a.at - b.at),
+    parlays: checked.flatMap(r => r.parlays), unverified: checked.flatMap(r => r.unverified) };
 }
 
-type Rec = Awaited<ReturnType<typeof loadRecord>> & { backtest: Backtest };
 /** How long one Track Record read is shown before it is refreshed in the background. */
 export const RECORD_TTL = 120_000;
-let rec: { data?: Rec; err?: string; at: number; loading: boolean } = { at: 0, loading: false };
-let recP: Promise<void> | null = null;
-const recSubs = new Set<() => void>();
-const recEmit = (v: typeof rec) => { rec = v; recSubs.forEach((f) => f()); };
 /** The pre-start, settled value picks with a stated probability, as immutable snapshots for the backtest. */
 export const snapshotsOf = (preds: Settled[]): Snapshot[] => preds.filter((p) => !p.path?.startsWith("research/") && p.g.sourceKind !== "research" && !p.g.eventId?.includes(":research:") && !/^r-[a-f0-9]{64}$/.test(p.g.espnId ?? "") && p.before === true && p.g.pick && p.g.verdict !== "no-pick" && p.g.probability !== undefined && p.start !== undefined).map((p) => ({
   id: `${p.requestId}:${p.g.espnId ?? p.g.label ?? ""}:${p.g.pick?.market ?? ""}:${p.g.pick?.selection ?? ""}`, recordedAt: p.at, start: p.start!, sport: p.sport, market: p.market,
   p: p.g.probability!, book: p.g.bookmakerProbability, odds: p.odds, confidence: p.g.confidence, dataQuality: p.g.dataQuality,
   result: p.result === "won" || p.result === "lost" ? p.result : undefined,
 }));
+const recordReader = createRecordReader(loadRecord, r => {
+  const backtest = runBacktest(snapshotsOf(r.preds));
+  setFeedback(calibrationRecord(primarySample(r.preds)));
+  return { ...r, backtest };
+}, RECORD_TTL);
 /** Reads the Track Record again when it is older than RECORD_TTL (or always, when forced). The last values stay on screen meanwhile. */
-export function refreshRecord(force = false) {
-  if (recP || (!force && rec.data && Date.now() - rec.at < RECORD_TTL)) return;
-  recEmit({ ...rec, loading: true, err: rec.data ? rec.err : undefined });
-  recP = loadRecord().then((r) => {
-    const backtest = runBacktest(snapshotsOf(r.preds));
-    setFeedback(calibrationRecord(primarySample(r.preds)));
-    recEmit({ data: { ...r, backtest }, at: Date.now(), loading: false });
-  }, (e) => recEmit({ data: rec.data, err: rec.data ? undefined : String(e?.shortMessage ?? e?.message ?? e), at: rec.data ? Date.now() : 0, loading: false }))
-    .finally(() => { recP = null; });
-}
+export const refreshRecord = recordReader.refresh;
 /** Marks the shared read stale, so the next view or Retry reads Ethereum and ESPN again. */
-export const resetRecord = () => { rec = { ...rec, at: 0 }; };
+export const resetRecord = recordReader.reset;
 /** The Track Record shared by Home and the Track Record page, refreshed on a timer and when the tab regains focus. */
 export function useRecord() {
-  const v = useSyncExternalStore((f) => (recSubs.add(f), () => recSubs.delete(f)), () => rec);
+  const v = useSyncExternalStore(recordReader.subscribe, recordReader.getSnapshot);
   useEffect(() => {
     refreshRecord();
     const check = () => { if (document.visibilityState !== "hidden") refreshRecord(); };
@@ -900,7 +894,25 @@ export function useRecord() {
     addEventListener("focus", check); document.addEventListener("visibilitychange", check);
     return () => { clearInterval(i); removeEventListener("focus", check); document.removeEventListener("visibilitychange", check); };
   }, []);
-  return { data: v.data, err: v.err, loading: v.loading, retry: () => refreshRecord(true) };
+  return { ...v, retry: () => refreshRecord(true) };
+}
+/** Shared progress and failure wording for both surfaces that show the same complete record. */
+function RecordReadStatus({ r, inline }: { r: ReturnType<typeof useRecord>; inline?: boolean }) {
+  const t = useT();
+  const again = () => { rescan(); resetRecord(); r.retry(); };
+  return <>
+    {r.loading && <div className="muted" role="status" aria-live="polite">
+      <p>{r.progress?.stage === "reports" && r.progress.total > 0
+        ? t("Reports checked: {n} of {total}. Verifying reports and event results…", { n: r.progress.completed, total: r.progress.total })
+        : r.progress?.stage === "chain" ? t("Reading report history from Ethereum…") : t("Finalizing the verified performance record…")}</p>
+      <p className="fine">{r.data ? t("The last completed record remains visible until this refresh finishes.") : t("Accuracy appears only after every report has been checked.")}</p>
+      {r.slow && <p className="fine">{t("Still checking after {s} seconds. Ethereum history and report sources can take several minutes.", { s: Math.floor(r.elapsedMs / 1000) })}</p>}
+    </div>}
+    {r.err && <div className={inline ? "load-fail" : "note err"} role="alert">
+      <p>{r.data ? t("The refresh failed. The last completed performance record is still shown.") : t("The performance record could not be completed. No accuracy is shown.")}{!inline && <> {r.err}</>}</p>
+      <button className="btn small ghost retry" onClick={again}>{t("Retry")}</button>
+    </div>}
+  </>;
 }
 /** One label per market family, so accuracy by market groups "ML", "moneyline" and "Match winner" together. */
 export const marketName = (m?: string) => {
@@ -962,8 +974,7 @@ export function HomePerformance() {
   return (
     <div className="card">
       <div className="sec-head"><h2>{t("Verified performance")}</h2><a href="#/record">{t("Track Record")}</a></div>
-      {r.loading && !r.data && <p className="muted" role="status">{t("Settling delivered reports against ESPN…")}</p>}
-      {r.err && <ReadFailed inline what={t("Verified performance")} err={r.err} retry={r.retry} />}
+      <RecordReadStatus r={r} inline />
       {r.data && (() => { const pc = primaryCounts(r.data.preds); return <>
         <p className="strong">{t("Building our performance history")}</p>
         <dl className="facts">
@@ -1028,8 +1039,7 @@ export function Record() {
     <>
       <h1 className="page-h">{t("Track Record")}</h1>
       <p className="muted lede-s">{t("The success rate is wins divided by wins plus losses for verified main picks recorded before the event. Pending, void and unverified results are counted separately.")}</p>
-      {r.loading && !r.data && <p className="muted" role="status">{t("Reading reports from Ethereum and settling them against ESPN…")}</p>}
-      {r.err && <ReadFailed what={t("The Track Record")} err={r.err} retry={r.retry} />}
+      <RecordReadStatus r={r} />
       {r.data && (() => { const pc = primaryCounts(preds); return <section className="card" aria-labelledby="launch-h">
         <h2 id="launch-h">{t("Building our performance history")}</h2>
         <p className="fine">{t("Scores come from the results provider for each sport. An alternative never replaces the original main pick in this record.")}</p>

@@ -11,6 +11,7 @@ import { TierTable, priceText } from "./tiers";
 import { compareScheduleDates, dedupe, eventDay, inScheduleWindow, search, suggest } from "./search";
 import { loadWorker, type WorkerRead } from "./coveragepanel";
 import { fixtureLeagues, fixturePage, fixtureGames, recheckFixtures } from "./fixtureFeeds";
+import { readSchedule } from "./scheduleRead.ts";
 import { officialBoxingCard } from "./boxingCards";
 import { SPORTS20 } from "./sports";
 import { findCategory, gameInCategory, SPORTS_CATALOG } from "./sportsCatalog";
@@ -100,16 +101,17 @@ async function loadLeague(lg: League, signal: AbortSignal): Promise<{ games: Gam
   if (lg.path.startsWith("se24/")) return { games: fixtureGames((await fixturePage(lg, undefined, signal)).data, lg), gaps: [] };
   const days = lg.sport === "Cricket" ? 14 : lg.teams ? 7 : 30;
   const now = new Date();
-  // V21.1: a range request that loses its connection (rejected fetch, unreadable body) falls back to the bounded daily
-  // reads exactly like a rejected range (HTTP 400); only the caller's own abort stops the read.
+  // Bound each day through its JSON body. A stalled day is a coverage gap; successful days remain available.
   const dayKeys = Array.from({ length: days }, (_, i) => ymd(new Date(now.getTime() + i * 864e5)));
   const readDay = async (day: string) => {
     try {
-      const r = await fetch(`${SPORTS_SCOREBOARD_URL}?league=${encodeURIComponent(lg.path)}&date=${day}`, { signal });
-      if (!r.ok) return { day, status: r.status };
-      const json = await r.json();
-      if (!Array.isArray(json?.events)) return { day, status: "invalid scoreboard" };
-      return { day, json, at: new Date().toISOString() };
+      return await readSchedule(async (daySignal) => {
+        const r = await fetch(`${SPORTS_SCOREBOARD_URL}?league=${encodeURIComponent(lg.path)}&date=${day}`, { signal: daySignal });
+        if (!r.ok) return { day, status: r.status };
+        const json = await r.json();
+        if (!Array.isArray(json?.events)) return { day, status: "invalid scoreboard" };
+        return { day, json, at: new Date().toISOString() };
+      }, signal);
     } catch (e) {
       if (signal.aborted) throw e;
       return { day, status: String((e as Error)?.name ?? "network") };
