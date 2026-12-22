@@ -26,7 +26,7 @@ import { fmt, useAnnounced, useWallet } from "./wallet";
 import { sessionOf, signIn } from "./session";
 import { ARCHIVE_URL, historyClient } from "./config";
 import { CoveragePanel } from "./coveragepanel";
-import { reportPicks } from "./toppicks";
+import { isBinaryPick, reportPicks } from "./toppicks";
 import { tr, useLang, useT } from "./i18n";
 import { enableNotifications, markSeen, notifyOnce, notifyState, optedIn, setOptIn, useOptIn } from "./prefs";
 import { useSchedule, tooSoon } from "./games";
@@ -38,7 +38,7 @@ import { DeploymentCard, EscrowAttemptStatus, EscrowLedger, EscrowOrders, useEsc
 import { netPaid } from "./engine/sdk";
 import * as sdk from "./engine/sdk";
 import * as co from "./engine/checkout";
-import { canPush, validateBundle } from "./engine/report";
+import { validateBundle } from "./engine/report";
 import { PRICE_TIERS, escrowRefundOf, imd as imdText, splitOf } from "./engine/pricing";
 /** V10 admin chart: each tier's exact distribution, from the same integer split the contract uses. */
 const DISTRIBUTION = PRICE_TIERS.map((t) => { const s = splitOf(t.price), n = (x: bigint) => Number(imdText(x)); return { label: `${t.min}–${t.max} events · ${imdText(t.price)} IMD`, swarm: n(s.swarm), burn: n(s.burn), w: n(s.wallet1) }; });
@@ -850,7 +850,7 @@ async function loadRecord() {
       const pick = { market: main.market, selection: main.selection, line: main.line, unit: main.unit,
         period: main.period, rule: main.rule, type: main.kind ? typeOfKind(main.kind) : undefined };
       return { selection: main.selection, market: main.market, probability: main.noP ? undefined : main.p,
-        confidence: main.confidence, binary: !canPush({ kind: main.kind, label: main.market, line: main.line }), pick };
+        confidence: main.confidence, binary: isBinaryPick(row!.e, main), pick };
     });
     const primRes = await Promise.all(games.map((g, i) => prim[i] ? settle({ ...g, verdict: "pick", pick: prim[i]!.pick }, sent(g)?.path, sent(g)?.start).catch((): GradedPick => ({ result: "pending" })) : Promise.resolve<GradedPick>({ result: "pending" })));
     games.forEach((g, i) => {

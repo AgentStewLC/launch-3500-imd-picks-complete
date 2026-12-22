@@ -736,6 +736,24 @@ export function cricketWinner(c: EspnCompetition, pick: NonNullable<ReportGame["
   return { result: winners[0] === selected ? "won" : "lost", final };
 }
 
+/** A tied team-winner market follows its stated draw treatment; uncertain or conflicting refunds need review. */
+function tiedWinnerResult(pick: NonNullable<ReportGame["pick"]>, draw: boolean): "won" | "lost" | "void" | undefined {
+  const rule = (pick.rule ?? "").toLowerCase();
+  const all = rule.split(/[.;\n]/).map(s => s.trim());
+  const refunds = all.filter(s => /\b(refund(?:s|ed)?|void(?:s|ed)?|push|returned|money back)\b/.test(s));
+  const clauses = refunds.filter(s => /\b(draw|tie)\b/.test(s));
+  if (!clauses.length) return draw ? "won" : "lost";
+  const explicit = (s: string) => /\b(?:draw|tie)(?:\s+or\s+(?:no contest|draw|tie))?\s+(?:voids?|refunds?)\b/.test(s)
+    || /\b(?:draw|tie)(?:\s+or\s+(?:no contest|draw|tie))?\s+(?:is|will be|counts as|results in|means|=)\s+(?:a\s+)?(?:void|push|refund(?:ed)?)\b/.test(s)
+    || /\b(?:void(?:ed)?|push|refund(?:ed)?|returned|money back)\b\s+(?:on|for|if|when|in case of)\s+(?:a\s+)?(?:draw|tie)\b/.test(s);
+  if (refunds.length !== clauses.length || all.some(s => /\b(draw|tie)\b/.test(s) && /\b(loses?|lost|loss)\b/.test(s))
+      || /\b(may|might|could|can|sometimes|unless|except|depends|depending|subject to|only if)\b/.test(rule)
+      || clauses.some(s => !explicit(s) || /\b(not|never|loses?|lost)\b|\bno\s+(?:refund|void|push)/.test(s))) return;
+  // A selected draw or an explicitly three-way market conflicts with a two-way draw-refund rule.
+  if (draw || pick.type === "1x2" || /\b(?:1x2|3[- ]way|three[- ]way)\b/i.test(pick.market ?? "")) return;
+  return "void";
+}
+
 /** Settles a winner (moneyline) pick from ESPN's final result. Other markets are listed as needing manual settlement, never guessed. */
 export async function settle(g: ReportGame, path?: string, start?: string): Promise<GradedPick> {
   if (path?.startsWith("research/") || g.sourceKind === "research" || g.eventId?.includes(":research:") || /^r-[a-f0-9]{64}$/.test(g.espnId ?? "")) return manualGrade("Event or results source unavailable");
@@ -796,9 +814,16 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
     // A regulation-time result (three-way markets) is read from the regulation score, not the winner flag.
     const sc = cs.map((x) => numericScore(scoreOf(x)) ?? NaN);
     if (cs.length !== 2 || sc.some((x) => !Number.isFinite(x))) return manualGrade("Required score detail unavailable", final);
-    if (draw) return { result: sc[0] === sc[1] ? "won" : "lost", final };
+    if (draw) {
+      const result = sc[0] === sc[1] ? tiedWinnerResult(g.pick, true) : "lost";
+      return result ? { result, final } : manualGrade("Settlement rule not recognized", final);
+    }
     const i = participantIndex(cs, teamName, g.pick.side);
     if (i < 0) return manualGrade("Team or competitor could not be matched", final);
+    if (sc[0] === sc[1]) {
+      const result = tiedWinnerResult(g.pick, false);
+      return result ? { result, final } : manualGrade("Settlement rule not recognized", final);
+    }
     return { result: sc[i] > sc[1 - i] ? "won" : "lost", final };
   }
   if (cs.length !== 2) return manualGrade("Required score detail unavailable", final);
@@ -814,6 +839,10 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   const scores = cs.map(x => numericScore(scoreOf(x)));
   const [a, b] = scores;
   if (a === null || b === null) return manualGrade("Required score detail unavailable", final);
+  if (a === b) {
+    const result = tiedWinnerResult(g.pick, draw);
+    return result ? { result, final } : manualGrade("Settlement rule not recognized", final);
+  }
   return { result: (draw ? a === b : index === 0 ? a > b : b > a) ? "won" : "lost", final };
 }
 

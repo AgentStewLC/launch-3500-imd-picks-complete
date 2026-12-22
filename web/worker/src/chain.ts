@@ -1,5 +1,5 @@
 /** Production Chain for the keeper: viem over the configured RPC, the verifier key from a Worker secret. */
-import { createPublicClient, createWalletClient, getAddress, http, type Hash, type PublicClient } from "viem";
+import { createPublicClient, createWalletClient, fallback, getAddress, http, type Hash, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { mainnet } from "viem/chains";
 import { escrowAbi } from "../../src/engine/abi.ts";
@@ -26,7 +26,11 @@ export function keeperAccount(key: string | undefined): { account: ReturnType<ty
 }
 
 export function viemChain(rpcUrl: string, key: string | undefined, budget: Budget): { chain: Chain; pc: PublicClient; problem?: string } {
-  const transport = http(rpcUrl, { onFetchRequest: () => { budget.left--; }, timeout: 20_000, retryCount: 1 });
+  // Preserve the deployed transport hotfix: one bounded attempt per provider, with PublicNode as the fallback.
+  const transport = fallback([
+    http(rpcUrl, { onFetchRequest: () => { budget.left--; }, timeout: 10_000, retryCount: 0 }),
+    http("https://ethereum-rpc.publicnode.com", { onFetchRequest: () => { budget.left--; }, timeout: 10_000, retryCount: 0 }),
+  ], { retryCount: 0 });
   const pc = createPublicClient({ chain: mainnet, transport, pollingInterval: 6_000 }) as PublicClient;
   const { account, problem } = keeperAccount(key);
   const wc = account ? createWalletClient({ account, chain: mainnet, transport }) : null;

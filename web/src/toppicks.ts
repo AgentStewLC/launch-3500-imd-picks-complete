@@ -16,7 +16,7 @@
 import { candidatesOf, currentQuotes, outcomeKeyOf, usableQuote, hasQuoteSource, quoteTimeStatus, riskOf, PENALTY, RULES, pickLabel, isWinnerMarket, type Candidate, type Risk } from "./bestbet";
 import { customerText, american, decText, isPrimaryPrice, isPrimaryQuote, isStamp, primaryPrice, nestedReasons, norm, pushCapable, sentences, type CanonPick, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
 export { isStamp };
-import { familyOf, matchesDerived, outcomeEv } from "./engine/report";
+import { canPush, familyOf, matchesDerived, outcomeEv, validSettlement } from "./engine/report";
 
 export type Conf = "HIGH" | "MODERATE" | "LOW";
 export type TopPick = {
@@ -71,6 +71,18 @@ export type PicksSummary = {
   averageP: number | null; marketsAnalysed: number; nonWinner: number;
   strongest?: EventPicks; weakest?: EventPicks;
 };
+
+/**
+ * Binary calibration and combined break-even need a win/loss-only outcome. Read the original forecast and exact
+ * outcome rows, not just a usable current quote: a missing, stale or unsourced price does not remove a stated push.
+ */
+export function isBinaryPick(event: Pick<DocEvent, "canon" | "prices">, pick: Pick<TopPick, "key" | "p" | "noP" | "kind" | "market" | "line" | "rule">): boolean {
+  if (pick.noP || canPush({ kind: pick.kind, label: pick.market, line: pick.line }) || pushCapable(pick)) return false;
+  const original = [...(event.canon?.picks.filter(p => p.key === pick.key) ?? []), ...event.prices.filter(p => outcomeKeyOf(p) === pick.key)];
+  // `settleMissing` also labels textual "win/loss" cells with no numeric split; it alone does not imply a push.
+  return original.every(p => !pushCapable(p)
+    && (!p.settle || (validSettlement(p.settle, pick.p) && !(p.settle.push || p.settle.halfWin || p.settle.halfLoss))));
+}
 
 /** Alternatives must have at least this Swarm probability to be called "supported". */
 export const ALT_MIN_P = 0.4;
