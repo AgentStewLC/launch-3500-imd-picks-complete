@@ -1,6 +1,7 @@
 import { sportFor, SPORT_BRIEF } from "./sports";
 
 export function sportKey(path?: string, label?: string) {
+  if (path?.startsWith("research/")) return sportFor(path.split("/")[1])?.id ?? sportFor(label)?.id;
   const key = path?.split("/")[0];
   if (key === "football") return "american-football";
   if (key === "soccer") return "football";
@@ -8,7 +9,7 @@ export function sportKey(path?: string, label?: string) {
 }
 
 type Row = {
-  g: { espnId?: string }; path?: string; sport: string; at: number; before: boolean | null;
+  g: { espnId?: string; eventId?: string; sourceKind?: string }; path?: string; sport: string; at: number; before: boolean | null;
   primary?: { result: string; probability?: number; binary?: boolean; market: string };
 };
 type Point = { p: number; hit: number; sport: string; family: string };
@@ -22,6 +23,7 @@ const family = (label: string) => /player|prop|scorer/i.test(label) ? "props"
 export function primarySample(rows: Row[]): Point[] {
   const seen = new Set<string>(), sample: Point[] = [];
   for (const r of [...rows].sort((a,b) => a.at - b.at)) {
+    if (r.path?.startsWith("research/") || r.g.sourceKind === "research" || r.g.eventId?.includes(":research:") || /^r-[a-f0-9]{64}$/.test(r.g.espnId ?? "")) continue;
     const x = r.primary, sport = sportKey(r.path, r.sport);
     if (!x || !sport || !r.g.espnId || r.before !== true || !(r.at > 0)) continue;
     const key = sport + ":" + r.g.espnId;

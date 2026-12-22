@@ -2,6 +2,7 @@
  * Durable storage of the settlement Worker on Cloudflare D1 (free tier: 5 GB, 5M row reads and 100k row writes a day).
  * Only the subset of the D1 API below is used, so tests run the same code on node:sqlite (test/d1-shim.mjs).
  */
+import type { PurchasedEvent } from "../../src/engine/report.ts";
 export interface D1Result { results?: unknown[]; meta?: { changes?: number } }
 export interface D1Stmt { bind(...v: unknown[]): D1Stmt; run(): Promise<D1Result>; all<T = unknown>(): Promise<{ results: T[] }>; first<T = unknown>(): Promise<T | null> }
 /** batch(): D1 runs the statements as one SQL transaction; if any fails, none is applied. */
@@ -32,6 +33,8 @@ export type OrderDoc = {
   purchased?: string[];
   /** V16.1.2: feed path of each purchased event ("tennis/wta"), aligned with `purchased`; the report's sport prefix must fit it. */
   purchasedPaths?: string[];
+  /** Original customer research fields from the hash-matched request body, not verified schedule data. */
+  researchRequests?: PurchasedEvent[];
   /** V16.1.2: the verified file whose bundle passed, and every candidate that failed with its reasons. */
   reportUsed?: string; rejectedCandidates?: { name: string; errors: string[] }[];
   verification?: "pending" | "verified" | "invalid"; schemaErrors?: string[]; artifactsHash?: string;

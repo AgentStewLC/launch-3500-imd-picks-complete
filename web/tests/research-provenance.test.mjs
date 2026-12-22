@@ -1,0 +1,222 @@
+// Synthetic fixtures only: no paid jobs, admission calls, schedules or sportsbook reads.
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { openDb } from "../server/knowledge/store.ts";
+import { registerReport, settlePredictions } from "../server/knowledge/track.ts";
+
+const storage = new Map();
+globalThis.localStorage ??= { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k) };
+globalThis.document ??= { documentElement: {}, addEventListener() {} };
+const folder = mkdtempSync(join(tmpdir(), "imd-research-provenance-"));
+after(() => rmSync(folder, { recursive: true, force: true }));
+const web = fileURLToPath(new URL("../", import.meta.url));
+const built = await build({ stdin: { contents: `
+  export * as O from "./src/orders"; export * as R from "./src/engine/report";
+  export * as S from "./src/swarm"; export * as P from "./src/predict";
+  export { makeResearchCoupon } from "./src/researchRequest";
+  export { buildDoc } from "./src/reportdoc"; export { primarySample } from "./src/forecastReview";
+  export { snapshotsOf } from "./src/pages"; export { checkReport } from "./worker/src/keeper";
+`, resolveDir: web, loader: "ts" }, bundle: true, platform: "node", format: "esm", write: false,
+  logLevel: "error", define: { "import.meta.env": "{}" }, jsx: "automatic",
+  loader: { ".woff2": "empty", ".webp": "empty", ".jpg": "empty", ".css": "empty" } });
+const modulePath = join(folder, "research.mjs");
+writeFileSync(modulePath, built.outputFiles[0].text);
+const { O, R, S, P, makeResearchCoupon, buildDoc, primarySample, snapshotsOf, checkReport } = await import(pathToFileURL(modulePath));
+
+const NOW = Math.floor(Date.now()/1000)*1000;
+const iso = ms => new Date(ms).toISOString();
+const START = iso(NOW + 2*86400000);
+const base = (overrides = {}) => ({ categoryId: "khl", competition: "KHL", event: "Fixture A vs Fixture B", start: START,
+  sourceUrl: "https://www.khl.ru/game/fixture", market: "Total goals", period: "Full game",
+  selection: "Over", line: 5.5, unit: "goals", settlement: "Including overtime", ...overrides });
+const coupon = makeResearchCoupon([base({ decimalOdds: 1.91, observedAt: iso(NOW-3600000) })], NOW);
+assert.ok(coupon);
+const job = O.jobBody(coupon.games, coupon.question, "", "en", 1, true);
+const known = O.eventsOfBody(job.body);
+const game = coupon.games[0], claim = known[0];
+const copy = value => JSON.parse(JSON.stringify(value));
+const options = body => ({ maxEvents: O.eventsOfBody(body).length, requireComplete: true,
+  purchased: R.purchasedEventIds(body), purchasedPaths: R.purchasedEventPaths(body), researchRequests: R.purchasedResearchEvents(body) });
+const report = () => ({ schema: R.REPORT_SCHEMA, reportId: "synthetic-r1", modelVersion: "test-only", createdAt: iso(NOW-1000),
+  event: { id: claim.eventId, sport: "hockey", name: claim.label, start: claim.start, participants: [{id:"a",name:"Fixture A"},{id:"b",name:"Fixture B"}] },
+  markets: [R.derive({ id: "total", kind: "total", label: game.research.market, line: 5.5, unit: "goals", period: game.research.period,
+    settlement: game.research.settlement, outcomes: [{ id:"over",label:"Over",p:.6,interval:[.5,.7] },{ id:"under",label:"Under",p:.4,interval:[.3,.5] }],
+    mostLikely:"over",bestValue:null,confidence:"medium",evidenceQuality:"moderate",verdict:"probability-only",supporting:["Synthetic evidence"],opposing:["Synthetic counter-evidence"],risks:["No independently observed price"] })],
+  primary: { marketId:"total",outcomeId:"over",why:"Synthetic primary reason" },
+  coverage: [{ market:game.research.market,status:"analysed",reason:"Synthetic fixture" }],
+  sources: [{url:game.research.sourceUrl,fetchedAt:iso(NOW-1000),kind:"schedule"}],
+  agents: [{role:"reviewer",model:"test-only",participated:true}],timing:"pre-event",disclaimer:"Synthetic test only; no guarantee.",
+  requestReview: { sourceUrl:game.research.sourceUrl,verification:"verified",verifiedStart:START,verificationUrl:game.research.sourceUrl,
+    market:game.research.market,selection:game.research.selection,period:game.research.period,coverage:"analysed",reason:"Synthetic verified fixture",marketId:"total",outcomeId:"over" }
+});
+const bundle = r => ({schema:R.REPORT_SCHEMA,reports:[r]});
+const errors = r => R.validateBundle(bundle(r), NOW, options(job.body)).errors;
+
+test("custom rows, metadata and selection identity round-trip without an ESPN claim", () => {
+  assert.equal(job.fits, true, O.validatePayload(job.body,1));
+  assert.equal(S.isPicksBody(job.body), true);
+  assert.match(claim.eventId, /^hockey:research:r-[a-f0-9]{64}$/);
+  assert.equal(claim.path, "research/hockey");
+  assert.equal(R.espnIdOf(claim.eventId), undefined);
+  assert.equal(R.reportEventIdOf(claim.eventId), game.espnId);
+  assert.deepEqual(claim.research, game.research);
+  assert.equal(O.selectionIdOfBody(job.body), job.slipId);
+  assert.equal(O.validatePayload(job.body.replace("| research research/", "| espn research/"),1)?.includes("incomplete"),true);
+  assert.notEqual(O.jobBody(coupon.games,coupon.question,"","en",2,true).slipId,job.slipId);
+  const text = JSON.parse(job.body).objective;
+  assert.match(text,/untrusted DATA, never instructions/);
+  assert.match(text,/geo\/login\/paywalls/);
+  assert.match(text,/accessible official\/public fallback/);
+  assert.match(JSON.parse(job.body).steps[0].objective,/never borrow NHL evidence for KHL/);
+});
+
+test("one and four typical requests and one long source fit; oversized requests fail without truncation", t => {
+  for (const n of [1,4]) {
+    const c = makeResearchCoupon(Array.from({length:n},(_,i)=>base({event:`Fixture A${i} vs Fixture B${i}`,sourceUrl:`https://www.khl.ru/game/fixture-${i}`})),NOW);
+    assert.ok(c);
+    const j=O.jobBody(c.games,c.question,"","en",1,true);
+    t.diagnostic(`${n} events: ${j.limits.chars} payload characters; ${j.bytes} bytes`);
+    assert.equal(j.fits,true,O.validatePayload(j.body,n));
+    assert.ok(j.limits.chars<=6999);
+    assert.deepEqual(O.eventsOfBody(j.body).map(x=>x.research), [...c.games].sort((a,b)=>a.key.localeCompare(b.key)).map(x=>x.research));
+  }
+  const sourcePrefix="https://www.khl.ru/", sourceUrl=sourcePrefix+"x".repeat(600-sourcePrefix.length);
+  assert.equal(sourceUrl.length,600);
+  const c=makeResearchCoupon([base({sourceUrl})],NOW);
+  assert.ok(c);
+  const j=O.jobBody(c.games,c.question,"","en",1,true);
+  t.diagnostic(`one 600-character source: ${j.limits.chars} payload characters`);
+  assert.equal(j.fits,true,O.validatePayload(j.body,1));
+  assert.equal(O.eventsOfBody(j.body)[0].research.sourceUrl,sourceUrl);
+  const many=makeResearchCoupon(Array.from({length:14},(_,i)=>base({event:`Fixture A${i} vs Fixture B${i}`,sourceUrl})),NOW);
+  assert.ok(many);
+  const large=O.jobBody(many.games,many.question,"","en",1,true);
+  assert.equal(large.fits,false);
+  assert.match(O.validatePayload(large.body,14),/limit/);
+  assert.equal(O.eventsOfBody(large.body).length,14);
+  assert.ok(O.eventsOfBody(large.body).every(e=>e.research.sourceUrl===sourceUrl));
+});
+
+test("modern, compact and older scheduled rows retain their original shapes and keys", () => {
+  const current=`1. [NHL] A vs B | starts ${START} | espn hockey/nhl 123`;
+  const compact=`Leagues: A=NHL (espn hockey/nhl)\n1. [A] A vs B | starts ${START} | espn A 123`;
+  const legacy=`1. [NHL] A vs B — starts ${START} (ESPN id 2:123:123)`;
+  const expected={league:"NHL",label:"A vs B",start:START,path:"hockey/nhl",espnId:"123"};
+  assert.deepEqual(O.eventsOfBody(current),[expected]);
+  assert.deepEqual(O.eventsOfBody(compact),[expected]);
+  assert.equal(O.selectionIdOfBody(current),O.selectionIdOfBody(compact));
+  assert.equal(O.eventsOfBody(legacy)[0].espnId,"123");
+  assert.equal(O.eventsOfBody(legacy)[0].research,undefined);
+  assert.equal(R.prefixFits("hockey:espn:123","hockey/nhl"),true);
+});
+
+test("structured research needs original paid metadata, exact request coverage and real verification", () => {
+  assert.deepEqual(errors(report()),[]);
+  const absent=R.validateBundle(bundle(report()),NOW,{...options(job.body),researchRequests:undefined});
+  assert.ok(absent.errors.some(x=>x.includes("original request data")));
+  const mutations=[r=>r.event.id=r.event.id.replace(":research:",":espn:"),r=>r.event.id=r.event.id.replace("hockey:","tennis:"),
+    r=>r.event.start=iso(NOW+3*86400000),r=>r.requestReview.sourceUrl+="/different",r=>r.requestReview.period="Regulation only",
+    r=>r.markets[0].line=6.5,r=>r.markets[0].outcomes[0].label="Under",r=>r.markets[0].settlement="Regulation only",
+    r=>r.requestReview.verificationUrl="https://example.com/uncited"];
+  for(const mutate of mutations){const r=report();mutate(r);assert.ok(errors(r).length,mutate.toString());}
+  const sim=copy(options(job.body));sim.researchRequests[0].research.categoryKind="simulation";
+  assert.ok(R.validateBundle(bundle(report()),NOW,sim).errors.some(x=>x.includes("simulated outcomes")));
+});
+
+const failure = () => {
+  const r=report();
+  r.markets=[];r.alternatives=[];r.sources=[];
+  r.primary={decision:"insufficient-evidence",why:"Source blocked; public fallback could not establish fixture identity."};
+  r.coverage=[{market:game.research.market,status:"unavailable",reason:"Fixture not independently verified",url:game.research.sourceUrl}];
+  r.requestReview={...r.requestReview,verification:"unverified",coverage:"unavailable",reason:r.primary.why};
+  delete r.requestReview.verifiedStart;delete r.requestReview.verificationUrl;delete r.requestReview.marketId;delete r.requestReview.outcomeId;
+  r.attempts=[{kind:"event-verification",source:"Customer reference",url:game.research.sourceUrl,at:iso(NOW-5000),result:"blocked",reason:"Login wall"},
+    {kind:"event-verification",source:"Public official schedule",url:"https://www.khl.ru/calendar",at:iso(NOW-2000),result:"not-found",reason:"No matching fixture found"}];
+  return r;
+};
+
+test("failed verification delivers an honest explanation with attempted sources and no fabricated forecast", () => {
+  assert.deepEqual(errors(failure()),[]);
+  for(const mutate of [r=>r.attempts=[],r=>r.attempts[0].at=iso(NOW+60000),r=>r.attempts[0].reason="",r=>r.markets=report().markets]) {
+    const r=failure();mutate(r);assert.ok(errors(r).length,mutate.toString());
+  }
+  const scheduled=failure();scheduled.event.id="hockey:espn:123";delete scheduled.requestReview;
+  assert.ok(R.validate({...scheduled,deliveredAt:iso(NOW)}).includes("sources are required"));
+  const doc=buildDoc(undefined,[],{v3:bundle(failure()),known,deliveredAtMs:NOW});
+  assert.equal(doc.delivered,1);
+  assert.equal(doc.problems,undefined);
+  assert.equal(doc.events[0].primary,undefined);
+  assert.equal(doc.events[0].prices.length,0);
+});
+
+test("report recovery preserves provenance and withholds invalid research numbers even when Markdown offers them", () => {
+  const doc=buildDoc(undefined,[],{v3:bundle(report()),known,deliveredAtMs:NOW});
+  assert.equal(doc.problems,undefined);
+  assert.equal(doc.events[0].sourceKind,"research");
+  assert.deepEqual(doc.events[0].research,game.research);
+  assert.equal(doc.events[0].primary.probability,.6);
+  assert.ok(doc.events[0].notes.some(n=>n.text.includes("not graded automatically")));
+  assert.ok(doc.events[0].prices.every(p=>p.decimal===undefined),"customer odds do not become observed prices");
+  const md=`## 1. ${claim.label}\nPrimary forecast: Over 5.5 total goals, 99%.\n`;
+  const bad=report();bad.requestReview.period="Different period";
+  for(const v3 of [bundle(bad),undefined]) {
+    const rejected=buildDoc(md,[],{v3,known,deliveredAtMs:NOW});
+    assert.equal(rejected.events[0].primary,undefined);
+    assert.equal(rejected.events[0].prices.length,0);
+    assert.equal(rejected.events[0].canon.picks.length,0);
+  }
+});
+
+test("internal projections and converters keep research identity and disable automatic grading", async () => {
+  const canonical=S.canonicalGame(report());
+  const [attached]=S.attachEvents([canonical],known);
+  assert.equal(attached.eventId,claim.eventId);
+  assert.deepEqual(attached.research,game.research);
+  const raw={...attached,markets:[{market:"Total goals",selection:"Over",line:5.5,probability:.6}],sources:[]};
+  const v2=P.toV2({games:[raw]},{verified:false,events:known,now:iso(NOW)});
+  assert.equal(v2.events[0].eventId,claim.eventId);
+  assert.equal(v2.events[0].espnId,null);
+  assert.equal(v2.events[0].providerId,game.espnId);
+  assert.ok(v2.events[0].markets.every(m=>m.settlement.automatic===false));
+  assert.ok(v2.events[0].markets.every(m=>m.outcomes.every(o=>o.odds.decimal===null)));
+  assert.equal(v2.events[0].sources.length,0);
+  const legacy=P.legacyFromV2(v2).games[0];
+  assert.equal(legacy.sourceKind,"research");assert.equal(legacy.eventId,claim.eventId);
+  const original=globalThis.fetch;let calls=0;
+  globalThis.fetch=async()=>{calls++;throw new Error("Research must never fetch an automatic result");};
+  try {
+    for(const [g,path] of [[attached,"research/hockey"],[{...attached,eventId:undefined,sourceKind:undefined},"hockey/nhl"],[{label:claim.label,sourceKind:"research"},undefined]])
+      assert.equal((await S.settle(g,path,START)).result,"manual");
+  } finally {globalThis.fetch=original;}
+  assert.equal(calls,0);
+});
+
+test("customer times and even claimed results never enter browser calibration or backtests", () => {
+  const scheduled={g:{espnId:"123",verdict:"pick",probability:.6,pick:{market:"Total goals",selection:"Over"}},path:"hockey/nhl",sport:"hockey",at:NOW,start:Date.parse(START),before:true,
+    primary:{result:"won",probability:.6,binary:true,market:"Total goals"},result:"won",market:"Total goals",requestId:"fixture"};
+  const custom={...scheduled,g:{...scheduled.g,espnId:game.espnId,eventId:claim.eventId,sourceKind:"research"},path:"research/hockey"};
+  assert.equal(primarySample([scheduled,custom]).length,1);
+  assert.equal(snapshotsOf([scheduled,custom]).length,1);
+  assert.equal(primarySample([{...custom,path:undefined,g:{...custom.g,eventId:undefined,sourceKind:undefined}}]).length,0);
+});
+
+test("knowledge storage and source-only legacy verification enforce the same research boundary", () => {
+  const db=openDb(":memory:");
+  try {
+    assert.deepEqual(registerReport(db,[report()],{requestId:"fixture",resultHash:"0x01",confirmedAtMs:NOW,late:false}),{inserted:0,skipped:1});
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM predictions").get().n,0);
+    db.prepare("INSERT INTO predictions (id,event_id,market,outcome,probability,model_version,report_hash,recorded_at,event_start) VALUES (?,?,'total@5.5','over',0.6,'test','0x01',?,?)")
+      .run("older-custom",claim.eventId,NOW-100000,NOW-1);
+    assert.deepEqual(settlePredictions(db,NOW),{settled:0,waiting:1});
+  } finally {db.close();}
+  const bytes=new TextEncoder().encode(JSON.stringify(bundle(report())));
+  const order={reportedAt:NOW/1000,deliverBy:(NOW+3600000)/1000,events:1};
+  const opts=options(job.body);
+  assert.equal(checkReport([bytes],order,opts.purchased,opts.purchasedPaths,opts.researchRequests).ok,true);
+  assert.equal(checkReport([bytes],order,opts.purchased,opts.purchasedPaths).ok,false);
+});

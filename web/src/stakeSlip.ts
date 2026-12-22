@@ -4,7 +4,7 @@ export type SlipLine = {
   fixture: string; pick: string; started?: boolean; start?: number; key?: string;
   day?: string; receipt?: boolean; excluded?: boolean; swarmPick?: boolean; manual?: boolean;
 };
-export type Coupon = { games: Game[]; question: string; picks: Record<string, string> };
+export type Coupon = { mode?: "scheduled" | "research"; games: Game[]; question: string; picks: Record<string, string> };
 
 export function stakeLink(text: string): string | null {
   const raw = text.trim().replace(/^(?:sports?\s+bet\s+id|bet\s+id|id\s+du\s+pari)\s*[:#]?\s*/i, "");

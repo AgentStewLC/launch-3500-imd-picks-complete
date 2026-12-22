@@ -13,7 +13,7 @@ function SportBannerView({ sport }: { sport: string }) {
   const headingId = useId();
   const [imageState, setImageState] = useState<"selected" | "fallback" | "unavailable">("selected");
   const known = Object.prototype.hasOwnProperty.call(SPORT_PHOTOS, sport);
-  const selectedFile = sport === "NHL" ? "swarm-ice" : known ? SPORT_PHOTOS[sport] : "hero";
+  const selectedFile = known && SPORT_PHOTOS[sport] === "nhl" ? "swarm-ice" : known ? SPORT_PHOTOS[sport] : "hero";
   const file = imageState === "fallback" ? "hero" : selectedFile;
   const hockey = file === "swarm-ice";
   const focus = imageState === "selected" && known ? SPORT_BANNER_FOCUS[sport] : "center 50%";

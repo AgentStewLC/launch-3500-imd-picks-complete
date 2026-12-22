@@ -11,9 +11,10 @@ import { formatEther, type Address, type Hash } from "viem";
 import { ARCHIVE_URL, CHAIN_ID, PAID_RESEARCH_OPEN, errText, etherscan, publicClient, short } from "./config";
 import { capacityOpen, refreshCapacity, useCapacity } from "./capacity";
 import * as co from "./engine/checkout";
-import { getLatency, liveSlip, recheckForPayment, riskyOf, useLatency, useSlip } from "./games";
+import { getLatency, liveSlip, recheckForPayment, refreshLatency, riskyOf, useLatency, useSlip } from "./games";
 import { deliverByFor, leadFor, REPORT_TARGET_MIN } from "./engine/deadline";
 import type { Coupon } from "./stakeSlip";
+import { isResearchGame, recheckResearchCoupon, validateResearchCoupon } from "./researchRequest";
 import { useQuestion } from "./prefs";
 import { getFeedback } from "./swarm";
 import { admissionCheck, jobBody, outcomeOf, selectionIdOfBody, validatePayload, type Outcome } from "./orders";
@@ -128,7 +129,10 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
   const t = useT();
   const savedSlip = useSlip();
   const rawSlip = coupon?.games ?? savedSlip;
-  const slip = liveSlip(rawSlip);
+  const researchMode = coupon?.mode === "research";
+  const requestErrors = researchMode ? validateResearchCoupon(coupon, Date.now(), getLatency())
+    : rawSlip.some(isResearchGame) ? ["Customer-supplied events need a separate unlisted-event research request."] : [];
+  const slip = requestErrors.length ? [] : liveSlip(rawSlip);
   const live = useCheckoutLive();
   const { address, chainId, balance, client, openSheet, switchChain, refresh, sheet } = useWallet();
   const savedQuestion = useQuestion();
@@ -289,7 +293,7 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     }
   };
   const s = co.shares(Math.min(Math.max(n, 1), 14));
-  const orderReady = !pendingPayment && !pendingError && !slow && fullCoupon && !(coupon && revised) && operatorOpen && open && job.fits && adm?.ok && adm.live && acked && adult && !!q && q.intakeOk && q.recipientOk && !q.existing && n > 0 && n <= co.MAX_EVENTS && !paid;
+  const orderReady = !pendingPayment && !pendingError && !slow && !requestErrors.length && fullCoupon && !(coupon && revised) && operatorOpen && open && job.fits && adm?.ok && adm.live && acked && adult && !!q && q.intakeOk && q.recipientOk && !q.existing && n > 0 && n <= co.MAX_EVENTS && !paid;
   const canPay = chainId === CHAIN_ID && orderReady && !!q?.enough;
   const due = deliverByFor(slip);
 
@@ -305,8 +309,14 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     const c = await refreshCapacity();
     if (!capacityOpen(c)) throw new Error(t("New paid orders are paused by the operator right now. Nothing was charged. Your selection stays saved in this browser.") + (c?.reasons.length ? ` (${c.reasons.map((x) => reasonText(t, x)).join(", ")})` : ""));
     if ((await refreshLive(true)) !== "verified") throw new Error(t("The checkout contract is not on Ethereum yet, so nothing can be charged. Your selection stays saved in this browser."));
-    const chk = await recheckForPayment(rawSlip, Date.now, !coupon);
-    if (chk.status === "unavailable") throw new Error(t("Could not confirm the schedule for {x}. Nothing was charged. Review your selection and try again.", { x: chk.unavailable.join(", ") || "ESPN" }));
+    // Research is a deliberate separate product: validate the attributed inputs again, never mark them feed verified.
+    // A research marker without its explicit mode cannot fall through to the scheduled payment path.
+    if (!researchMode && rawSlip.some(isResearchGame)) throw new Error(t("Customer-supplied events need a separate unlisted-event research request."));
+    if (researchMode) await refreshLatency();
+    const chk = researchMode ? recheckResearchCoupon(coupon, Date.now(), getLatency()) : await recheckForPayment(rawSlip, Date.now, !coupon);
+    if (chk.status === "unavailable") throw new Error(researchMode
+      ? t("The research request could not be validated. Nothing was charged.") + " " + chk.unavailable.join(" ")
+      : t("Could not confirm the schedule for {x}. Nothing was charged. Review your selection and try again.", { x: chk.unavailable.join(", ") || "ESPN" }));
     if (chk.changed || !chk.eligible.length || priceFor(chk.eligible.length) !== q?.price) { setRevised(true); return null; }
     if (!deliverByFor(chk.eligible)) throw new Error(t("This event is past its research deadline for a selection of this size."));
     const after = riskyOf(chk.eligible).map((g) => g.key).join("|");
@@ -523,6 +533,11 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
         <section aria-labelledby="ac-sel"><h3 id="ac-sel">{t("Selected events")}</h3>
           <ul className="sel-list">{slip.map((g) => <li key={g.key}>{g.label}{coupon && <strong className="block">{coupon.picks[g.key]}</strong>}</li>)}</ul>
           {!fullCoupon && <p role="alert" className="note warn">{t("This event is past its research deadline for a selection of this size.")}</p>}</section>
+        {researchMode && <section className="note" aria-labelledby="ac-research"><h3 id="ac-research">{t("Unlisted-event research")}</h3>
+          <p>{t("You supplied these event details, start times, sources and selections. They have not been verified by a schedule feed. You are paying for the Swarm to verify and research them; it may return insufficient evidence without a prediction.")}</p>
+          <p className="fine">{t("The research deadline uses your stated start time. Copied odds are customer observations, not live prices. These events are not automatically graded or included in the verified performance record.")}</p>
+        </section>}
+        {!!requestErrors.length && <p className="note err" role="alert">{requestErrors.map(error => t(error)).join(" ")}</p>}
         {q?.existing && <p className="note" role="status">{t("You already ordered research for this exact selection. That order and its report are unchanged.")} <button className="btn small ghost" onClick={() => { setQ(null); setPaid(null); setAdult(false); setAck(""); setMsg(null); setAdm(null); setAttempt(previous => Math.max(previous + 1, Date.now())); }}>{t("Request fresh research as a new order")}</button> <span className="fine block">{t("A fresh request is a new paid order with its own request id. It is never sent automatically.")}</span></p>}
         {!job.fits && <p className="note err" role="alert">{t("This selection is too long for one Swarm job. Remove an event and try again.")}</p>}
         <dl className="facts">
@@ -533,7 +548,7 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
           : <p className="note err" role="alert">{t("The Swarm's admission check refused this job, so nothing was charged: {x}", { x: adm.reason ?? "" })}</p>)}
         {adm?.ok && adm.live && <p className="fine">{t("Admission check passed for this exact job.")}</p>}
         <p className="fine">{t("Payment is final. There is no refund if the Swarm refuses the job or does not deliver. The same selection cannot be charged twice from this wallet.")}</p>
-        {readAt && <p className="fine">{t("Odds last checked {d}. They are rechecked when you pay; only a changed start, line or price asks you to confirm again.", { d: new Date(readAt).toLocaleString() })}</p>}
+        {!researchMode && readAt && <p className="fine">{t("Odds last checked {d}. They are rechecked when you pay; only a changed start, line or price asks you to confirm again.", { d: new Date(readAt).toLocaleString() })}</p>}
         <p className="fine">{n > 0 && due && t("Estimated delivery about {m} min after payment", { m: delivery.estimatedDeliveryMin })}</p>
         {risky.length > 0 && !paid && <div className="note warn" role="status"><p>{t("Delivery risk: the report may arrive close to the start of {x}.", { x: risky.map((g) => g.label).join(", ") })}</p>
           <label className="check"><input type="checkbox" checked={ack === riskKey} onChange={(e) => setAck(e.target.checked ? riskKey : "")} /> {t("I understand the report could arrive late for these events.")}</label></div>}

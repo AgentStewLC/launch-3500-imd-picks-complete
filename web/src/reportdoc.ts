@@ -7,7 +7,8 @@
  * Only call it with verified inputs: the caller passes text whose hash matched and structured data whose hash matched.
  */
 import type { ReportGame } from "./swarm";
-import { auditGaps, analysedMarkets, breakEven, bundledEvent, canPush, espnIdOf, familyOf, outcomeEv, prefixFits, settleEv, validSettlement, validate, validateBundle, type Bundle, type Report, type Settle } from "./engine/report";
+import type { ResearchRequestData } from "./feed";
+import { auditGaps, analysedMarkets, breakEven, bundledEvent, canPush, familyOf, isResearchEventId, outcomeEv, prefixFits, reportEventIdOf, researchRequestErrors, settleEv, validSettlement, validate, validateBundle, type Bundle, type Report, type RequestReview, type Settle } from "./engine/report";
 
 export type Price = { market: string; line?: number; /** V16.1.1 market specification, as stated */ unit?: string; period?: string; rule?: string; outcome: string; key?: string; probability?: number; range?: [number, number]; book?: string; decimal?: number; at?: string; implied?: number; ev?: number; prop: boolean; /** V16.1: the report's own words when it observed no price ("not observed"). */ unavailable?: string;
   /** V18.1: the quote's source page, its own market's confidence, evidence, verdict and first supporting reason. */
@@ -27,6 +28,8 @@ export type DocEvent = {
   n: number; label: string; sides: string[]; league?: string; start?: string; espnId?: string;
   /** V16.1: the report's stable event id ("tennis:espn:186853") and sport prefix, when stated. */
   eventId?: string; sport?: string;
+  /** Customer claims and the Swarm's own verification statement, never a verified schedule feed. */
+  sourceKind?: "research"; research?: ResearchRequestData; requestReview?: RequestReview;
   primary?: Primary;
   /** V18: the best-bet class the Swarm stated (report.json primary.tier or a "Tier" line in report.md). */
   tier?: BetTier;
@@ -86,7 +89,7 @@ export type ReportDoc = { title?: string; prepared?: string; intro: string; tail
   /** V18.1: confirmed delivery time, or the report's explicit research cutoff, and purchased vs delivered counts. */ cutoff?: string; purchased?: number; delivered?: number;
   /** V21: the delivered report-wide Swarm fields (event ranking, warning, parlay disclosure, methodology). */ swarm?: SwarmMeta };
 /** An event the customer sent (from the on-chain brief), used to recognise unnumbered and localized matchup headings. */
-export type Known = { label: string; espnId?: string; league?: string; start?: string; /** V16.1.2: ESPN feed path ("tennis/wta"); the report's sport prefix must fit it. */ path?: string };
+export type Known = { label: string; espnId?: string; eventId?: string; league?: string; start?: string; /** Provider path or explicit research/<sport>; the report's namespace must fit it. */ path?: string; research?: ResearchRequestData };
 
 /** "74.7" or "74,7" → 0.747 without binary rounding noise (0.8270000000000001). */
 const p100 = (s: string) => Math.round(Number(s.replace(",", ".")) * 1e4) / 1e6;
@@ -332,7 +335,7 @@ export function parseMarkdown(md: string, known: Known[] = []): ReportDoc {
     t.rows.forEach((r, i) => {
       const cell = (r[ce] ?? "").replace(/\s*\([^)]*\)\s*$/, "");
       // V16.1.1: a row joins its event by a stated id, else by a UNIQUE label match; position only when the row names no event.
-      const rid = /\b([a-z][a-z0-9-]*:espn:\d+)\b/i.exec(r.join(" "))?.[1];
+      const rid = /\b([a-z][a-z0-9-]*:(?:espn:\d+|research:r-[a-f0-9]{64}))\b/i.exec(r.join(" "))?.[1];
       const byLabel = events.filter((x) => sameEvent(x.label, cell));
       const e = rid ? events.find((x) => x.eventId === rid) : byLabel.length === 1 ? byLabel[0] : !cell.trim() && events.length === t.rows.length ? events[i] : undefined;
       if (!e) return;
@@ -666,7 +669,7 @@ export function mdCanon(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
 
 /** "Lisa Pigato vs Anna-Lena Friedsam: ESPN event tennis:espn:186853, start …" → "Lisa Pigato vs Anna-Lena Friedsam". */
 export function eventLabel(heading: string) {
-  return heading.replace(/^#+\s+/, "").replace(/^(?:event\s+\d+\s*:\s*|\d+[.)]\s+)/i, "").replace(/\s*[:—–]\s*(ESPN|event|start|id)\b.*$/i, "").replace(/\s*\((?:\d{1,2}:\d{2}|ESPN[^)]*)\)\s*$/i, "").trim();
+  return heading.replace(/^#+\s+/, "").replace(/^(?:event\s+\d+\s*:\s*|\d+[.)]\s+)/i, "").replace(/\s*[:—–]\s*(ESPN|research|event|start|id)\b.*$/i, "").replace(/\s*\((?:\d{1,2}:\d{2}|ESPN[^)]*)\)\s*$/i, "").trim();
 }
 /** A stated probability: "0.66", "66%", "66,0 %", optionally with "[0.56, 0.76]", "(interval 0.56 to 0.76)" or "(56%–76%)". */
 export function probOf(s?: string): { p: number; range?: [number, number] } | undefined {
@@ -710,14 +713,14 @@ function parseSection(sec: string[], n: number): DocEvent {
   const head = sec[0].replace(/^#+\s+/, "").replace(/^\d+[.)]\s+/, "").trim();
   const label = eventLabel(sec[0]);
   // V16.1: a stable id and start stated in the heading ("ESPN event tennis:espn:186853, start 2026-11-30T13:30:00.000Z").
-  const idM = /\b([a-z][a-z0-9-]*):espn:(\d+)\b/i.exec(head);
+  const idM = /\b([a-z][a-z0-9-]*):(?:espn:(\d+)|research:(r-[a-f0-9]{64}))\b/i.exec(head);
   const headStart = /\bstart\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z)/i.exec(head)?.[1];
   const sched = sec.map(plain).find((l) => SCHED.test(l.trim()));
   const espnLine = sec.slice(0, 8).find((l) => /ESPN\s+(?:id\s+)?\d{5,}/i.test(l));
-  const espnId = idM?.[2] ?? (espnLine ? /ESPN\s+(?:id\s+)?(\d{5,})/i.exec(espnLine)?.[1] : undefined);
+  const espnId = idM?.[2] ?? idM?.[3] ?? (espnLine ? /ESPN\s+(?:id\s+)?(\d{5,})/i.exec(espnLine)?.[1] : undefined);
   const start = sched ? /(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?(?:\s*UTC|Z)?)/.exec(sched)?.[1] : undefined;
   const league = /^\[([^\]]+)\]/.exec(label)?.[1] ?? (sched ? /\b(NHL|NBA|NFL|MLB|UFC|ATP|WTA|MLS|EPL|IPL)\b/.exec(sched)?.[1] : undefined);
-  const e: DocEvent = { n, label: label.replace(/^\[[^\]]+\]\s*/, ""), sides: [], league, start: headStart ?? start?.replace(" UTC", "Z").replace(" ", "T"), espnId, eventId: idM?.[0], sport: idM?.[1].toLowerCase(), verdict: "unknown", findings: [], notes: [], prices: [], sources: [], topics: { injuries: [], momentum: [], risks: [], support: [], against: [] }, md };
+  const e: DocEvent = { n, label: label.replace(/^\[[^\]]+\]\s*/, ""), sides: [], league, start: headStart ?? start?.replace(" UTC", "Z").replace(" ", "T"), espnId, eventId: idM?.[0], sport: idM?.[1].toLowerCase(), ...(idM?.[3] ? { sourceKind: "research" as const } : {}), verdict: "unknown", findings: [], notes: [], prices: [], sources: [], topics: { injuries: [], momentum: [], risks: [], support: [], against: [] }, md };
   e.sides = splitSides(e.label);
   let inDetails = false, inSources = false, mcList = false, group: keyof typeof GROUP | "other" | null = null;
   for (let i = 1; i < sec.length; i++) {
@@ -934,10 +937,14 @@ export function v3Checks(b: Bundle, opts: { deliveredAtMs?: number; known?: Know
       errors = opts.deliveredAtMs !== undefined ? validateBundle({ schema: b.schema, reports: [r] }, opts.deliveredAtMs).errors.map(x => x.startsWith(prefix) ? x.slice(prefix.length) : x)
         : validate(bundledEvent(b.schema, r)).filter((x) => !/needs deliveredAt/.test(x));
     } catch (e) { errors = [`unreadable report: ${String((e as Error)?.message ?? e).slice(0, 80)}`]; }
-    const id = espnIdOf(r?.event?.id);
+    const id = reportEventIdOf(r?.event?.id);
     if (want.length && (!id || !want.includes(id))) errors.push(`${String(r?.event?.id ?? "?")} is not one of the purchased events`);
     // V16.1.2: the full identity: "hockey:espn:1" is not the booked WTA event 1.
     else if (id) { const k = (opts.known ?? []).find((x) => x.espnId === id); if (k?.path && !prefixFits(String(r.event.id), k.path, r.event.sport)) errors.push(`${String(r.event.id)} is not one of the purchased events (purchased ${k.path} ${id})`); }
+    if (isResearchEventId(r?.event?.id) && opts.known?.length) {
+      const k = opts.known.find(x => x.espnId === id && x.path?.startsWith("research/") && prefixFits(r.event.id, x.path));
+      errors.push(...researchRequestErrors(r, k ?? {}));
+    }
     const full = String(r?.event?.id ?? "").toLowerCase();
     if (full && seen.has(full)) errors.unshift("duplicate");
     seen.add(full);
@@ -986,7 +993,7 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
   const noIds = mdDoc.events.every((e) => !e.eventId && !e.espnId);
   const used = new Set<DocEvent>();
   const joinOf = (r: Report) => {
-    const id = String(r?.event?.id ?? ""), espn = espnIdOf(id);
+    const id = String(r?.event?.id ?? ""), espn = reportEventIdOf(id);
     const byId = mdDoc.events.find((e) => e.eventId ? e.eventId.toLowerCase() === id.toLowerCase() : !!espn && e.espnId === espn && (!e.sport || id.toLowerCase().startsWith(`${e.sport}:`)));
     if (byId || !noIds) return byId;
     const lab = mdDoc.events.filter((e) => sameEvent(e.label, r?.event?.name ?? ""));
@@ -1041,6 +1048,8 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     }
     if (errs.length) {
       problems.push(`Event ${i + 1} (${label}): the structured report failed validation (${errs.slice(0, 3).join("; ")}${errs.length > 3 ? "; …" : ""}). Its numbers are not shown; the original research stays available.`);
+      if (isResearchEventId(r?.event?.id)) return { ...blank(i + 1, label), eventId: r.event.id, espnId: reportEventIdOf(r.event.id), sport: r.event.sport, sourceKind: "research", start: r.event.start, md: base.md,
+        canon: { picks: [], gap: "The customer event verification or requested-market review could not be validated. Read the original report for its findings." } };
       return { ...base, n: i + 1, label: base.label || label, eventId: base.eventId, primary: md ? base.primary : undefined, prices: md ? base.prices : [] };
     }
     // Recent reports attach source metadata to each claim. The report views consume text.
@@ -1188,7 +1197,8 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     ] as const).filter(([, v]) => v).map(([k]) => k);
     return {
       ...base, n: i + 1, label: (base.label || label).replace(/^Event\s+\d+\s*[—–:-]\s*/i, ""), sides: r.event.participants?.length === 2 ? r.event.participants.map((p) => p.name) : base.sides.length ? base.sides : splitSides(label),
-      league: base.league ?? r.event.sport, start: r.event.start ?? base.start, espnId: espnIdOf(r.event.id) ?? base.espnId ?? String(r.event.id).split(":").pop(), eventId: r.event.id, sport: r.event.sport || String(r.event.id).split(":")[0] || base.sport,
+      league: base.league ?? r.event.sport, start: r.event.start ?? base.start, espnId: reportEventIdOf(r.event.id) ?? base.espnId ?? String(r.event.id).split(":").pop(), eventId: r.event.id, sport: r.event.sport || String(r.event.id).split(":")[0] || base.sport,
+      ...(isResearchEventId(r.event.id) ? { sourceKind: "research" as const, requestReview: r.requestReview } : {}),
       audit: { strict: true, gaps: auditGaps(r as Report), analysed: analysedMarkets(r as Report) },
       // V19.4: every coverage entry as delivered (unavailable and excluded markets with their reasons and sources too).
       coverage: (Array.isArray((r as Report).coverage) ? (r as Report).coverage! : []).filter((c) => c && typeof c.market === "string" && c.market.trim())
@@ -1233,6 +1243,7 @@ function reconcile(doc: ReportDoc, opts: { known?: Known[]; deliveredAtMs?: numb
   const known = (opts.known ?? []).filter((k, i, a) => a.findIndex((x) => idKey(x) === idKey(k)) === i);
   if (!known.length) return cutoff ? { ...doc, cutoff } : doc;
   const taken = new Set<DocEvent>();
+  const claims = new Map<DocEvent, Known>();
   const sameStart = (a?: string, b?: string) => !a || !b || Date.parse(a) === Date.parse(b) || a === b;
   const match = (k: Known): DocEvent | undefined => {
     const free = doc.events.filter((e) => !taken.has(e));
@@ -1250,9 +1261,16 @@ function reconcile(doc: ReportDoc, opts: { known?: Known[]; deliveredAtMs?: numb
   };
   // Fixtures with ids are matched first, so an id-less label match cannot take another purchase's row.
   const missing: Known[] = [];
-  for (const k of [...known.filter((x) => x.espnId), ...known.filter((x) => !x.espnId)]) { const e = match(k); if (e) taken.add(e); else missing.push(k); }
-  const events = [...doc.events];
-  for (const k of missing) events.push({ ...blank(events.length + 1, k.label), league: k.league, start: k.start, espnId: k.espnId, verdict: "insufficient", missing: true });
+  for (const k of [...known.filter((x) => x.espnId), ...known.filter((x) => !x.espnId)]) { const e = match(k); if (e) { taken.add(e); claims.set(e, k); } else missing.push(k); }
+  const events = doc.events.map(e => {
+    const k = claims.get(e);
+    if (!k?.path?.startsWith("research/")) return e;
+    const tagged: DocEvent = { ...e, sourceKind: "research", research: k.research, eventId: e.eventId ?? k.eventId,
+      notes: [...e.notes, { label: "Customer-supplied event", text: "The event details and time were supplied by the customer. Any verification is the Swarm's cited research, not a schedule-feed confirmation; results are not graded automatically." }] };
+    if (!e.requestReview) return { ...tagged, primary: undefined, winner: undefined, prices: [], canon: { picks: [], gap: e.canon?.gap ?? "The structured customer event verification and requested-market review are unavailable." } };
+    return tagged;
+  });
+  for (const k of missing) events.push({ ...blank(events.length + 1, k.label), league: k.league, start: k.start, espnId: k.espnId, eventId: k.eventId, ...(k.path?.startsWith("research/") ? { sourceKind: "research" as const, research: k.research } : {}), verdict: "insufficient", missing: true });
   const problems = (doc.problems ?? []).filter((x) => !/^The order lists \d+ events; the report covers/.test(x));
   const when = (k: Known) => (k.start && missing.filter((x) => sameEvent(x.label, k.label)).length > 1 ? `${k.label} ${k.start.slice(0, 10)}` : k.label);
   if (missing.length) problems.unshift(`Analysis delivered for ${known.length - missing.length} of ${known.length} purchased events. Still missing: ${missing.map(when).join(", ")}.`);

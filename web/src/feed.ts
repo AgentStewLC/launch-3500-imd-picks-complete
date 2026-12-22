@@ -15,7 +15,15 @@ export type Quote = { provider: string; snapshot: "close" | "open" | "current"; 
 /** `home`/`away`/`draw` are copied from `basis` only: one coherent, complete snapshot (or none). */
 export type Odds = { provider: string; details?: string; overUnder?: number; home?: number; away?: number; draw?: number;
   quotes?: Quote[]; basis?: { provider: string; snapshot: Quote["snapshot"] }; readAt?: string; draws?: boolean };
+/** Customer-supplied research subject. These details are not a verified fixture or bookmaker feed. */
+export type ResearchRequestData = {
+  categoryId: string; categoryName: string; categoryKind: "sport" | "esport" | "simulation" | "special";
+  sourceUrl: string; market: string; period: string; selection: string;
+  line?: number; unit?: string; settlement?: string; decimalOdds?: number; observedAt?: string;
+};
 export type Game = { key: string; league: League; label: string; title: string; start: string; competitors: Competitor[]; venue?: string; odds?: Odds; espnId: string;
+  /** Only the explicit unlisted-event research checkout may accept this attributed customer input. */
+  research?: ResearchRequestData;
   /** Field event whose entrants or tee times ESPN has not published yet: listed, never purchasable. */
   unconfirmed?: boolean;
   /** V16.3: Worker-fed rows (TheSportsDB, OpenBoxing, Big Balls Data, The Odds API, SportStatsAPI). */

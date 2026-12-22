@@ -348,7 +348,7 @@ export function ResearchView({ requestId, block, order, owner }: { requestId: Ha
         <button className="btn ghost small" onClick={() => { setFixed(null); rep0.retry(); }}>{t("Retry the download (no new payment)")}</button></div>}
       {rep.data && <ReportView f={rep.data} events={events} title={t((x.games || events.length) === 1 ? "Analysis of 1 event" : "Analysis of {n} events", { n: x.games || events.length })} requestId={requestId} onchain={x.outcome} reportLang={reportLangOf(x.body)} deliveredAtMs={typeof doneAt.data === "number" ? doneAt.data : undefined} timeErr={!!doneAt.err} retryTime={doneAt.retry}
         prep={prep} share={shareBtn} status={visual ? <>{stepsEl}{jobEl}</> : undefined} receipt={visual && order ? <Receipt o={order} /> : undefined} />}
-      {!(x.outcome && x.outcome.status !== 0) && <FollowUp events={events} />}
+      {!(x.outcome && x.outcome.status !== 0) && !events.some(e => e.path?.startsWith("research/")) && <FollowUp events={events} />}
       <PrivacyLimits />
       <details className="card"><summary>{t("Events sent to the Swarm")}</summary>
         <ul className="slip-list">{events.map((e) => <li key={e.label + e.start} className="slip-game"><div className="slip-info"><span className="league">{e.league}</span><span className="block">{e.label}</span><span className="fine">{timeFmt(e.start)}</span><InlineScore path={e.path} id={e.espnId} start={e.start} /></div></li>)}</ul>
@@ -855,7 +855,8 @@ async function loadRecord() {
     const primRes = await Promise.all(games.map((g, i) => prim[i] ? settle({ ...g, verdict: "pick", pick: prim[i]!.pick }, sent(g)?.path, sent(g)?.start).catch((): GradedPick => ({ result: "pending" })) : Promise.resolve<GradedPick>({ result: "pending" })));
     games.forEach((g, i) => {
       const start = Date.parse(sent(g)?.start ?? "");
-      out.push({ g, path: sent(g)?.path, payer: a.payer, legacy: !f.jsonOk, primary: prim[i] ? { ...prim[i]!, confidence: prim[i]!.confidence, result: primRes[i].result, reason: primRes[i].reason } : undefined, result: res[i].result, winner: win[i], market: marketName(g.pick?.market), sport: g.league ?? "Other", before: escrowLate ? false : Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt, start: Number.isFinite(start) ? start : undefined, odds: priceOf(g) });
+      const customerEvent = sent(g)?.path?.startsWith("research/") || g.sourceKind === "research" || g.eventId?.includes(":research:") || /^r-[a-f0-9]{64}$/.test(g.espnId ?? "");
+      out.push({ g, path: sent(g)?.path, payer: a.payer, legacy: !f.jsonOk, primary: prim[i] ? { ...prim[i]!, confidence: prim[i]!.confidence, result: primRes[i].result, reason: primRes[i].reason } : undefined, result: res[i].result, winner: win[i], market: marketName(g.pick?.market), sport: g.league ?? "Other", before: customerEvent ? null : escrowLate ? false : Number.isFinite(start) && recordedAt ? recordedAt < start : null, requestId: a.requestId, block: a.block, at: recordedAt, start: Number.isFinite(start) ? start : undefined, odds: priceOf(g) });
     });
     const idx = games.map((g, i) => i).filter((i) => games[i].pick && games[i].verdict !== "no-pick");
     if (idx.length > 1) parlays.push({ requestId: a.requestId, legs: idx.map((i) => res[i].result), eligible: idx.every((i) => out[out.length - games.length + i].before === true) });
@@ -871,7 +872,7 @@ let recP: Promise<void> | null = null;
 const recSubs = new Set<() => void>();
 const recEmit = (v: typeof rec) => { rec = v; recSubs.forEach((f) => f()); };
 /** The pre-start, settled value picks with a stated probability, as immutable snapshots for the backtest. */
-export const snapshotsOf = (preds: Settled[]): Snapshot[] => preds.filter((p) => p.before === true && p.g.pick && p.g.verdict !== "no-pick" && p.g.probability !== undefined && p.start !== undefined).map((p) => ({
+export const snapshotsOf = (preds: Settled[]): Snapshot[] => preds.filter((p) => !p.path?.startsWith("research/") && p.g.sourceKind !== "research" && !p.g.eventId?.includes(":research:") && !/^r-[a-f0-9]{64}$/.test(p.g.espnId ?? "") && p.before === true && p.g.pick && p.g.verdict !== "no-pick" && p.g.probability !== undefined && p.start !== undefined).map((p) => ({
   id: `${p.requestId}:${p.g.espnId ?? p.g.label ?? ""}:${p.g.pick?.market ?? ""}:${p.g.pick?.selection ?? ""}`, recordedAt: p.at, start: p.start!, sport: p.sport, market: p.market,
   p: p.g.probability!, book: p.g.bookmakerProbability, odds: p.odds, confidence: p.g.confidence, dataQuality: p.g.dataQuality,
   result: p.result === "won" || p.result === "lost" ? p.result : undefined,

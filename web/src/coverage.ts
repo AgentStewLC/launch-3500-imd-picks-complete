@@ -12,7 +12,7 @@
  *
  * `observed` is what this round actually measured from this machine (date, count), never an estimate.
  */
-import type { SportId } from "./sports";
+import { SPORTS20, type SportId } from "./sports";
 
 export type FeedKind = "calendar" | "espn" | "worker" | "none";
 export type Provider = {
@@ -43,7 +43,7 @@ export const PROVIDERS: Record<Provider["id"], Provider> = {
 
 export type SportCoverage = { sport: SportId; feed: FeedKind; provider: Provider["id"] | null; note: string; observed?: string };
 
-export const COVERAGE: readonly SportCoverage[] = Object.freeze([
+const EXISTING_COVERAGE: readonly SportCoverage[] = [
   { sport: "football", feed: "espn", provider: "espn", note: "Premier League, LaLiga, Champions League, MLS (+ Bundesliga, Serie A, Ligue 1, Europa League, World Cup when ESPN answers)" },
   { sport: "basketball", feed: "espn", provider: "espn", note: "NBA" },
   { sport: "tennis", feed: "espn", provider: "espn", note: "ATP and WTA tournaments (matches appear when draws are published)" },
@@ -66,6 +66,19 @@ export const COVERAGE: readonly SportCoverage[] = Object.freeze([
   { sport: "floorball", feed: "calendar", provider: "sportsevents24", note: "Selected Finnish F-liiga men’s and women’s fixtures." },
   { sport: "water-polo", feed: "calendar", provider: "sportsevents24", note: "Selected Italian Serie A2 North fixtures." },
   { sport: "snooker", feed: "worker", provider: "thesportsdb", note: "World Snooker Tour and Q Tour", observed: "1–3 events per queried day on 1, 3 and 6 Dec 2026 (UK Championship, Q Tour)" },
+];
+
+/** A research category adds no provider, credentials or automatic calendar coverage. */
+export const COVERAGE: readonly SportCoverage[] = Object.freeze([
+  ...EXISTING_COVERAGE,
+  ...SPORTS20.filter(s => !EXISTING_COVERAGE.some(c => c.sport === s.id)).map((s): SportCoverage => ({
+    sport: s.id, feed: "none", provider: null,
+    note: s.id === "simulated-sports"
+      ? "No verified simulation feed or calibrated performance record. Named-event research must report insufficient evidence without numerical predictions unless independently validated records exist."
+      : s.id === "specials"
+        ? "No automatic special-markets feed. Named-event research requires the exact question, deadline and authoritative resolution source."
+        : "Research protocol available; no verified automatic schedule or market feed is activated for this category.",
+  })),
 ]);
 
 export const coverageOf = (id: SportId) => COVERAGE.find((c) => c.sport === id);

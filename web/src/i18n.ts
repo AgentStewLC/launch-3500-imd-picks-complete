@@ -44,6 +44,19 @@ export const getLang = () => lang;
 if (typeof document !== "undefined") document.documentElement.lang = lang;
 
 const FR: Record<string, string> = {
+  "All sports, leagues & esports": "Tous les sports, ligues et esports",
+  "All scheduled sports": "Tous les sports du calendrier",
+  "Explore all sports & esports": "Explorer tous les sports et esports",
+  "Research an unlisted event": "Analyser un événement absent",
+  "Bring an event for research": "Ajouter un événement à analyser",
+  "Live schedules cover selected competitions. Bring an event and its market for research in any category.": "Les calendriers couvrent certaines compétitions. Ajoutez un événement et son marché à analyser dans n’importe quelle catégorie.",
+  "No verified fixtures are listed here for {s} right now.": "Aucun événement vérifié de {s} n’est affiché ici pour le moment.",
+  "Racing": "Courses", "Specials": "Événements spéciaux",
+  "Unlisted-event research": "Recherche sur un événement absent du calendrier",
+  "Customer-supplied events need a separate unlisted-event research request.": "Les événements fournis par le client nécessitent une demande de recherche distincte.",
+  "The research request could not be validated. Nothing was charged.": "La demande de recherche n’a pas pu être validée. Aucun montant n’a été débité.",
+  "You supplied these event details, start times, sources and selections. They have not been verified by a schedule feed. You are paying for the Swarm to verify and research them; it may return insufficient evidence without a prediction.": "Vous avez fourni ces détails, heures, sources et choix. Ils n’ont pas été vérifiés par un calendrier. Vous payez pour que le Swarm les vérifie et les analyse; il peut conclure que les preuves sont insuffisantes et ne pas proposer de pronostic.",
+  "The research deadline uses your stated start time. Copied odds are customer observations, not live prices. These events are not automatically graded or included in the verified performance record.": "Le délai de recherche repose sur l’heure que vous avez indiquée. Les cotes copiées sont vos observations, pas des prix en direct. Ces événements ne sont ni évalués automatiquement ni inclus dans le bilan de performance vérifié.",
   "Stake slip": "Coupon Stake",
   // navigation and chrome
   "Home": "Accueil", "Sports": "Sports", "My Picks": "Mes choix", "My Research": "Mes analyses", "Track Record": "Historique", "Swap": "Échange", "How It Works": "Fonctionnement",

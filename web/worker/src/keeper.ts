@@ -16,7 +16,7 @@
  * invocation) reverts in simulation and sends nothing. At most one transaction is in flight per order.
  */
 import { hexToString, keccak256, sha256, stringToHex, type Hash, type Hex } from "viem";
-import { bundlesFromBytes, firstValid, isReportCandidate, purchasedEventIds, purchasedEventPaths, validateBundle } from "../../src/engine/report.ts";
+import { bundlesFromBytes, firstValid, isReportCandidate, purchasedEventIds, purchasedEventPaths, purchasedResearchEvents, validateBundle, type PurchasedEvent } from "../../src/engine/report.ts";
 import { VERIFY_WINDOW_S, phaseOf, type EscrowEvent, type EscrowOrder } from "../../src/engine/sdk.ts";
 import { FINAL, Store, type OrderDoc } from "./store.ts";
 
@@ -209,9 +209,9 @@ type Cand = { name: string; body: Uint8Array };
  * and the one used are returned for the delivery record. The same purchased-event, completeness and timing gate
  * applies to every candidate.
  */
-export function checkReport(cands: (Cand | Uint8Array)[], o: { reportedAt: number; deliverBy: number; events: number }, purchased: string[], purchasedPaths?: string[]) {
+export function checkReport(cands: (Cand | Uint8Array)[], o: { reportedAt: number; deliverBy: number; events: number }, purchased: string[], purchasedPaths?: string[], researchRequests?: PurchasedEvent[]) {
   const list = cands.map((c, i) => (c instanceof Uint8Array ? { name: i === 0 ? "result" : `candidate-${i}`, body: c } : c));
-  const v = firstValid(list.map((c) => ({ name: c.name, bundles: bundlesFromBytes(c.body) })), (b) => validateBundle(b, o.reportedAt * 1000, { deliverByMs: o.deliverBy * 1000, maxEvents: o.events, purchased, purchasedPaths, requireComplete: true }));
+  const v = firstValid(list.map((c) => ({ name: c.name, bundles: bundlesFromBytes(c.body) })), (b) => validateBundle(b, o.reportedAt * 1000, { deliverByMs: o.deliverBy * 1000, maxEvents: o.events, purchased, purchasedPaths, researchRequests, requireComplete: true }));
   if (!v.ok && !v.rejected.length) return { ok: false, errors: ["no imd-picks.report bundle (report.json, or the fenced json block of report.md) among the verified artifacts"], rejected: [] as { name: string; errors: string[] }[] };
   return { ok: v.ok, errors: v.errors, used: v.used, rejected: v.rejected.map((r) => ({ name: r.name, errors: r.errors.slice(0, 5) })) };
 }
@@ -331,15 +331,16 @@ async function work(ctx: Ctx, d: OrderDoc, res: PassResult): Promise<number> {
     if ((d.resultHash ?? "").toLowerCase() !== o.resultHash.toLowerCase()) throw new Error("Intake resultHash differs from the escrow's recorded resultHash");
     const cands = await retrieve(ctx, d);
     if (!d.reportComplete) throw new Error(`report not completely retrieved yet: ${(d.missing ?? []).join(", ") || "on-chain bytes"}`);
-    if (!d.purchased) {
+    if (!d.purchased || (d.purchasedPaths?.some(p => p.startsWith("research/")) && !d.researchRequests)) {
       ctx.budget.left -= 2;
       const body = await ctx.chain.body(o.requestId, fromBlock);
       if (!body) throw new Error("the Intake request body is not readable yet");
       if (keccak256(body).toLowerCase() !== o.bodyHash.toLowerCase()) throw new Error("the Intake request body does not match the order's committed bodyHash");
       d.purchased = purchasedEventIds(hexToString(body));
       d.purchasedPaths = purchasedEventPaths(hexToString(body));
+      d.researchRequests = purchasedResearchEvents(hexToString(body));
     }
-    const v = checkReport(cands, o, d.purchased, d.purchasedPaths);
+    const v = checkReport(cands, o, d.purchased, d.purchasedPaths, d.researchRequests);
     d.reportUsed = v.used; d.rejectedCandidates = v.rejected.length ? v.rejected : undefined;
     d.verification = v.ok ? "verified" : "invalid";
     d.schemaErrors = v.ok ? undefined : v.errors.slice(0, 20);
