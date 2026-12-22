@@ -13,10 +13,10 @@
  * The web report (toppicksboard.tsx) and the PDF (reportpdf.ts) both call `reportPicks` and the text helpers below,
  * so both formats show exactly the same picks, figures and reasons.
  */
-import { candidatesOf, currentQuotes, outcomeKeyOf, usableQuote, riskOf, PENALTY, RULES, pickLabel, isWinnerMarket, type Candidate, type Risk } from "./bestbet";
-import { customerText, american, decText, isPrimaryPrice, isStamp, primaryPrice, nestedReasons, norm, sentences, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
+import { candidatesOf, currentQuotes, outcomeKeyOf, usableQuote, hasQuoteSource, quoteTimeStatus, riskOf, PENALTY, RULES, pickLabel, isWinnerMarket, type Candidate, type Risk } from "./bestbet";
+import { customerText, american, decText, isPrimaryPrice, isPrimaryQuote, isStamp, primaryPrice, nestedReasons, norm, pushCapable, sentences, type CanonPick, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
 export { isStamp };
-import { familyOf } from "./engine/report";
+import { familyOf, matchesDerived, outcomeEv } from "./engine/report";
 
 export type Conf = "HIGH" | "MODERATE" | "LOW";
 export type TopPick = {
@@ -158,7 +158,7 @@ export function poolOf(e: DocEvent, cutoff?: string): TopPick[] {
     const statedConfidence = limited && conf0.c !== "LOW" && confidenceWord ? confidenceWord : undefined;
     const key = c?.key ?? (src ? outcomeKeyOf(src) : "");
     const q = !c && src ? quotes.get(key) : undefined;
-    const pushNote = !!q && (q.settleMissing || !q.settle);
+    const pushNote = !!q && !q.settle && pushCapable(q);
     const old = !c && !q && key ? history(key) : undefined;
     const untimed = !c && !q && !old && key ? untimedQuote(key) : undefined;
     const cautions: Caution[] = [];
@@ -166,20 +166,22 @@ export function poolOf(e: DocEvent, cutoff?: string): TopPick[] {
     if (eventCaution && verdictReason) cautions.push({ k: "Reason given by the Swarm: {r}", v: { r: verdictReason } });
     if (untimed) cautions.push({ k: "The recorded price states no observation time, so value is not computed." });
     else if (!c && !q && !old) cautions.push({ k: src?.unavailable ? "Odds not recorded: the report observed no price ({w})." : "Odds not recorded in the report, so value cannot be computed.", v: src?.unavailable ? { w: src.unavailable } : undefined });
-    else if (c && c.ev < 0) cautions.push({ k: "At the recorded price this pick has negative expected value ({ev}); a better price is needed for value.", v: { ev: signed(c.ev) } });
+    else if (c && hasQuoteSource(c) && c.ev < 0) cautions.push({ k: "At the recorded price this pick has negative expected value ({ev}); a better price is needed for value.", v: { ev: signed(c.ev) } });
     if (src && declined(src.mverdict)) cautions.push({ k: "The Swarm did not recommend this market on its own." });
     if (c?.blocked === "no quote source URL") cautions.push({ k: "The recorded price has no source link." });
     // V19.4: only this outcome's own reason (structured why, or a table Why matched to this outcome). A market-level
     // supporting argument is shared by every outcome of the market, so it stays in the event evidence, never here.
     const why = [src?.why, primary ? firstSentences(e.explanation, 2) : undefined, ...nested.filter((n) => norm(n.outcome) === norm(selection)).flatMap((n) => n.reasons), ...(e.audit?.strict ? [] : citedReasons(e, market, selection))].filter((x): x is string => !!x && !!x.trim());
-    const ev = c?.ev;
+    const ev = c && hasQuoteSource(c) ? c.ev : undefined;
     const qualifying = !!c && c.tier !== "no-bet" && !eventCaution;
-    const score = p - PENALTY[risk] + (ev !== undefined ? 1.5 * Math.max(-RULES.evCap, Math.min(ev, RULES.evCap)) : -NO_PRICE_PENALTY) - (src && declined(src.mverdict) ? DECLINED_PENALTY : 0);
+    // Quote display guards do not change the legacy forecast ordering.
+    const rankEv = c?.ev;
+    const score = p - PENALTY[risk] + (rankEv !== undefined ? 1.5 * Math.max(-RULES.evCap, Math.min(rankEv, RULES.evCap)) : -NO_PRICE_PENALTY) - (src && declined(src.mverdict) ? DECLINED_PENALTY : 0);
     return {
       rank: 0, key,
       market, selection, line: c?.line ?? src?.line, period: c?.period ?? src?.period, rule: c?.rule ?? src?.rule, unit: c?.unit ?? src?.unit,
       p, range, odds: c ? { decimal: c.decimal, book: c.book, at: c.at, url: c.url } : q ? { decimal: q.decimal!, book: q.book!, at: q.at!, url: q.url } : undefined, implied: c?.implied ?? (q ? 1 / q.decimal! : undefined), ev,
-      valueNote: pushNote ? VALUE_PUSH : undefined,
+      valueNote: pushNote ? VALUE_PUSH : q?.settleMissing ? "Value not computed" : undefined,
       historical: old ? { decimal: old.decimal!, book: old.book!, at: old.at!, url: old.url } : undefined,
       untimed: untimed ? { decimal: untimed.decimal!, book: untimed.book?.trim() || undefined, url: untimed.url } : undefined,
       confidence: conf.c, confidenceDerived: conf.derived, statedConfidence, risk, riskWhy, qualifying, primary, winnerMarket: isWinnerMarket(market), prop,
@@ -227,11 +229,10 @@ export function qualitativePick(e: DocEvent): TopPick | undefined {
 /** V21: an event risk word the Swarm stated ("MODERATE–HIGH") as a risk class; the stated word is shown as written. */
 export const riskClass = (s?: string): Risk | undefined => (!s ? undefined : /high/i.test(s) ? "high" : /moderate|medium/i.test(s) ? "moderate" : /low/i.test(s) ? "low" : undefined);
 /**
- * V21: the Swarm's ORIGINAL primary forecast and alternatives, in the Swarm's own order, with its own probability,
- * price, bookmaker, observation time, EV, confidence and tier. Used whenever a validated structured report declares
- * them; the site never reranks, replaces or recomputes them. Value flags (negative EV, no price) are added as cautions.
+ * The Swarm's original primary and alternatives stay in their own order, with their stated probability and confidence.
+ * A recorded quote remains visible even when its time, source or settlement cannot support a current value claim.
  */
-export function canonPicks(e: DocEvent): TopPick[] {
+export function canonPicks(e: DocEvent, cutoff?: string): TopPick[] {
   const c = e.canon;
   if (!c) return [];
   const stated = riskClass(c.overallRisk);
@@ -239,18 +240,49 @@ export function canonPicks(e: DocEvent): TopPick[] {
     const r0 = riskOf(x.p, x.range, x.confidence, x.evidence, false);
     const risk = stated ?? r0.risk;
     const conf = confOf(x.confidence, x.p, x.range, risk);
+    const price = canonicalPrice(e, x, cutoff);
     const cautions: Caution[] = [];
     if (x.decimal === undefined) cautions.push({ k: "Odds not recorded in the report, so value cannot be computed." });
-    else if (x.ev !== undefined && x.ev < 0) cautions.push({ k: "At the recorded price this pick has negative expected value ({ev}); a better price is needed for value.", v: { ev: signed(x.ev, 2) } });
+    else if (price.ev !== undefined && price.ev < 0) cautions.push({ k: "At the recorded price this pick has negative expected value ({ev}); a better price is needed for value.", v: { ev: signed(price.ev, 2) } });
+    if (price.untimed) cautions.push({ k: "The recorded price states no observation time, so value is not computed." });
+    if (x.decimal !== undefined && !hasQuoteSource(x)) cautions.push({ k: "The recorded price has no source link." });
     if (x.recovered?.length) cautions.push({ k: "Recovered from the verified Markdown report: {f}.", v: { f: x.recovered.join(", ") } });
     return {
       rank: x.rank, key: x.key, market: x.market, selection: x.selection, line: x.line, period: x.period, rule: x.rule, unit: x.unit, p: x.p, range: x.range,
-      odds: x.decimal !== undefined ? { decimal: x.decimal, book: x.book ?? "", at: x.at ?? "", url: x.url } : undefined, implied: x.implied, ev: x.ev,
-      confidence: conf.c, confidenceDerived: conf.derived, confidenceConflict: x.confidenceConflict, risk, riskWhy: stated ? [] : r0.why, qualifying: x.ev !== undefined && x.ev > 0,
+      ...price,
+      confidence: conf.c, confidenceDerived: conf.derived, confidenceConflict: x.confidenceConflict, risk, riskWhy: stated ? [] : r0.why, qualifying: price.ev !== undefined && price.ev > 0,
       primary: x.rank === 1, winnerMarket: isWinnerMarket(x.market), prop: /player|prop/i.test(x.market),
       why: [...new Set([x.why, x.outcomeWhy].filter((w): w is string => !!w).map(customerText))], cautions, score: 0,
       canonical: true, undatedQuote: x.undatedQuote, tierStated: x.tier, riskStated: c.overallRisk, kind: x.kind,
     };
+  });
+}
+
+/** Keep the original quote; a newer price may invalidate its value but never rewrites the Swarm's chosen price. */
+function canonicalPrice(e: DocEvent, x: CanonPick, cutoff?: string): Pick<TopPick, "odds" | "historical" | "untimed" | "implied" | "ev" | "valueNote"> {
+  if (typeof x.decimal !== "number" || !Number.isFinite(x.decimal) || x.decimal <= 1) return {};
+  const quote = { decimal: x.decimal, book: x.book ?? "", at: x.at ?? "", url: x.url };
+  const q: Price = { ...x, ...quote, outcome: x.selection, probability: x.p, prop: false };
+  const opts = { cutoff: cutoff ?? e.canon?.researchCutoff };
+  const timing = quoteTimeStatus(e, q, opts);
+  if (timing === "untimed") return { untimed: { decimal: quote.decimal, book: x.book, url: quote.url }, valueNote: UNTIMED_NOTE };
+  const primary = { ...x, probability: x.p, settlement: x.rule };
+  const superseded = timing === "current" && e.prices.some(p => usableQuote(p) && isPrimaryQuote({ primary }, p)
+    && p.book!.trim().toLowerCase() === quote.book.trim().toLowerCase() && quoteTimeStatus(e, p, opts) === "current" && Date.parse(p.at!) > Date.parse(quote.at));
+  if (timing !== "current" || superseded) return { historical: quote, valueNote: superseded ? "Value not computed" : HISTORICAL_NOTE };
+  const missingSplit = !x.settle && pushCapable(q);
+  const value = x.settleMissing || missingSplit ? undefined : outcomeEv({ kind: x.kind, label: x.market, line: x.line }, { p: x.p, settle: x.settle }, quote.decimal);
+  const timedReport = isStamp(opts.cutoff) || isStamp(e.start);
+  const ev = timedReport && quote.book.trim() && hasQuoteSource(quote) && value !== undefined && matchesDerived(x.ev, value) ? x.ev : undefined;
+  const valueNote = missingSplit ? VALUE_PUSH : ev === undefined ? "Value not computed" : undefined;
+  return { odds: quote, implied: matchesDerived(x.implied, 1 / quote.decimal) ? x.implied : 1 / quote.decimal, ev, valueNote };
+}
+
+/** The comparison tables use the same value guard as the cards without changing the delivered report data. */
+export function displayPrices(e: DocEvent, cutoff?: string): Price[] {
+  return e.prices.map(p => {
+    const display = canonicalPrice(e, { ...p, rank: 0, key: outcomeKeyOf(p), selection: p.outcome, p: p.probability ?? NaN, evStated: p.ev !== undefined }, cutoff);
+    return { ...p, ev: display.ev, valueNote: display.valueNote };
   });
 }
 
@@ -272,7 +304,7 @@ export function eventPicks(e: DocEvent, cutoff?: string): EventPicks {
   // is NO BET with the Swarm's reason (declared alternatives keep their own ranks); an unreadable declared forecast is a
   // recovery gap. Neither falls through to the outcome pool, so no market is ever promoted in place of the Swarm's.
   if (e.canon) {
-    const picks = canonPicks(e);
+    const picks = canonPicks(e, cutoff);
     if (e.canon.insufficient) return { e, picks, status: "nobet", markets, outcomes: outcomesAll, noBet: { verdict: e.canon.eventVerdict ?? "NO BET", reason: e.canon.decisionWhy && customerText(e.canon.decisionWhy) } };
     if (picks[0]?.rank === 1) return { e, picks, status: "ok", markets, outcomes: outcomesAll };
     return { e, picks: [], status: "undelivered", markets, outcomes: outcomesAll, gap: e.canon.gap ?? "The declared primary forecast could not be read from the verified report." };
@@ -375,7 +407,7 @@ export const oddsText = (t: Tr, x: TopPick) => (x.odds ? `${decText(x.odds.decim
   : x.untimed ? `${decText(x.untimed.decimal)} (${american(x.untimed.decimal)}) · ${x.untimed.book ?? t("bookmaker not stated")} · ${t("Recorded odds; observation time not stated")}` : t("Odds not recorded"));
 export const UNTIMED_NOTE = "Observation time not stated. Value not computed.";
 export const HISTORICAL_NOTE = "Outside the price window. Value not computed.";
-export const valueText = (t: Tr, x: TopPick) => (x.ev !== undefined && x.implied !== undefined ? t("Implied {i} · Value {ev}", { i: pctText(x.implied), ev: evText(x) }) : x.odds && x.valueNote ? t(x.valueNote) : x.historical ? t(HISTORICAL_NOTE) : x.untimed ? t(UNTIMED_NOTE) : t("Value not computed"));
+export const valueText = (t: Tr, x: TopPick) => (x.ev !== undefined && x.implied !== undefined ? t("Implied {i} · Value {ev}", { i: pctText(x.implied), ev: evText(x) }) : x.valueNote ? t(x.valueNote) : x.historical ? t(HISTORICAL_NOTE) : x.untimed ? t(UNTIMED_NOTE) : t("Value not computed"));
 export const confNote = (t: Tr, x: TopPick) => (x.statedConfidence ? t("Shown as LOW confidence because the evidence is limited (the Swarm stated {c})", { c: x.statedConfidence })
   : x.noP ? t("LOW confidence: the Swarm stated no probability") : x.confidenceDerived ? t("Confidence derived from the stated probability") : t("Confidence stated by the Swarm"));
 const RISK_WHY: Record<string, string> = {
@@ -396,7 +428,7 @@ export function calcText(t: Tr, x: TopPick, ev: EventPicks): string[] {
 }
 /** Both lists, reasons first (tests and plain-text exports). */
 export const whyText = (t: Tr, x: TopPick, ev: EventPicks) => [...reasonText(t, x), ...calcText(t, x, ev)];
-export const CANON_RULE = "Forecasts, alternatives, probabilities, odds, EV, confidence and verdicts are the Swarm's original conclusions, shown unchanged and in the Swarm's own order. Implied probability is 1 ÷ decimal odds.";
+export const CANON_RULE = "Forecasts, alternatives, probabilities, confidence and verdicts are the Swarm's original conclusions, shown in its own order. Recorded odds remain visible. Value requires a dated source quote within the report's timing rules and the settlement probabilities required by the market. Implied probability is 1 ÷ decimal odds.";
 export const RANK_RULE = "Ranking: picks that clear the value rules come first, then the Swarm probability plus 1.5 × expected value (capped at 20%) minus a risk penalty. Alternatives come from other markets and need at least 40% Swarm probability. Every probability is the Swarm's; odds are as recorded in the report.";
 
 /**
@@ -406,11 +438,20 @@ export const RANK_RULE = "Ranking: picks that clear the value rules come first, 
  */
 export function primaryQuote(e: DocEvent, cutoff?: string): { price?: Price; historical?: Price } {
   const P = e.primary;
+  if (e.canon) {
+    const pick = canonPicks(e, cutoff).find(x => x.rank === 1);
+    if (!pick) return {};
+    const quote = pick.odds ?? pick.historical;
+    if (!quote || (!pick.historical && !hasQuoteSource(quote))) return {};
+    const price: Price = { ...quote, key: pick.key, market: pick.market, outcome: pick.selection, probability: pick.p,
+      line: pick.line, period: pick.period, unit: pick.unit, rule: pick.rule, range: pick.range, prop: pick.prop, implied: pick.implied, ev: pick.ev };
+    return pick.historical ? { historical: price } : { price };
+  }
   if (!P || !primaryPrice(e)) return {};
-  const same = (q: Price) => (P.key && q.key ? q.key === P.key : isPrimaryPrice(e, q));
+  const same = (q: Price) => isPrimaryQuote(e, q);
   const startMs = Date.parse(e.start ?? ""), cutMs = Date.parse(cutoff ?? ""), ref = Number.isFinite(cutMs) ? cutMs : startMs;
   const cands = e.prices.filter((q) => same(q) && typeof q.decimal === "number" && q.decimal > 1);
-  const timed = cands.filter((q) => isStamp(q.at)), untimed = cands.filter((q) => !timed.includes(q));
+  const timed = cands.filter((q) => isStamp(q.at));
   const late = (q: Price) => (Number.isFinite(startMs) && Date.parse(q.at!) >= startMs) || (Number.isFinite(cutMs) && Date.parse(q.at!) > cutMs);
   const stale = (q: Price) => Number.isFinite(ref) && Date.parse(q.at!) < ref - RULES.maxQuoteAgeHours * 3600e3;
   // V19.5: the ranked pick's current-quote rule: only the newest observation per bookmaker counts (an older quote the
@@ -418,9 +459,9 @@ export function primaryQuote(e: DocEvent, cutoff?: string): { price?: Price; his
   const newest = new Map<string, Price>();
   for (const q of timed.filter((q) => !late(q) && !stale(q))) { const k = (q.book ?? "").trim().toLowerCase(), o = newest.get(k); if (!o || Date.parse(q.at!) > Date.parse(o.at!)) newest.set(k, q); }
   const cur = [...newest.values()].sort((a, b) => Number(!!b.url) - Number(!!a.url) || b.decimal! - a.decimal! || Date.parse(b.at!) - Date.parse(a.at!))[0];
-  if (cur) return { price: cur };
+  if (cur && hasQuoteSource(cur) && cur.book?.trim()) return { price: displayPrices({ ...e, prices: [cur] }, cutoff)[0] };
   const old = timed.filter((q) => !late(q) && stale(q)).sort((a, b) => Number(!!b.url) - Number(!!a.url) || Date.parse(b.at!) - Date.parse(a.at!))[0];
   if (old) return { historical: old };
-  // A quote without a usable observation time cannot be placed in the window: shown as recorded, as before.
-  return untimed[0] ? { price: untimed[0] } : {};
+  // Untimed/unsourced observations remain on the pick and in its snapshot table, never in combined-price arithmetic.
+  return {};
 }

@@ -7,11 +7,11 @@
 import { tr } from "./i18n";
 import { forecastCards } from "./forecastCards";
 import { pct, timeFmt } from "./games";
-import { alternatives, american, customerNote, decText, marketLabel, methodText, analysisBlocks, type DocEvent, type Link, type Price, type ReportDoc } from "./reportdoc";
+import { alternatives, american, customerNote, decText, marketLabel, methodText, analysisBlocks, type DocEvent, type Link, type ReportDoc } from "./reportdoc";
 import { combine, condText, jointBounds, winningCondition } from "./conditions";
 import { colorOf, eventMeta, evText, lineCell, marketText, specRest, sportOf } from "./reportdash";
 import { V38_KEYS } from "./i18n-ui/v38";
-import { CANON_RULE, evText as pickEv, RANK_RULE, HISTORICAL_NOTE, primaryQuote, utcText, isStamp, calcText, confNote, confText, label as pickText, oddsText, pctText, pickPct, rankTitle, forecastStatus, forecastTitle, settlementText, reasonText, reportPicks, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
+import { CANON_RULE, evText as pickEv, RANK_RULE, HISTORICAL_NOTE, primaryQuote, displayPrices, utcText, isStamp, calcText, confNote, confText, label as pickText, oddsText, pctText, pickPct, rankTitle, forecastStatus, forecastTitle, settlementText, reasonText, reportPicks, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
 import type { Risk } from "./bestbet";
 import { V32_KEYS } from "./i18n-ui/v32";
 import { V33_KEYS } from "./i18n-ui/v33";
@@ -192,7 +192,8 @@ function mdTable(pg: Pager, head: string[], rows: string[][], color: string) {
   const widths = Array.from({ length: n }, (_, k) => Math.min(6, Math.max(1, ...[head, ...rows].map((r) => Math.sqrt((r[k] ?? "").length) / 2))));
   pg.table(pad(head), rows.map(pad), widths, color);
 }
-const priceRows = (list: Price[]) => list.map((p) => [`${mlab(p)}\n${specRest(tr, p)}`, p.outcome, p.probability !== undefined ? pct(p.probability, 1) : "–", p.book ? `${p.book}${isStamp(p.at) ? `\n${utcText(p.at!)}` : ""}` : "–", decText(p.decimal) ?? "–", american(p.decimal) ?? "–", p.implied !== undefined ? pct(p.implied, 1) : "–", evText(p.ev)]);
+/** The PDF detail table uses the same quote/value projection as the online comparison table. */
+export const priceRows = (e: DocEvent, prop = false, cutoff?: string) => displayPrices(e, cutoff).filter(p => p.prop === prop).map((p) => [`${mlab(p)}\n${specRest(tr, p)}`, p.outcome, p.probability !== undefined ? pct(p.probability, 1) : "–", p.book ? `${p.book}${isStamp(p.at) ? `\n${utcText(p.at!)}` : ""}` : "–", decText(p.decimal) ?? "–", american(p.decimal) ?? "–", p.implied !== undefined ? pct(p.implied, 1) : "–", p.valueNote ? tr(p.valueNote) : evText(p.ev)]);
 const PRICE_HEAD = () => [tr("Market"), tr("Outcome"), tr("Swarm"), tr("Bookmaker"), tr("Decimal"), tr("American"), tr("Implied"), tr("Value")];
 
 function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, unc?: boolean, gaps?: string[], wide: Link[] = [], picks?: EventPicks, cutoff?: string, preliminary?: boolean) {
@@ -265,8 +266,8 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
   const games = e.prices.filter((p) => !p.prop), props = e.prices.filter((p) => p.prop);
   // V20: the statistics, prices, form, head-to-head and evidence sit under one "Statistical analysis" title, as online.
   if (games.length || props.length || e.topics.momentum.length || e.topics.injuries.length || e.findings.length || e.topics.support.length) { pg.need(90); pg.y += 8; pg.marked(tr("Statistical analysis"), 26, CYAN, 8); }
-  if (games.length) { pg.heading(tr("Game markets")); pg.table(PRICE_HEAD(), priceRows(games), [2.2, 2.6, 1.1, 1.4, 1, 1, 1, 1], color); }
-  if (props.length) { pg.heading(tr("Player markets ({n})", { n: props.length })); pg.table(PRICE_HEAD(), priceRows(props), [2.6, 1.6, 1.1, 1.3, 1, 1, 1, 1], color); }
+  if (games.length) { pg.heading(tr("Game markets")); pg.table(PRICE_HEAD(), priceRows(e, false, cutoff), [2.2, 2.6, 1.1, 1.4, 1, 1, 1, 1], color); }
+  if (props.length) { pg.heading(tr("Player markets ({n})", { n: props.length })); pg.table(PRICE_HEAD(), priceRows(e, true, cutoff), [2.6, 1.6, 1.1, 1.3, 1, 1, 1, 1], color); }
   if (e.topics.support.length) { pg.heading(tr("Supporting evidence") + enTag("support"), "#0B8A5E"); pg.bullets(e.topics.support, "#12B886"); }
   if (e.topics.against.length) { pg.heading(tr("Evidence against") + enTag("against"), "#B26A00"); pg.bullets(e.topics.against, "#F59F00"); }
   if (e.findings.length) { pg.heading(tr("Key findings")); pg.bullets(e.findings, color); }

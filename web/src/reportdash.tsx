@@ -9,7 +9,7 @@ import { leagueByName, pct, timeFmt } from "./games";
 import { Markdown } from "./markdown";
 import { combine, condText, freshness, jointBounds, winningCondition } from "./conditions";
 import { SPORTS20 } from "./sports";
-import { reportPicks, pickPct, primaryQuote, utcText, HISTORICAL_NOTE, type EventPicks } from "./toppicks";
+import { reportPicks, displayPrices, pickPct, primaryQuote, utcText, HISTORICAL_NOTE, type EventPicks } from "./toppicks";
 import { ForecastCards } from "./forecastCardsView";
 import { CardPicks, PicksBoard } from "./toppicksboard";
 import { verdictOf } from "./verdict";
@@ -107,7 +107,7 @@ function PriceTable({ list, name }: { list: Price[]; name: string }) {
   return (
     <div className="table-scroll" role="region" aria-label={name} tabIndex={0}><table className="ptable">
       <thead><tr><th scope="col">{t("Market")}</th><th scope="col">{t("Outcome")}</th><th scope="col">{t("Swarm")}</th><th scope="col">{t("Bookmaker")}</th><th scope="col">{t("Decimal")}</th><th scope="col">{t("American")}</th><th scope="col">{t("Implied")}</th><th scope="col">{t("Value")}</th></tr></thead>
-      <tbody>{list.map((p, i) => <tr key={i}><td>{marketLabel(p, (m) => marketText(t, m))}<span className="block fine">{specRest(t, p)}</span></td><td className="strong">{p.outcome}</td><td className="num">{p.probability !== undefined ? pct(p.probability, 1) : "–"}</td><td>{p.book ?? "–"}{p.at && <span className="block fine num">{p.at}</span>}</td><td className="num">{decText(p.decimal) ?? "–"}</td><td className="num">{american(p.decimal) ?? "–"}</td><td className="num">{p.implied !== undefined ? pct(p.implied, 1) : "–"}</td><td className={`num ${p.ev === undefined ? "" : p.ev >= 0 ? "good-t" : "bad-t"}`}>{evText(p.ev)}</td></tr>)}</tbody>
+      <tbody>{list.map((p, i) => <tr key={i}><td>{marketLabel(p, (m) => marketText(t, m))}<span className="block fine">{specRest(t, p)}</span></td><td className="strong">{p.outcome}</td><td className="num">{p.probability !== undefined ? pct(p.probability, 1) : "–"}</td><td>{p.book ?? "–"}{p.at && <span className="block fine num">{p.at}</span>}</td><td className="num">{decText(p.decimal) ?? "–"}</td><td className="num">{american(p.decimal) ?? "–"}</td><td className="num">{p.implied !== undefined ? pct(p.implied, 1) : "–"}</td><td className={`num ${p.ev === undefined ? "" : p.ev >= 0 ? "good-t" : "bad-t"}`}>{p.valueNote ? t(p.valueNote) : evText(p.ev)}</td></tr>)}</tbody>
     </table></div>
   );
 }
@@ -142,7 +142,7 @@ function MatchCard({ e, sent, lang, foreign, active, doc, picks, preliminary }: 
   const pq = primaryQuote(e, doc.cutoff), price = pq.price, hist = pq.historical;
   const loose = price || hist ? [] : unverifiedPrimaryQuotes(e);
   const alts = alternatives(e);
-  const games = e.prices.filter((p) => !p.prop), props = e.prices.filter((p) => p.prop);
+  const display = displayPrices(e, doc.cutoff), games = display.filter((p) => !p.prop), props = display.filter((p) => p.prop);
   const books = new Set(e.prices.map((p) => p.book).filter(Boolean));
   const conf = CONF(e.primary?.confidence);
   const start = e.start ?? sent?.start;
@@ -215,7 +215,7 @@ function MatchCard({ e, sent, lang, foreign, active, doc, picks, preliminary }: 
           <div><dt>{price.book ?? t("Bookmaker")}</dt><dd className="num strong">{decText(price.decimal)} <span className="muted">({american(price.decimal)})</span></dd></div>
           <div><dt>{t("Implied")}</dt><dd className="num">{price.implied !== undefined ? pct(price.implied, 1) : "–"}</dd></div>
           <div><dt>{t("Value")}</dt><dd className={`num ${price.ev === undefined ? "" : price.ev >= 0 ? "good-t" : "bad-t"}`}>{evText(price.ev)}</dd></div>
-        </dl>{price.at && <p className="fine num odds-at">{t("Observed {d}", { d: Number.isNaN(Date.parse(price.at)) ? price.at : timeFmt(price.at) })}{fresh ? ` · ${t("{n} min old", { n: fresh.minutes })}` : ""}</p>}</> : <p className="fine odds-none"><span className="strong">{t("Bookmaker odds unavailable")}</span> · {unavailable ? t("The report observed no price for this selection ({w}).", { w: unavailable }) : t("No verified price for this selection in the report.")}</p>}
+        </dl>{price.at && <p className="fine num odds-at">{t("Observed {d}", { d: Number.isNaN(Date.parse(price.at)) ? price.at : timeFmt(price.at) })}{fresh ? ` · ${t("{n} min old", { n: fresh.minutes })}` : ""}</p>}</> : <p className="fine odds-none">{e.canon?.picks.some(p => p.rank === 1 && p.decimal !== undefined) ? t("No verified price for this selection in the report.") : <><span className="strong">{t("Bookmaker odds unavailable")}</span> · {unavailable ? t("The report observed no price for this selection ({w}).", { w: unavailable }) : t("No verified price for this selection in the report.")}</>}</p>}
         {loose.length > 0 && <p className="fine">{t("Also observed for this selection without its settlement rule, so not used as the verified price:")} {loose.map((q) => `${q.book ?? t("Bookmaker")} ${decText(q.decimal)} (${american(q.decimal)})`).join(" · ")}</p>}
       </div>
 

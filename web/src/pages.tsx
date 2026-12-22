@@ -6,6 +6,8 @@ import { SolHistory } from "./solanaFunding";
 import { explorerJobUrl, jobInfo, resolveJobId, swarmLine, terminal, useSwarmStatus, type JobInfo, type SwarmStatus } from "./explorer";
 import { PHOTO_NOTE } from "./i18n-v161";
 import { calibrationRecord, metrics, primarySample } from "./forecastReview";
+import { legacyRecordGames, priceOf, roiOf } from "./recordPrice";
+export { decimalOdds, priceOf, roiOf } from "./recordPrice";
 import { runBacktest, type Backtest, type Snapshot } from "./backtest";
 import { formatUnits, parseEventLogs, verifyMessage, type Address, type Hash, type Hex } from "viem";
 import { BURN, DEVELOPER, ESCROW, ESCROW_FROM_BLOCK, IMD, INTAKE, OPERATORS, TOKENS, WALLET_2, confirmedWei, legsFor, erc20Abi, errText, etherscan, publicClient, short } from "./config";
@@ -820,13 +822,7 @@ async function loadRecord() {
     // V16: a verified legacy Markdown report (hash-matched, no structured JSON) enters the record through the same
     // reader the report page uses; its primary forecasts are listed and scored, its verdicts kept apart.
     const legacyDoc = !("err" in f) && !f.jsonOk && f.jsonSource !== "sibling" ? reportDocOf(f, eventsOf(a.body), "en", reportLangOf(a.body)).doc : null;
-    const legacyGames: ReportGame[] = legacyDoc?.events.filter((e) => e.primary).map((e) => ({
-      label: e.label, espnId: e.espnId, league: e.league, start: e.start, confidence: e.primary!.confidence, probability: e.primary!.probability,
-      verdict: e.verdict === "pick" ? "pick" : e.verdict === "lean" ? "lean" : "no-pick",
-      pick: e.verdict === "pick" || e.verdict === "lean" ? { market: e.primary!.market ?? "", selection: e.primary!.selection, side: null, line: e.primary!.line, period: e.primary!.period, rule: e.primary!.settlement } : undefined,
-      likelyWinner: e.winner?.name, winnerProbability: e.winner?.probability,
-      _primary: { selection: e.primary!.selection, market: e.primary!.market ?? "", line: e.primary!.line, period: e.primary!.period, rule: e.primary!.settlement, probability: e.primary!.probability, confidence: e.primary!.confidence },
-    }) as unknown as ReportGame) ?? [];
+    const legacyGames: ReportGame[] = legacyRecordGames(legacyDoc);
     if ("err" in f || (!f.jsonOk && !legacyGames.length)) {
       unverified.push({ a, why: "err" in f ? `report could not be downloaded (${f.err})` : f.hashOk === false ? "report does not match its on-chain hash" : f.hashOk === null ? "no hash was written on-chain" : f.jsonSource === "sibling" ? "predictions are in a report.json the hash does not cover" : "no structured predictions in the hashed report" });
       continue;
@@ -904,29 +900,6 @@ export function useRecord() {
     return () => { clearInterval(i); removeEventListener("focus", check); document.removeEventListener("visibilitychange", check); };
   }, []);
   return { data: v.data, err: v.err, loading: v.loading, retry: () => refreshRecord(true) };
-}
-/** Decimal odds from a recorded price: decimal (2.10) or American (+150 / -120). Anything else is not a usable price. */
-export const decimalOdds = (v: unknown) => {
-  const n = typeof v === "number" ? v : parseFloat(String(v ?? ""));
-  if (!Number.isFinite(n)) return undefined;
-  if (Math.abs(n) >= 100) return n > 0 ? 1 + n / 100 : 1 + 100 / -n;
-  return n > 1 && n < 100 ? n : undefined;
-};
-/** The price recorded with a pick: on the pick itself, else on the evaluated market with the same selection. */
-export function priceOf(g: Settled["g"]) {
-  const own = decimalOdds((g.pick as { odds?: unknown } | null | undefined)?.odds);
-  if (own) return own;
-  const sel = (g.pick?.selection ?? "").trim().toLowerCase();
-  const m = g.markets?.find((x) => (x.selection ?? "").trim().toLowerCase() === sel && (!g.pick?.market || marketName(x.market) === marketName(g.pick.market)));
-  return decimalOdds(m?.odds);
-}
-/** Hypothetical return at 1 unit per price-verified settled pick: net profit, stake, ROI and the cumulative series. */
-export function roiOf(settled: Settled[]) {
-  const priced = settled.filter((p) => p.odds !== undefined);
-  let s = 0;
-  const series = priced.map((p) => (s += p.result === "won" ? p.odds! - 1 : -1));
-  const stake = priced.length;
-  return { priced: stake, settled: settled.length, net: s, stake, roi: stake ? s / stake : null, series };
 }
 /** One label per market family, so accuracy by market groups "ML", "moneyline" and "Match winner" together. */
 export const marketName = (m?: string) => {

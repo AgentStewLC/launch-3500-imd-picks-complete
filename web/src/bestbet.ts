@@ -20,7 +20,7 @@
  * explicit event-level decision vetoes every market. Nothing missing is filled in.
  */
 import { isPrimaryPrice, isStamp, periodKey, marketAudit, pushCapable, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
-import { settleEv } from "./engine/report";
+import { outcomeEv } from "./engine/report";
 export { pushCapable };
 
 export type Tier = "high-probability" | "best-value" | "no-bet";
@@ -90,7 +90,17 @@ const outcomeKey = (p: Price) => p.key ?? `${marketKey(p)}|${p.outcome.toLowerCa
 /** V19.1: the exact outcome identity (structured market/outcome ids, else market, line, period, rule, unit and outcome). */
 export const outcomeKeyOf = (p: Price) => outcomeKey(p);
 export const usableQuote = (p: Price) => usable(p);
-const usable = (p: Price) => p.probability !== undefined && p.probability > 0 && p.probability < 1 && typeof p.decimal === "number" && p.decimal > 1 && !!p.book && isStamp(p.at);
+const usable = (p: Price) => p.probability !== undefined && p.probability > 0 && p.probability < 1 && typeof p.decimal === "number" && Number.isFinite(p.decimal) && p.decimal > 1 && !!p.book?.trim() && isStamp(p.at);
+export const hasQuoteSource = (p: Pick<Price, "url">) => /^https?:\/\/\S+$/.test(p.url ?? "");
+
+/** The quote's timing at delivery, never its age when somebody later opens an archived report. */
+export function quoteTimeStatus(e: Pick<DocEvent, "start">, p: Pick<Price, "at">, opts: JudgeOpts = {}): "current" | "stale" | "late" | "untimed" {
+  if (!isStamp(p.at)) return "untimed";
+  const start = Date.parse(e.start ?? ""), cut = Date.parse(opts.cutoff ?? ""), t = Date.parse(p.at!);
+  const ref = Number.isFinite(cut) ? cut : start;
+  if ((Number.isFinite(start) && t >= start) || (Number.isFinite(cut) && t > cut)) return "late";
+  return Number.isFinite(ref) && t < ref - RULES.maxQuoteAgeHours * 3600e3 ? "stale" : "current";
+}
 
 /** Risk from the figures the report states: probability, interval width, the market's confidence and evidence quality. */
 export function riskOf(p: number, range: [number, number] | undefined, confidence?: string, evidence?: string, prop = false): { risk: Risk; why: string[] } {
@@ -124,14 +134,13 @@ export function tierOf(p: number, ev: number, risk: Risk): Tier {
  */
 export function currentQuotes(e: DocEvent, opts: JudgeOpts = {}): { prices: Price[]; note: QuoteNote } {
   const note: QuoteNote = { superseded: 0, stale: 0, late: 0, unsettled: 0, unsourced: 0 };
-  const start = Date.parse(e.start ?? ""), cut = Date.parse(opts.cutoff ?? "");
-  const ref = Number.isFinite(cut) ? cut : start;
   const newest = new Map<string, Price>();
   for (const p of e.prices.filter(usable)) {
     const t = Date.parse(p.at!);
     // V18.2: nothing after the confirmed cutoff (no grace period) and nothing at or after the start.
-    if ((Number.isFinite(start) && t >= start) || (Number.isFinite(cut) && t > cut)) { note.late++; continue; }
-    if (Number.isFinite(ref) && t < ref - RULES.maxQuoteAgeHours * 3600e3) { note.stale++; continue; }
+    const timing = quoteTimeStatus(e, p, opts);
+    if (timing === "late") { note.late++; continue; }
+    if (timing === "stale") { note.stale++; continue; }
     const k = `${outcomeKey(p)}|${p.book!.trim().toLowerCase()}`; const o = newest.get(k);
     if (!o) newest.set(k, p);
     else { note.superseded++; if (t > Date.parse(o.at!)) newest.set(k, p); }
@@ -141,7 +150,7 @@ export function currentQuotes(e: DocEvent, opts: JudgeOpts = {}): { prices: Pric
   const best = new Map<string, Price>(), loose = new Map<string, Price>();
   for (const p of newest.values()) {
     const k = outcomeKey(p);
-    if (!p.url) { note.unsourced++; const o = loose.get(k); if (!o || p.decimal! > o.decimal!) loose.set(k, p); continue; }
+    if (!hasQuoteSource(p)) { note.unsourced++; const o = loose.get(k); if (!o || p.decimal! > o.decimal!) loose.set(k, p); continue; }
     const o = best.get(k); if (!o || p.decimal! > o.decimal!) best.set(k, p);
   }
   for (const [k, p] of loose) if (!best.has(k)) best.set(k, p);
@@ -158,8 +167,8 @@ export function candidatesOf(e: DocEvent, opts: JudgeOpts = {}, note?: QuoteNote
     // V18.2: one settlement-aware formula for every normalised price (structured or Markdown).
     if (p.settleMissing || (!p.settle && pushCapable(p))) { if (note) note.unsettled++; continue; }
     const prob = p.probability!, d = p.decimal!;
-    const implied = 1 / d, ev = p.settle ? settleEv(p.settle, d) : prob * d - 1;
-    if (typeof ev !== "number" || !Number.isFinite(ev)) continue;
+    const implied = 1 / d, ev = outcomeEv({ kind: p.market, line: p.line }, { p: prob, settle: p.settle }, d);
+    if (typeof ev !== "number" || !Number.isFinite(ev)) { if (note) note.unsettled++; continue; }
     const primary = isPrimaryPrice(e, p);
     // A market's own confidence and evidence; a Markdown row without them borrows only when it IS the primary.
     const confidence = p.confidence ?? (primary ? e.primary?.confidence : undefined);
@@ -168,7 +177,7 @@ export function candidatesOf(e: DocEvent, opts: JudgeOpts = {}, note?: QuoteNote
     const blocked = p.mverdict === "no-pick" || p.mverdict === "probability-only" ? "the Swarm marked this market no-pick"
       : p.mverdict === "lean" ? "the Swarm rated this market a lean only"
       : p.mverdict === "insufficient" ? "the Swarm found insufficient evidence for this market"
-      : !p.url ? "no quote source URL"
+      : !hasQuoteSource(p) ? "no quote source URL"
       : audit.analysed && !audit.analysed(p) ? "this market is not recorded as analysed in the market coverage" : undefined;
     out.push({ key: outcomeKey(p), market: p.market, selection: p.outcome, line: p.line, period: p.period, rule: p.rule, unit: p.unit, p: prob, range: p.range, decimal: d, book: p.book!, at: p.at!, url: p.url, implied, ev, edge: prob - implied, risk, riskWhy: why, tier: blocked ? "no-bet" : tierOf(prob, ev, risk), strength: strengthOf(prob, ev, risk), primary, winnerMarket: isWinnerMarket(p.market), prop: p.prop, confidence, evidence, support: p.support, push: p.settle?.push, blocked });
   }
