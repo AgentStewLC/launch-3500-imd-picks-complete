@@ -65,7 +65,22 @@ export const knownAt = (s: Snapshot): number | undefined => (s.result ? s.finalA
 const read = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? (JSON.parse(v) as T) : d; } catch { return d; } };
 const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full or blocked */ } };
 
-export const loadSnapshots = (): Snapshot[] => read<Snapshot[]>(SNAP, []);
+const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const timestamp = (v: unknown): v is number => finite(v) && v > 0 && Number.isFinite(new Date(v).getTime());
+const probability = (v: unknown) => finite(v) && v >= 0 && v <= 1;
+const optionalTime = (v: unknown) => v === undefined || timestamp(v);
+const snapshot = (v: unknown): v is Snapshot => object(v) && typeof v.id === "string" && !!v.id
+  && timestamp(v.recordedAt) && timestamp(v.start) && v.recordedAt < v.start
+  && typeof v.sport === "string" && typeof v.market === "string" && probability(v.p)
+  && (v.book === undefined || probability(v.book)) && (v.odds === undefined || (finite(v.odds) && v.odds > 1))
+  && (v.result === undefined || v.result === "won" || v.result === "lost") && optionalTime(v.observedAt) && optionalTime(v.finalAt);
+const readRows = <T,>(key: string, valid: (v: unknown) => v is T): T[] => {
+  const value = read<unknown>(key, []);
+  return Array.isArray(value) ? value.filter(valid) : [];
+};
+/** Persisted data may be corrupt or from an older tab. Invalid rows cannot replace fresh verified snapshots. */
+export const loadSnapshots = (): Snapshot[] => readRows(SNAP, snapshot);
 /**
  * Adds new snapshots and results. A snapshot already stored keeps its prediction fields as first recorded; only a
  * missing result (and when it was observed) is filled in.
@@ -171,7 +186,9 @@ export function gate(priced: Snapshot[], frozen: Frozen, active: Selection | nul
       : "The candidate lowers both holdout scores against the active version and the bookmaker baseline",
   };
 }
-export const loadSelections = (): Selection[] => read<Selection[]>(SELECTED, []);
+export const loadSelections = (): Selection[] => readRows(SELECTED, (v): v is Selection => object(v)
+  && typeof v.version === "string" && typeof v.reason === "string" && timestamp(v.at) && timestamp(v.cutoff)
+  && finite(v.a) && finite(v.b) && Number.isSafeInteger(v.holdout) && (v.holdout as number) >= MIN_HOLDOUT);
 /** Appends a selection when the gate passed. Earlier selections are never edited. */
 export function recordSelection(b: Backtest, now = Date.now(), stored = loadSelections()): Selection[] {
   if (!b.ok || !b.promotion.promote) return stored;
@@ -180,7 +197,10 @@ export function recordSelection(b: Backtest, now = Date.now(), stored = loadSele
   return next;
 }
 const HISTORY = "imd-picks:learning:v1";
-export const loadHistory = (): LearningEntry[] => read<LearningEntry[]>(HISTORY, []);
+export const loadHistory = (): LearningEntry[] => readRows(HISTORY, (v): v is LearningEntry => object(v)
+  && timestamp(v.at) && timestamp(v.cutoff) && Number.isSafeInteger(v.holdout) && (v.holdout as number) >= MIN_HOLDOUT
+  && ["brierRaw", "brierCal", "logLossRaw", "logLossCal"].every(k => finite(v[k]))
+  && typeof v.promote === "boolean" && typeof v.reason === "string");
 /** Appends an evaluation to the learning history when the holdout has grown since the last entry. Entries are never edited. */
 export function recordLearning(b: Backtest, now = Date.now(), stored = loadHistory()): LearningEntry[] {
   if (!b.ok) return stored;
@@ -190,7 +210,13 @@ export function recordLearning(b: Backtest, now = Date.now(), stored = loadHisto
   write(HISTORY, next);
   return next;
 }
-export const loadFrozen = () => read<Frozen | null>(FROZEN, null);
+export const loadFrozen = (): Frozen | null => {
+  const v = read<unknown>(FROZEN, null);
+  return object(v) && timestamp(v.cutoff) && timestamp(v.frozenAt) && timestamp(v.trainFrom) && timestamp(v.trainTo)
+    && v.trainFrom <= v.trainTo && v.trainTo < v.cutoff && finite(v.a) && finite(v.b)
+    && Number.isSafeInteger(v.trainN) && (v.trainN as number) >= MIN_TRAIN
+    && (v.rule === undefined || typeof v.rule === "string") ? v as Frozen : null;
+};
 /** Stores new snapshots, freezes the cutoff the first time it can, and evaluates. */
 export function runBacktest(incoming: Snapshot[], now = Date.now()): Backtest {
   const snaps = mergeSnapshots(incoming, now);
