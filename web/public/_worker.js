@@ -1,12 +1,127 @@
-// Shared, read-only Pages endpoint. Only these senior competitions can reach the free provider.
+// Fixed public service checks and shared, read-only schedules. No paid jobs or private Worker routes are proxied.
 const competitions = new Set(["20371", "20372", "190921"]);
 const DAY = 86400000;
 const isoDay = t => new Date(t).toISOString().slice(0, 10);
 const reply = (body, status, seconds) => Response.json(body, { status, headers: { "Cache-Control": "public, max-age=" + seconds } });
 
+const SERVICE = "https://imd-picks-settlement.shytoshisotama.workers.dev";
+const CHECK_BODY_LIMIT = 20000;
+const SERVICE_BODY_LIMIT = 128000;
+const serviceReply = (body, status = 200, extra = {}) => Response.json(body, {
+  status, headers: { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", ...extra }
+});
+const record = value => !!value && typeof value === "object" && !Array.isArray(value);
+const count = value => Number.isInteger(value) && value >= 0;
+const text = value => typeof value === "string" && !!value.trim();
+
+// Count actual UTF-8 bytes while reading, including requests with no Content-Length header.
+async function boundedText(body, limit, signal) {
+  if (!body) return "";
+  const reader = body.getReader(), decoder = new TextDecoder("utf-8", { fatal: true });
+  let bytes = 0, value = "";
+  let abort;
+  const deadline = new Promise((_, reject) => {
+    abort = () => { reject(signal.reason ?? new DOMException("Timed out", "TimeoutError")); void reader.cancel().catch(() => {}); };
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+  });
+  try {
+    while (true) {
+      const part = await Promise.race([reader.read(), deadline]);
+      if (part.done) return value + decoder.decode();
+      bytes += part.value.byteLength;
+      if (bytes > limit) { void reader.cancel().catch(() => {}); throw new RangeError("Body too large"); }
+      value += decoder.decode(part.value, { stream: true });
+    }
+  } finally { signal.removeEventListener("abort", abort); reader.releaseLock(); }
+}
+
+function capacityFields(value) {
+  if (!record(value) || !["atomic", "escrow"].includes(value.mode) || typeof value.accepting !== "boolean"
+    || !Array.isArray(value.reasons) || !value.reasons.every(reason => typeof reason === "string" && /^[a-z][a-z0-9-]{0,95}$/.test(reason))
+    || !count(value.queue) || !count(value.maxOpen) || !Number.isFinite(value.at) || value.at <= 0) return null;
+  const { mode, accepting, reasons, queue, maxOpen, at } = value;
+  return { mode, accepting, reasons, queue, maxOpen, at };
+}
+function admissionFields(value) {
+  if (!record(value) || value.action !== "job.open" || !Array.isArray(value.blockers)) return null;
+  const blockers = [];
+  for (const blocker of value.blockers) {
+    if (!record(blocker) || (!text(blocker.code) && !text(blocker.detail))) return null;
+    blockers.push({ ...(text(blocker.code) ? { code: blocker.code } : {}), ...(text(blocker.detail) ? { detail: blocker.detail } : {}) });
+  }
+  if (!value.blockers.length && (value.error !== undefined || value.ok === false || !text(value.kind) || !Array.isArray(value.plan) || !value.plan.length
+    || !value.plan.every(stage => record(stage) && text(stage.title) && text(stage.skill)
+      && (text(stage.stage) || (typeof stage.stage === "number" && Number.isFinite(stage.stage)))))) return null;
+  let plan;
+  if (value.plan !== undefined) {
+    if (!Array.isArray(value.plan) || !value.plan.every(stage => record(stage) && text(stage.title) && text(stage.skill)
+      && (text(stage.stage) || (typeof stage.stage === "number" && Number.isFinite(stage.stage))))) return null;
+    plan = value.plan.map(({ title, skill, stage }) => ({ title, skill, stage }));
+  }
+  // Project only decision fields; nested stack/debug fields are neither needed by the client nor relayed.
+  return { action: value.action, ...(text(value.kind) ? { kind: value.kind } : {}), blockers, ...(plan ? { plan } : {}) };
+}
+
+async function serviceCheck(request, url) {
+  const capacity = url.pathname === "/api/swarm/capacity";
+  const admission = url.pathname === "/api/swarm/admission/check";
+  if (!capacity && !admission) return serviceReply({ error: "Unknown service check" }, 404);
+  if (url.search) return serviceReply({ error: "Query parameters are not supported" }, 400);
+  const method = capacity ? "GET" : "POST";
+  if (request.method !== method) return serviceReply({ error: "Method not allowed" }, 405, { Allow: method });
+  const signal = AbortSignal.timeout(12000);
+  let body;
+  if (admission) {
+    if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? ""))
+      return serviceReply({ error: "A JSON request is required" }, 415);
+    const length = request.headers.get("content-length");
+    if (length && (!/^\d+$/.test(length) || Number(length) > CHECK_BODY_LIMIT))
+      return serviceReply({ error: "The admission request is too large" }, 413);
+    try {
+      body = await boundedText(request.body, CHECK_BODY_LIMIT, signal);
+      const input = JSON.parse(body);
+      if (!record(input) || input.action !== "job.open" || !record(input.input))
+        return serviceReply({ error: "Only job.open admission requests are supported" }, 400);
+    } catch (error) {
+      if (signal.aborted || error?.name === "TimeoutError" || error?.name === "AbortError")
+        return serviceReply({ error: "The admission request timed out" }, 504);
+      return serviceReply({ error: error instanceof RangeError ? "The admission request is too large" : "Invalid JSON request" }, error instanceof RangeError ? 413 : 400);
+    }
+  }
+  let upstreamStatus;
+  try {
+    const upstream = await fetch(SERVICE + (capacity ? "/capacity" : "/admission/check"), {
+      method, headers: { Accept: "application/json", "Cache-Control": "no-cache", Origin: url.origin, ...(admission ? { "Content-Type": "application/json" } : {}) },
+      ...(admission ? { body } : {}), redirect: "manual", signal
+    });
+    upstreamStatus = upstream.status;
+    if (!upstream.ok) {
+      if (admission && upstream.status >= 400 && upstream.status < 500 && upstream.status !== 429) {
+        const negative = admissionFields(JSON.parse(await boundedText(upstream.body, SERVICE_BODY_LIMIT, signal)));
+        if (negative?.blockers.length) return serviceReply(negative, upstream.status);
+      }
+      const retry = upstream.headers.get("retry-after");
+      const validRetry = retry && (/^\d{1,6}$/.test(retry) || (Number.isFinite(Date.parse(retry)) && new Date(retry).toUTCString() === retry));
+      return serviceReply({ error: "The delivery service check is unavailable", upstreamStatus: upstream.status },
+        upstream.status === 429 ? 429 : upstream.status === 504 ? 504 : 502,
+        upstream.status === 429 && validRetry ? { "Retry-After": retry } : {});
+    }
+    const value = JSON.parse(await boundedText(upstream.body, SERVICE_BODY_LIMIT, signal));
+    const result = capacity ? capacityFields(value) : admissionFields(value);
+    if (!result) return serviceReply({ error: "The delivery service returned an invalid check", upstreamStatus: upstream.status }, 502);
+    return serviceReply(result);
+  } catch (error) {
+    const timedOut = signal.aborted || error?.name === "TimeoutError" || error?.name === "AbortError";
+    return serviceReply({ error: timedOut ? "The delivery service check timed out" : "The delivery service check could not be read",
+      ...(upstreamStatus !== undefined ? { upstreamStatus } : {}) }, timedOut ? 504 : 502);
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/swarm" || url.pathname.startsWith("/api/swarm/")) return serviceCheck(request, url);
     if (url.pathname === "/api/checkout/direct-uniswap") {
       return Response.json({ available: request.method === "GET" }, {
         status: request.method === "GET" ? 200 : 405,

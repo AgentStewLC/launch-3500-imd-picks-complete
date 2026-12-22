@@ -365,11 +365,12 @@ async function work(ctx: Ctx, d: OrderDoc, res: PassResult): Promise<number> {
 }
 
 /** Measured latency of verified on-time deliveries, in the shape the site's dynamic-deadline module reads (/latency). */
-export function latencyOf(orders: OrderDoc[], lastPassAt: number | null) {
+export function latencyOf(orders: import("./store.ts").LatencyOrder[], lastPassAt: number | null) {
   const verified = orders.filter((r) => typeof r.latencySec === "number" && r.latencySec > 0 && r.reportedAt && r.verification === "verified" && (r.status === "Delivered" || r.status === "Settled"));
+  const verifiedSet = new Set(verified);
   return {
     samples: verified.map((r) => ({ events: r.events ?? 1, seconds: r.latencySec!, at: r.reportedAt! * 1000 })),
-    failures: orders.filter((r) => !verified.includes(r) && (r.status === "Failed" || r.status === "Late" || r.status === "Refunded" || r.verification === "invalid"))
+    failures: orders.filter((r) => !verifiedSet.has(r) && (r.status === "Failed" || r.status === "Late" || r.status === "Refunded" || r.verification === "invalid"))
       .map((r) => ({ events: r.events ?? 1, at: (r.reportedAt || r.deliverBy || 0) * 1000, kind: r.status === "Late" ? "late" : r.verification === "invalid" ? "invalid-report" : r.status === "Failed" ? "failed" : "timeout" })),
     queue: orders.filter((r) => r.status === "Submitted").length,
     measuredAt: lastPassAt, generatedAt: new Date().toISOString(), source: "ImdPicksEscrow submittedAt/reportedAt, verified deliveries only",

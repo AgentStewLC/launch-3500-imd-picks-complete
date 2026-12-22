@@ -11,7 +11,7 @@
 import { decodeEventLog, getAddress, parseAbi, type Hash, type PublicClient } from "viem";
 import { checkoutAbi } from "../../src/engine/checkout-artifact.ts";
 import { EXPECTED } from "../../src/engine/sdk.ts";
-import type { D1 } from "./store.ts";
+import { ensureSchema, type D1 } from "./store.ts";
 
 export const CHECKOUT_ADDRESS = getAddress("0x7Ab255626b971f65CFFa1778400653B48140AeF1");
 /** First block with code at the checkout address (eth_getCode bisection, 2026-12-01). */
@@ -85,7 +85,7 @@ export const CHECKOUT_SCHEMA = [
 export const OUTCOME = ["Delivered", "Refused", "Ended"] as const;
 export type CheckoutRow = { request_id: string; customer: string; client_order_id: string | null; events: number; price: string; paid_tx: string; paid_block: number; paid_at: number | null; intake_amount: string | null; intake_ok: number | null; status: string; completed_at: number | null; completed_tx: string | null; swarm_status: number | null; uri: string | null; result_hash: string | null; delivered: number | null; latency_sec: number | null };
 
-async function ensure(db: D1) { for (const s of CHECKOUT_SCHEMA) await db.prepare(s).run(); }
+async function ensure(db: D1) { await ensureSchema(db, CHECKOUT_SCHEMA); }
 const getM = async (db: D1, k: string) => (await db.prepare("SELECT v FROM checkout_meta WHERE k = ?").bind(k).first<{ v: string }>())?.v ?? null;
 const setM = (db: D1, k: string, v: string) => db.prepare("INSERT INTO checkout_meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, v).run();
 
@@ -96,7 +96,8 @@ const setM = (db: D1, k: string, v: string) => db.prepare("INSERT INTO checkout_
  */
 export async function checkoutPass(db: D1, r: CheckoutReader, o: { nowMs?: number; span?: bigint; windows?: number; confirmations?: bigint; startBlock?: bigint; maxLag?: bigint } = {}) {
   await ensure(db);
-  const now = o.nowMs ?? Date.now(), span = o.span ?? 2_000n, conf = o.confirmations ?? 2n;
+  // Preserve the live public-RPC compatibility hotfix: small log windows, with the existing bounded catch-up loop.
+  const now = o.nowMs ?? Date.now(), span = o.span ?? 10n, conf = o.confirmations ?? 2n;
   await setM(db, "lastPassAt", String(now));
   let head: bigint;
   try { head = (await r.head()) - conf; }
@@ -105,10 +106,11 @@ export async function checkoutPass(db: D1, r: CheckoutReader, o: { nowMs?: numbe
   const out = { from, to: from - 1n, purchases: 0, completions: 0, errors: [] as string[] };
   const times = new Map<bigint, number>();
   const tsOf = async (b: bigint) => { if (!times.has(b)) times.set(b, await r.blockTime(b)); return times.get(b)!; };
-  for (let w = 0; w < (o.windows ?? 3) && from <= head; w++) {
+  for (let w = 0; w < (o.windows ?? 20) && from <= head; w++) {
     const to = from + span - 1n > head ? head : from + span - 1n;
     try {
-      const [ps, rq] = await Promise.all([r.purchases(from, to), r.requests(from, to)]);
+      const ps = await r.purchases(from, to);
+      const rq = ps.length ? await r.requests(from, to) : [];
       for (const p of ps) {
         const q = rq.find((x) => x.requestId.toLowerCase() === p.requestId.toLowerCase() && x.tx.toLowerCase() === p.tx.toLowerCase());
         const ok = !!q && q.amount === SWARM_SHARE_WEI && q.asset === IMD_ADDRESS.toLowerCase() && q.payer === CHECKOUT_ADDRESS.toLowerCase();
@@ -151,11 +153,15 @@ async function recordScan(db: D1, now: number, head: bigint | null, errors: stri
 /** The atomic scanner's state for /health and /capacity: cursor, head, lag, last attempt, last good pass and errors. */
 export async function checkoutScanState(db: D1) {
   await ensure(db);
-  const n = async (k: string) => Number((await getM(db, k)) ?? 0) || null;
-  const cursor = await getM(db, "cursor"), head = await getM(db, "head");
+  const rows = await db.prepare("SELECT k, v FROM checkout_meta WHERE k IN ('cursor','head','errors','lastPassAt','okAt')").all<{ k: string; v: string }>();
+  const values = Object.fromEntries(rows.results.map(row => [row.k, row.v]));
+  const n = (k: string) => { const v = Number(values[k] ?? 0); return Number.isFinite(v) && v > 0 ? v : null; };
+  const cursor = values.cursor ?? null, head = values.head ?? null;
   let errors: string[] = [];
-  try { errors = JSON.parse((await getM(db, "errors")) ?? "[]") as string[]; } catch { errors = ["unreadable"]; }
-  return { cursor, head, lag: cursor && head ? Number(BigInt(head) - BigInt(cursor)) : null, lastPassAt: await n("lastPassAt"), okAt: await n("okAt"), errors };
+  try { const v: unknown = JSON.parse(values.errors ?? "[]"); errors = Array.isArray(v) && v.every(e => typeof e === "string") ? v : ["unreadable"]; } catch { errors = ["unreadable"]; }
+  let lag: number | null = null;
+  try { if (cursor && head) { const v = Number(BigInt(head) - BigInt(cursor)); if (Number.isFinite(v)) lag = v; } } catch { errors = [...errors, "unreadable"]; }
+  return { cursor, head, lag, lastPassAt: n("lastPassAt"), okAt: n("okAt"), errors };
 }
 
 export async function checkoutOpenCount(db: D1): Promise<number> {

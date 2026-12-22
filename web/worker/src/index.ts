@@ -20,7 +20,7 @@
 import { formatEther, verifyMessage, type Hash } from "viem";
 import { pass, latencyOf, safeError, archiveResult, type Budget } from "./keeper.ts";
 import { checkoutPass, viemCheckoutReader, checkoutOpenCount, checkoutCustomerOf, checkoutByCustomer, checkoutRow, checkoutLatency, checkoutToArchive, markArchive, publicCheckout, checkoutScanState, CHECKOUT_MAX_LAG, type CheckoutReader } from "./checkout.ts";
-import { Store, type D1, type OrderDoc } from "./store.ts";
+import { Store, ensureSchema, type D1, type OrderDoc } from "./store.ts";
 import { DEPLOYED, keeperAccount, viemChain } from "./chain.ts";
 import { readSchedule, syncSchedules } from "./schedule.ts";
 import { oddsResult } from "./providers.ts";
@@ -85,8 +85,10 @@ function headers(env: Env, req: Request, extra: Record<string, string> = {}): He
   if (originAllowed(origin, env.ALLOWED_ORIGINS ?? DEFAULT_ORIGINS)) { h.set("access-control-allow-origin", origin!); h.set("vary", "Origin"); h.set("access-control-allow-methods", "GET, POST, OPTIONS"); h.set("access-control-allow-headers", "content-type, authorization"); h.set("access-control-max-age", "86400"); }
   return h;
 }
+/** Chain cursors are bigint; logging a completed pass must not turn it into a failed invocation. */
+export const stringifyJson = (v: unknown) => JSON.stringify(v, (_, x) => (typeof x === "bigint" ? x.toString() : x));
 const json = (env: Env, req: Request, v: unknown, status = 200, extra: Record<string, string> = {}) =>
-  new Response(JSON.stringify(v, (_, x) => (typeof x === "bigint" ? x.toString() : x)), { status, headers: headers(env, req, { "content-type": "application/json; charset=utf-8", ...extra }) });
+  new Response(stringifyJson(v), { status, headers: headers(env, req, { "content-type": "application/json; charset=utf-8", ...extra }) });
 
 /** Per-isolate fixed-window limiter (best effort). Add a Cloudflare WAF rate-limiting rule for a global limit. */
 const hits = new Map<string, { n: number; reset: number }>();
@@ -159,26 +161,29 @@ export async function capacity(env: Env, store: Store, nowMs = Date.now()) {
   const reasons: string[] = [];
   if ((env.PAYMENTS_OPEN ?? "false").trim().toLowerCase() !== "true") reasons.push("payments-switched-off");
   const mode = settlementMode(env);
-  const key = keeperAccount(env.VERIFIER_PRIVATE_KEY);
+  // Atomic purchases do not use the legacy signing key or its gas. Deriving that account on a read-only HTTP hot
+  // path wastes the free Worker's CPU allowance and an invalid legacy key must not break atomic status reads.
+  const key = mode === "escrow" ? keeperAccount(env.VERIFIER_PRIVATE_KEY) : null;
   const stale = num(env.STALE_MS, 600_000);
-  const last = Number((await store.meta("lastPassAt")) ?? 0);
+  const legacy = await store.metaValues(["lastPassAt", "verifierWei"]);
+  const last = Number(legacy.lastPassAt ?? 0);
   const scan = await checkoutScanState(store.db as D1);
   const escrowQueue = await store.openCount();
   const checkoutQueue = await checkoutOpenCount(store.db as D1);
-  const wei = BigInt((await store.meta("verifierWei")) ?? "0");
+  const wei = mode === "escrow" ? BigInt(legacy.verifierWei ?? "0") : 0n;
   if (mode === "atomic") {
     if (!scan.okAt || nowMs - scan.okAt > stale) reasons.push("checkout-scanner-not-running");
     if (scan.errors.length) reasons.push("checkout-scanner-failing");
     if (scan.lag === null || scan.lag > num(env.CHECKOUT_MAX_LAG, Number(CHECKOUT_MAX_LAG))) reasons.push("checkout-scanner-behind");
   } else {
-    if (!key.account) reasons.push("verifier-key-not-configured");
+    if (!key?.account) reasons.push("verifier-key-not-configured");
     if (!last || nowMs - last > stale) reasons.push("keeper-not-running");
-    if (key.account && wei < BigInt(Math.floor(num(env.MIN_VERIFIER_WEI, 2e15)))) reasons.push("verifier-gas-low");
+    if (key?.account && wei < BigInt(Math.floor(num(env.MIN_VERIFIER_WEI, 2e15)))) reasons.push("verifier-gas-low");
   }
   const queue = mode === "atomic" ? checkoutQueue : escrowQueue + checkoutQueue;
   const maxOpen = num(env.MAX_OPEN_ORDERS, 8);
   if (queue >= maxOpen) reasons.push("queue-full");
-  return { accepting: reasons.length === 0, reasons, queue, maxOpen, at: nowMs, mode, checkout: DEPLOYED_CHECKOUT, scanner: scan, escrowQueue, checkoutQueue, lastPassAt: (mode === "atomic" ? scan.okAt : last) || null, legacyPassAt: last || null, verifierEth: key.account ? formatEther(wei) : null, escrow: DEPLOYED.escrow, chainId: DEPLOYED.chainId };
+  return { accepting: reasons.length === 0, reasons, queue, maxOpen, at: nowMs, mode, checkout: DEPLOYED_CHECKOUT, scanner: scan, escrowQueue, checkoutQueue, lastPassAt: (mode === "atomic" ? scan.okAt : last) || null, legacyPassAt: last || null, verifierEth: key?.account ? formatEther(wei) : null, escrow: DEPLOYED.escrow, chainId: DEPLOYED.chainId };
 }
 
 /** Largest admission-check payload forwarded: the Intake body limit plus the {action, input} wrapper. */
@@ -228,7 +233,7 @@ const CHALLENGE_MS = 10 * 60_000, SESSION_MS = 24 * 3600_000;
 const hex = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const sha = async (s: string) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
 const randomHex = (n: number) => hex(crypto.getRandomValues(new Uint8Array(n)));
-async function authInit(db: D1) { for (const q of AUTH_SCHEMA) await db.prepare(q).run(); }
+async function authInit(db: D1) { await ensureSchema(db, AUTH_SCHEMA); }
 /** The exact text the wallet signs. It names the wallet, the site origin, the nonce and the expiry; it approves nothing. */
 export const challengeText = (address: string, origin: string, nonce: string, issued: number, expires: number) =>
   `IMD PICKS private dashboard sign-in\n\nWallet: ${address.toLowerCase()}\nSite: ${origin}\nNonce: ${nonce}\nIssued: ${new Date(issued).toISOString()}\nExpires: ${new Date(expires).toISOString()}\n\nSigning proves you control this wallet. It costs no gas and approves no transaction or token spending.`;
@@ -289,25 +294,24 @@ const PRIVATE = { "cache-control": "private, no-store", vary: "Origin, Authoriza
 
 export default {
   async scheduled(_e: unknown, env: Env, ctx: Ctx) {
-    ctx.waitUntil(runPass(env).then((r) => console.log(JSON.stringify(r))));
+    ctx.waitUntil(runPass(env).then((r) => console.log(stringifyJson(r))));
     // V16.2: a separate, bounded schedule slice (own subrequests; a feed failure never touches settlement).
     ctx.waitUntil(syncSchedules(env.DB as never, env).then((r) => console.log(JSON.stringify({ schedule: r })), (e) => console.log(JSON.stringify({ scheduleError: String((e as Error)?.message ?? e).slice(0, 200) }))));
   },
 
   async fetch(req: Request, env: Env, ctx: Ctx): Promise<Response> {
+    try {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: headers(env, req) });
     const ip = req.headers.get("cf-connecting-ip") ?? "unknown";
     if (limited(ip, num(env.RATE_LIMIT_PER_MIN, 120))) return json(env, req, { error: "rate limited" }, 429, { "retry-after": "60" });
-    const store = new Store(env.DB);
-    await store.init();
     const p = url.pathname.replace(/\/+$/, "") || "/";
 
     if (p === "/admin/pass") {
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       if (!(await authorized(req, env.ADMIN_TOKEN))) return new Response("unauthorized", { status: 401 });
       const r = await runPass(env);
-      return new Response(JSON.stringify(r), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+      return new Response(stringifyJson(r), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
     if (p === "/auth/challenge") {
       const address = url.searchParams.get("address") ?? "";
@@ -328,6 +332,12 @@ export default {
       return json(env, req, ...(await admissionProxy(await req.text())));
     }
     if (req.method !== "GET" && req.method !== "HEAD") return json(env, req, { error: "method not allowed" }, 405);
+    // Public admission and wallet authentication do not need legacy settlement tables. Initialize them only for the
+    // routes that read those tables; schedule/result providers own their own schemas as before.
+    if (p === "/schedule") return json(env, req, await readSchedule(env.DB as never, url.searchParams.get("sport")), 200, { "cache-control": "public, max-age=60" });
+    { const mr = /^\/results\/oddsapi\/([^/]{1,100})$/.exec(p); if (mr) return json(env, req, ...(await oddsResult(env.DB as never, env, decodeURIComponent(mr[1]))), { "cache-control": "public, max-age=300" }); }
+    const store = new Store(env.DB);
+    await store.init();
 
     if (p === "/" || p === "/health") {
       const c = await capacity(env, store);
@@ -342,12 +352,10 @@ export default {
         : { ...legacy, ok: healthy, mode: c.mode };
       return json(env, req, body, healthy ? 200 : 503);
     }
-    if (p === "/schedule") return json(env, req, await readSchedule(env.DB as never, url.searchParams.get("sport")), 200, { "cache-control": "public, max-age=60" });
-    { const mr = /^\/results\/oddsapi\/([^/]{1,100})$/.exec(p); if (mr) return json(env, req, ...(await oddsResult(env.DB as never, env, decodeURIComponent(mr[1]))), { "cache-control": "public, max-age=300" }); }
     if (p === "/capacity") return json(env, req, await capacity(env, store), 200, { "cache-control": "public, max-age=20" });
     if (p === "/latency") {
       // V16.3 revision: measured from escrow deliveries and from atomic-checkout Purchased -> Intake Completed.
-      const l = latencyOf(await store.all(), Number((await store.meta("lastPassAt")) ?? 0) || null);
+      const l = latencyOf(await store.latencyRows(), Number((await store.meta("lastPassAt")) ?? 0) || null);
       const c = await checkoutLatency(env.DB);
       return json(env, req, { ...l, samples: [...l.samples, ...c.samples], failures: [...l.failures, ...c.failures], queue: l.queue + (await checkoutOpenCount(env.DB)), source: `${l.source}; ImdPicksCheckout Purchased -> Intake Completed (delivered = sample)` }, 200, { "cache-control": "public, max-age=30" });
     }
@@ -392,5 +400,13 @@ export default {
     }
     void ctx;
     return json(env, req, { error: "not found" }, 404);
+    } catch (error) {
+      // Database/runtime failures must remain readable by the allowed site, without exposing configuration or
+      // accidentally admitting a purchase. CPU-limit termination itself still requires the hot-path work reduction.
+      console.error(stringifyJson({ serviceError: safeError(error, secretsOf(env)) }));
+      if (new URL(req.url).pathname.replace(/\/+$/, "") === "/admin/pass")
+        return new Response(stringifyJson({ error: "service_unavailable" }), { status: 503, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
+      return json(env, req, { error: "service_unavailable" }, 503, { "cache-control": "private, no-store" });
+    }
   },
 };

@@ -1,8 +1,7 @@
 import { currentQuotes, outcomeKeyOf } from "./bestbet";
 import { combine } from "./conditions";
-import { canPush } from "./engine/report";
 import { customerText, decText, isStamp, sentences } from "./reportdoc";
-import { marketGroup, pctText, confText, forecastStatus, label, oddsText, pickPct, riskWord, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
+import { isBinaryPick, marketGroup, pctText, confText, forecastStatus, label, oddsText, pickPct, riskWord, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 
@@ -42,7 +41,7 @@ export function forecastCards(t: Translate, summary: PicksSummary, cutoff?: stri
     const missing = event.noBet?.reason || t(event.noBet ? "The Swarm found insufficient evidence for a primary forecast on this event."
       : event.gap ? "Original forecast could not be recovered" : "Analysis unavailable");
     return { id: event.e.n, event: event.e.label, league: event.e.league ?? event.e.sport,
-      primary: primary && cardPick(t, event, primary), alternative: alt && cardPick(t, event, alt), missing, riskNote: riskNote && customerText(riskNote), quote, binary: !!primary && !canPush({ kind: primary.kind, label: primary.market, line: primary.line }) && (!quote?.settle || !(quote.settle.push || quote.settle.halfWin || quote.settle.halfLoss)) };
+      primary: primary && cardPick(t, event, primary), alternative: alt && cardPick(t, event, alt), missing, riskNote: riskNote && customerText(riskNote), quote, binary: !!primary && isBinaryPick(event.e, primary) };
   });
   const combined = combine(legs.map(l => ({ decimal: l.quote?.decimal, book: l.quote?.book })));
   const total = combined.decimal !== null ? combined.decimal.toFixed(2) + " (" + combined.american + ")" : t("Incomplete");

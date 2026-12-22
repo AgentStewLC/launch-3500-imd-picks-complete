@@ -7,6 +7,20 @@ export interface D1Result { results?: unknown[]; meta?: { changes?: number } }
 export interface D1Stmt { bind(...v: unknown[]): D1Stmt; run(): Promise<D1Result>; all<T = unknown>(): Promise<{ results: T[] }>; first<T = unknown>(): Promise<T | null> }
 /** batch(): D1 runs the statements as one SQL transaction; if any fails, none is applied. */
 export interface D1 { prepare(sql: string): D1Stmt; exec(sql: string): Promise<unknown>; batch(stmts: D1Stmt[]): Promise<D1Result[]> }
+/**
+ * Schema is immutable for an isolate's deployment. Initialize each schema once per DB binding, in one D1 transaction.
+ * Only a successful initialization is remembered; failures retry on the next request. Concurrent cold requests may
+ * repeat the idempotent transaction, rather than sharing request-owned I/O across Cloudflare invocation contexts.
+ * Only schema readiness is remembered: capacity, queue and heartbeat values are always read afresh.
+ */
+const schemaReady = new WeakMap<D1, Set<readonly string[]>>();
+export async function ensureSchema(db: D1, schema: readonly string[]): Promise<void> {
+  let schemas = schemaReady.get(db);
+  if (!schemas) { schemas = new Set(); schemaReady.set(db, schemas); }
+  if (schemas.has(schema)) return;
+  await db.batch(schema.map(sql => db.prepare(sql)));
+  schemas.add(schema);
+}
 /** D1 limits a row or BLOB to 2,000,000 bytes, so larger artifacts are stored as ordered chunks below that. */
 export const CHUNK_BYTES = 1_000_000;
 
@@ -44,16 +58,22 @@ export type OrderDoc = {
   pending?: { kind: string; tx: string; at: number };
   latencySec?: number; history: { name: string; block: string; tx: string }[];
 };
+/** The small subset used by public latency statistics; report text and archive metadata are not loaded. */
+export type LatencyOrder = Pick<OrderDoc, "status" | "events" | "latencySec" | "reportedAt" | "deliverBy" | "verification">;
 
 export const FINAL = (d: OrderDoc, reserveOwed: boolean) => (d.status === "Settled" || (d.status === "Refunded" && !reserveOwed)) && !d.pending;
 
 export class Store {
   readonly db: D1;
   constructor(db: D1) { this.db = db; }
-  private ready = false;
-  async init() { if (this.ready) return; for (const s of SCHEMA) await this.db.prepare(s).run(); this.ready = true; }
+  async init() { await ensureSchema(this.db, SCHEMA); }
 
   async meta(k: string): Promise<string | null> { return (await this.db.prepare("SELECT v FROM meta WHERE k = ?").bind(k).first<{ v: string }>())?.v ?? null; }
+  async metaValues(keys: readonly string[]): Promise<Record<string, string>> {
+    if (!keys.length) return {};
+    const rows = await this.db.prepare(`SELECT k, v FROM meta WHERE k IN (${keys.map(() => "?").join(",")})`).bind(...keys).all<{ k: string; v: string }>();
+    return Object.fromEntries(rows.results.map(row => [row.k, row.v]));
+  }
   async setMeta(k: string, v: string) { await this.db.prepare("INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, v).run(); }
 
   /**
@@ -98,6 +118,10 @@ export class Store {
   async all(limit = 2000): Promise<OrderDoc[]> {
     const r = await this.db.prepare("SELECT doc FROM orders ORDER BY updated_at DESC LIMIT ?").bind(limit).all<{ doc: string }>();
     return r.results.map((x) => JSON.parse(x.doc) as OrderDoc);
+  }
+  async latencyRows(limit = 2000): Promise<LatencyOrder[]> {
+    return (await this.db.prepare("SELECT json_extract(doc, '$.status') AS status, json_extract(doc, '$.events') AS events, json_extract(doc, '$.latencySec') AS latencySec, json_extract(doc, '$.reportedAt') AS reportedAt, json_extract(doc, '$.deliverBy') AS deliverBy, json_extract(doc, '$.verification') AS verification FROM orders ORDER BY updated_at DESC LIMIT ?")
+      .bind(limit).all<LatencyOrder>()).results;
   }
   async openCount(): Promise<number> {
     return Number((await this.db.prepare("SELECT COUNT(*) AS n FROM orders WHERE status = 'Submitted'").first<{ n: number }>())?.n ?? 0);
