@@ -72,7 +72,7 @@
   #root .arena-cover .practice-link small { font-size: .58rem; color: #d3decb; }
   #root .arena-cover .hero-side {
     --text: #19241c; --muted: #53624f; --line: #bdc8b5; --mint: #2c5121;
-    display: flex; flex-direction: column; align-items: stretch; gap: 0; margin: 0; padding: 24px 20px 17px;
+    display: flex; flex-direction: column; align-items: stretch; align-self: stretch; gap: 0; margin: 0; padding: 24px 20px 17px;
     border: 0; border-inline-start: 1px solid #52634c; border-radius: 0; background: #e4eadc; color: var(--text); animation: none;
   }
   #root .arena-cover .hero-side .sec-head { display: flex; align-items: center; flex-direction: row; padding-bottom: 17px; gap: 6px; }
@@ -90,7 +90,7 @@
   #root .hs-marks > :last-child { margin-left: -4px; }
   #root .hs-marks .mono-badge { background: #cdd9c5; color: #27451d; border-radius: 4px; font-size: .7rem; width: 25px; height: 25px; }
   #root .arena-cover .hs-name { color: var(--text); font-size: .82rem; font-weight: 650; line-height: 1.35; letter-spacing: -.02em; }
-  #root .arena-cover .hs-row .fine { font: .6rem/1.4 var(--font-mono); color: var(--muted); }
+  #root .arena-cover .hs-row .fine { font: .7rem/1.4 var(--font-mono); color: var(--muted); }
   #root .arena-cover .hero-side .skeleton { height: 96px; background: #cad6c2; margin-block: 4px; opacity: .5; }
   #root .hs-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); color: #27491d; font-size: .75rem; font-weight: 650; text-decoration: none; }
   #root .hs-footer:hover { color: #080e05; }
@@ -221,17 +221,17 @@
     #root .arena-cover .hero-tagline { font-size: 1.4rem; margin-top: -1px; }
     #root .arena-cover .lede { font-size: .83rem; max-width: 40ch; }
     #root .arena-cover .cta { width: 100%; gap: 8px; }
-    #root .arena-cover .cta .btn { min-height: 46px; padding-inline: 12px; font-size: .74rem; }
+    #root .arena-cover .cta .btn { min-height: 46px; padding-inline: 12px; font-size: .8rem; }
     #root .arena-cover .cta > .primary { flex: 1 1 auto; }
     #root .arena-cover .practice-link { position: absolute; align-self: auto; top: 12px; right: 12px; margin: 0; min-height: 34px; }
-    #root .hero-specs { font-size: .59rem; gap: 5px 10px; }
+    #root .hero-specs { font-size: .66rem; gap: 5px 10px; }
     #root .hero-specs > span + span { padding-inline-start: 10px; }
     #root .arena-cover .hero-side { padding: 16px 17px 10px; }
     #root .arena-cover .hs-list { gap: 0 14px; }
     #root .hs-match { align-items: start; gap: 7px; flex-direction: column; }
     #root .hs-marks { flex-basis: auto; height: 25px; }
     #root .arena-cover .hs-name { font-size: .78rem; }
-    #root .arena-cover .hs-row .fine { font-size: .56rem; }
+    #root .arena-cover .hs-row .fine { font-size: .7rem; }
     #root .arena-cover .hero-side .arena-eyebrow { font-size: .53rem; }
     #root .editorial-home .sec-head { gap: 7px; }
     #root .editorial-home .sec-head h2, #root .editorial-home #sp-h { font-size: 1.5rem; max-width: 17ch; }
@@ -256,10 +256,10 @@
     #root .arena-pricing-copy h2 { font-size: 1.7rem; }
     #root .arena-tiers { gap: 8px; }
     #root .arena-tier { padding: 16px 10px 12px; gap: 15px; border-radius: 6px; }
-    #root .arena-tier-label { font-size: .56rem; letter-spacing: 0; }
+    #root .arena-tier-label { font-size: .72rem; letter-spacing: 0; }
     #root .arena-tier-price { font-size: 2.05rem; }
-    #root .arena-tier-price small { font-size: .6rem; }
-    #root .arena-tier-action { font-size: .6rem; padding-top: 10px; gap: 4px; align-items: start; overflow-wrap: anywhere; }
+    #root .arena-tier-price small { font-size: .7rem; }
+    #root .arena-tier-action { font-size: .7rem; padding-top: 10px; gap: 4px; align-items: start; overflow-wrap: anywhere; }
     #root .arena-tier-action > svg { width: 13px; height: 13px; }
     #root .editorial-home .steps .card { padding: 21px; }
     #root .sport-mast { min-height: 175px; padding: 24px 20px; gap: 20px; }

@@ -136,6 +136,13 @@
   main .inline-score { border-color: var(--line); background: var(--bg); border-radius: 6px; }
 
   /* Website reports only. The PDF's cloned main.pdf-card-layout must keep its existing export layout. */
+  main .rdash:not(.pdf-card-layout) {
+    --bg: #080c0a; --card: #111813; --card-2: #18231b; --line: #2b3a2e; --line-2: #455b49;
+    --text: #f3f5e9; --muted: #a6b3a6; --mint: #a3ff72; --mint-ink: #101c0a;
+    --blue: #a3ff72; --cyan: #d7f8c7; --green: #a3ff72; --link: #a3ff72;
+  }
+  main .rdash:not(.pdf-card-layout) .rhead { border-color: var(--line); border-radius: 10px; background: var(--card); }
+  main .rdash:not(.pdf-card-layout) .rhead::after { height: 2px; background: var(--mint); }
   main .rdash:not(.pdf-card-layout) .forecast-cards { max-width: none; color: var(--text); }
   main .rdash:not(.pdf-card-layout) .forecast-cards > ol { gap: 18px; align-items: start; }
   main .rdash:not(.pdf-card-layout) .forecast-card {
@@ -162,9 +169,14 @@
   main .rdash:not(.pdf-card-layout) .forecast-market { color: var(--muted); }
   main .rdash:not(.pdf-card-layout) .forecast-prob {
     min-width: 0; gap: 5px; padding: 12px; border: 1px solid #a3ff7238; border-radius: 6px;
-    background: #a3ff7208; color: var(--muted);
+    background: #a3ff7208; color: var(--muted); container-type: inline-size;
   }
-  main .rdash:not(.pdf-card-layout) .forecast-prob strong { color: var(--mint); font-size: clamp(1.75rem, 3.2vw, 2.6rem); letter-spacing: -.05em; }
+  main .rdash:not(.pdf-card-layout) .forecast-prob strong {
+    color: var(--mint); font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 1.2rem; font-size: clamp(1.2rem, 24cqi, 2.6rem); letter-spacing: -.05em;
+  }
+  /* Numeric percentages stay intact; a qualitative "Probability not stated" can still wrap. */
+  main .rdash:not(.pdf-card-layout) .forecast-prob:has(progress) strong { white-space: nowrap; }
   main .rdash:not(.pdf-card-layout) .forecast-prob span { font-size: .73rem; line-height: 1.35; }
   main .rdash:not(.pdf-card-layout) .forecast-prob progress { border-radius: 2px; background: var(--line); }
   main .rdash:not(.pdf-card-layout) .forecast-prob progress::-webkit-progress-bar { background: var(--line); }
@@ -242,7 +254,7 @@
     main .rdash:not(.pdf-card-layout) .forecast-primary { grid-template-columns: minmax(0, 1fr) minmax(5.5rem, 31%); gap: 10px; }
     main .rdash:not(.pdf-card-layout) .forecast-selection h3 { font-size: 1.45rem; }
     main .rdash:not(.pdf-card-layout) .forecast-prob { padding: 9px; }
-    main .rdash:not(.pdf-card-layout) .forecast-prob strong { font-size: 1.6rem; }
+    main .rdash:not(.pdf-card-layout) .forecast-prob strong { font-size: 1.2rem; }
   }
   @media (prefers-reduced-motion: reduce) {
     main .game, main .games .chip { transition: none; }

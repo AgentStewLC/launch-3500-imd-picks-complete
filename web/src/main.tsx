@@ -135,10 +135,10 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
   // V16.8 revision: an MLB fixture that is not selectable (time unconfirmed, not on ESPN yet, or the sources disagree) is
   // not research-ready, so it is left out of Next up; it stays in the Baseball calendar with its published date.
   const open = (data?.events ?? []).filter((g) => !tooSoon(g) && !g.unconfirmed);
-  // A sport with a published schedule is browseable while its start times are pending.
+  // Discovery is the supported sport catalogue, not an availability claim. A partial schedule feed must not
+  // erase other sports from the photographic navigation; event eligibility remains in GamesList.
   const tiles = useMemo(() => {
-    const sel = new Set((data?.events ?? []).filter(g => g.unconfirmed || !tooSoon(g)).map(g => g.league.sport));
-    return [...new Set([...SPORTS, ...(data?.events ?? []).map((g) => g.league.sport)])].filter((s) => sel.has(s));
+    return [...new Set(["UFC", "NHL", "NFL", "NBA", "Football", "Tennis", ...SPORTS, ...(data?.events ?? []).map((g) => g.league.sport)])];
   }, [data]);
   const next = [...open.filter((g) => noVig(g.odds)), ...open.filter((g) => !noVig(g.odds))].slice(0, 4);
   const delivered = recent?.filter((r) => r.outcome?.status === 0).length ?? 0;
@@ -173,7 +173,7 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
           <a className="hs-footer" href="#/sports">{t("Browse sports")} <ArrowIcon /></a>
         </aside>
       </div>
-      <SportsGallery sports={tiles.length > 0 ? tiles : ["UFC", "NHL", "NFL", "NBA", "Football", "Tennis"]} />
+      <SportsGallery sports={tiles} />
       <section className="stack" aria-labelledby="up-h">
         <div className="sec-head"><div><span className="arena-eyebrow">{t("Choose your lineup")}</span><h2 id="up-h">{t("Upcoming events")}</h2></div><a className="experience-link" href="#/sports">{data?.events.length ? t("All {n} events", { n: data.events.length }) : t("Browse sports")} <ArrowIcon /></a></div>
         {!data && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}

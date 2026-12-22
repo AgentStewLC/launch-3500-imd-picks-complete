@@ -42,10 +42,16 @@ The full existing translation audit still identifies older missing entries. Comp
 
 ## Build identity
 
-- App script: `assets/index-DyPx6Iss.js`
-- App stylesheet: `assets/index-DyktEJMF.css`
+- App script: `assets/index-Cc2SG8HS.js`
+- App stylesheet: `assets/index-DuWVt6Lu.css`
 - Runtime file SHA-256: `241ea565e7283b1c9498b5d348ba469fbc3009e151f89da0ec0081f11cdb06fc` (unchanged)
 
 ## Visual and deployment verification
 
 Preview and production observations are recorded in the release pull request. A temporary viewport harness and a clearly labeled synthetic report fixture are used only on the preview branch, then removed before production merge. The synthetic report uses the real `ReportDashboard` / `ForecastCards` renderer with invented event names; it contains no private customer report or payment controls.
+
+### Preview observations
+
+The first preview rendered without horizontal document overflow at a 1348px desktop width and actual iframe content widths of 305px, 375px and 753px. English, French and Japanese Home layouts were inspected. The synthetic two-event report fit 305px, 375px and 1265px widths. Adding one event showed selection count 1 and the selection dock; Compare expanded its matchup, and removing the event returned count 0 and removed the dock.
+
+That review led to four final presentation refinements: the discovery rail keeps the supported sports catalogue even when only one schedule feed answers; the upcoming panel fills its column; mobile pricing/date text is larger; and numerical report percentages stay on one line with a neutral-green report header. The preview showed several unavailable schedule feeds while MLB's public fallback populated; production feed availability requires its own live check. No fake fixtures were substituted into the application.
