@@ -1,0 +1,250 @@
+/* Sports surfaces. Presentational only: eligibility, prices and forecast data stay in their components. */
+@media screen {
+  /* Discovery controls use the same compact, industrial panels as the IMD shell. */
+  main .games { gap: 16px; }
+  main .games .filters {
+    padding: 14px; gap: 14px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--card);
+  }
+  main .games .chips { gap: 7px; padding: 3px 2px 7px; scrollbar-color: var(--line-2) transparent; }
+  main .games .chip {
+    min-height: 44px; padding-inline: 15px; border-radius: 6px;
+    border-color: var(--line); color: var(--text); background: var(--bg);
+    font-size: .8rem; font-weight: 650;
+  }
+  main .games .chip[aria-pressed="true"] {
+    background: var(--mint); border-color: var(--mint); color: var(--mint-ink);
+  }
+  main .games .chip .count {
+    display: inline-grid; place-items: center; min-width: 22px; min-height: 22px;
+    padding-inline: 5px; border-radius: 3px; background: #ffffff0c; opacity: 1;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .72rem;
+  }
+  main .games .chip[aria-pressed="true"] .count { background: #10200d1a; }
+  main .games .field-inline { flex: 1 1 140px; flex-wrap: wrap; gap: 5px 8px; }
+  main .games .field-inline > span { font-size: .75rem; }
+  main .games .field-inline select, main .games .search input {
+    min-height: 44px; border-radius: 6px; border-color: var(--line-2); background: var(--bg);
+  }
+  main .games .search { flex-basis: 230px; min-width: 0; }
+  main .games .search input { width: 100%; }
+  main .games .hint { line-height: 1.5; }
+  main .games .reset-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  main .games .reset-row .btn { min-height: 44px; }
+  main .grid .day { display: flex; align-items: center; gap: 14px; padding-block: 12px 2px; }
+  main .grid .day::after { content: ""; height: 1px; min-width: 20px; flex: 1; background: var(--line); }
+  main .grid .day h3 { color: var(--text); font-size: .85rem; letter-spacing: .015em; }
+
+  /* Real matchups retain their button, selection and disclosure semantics. */
+  main .game:not(.skeleton) {
+    min-width: 0; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--card); box-shadow: 0 2px 0 #0003;
+    transition: border-color .16s ease, background-color .16s ease;
+  }
+  main .game-hit { gap: 15px; padding: 16px 16px 13px; border-radius: 9px 9px 0 0; min-height: 44px; }
+  main .game-meta { justify-content: flex-start; gap: 7px 12px; line-height: 1.45; }
+  main .game-meta .league {
+    padding: 3px 6px; border: 1px solid #a3ff7238; border-radius: 3px;
+    background: #a3ff720a; color: var(--mint); font-size: .7rem;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .035em;
+  }
+  main .game-meta time { margin-inline-start: auto; align-self: center; font-size: .72rem; }
+  main .game .teams { gap: 0; }
+  main .game .team {
+    grid-template-columns: 34px minmax(0, 1fr) auto; gap: 10px;
+    min-height: 51px; padding-block: 8px;
+  }
+  main .game .team + .team { border-top: 1px solid var(--line); }
+  main .game .team > img, main .game .team > .mono-badge { width: 34px; height: 34px; }
+  main .game .mono-badge { border: 1px solid var(--line-2); border-radius: 6px; color: var(--text); }
+  main .game .tname { font-size: 1rem; font-weight: 650; line-height: 1.3; }
+  main .game .tside { display: grid; justify-items: end; gap: 1px; font-size: .68rem; max-width: 7ch; overflow-wrap: anywhere; }
+  main .game .prob { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 1rem; font-weight: 650; }
+  main .game-foot { align-items: center; gap: 12px; padding-top: 13px; }
+  main .game-foot .fine { min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
+  main .game:not(.on) .add {
+    flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+    min-height: 34px; padding: 6px 10px; border: 1px solid #a3ff7252; border-radius: 5px;
+    background: #a3ff720c; font-size: .75rem; white-space: normal; max-width: 11ch; text-align: center;
+  }
+  main .game-more {
+    min-height: 44px; margin: 0 16px 13px; padding-inline: 12px;
+    border-radius: 5px; border-color: var(--line-2); font-size: .76rem;
+  }
+  main .game.on:not(.skeleton) { border-color: var(--mint); background: #172319; box-shadow: inset 3px 0 0 var(--mint); }
+  main .game.off { opacity: 1; }
+  main .game.off:not(.view) .game-hit { opacity: .62; }
+  main .game.off:not(.on) .add { border-color: var(--line-2); background: transparent; color: var(--muted); }
+  main .game .matchup { padding: 0 16px 16px; }
+  main .game .mu-side { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+  main .game .mu-bar { border-radius: 4px; }
+  main .game .bookmaker-quote { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+  main .game .bookmaker-quote .center-h { color: var(--text); }
+
+  /* Selection panels keep tier pricing, eligibility and removal signals explicit. */
+  main .slip {
+    min-width: 0; border: 1px solid var(--line-2); border-top: 3px solid var(--mint);
+    border-radius: 10px; padding: 19px; gap: 15px; background: var(--card);
+  }
+  main .slip-head { gap: 12px; flex-wrap: wrap; }
+  main .slip-head h2 { font-size: 1.1rem; letter-spacing: -.025em; }
+  main .slip-count {
+    padding: 4px 7px; border: 1px solid var(--line); border-radius: 4px;
+    font: .75rem/1.2 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--mint);
+  }
+  main .slip .meter { height: 4px; border-radius: 1px; }
+  main .slip .slip-list { gap: 8px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+  main .slip .slip-game { padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+  main .slip .slip-info > .block { font-size: .9rem; line-height: 1.35; margin-block: 3px; }
+  main .slip .price { gap: 10px; padding-top: 16px; }
+  main .slip .total { color: var(--mint); font-size: 1.8rem; line-height: 1.15; }
+  main .slip .btn { min-height: 44px; white-space: normal; line-height: 1.25; padding-block: 9px; }
+  main .slip .q-field textarea { border-radius: 6px; min-height: 80px; }
+  main .slip .save-row input { width: 100%; }
+  main .mobile-picks { border-radius: 10px; border-color: var(--line); }
+  main .mobile-pick { padding: 8px 12px; }
+  main .pick-disclosure .pick-name { font-size: .95rem; line-height: 1.4; }
+  .dock {
+    border: 1px solid var(--line-2); border-radius: 10px; background: #111a13f5;
+    box-shadow: 0 8px 28px #0009; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  }
+  .dock .btn { min-height: 44px; white-space: normal; line-height: 1.25; padding-block: 8px; max-width: 66%; }
+  .dock .dock-l, .dock .dock-edit { min-width: 0; overflow-wrap: anywhere; }
+  .dock .dock-selection { border-radius: 10px; border-color: var(--line-2); background: var(--card); }
+  .dock .slip-game { background: var(--bg); border-radius: 5px; }
+
+  /* Scores have a compact broadcast hierarchy; only actual live rows receive a live dot. */
+  main .score-controls {
+    gap: 14px; padding: 14px 16px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--card);
+  }
+  main .score-controls label { min-width: 0; flex-wrap: wrap; }
+  main .score-controls select { min-height: 44px; border-radius: 6px; background: var(--bg); }
+  main .score-grid { gap: 14px; }
+  main .score-card { border: 1px solid var(--line); border-radius: 10px; padding: 18px; background: var(--card); }
+  main .score-card .score-status {
+    min-height: 30px; padding-bottom: 12px; margin-bottom: 0; border-bottom: 1px solid var(--line);
+    font: .75rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--muted);
+  }
+  main .score-card .score-status > strong { color: var(--text); }
+  main .score-card .score-status > .score-live { display: inline-flex; align-items: center; gap: 7px; color: var(--mint); }
+  main .score-card .score-live::before { content: ""; width: 6px; height: 6px; flex: none; border-radius: 50%; background: currentColor; }
+  main .score-card .score-side { gap: 10px; min-height: 59px; padding-block: 10px; }
+  main .score-card .score-side > strong { min-width: 0; font-size: 1rem; line-height: 1.3; }
+  main .score-card .score-side > b { font: 650 1.75rem/1 var(--font-display); font-variant-numeric: tabular-nums; }
+  main .score-card .score-side small { color: var(--mint); font-size: .75rem; }
+  main .inline-score { border-color: var(--line); background: var(--bg); border-radius: 6px; }
+
+  /* Website reports only. The PDF's cloned main.pdf-card-layout must keep its existing export layout. */
+  main .rdash:not(.pdf-card-layout) .forecast-cards { max-width: none; color: var(--text); }
+  main .rdash:not(.pdf-card-layout) .forecast-cards > ol { gap: 18px; align-items: start; }
+  main .rdash:not(.pdf-card-layout) .forecast-card {
+    min-width: 0; padding: clamp(16px, 2.3vw, 25px); border: 1px solid var(--line-2);
+    border-top: 3px solid var(--mint); border-radius: 10px; background: var(--card);
+  }
+  main .rdash:not(.pdf-card-layout) .forecast-card > header { flex-wrap: wrap; gap: 9px; border-color: var(--line); padding-bottom: 13px; }
+  main .rdash:not(.pdf-card-layout) .forecast-card h2 { color: var(--text); font-size: 1rem; }
+  main .rdash:not(.pdf-card-layout) .forecast-league {
+    flex: 0 1 auto; overflow-wrap: anywhere; padding: 4px 6px; border-color: var(--line-2); border-radius: 3px;
+    background: var(--bg); color: var(--muted); font: .7rem/1.35 ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  main .rdash:not(.pdf-card-layout) .forecast-primary {
+    grid-template-columns: minmax(0, 1fr) minmax(6.5rem, 28%); gap: 18px; padding-block: 21px 15px;
+  }
+  main .rdash:not(.pdf-card-layout) .forecast-selection { min-width: 0; }
+  main .rdash:not(.pdf-card-layout) .forecast-kicker {
+    color: var(--mint); font: 650 .73rem/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
+    letter-spacing: .05em;
+  }
+  main .rdash:not(.pdf-card-layout) .forecast-selection h3 {
+    margin-block: 7px; color: var(--text); font-size: clamp(1.65rem, 2.6vw, 2.4rem); font-weight: 700; letter-spacing: -.035em;
+  }
+  main .rdash:not(.pdf-card-layout) .forecast-market { color: var(--muted); }
+  main .rdash:not(.pdf-card-layout) .forecast-prob {
+    min-width: 0; gap: 5px; padding: 12px; border: 1px solid #a3ff7238; border-radius: 6px;
+    background: #a3ff7208; color: var(--muted);
+  }
+  main .rdash:not(.pdf-card-layout) .forecast-prob strong { color: var(--mint); font-size: clamp(1.75rem, 3.2vw, 2.6rem); letter-spacing: -.05em; }
+  main .rdash:not(.pdf-card-layout) .forecast-prob span { font-size: .73rem; line-height: 1.35; }
+  main .rdash:not(.pdf-card-layout) .forecast-prob progress { border-radius: 2px; background: var(--line); }
+  main .rdash:not(.pdf-card-layout) .forecast-prob progress::-webkit-progress-bar { background: var(--line); }
+  main .rdash:not(.pdf-card-layout) .forecast-prob progress::-webkit-progress-value { border-radius: 2px; background: var(--mint); }
+  main .rdash:not(.pdf-card-layout) .forecast-prob progress::-moz-progress-bar { background: var(--mint); }
+  main .rdash:not(.pdf-card-layout) .forecast-meta { gap: 6px; }
+  main .rdash:not(.pdf-card-layout) .forecast-meta span { padding: 4px 7px; border: 1px solid var(--line); border-radius: 4px; color: var(--text); background: var(--card-2); }
+  main .rdash:not(.pdf-card-layout) .forecast-meta span:first-child { color: var(--warn); border-color: #f2c14e40; background: #f2c14e0a; }
+  main .rdash:not(.pdf-card-layout) .forecast-quote { margin-block: 14px 4px; color: var(--text); }
+  main .rdash:not(.pdf-card-layout) .forecast-quote b, main .rdash:not(.pdf-card-layout) .forecast-rule { color: var(--muted); }
+  main .rdash:not(.pdf-card-layout) .forecast-rule summary { min-height: 44px; align-content: center; }
+  main .rdash:not(.pdf-card-layout) .forecast-answer {
+    margin-top: 12px; padding: 13px 15px; border: 1px solid var(--line); border-inline-start: 3px solid #6e8a64;
+    border-radius: 6px; background: var(--bg);
+  }
+  main .rdash:not(.pdf-card-layout) .forecast-answer h4 { color: #d0e4c7; font-size: .8rem; }
+  main .rdash:not(.pdf-card-layout) .forecast-answer p { color: var(--text); font-size: .9rem; line-height: 1.6; }
+  main .rdash:not(.pdf-card-layout) .forecast-answer .forecast-risk { color: #dfd4b9; font-size: .82rem; }
+  main .rdash:not(.pdf-card-layout) .forecast-risk strong { color: var(--warn); }
+  main .rdash:not(.pdf-card-layout) .forecast-alt {
+    margin-top: 12px; padding: 13px 15px; border: 1px solid var(--line); border-inline-start: 3px solid var(--line-2);
+    border-radius: 6px; background: var(--card-2); color: var(--muted);
+  }
+  main .rdash:not(.pdf-card-layout) .forecast-alt h4 { color: var(--muted); font: 650 .73rem/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; }
+  main .rdash:not(.pdf-card-layout) .forecast-alt-choice { gap: 6px 14px; margin-top: 7px; }
+  main .rdash:not(.pdf-card-layout) .forecast-alt-choice strong { color: var(--text); font-size: 1.05rem; }
+  main .rdash:not(.pdf-card-layout) .forecast-alt-choice b { color: #d0e4c7; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  main .rdash:not(.pdf-card-layout) .forecast-missing, main .rdash:not(.pdf-card-layout) .forecast-alt-empty { color: var(--muted); }
+  main .rdash:not(.pdf-card-layout) .forecast-result { padding-top: 12px; }
+  main .rdash:not(.pdf-card-layout) .forecast-result .btn { min-height: 44px; white-space: normal; line-height: 1.3; }
+  main .rdash:not(.pdf-card-layout) .forecast-total { padding: 18px 21px; border-radius: 10px; border-color: var(--line-2); background: var(--card-2); }
+  main .rdash:not(.pdf-card-layout) .forecast-total h2, main .rdash:not(.pdf-card-layout) .forecast-total p { color: var(--text); }
+  main .rdash:not(.pdf-card-layout) .forecast-total > strong { color: var(--mint); font-size: 1.7rem; }
+  main .rdash:not(.pdf-card-layout) .forecast-details > summary { min-height: 48px; align-content: center; }
+  main .rdash:not(.pdf-card-layout) .mcard { border-radius: 10px; background: var(--card); }
+  main .rdash:not(.pdf-card-layout) .mnavr { background: #111813f2; border-block: 1px solid var(--line); }
+  main .rdash:not(.pdf-card-layout) .mchip { border-radius: 5px; }
+  main .rdash:not(.pdf-card-layout) .rprimary { border-radius: 6px; background: var(--bg); }
+  main .rdash:not(.pdf-card-layout) .rpanel { border-radius: 6px; }
+
+  @media (hover: hover) {
+    main .games .chip:hover:not([aria-pressed="true"]) { border-color: var(--mint); background: #1b271d; }
+    main .game:hover:not(.off) { transform: none; border-color: #7c9c71; }
+    main .game.on:hover { border-color: var(--mint); }
+    main .game-more:hover { background: var(--card-2); }
+  }
+  @media (min-width: 1000px) {
+    main .rdash:not(.pdf-card-layout) .forecast-cards > ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    main .rdash:not(.pdf-card-layout) .forecast-card:only-child { grid-column: 1 / -1; }
+  }
+  @media (max-width: 600px) {
+    main .games .filters { padding: 11px; gap: 11px; }
+    main .games .filter-row { gap: 10px; }
+    main .games .field-inline { flex-basis: 100%; }
+    main .games .field-inline > span { min-width: 4.5em; }
+    main .games .field-inline select, main .games .search input { font-size: 16px; }
+    main .games .search { flex-basis: 100%; }
+    main .game-hit { padding-inline: 13px; }
+    main .game-more { margin-inline: 13px; }
+    main .game .matchup { padding-inline: 13px; }
+    main .game-meta time { margin-inline-start: 0; }
+    main .slip { padding: 16px; }
+    main .score-controls { padding: 12px; }
+    main .score-controls label { width: 100%; }
+    main .score-controls select { flex: 1; min-width: 0; font-size: 16px; }
+    main .score-card { padding: 15px; }
+  }
+  @media (max-width: 380px) {
+    main .game .team { grid-template-columns: 30px minmax(0, 1fr) auto; gap: 8px; }
+    main .game .team > img, main .game .team > .mono-badge { width: 30px; height: 30px; }
+    main .game .tname { font-size: .92rem; }
+    main .game .prob { font-size: .9rem; }
+    .dock { gap: 8px; padding-inline: 10px; }
+    .dock .btn { font-size: .72rem; padding-inline: 10px; }
+    main .rdash:not(.pdf-card-layout) .forecast-primary { grid-template-columns: minmax(0, 1fr) minmax(5.5rem, 31%); gap: 10px; }
+    main .rdash:not(.pdf-card-layout) .forecast-selection h3 { font-size: 1.45rem; }
+    main .rdash:not(.pdf-card-layout) .forecast-prob { padding: 9px; }
+    main .rdash:not(.pdf-card-layout) .forecast-prob strong { font-size: 1.6rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    main .game, main .games .chip { transition: none; }
+  }
+}
