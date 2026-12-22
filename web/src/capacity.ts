@@ -9,11 +9,15 @@ import { ARCHIVE_URL } from "./config";
 
 export type Capacity = { mode?: "atomic" | "escrow"; accepting: boolean; reasons: string[]; queue: number; maxOpen: number; at: number; receivedAt?: number };
 let cap: Capacity | null = null;
+let refreshVersion = 0;
+let latestRefresh: Promise<Capacity | null> | null = null;
 const subs = new Set<() => void>();
 const closed = (why: string): Capacity => ({ accepting: false, reasons: [why], queue: 0, maxOpen: 0, at: 0, receivedAt: Date.now() });
 /** How old (by the Worker's own clock) an accepting answer may be, and how far ahead of the browser clock it may run. */
 export const CAPACITY_MAX_AGE_MS = 120_000;
 export const CAPACITY_MAX_SKEW_MS = 60_000;
+/** Match the admission check's bounded wait; a slow status read must not be misreported as an origin refusal. */
+export const CAPACITY_TIMEOUT_MS = 15_000;
 const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
 
 /**
@@ -42,23 +46,44 @@ export function parseCapacity(j: unknown, now = Date.now()): Capacity {
   return out;
 }
 
-export async function refreshCapacity(fetcher: typeof fetch = (i, init) => fetch(i, init)): Promise<Capacity | null> {
-  if (!ARCHIVE_URL || typeof fetch === "undefined") return null;
-  try {
-    const r = await fetcher(`${ARCHIVE_URL}/capacity`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
-    cap = r.ok ? parseCapacity(await r.json().catch(() => null)) : closed(`http-${r.status}`);
-  } catch { cap = closed(await unreachableReason(`${ARCHIVE_URL}/capacity`)); }
-  subs.forEach((f) => f());
-  return cap;
+/** Some browsers report an AbortSignal timeout as AbortError rather than TimeoutError. */
+export function requestTimedOut(error: unknown, signal?: AbortSignal): boolean {
+  const name = error && typeof error === "object" && "name" in error ? error.name : null;
+  return !!signal?.aborted || name === "TimeoutError" || name === "AbortError";
+}
+
+export function refreshCapacity(fetcher: typeof fetch = (i, init) => fetch(i, init)): Promise<Capacity | null> {
+  if (!ARCHIVE_URL || typeof fetch === "undefined") return Promise.resolve(null);
+  const version = ++refreshVersion;
+  const request = (async (): Promise<Capacity | null> => {
+    const signal = AbortSignal.timeout(CAPACITY_TIMEOUT_MS);
+    let next: Capacity;
+    try {
+      const r = await fetcher(`${ARCHIVE_URL}/capacity`, { cache: "no-store", signal });
+      next = r.ok ? parseCapacity(await r.json().catch((error) => {
+        if (requestTimedOut(error, signal)) throw error;
+        return null;
+      })) : closed(`http-${r.status}`);
+    } catch (error) {
+      next = closed(requestTimedOut(error, signal) ? "capacity-timeout" : await unreachableReason(`${ARCHIVE_URL}/capacity`, fetcher));
+    }
+    // An older poll must not overwrite a newer answer. Its caller also waits for the newest read, so a payment
+    // preflight cannot use an older accepting reply after a later refresh has closed (or is still checking) the gate.
+    if (version !== refreshVersion) return latestRefresh;
+    cap = next;
+    subs.forEach((f) => f());
+    return version === refreshVersion ? next : latestRefresh;
+  })();
+  latestRefresh = request;
+  return request;
 }
 /**
- * V16.6: why a Worker request threw. A browser cannot tell a CORS refusal from a network failure, so a second, opaque
- * (no-cors) GET is made: if it resolves, the Worker is online and only this site's origin is refused (a Worker build
- * whose ALLOWED_ORIGINS or allowed methods omit this site); if it throws too, the Worker is unreachable. Either way the
- * gate stays closed; this only names the cause for the customer and the operator.
+ * A successful opaque probe only proves that a response arrived: it cannot reveal its status or establish CORS as
+ * the cause of an unreadable request. Keep the diagnosis neutral and the gate closed. Explicit timeouts are handled
+ * by the caller without another request, since a later successful response cannot diagnose the earlier timeout.
  */
-export async function unreachableReason(url: string, fetcher: typeof fetch = (i, init) => fetch(i, init)): Promise<"worker-origin-blocked" | "unreachable"> {
-  try { await fetcher(url, { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(8000) }); return "worker-origin-blocked"; }
+export async function unreachableReason(url: string, fetcher: typeof fetch = (i, init) => fetch(i, init)): Promise<"worker-response-unreadable" | "unreachable"> {
+  try { await fetcher(url, { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(8000) }); return "worker-response-unreadable"; }
   catch { return "unreachable"; }
 }
 /** Open only on a fully valid accepting answer in atomic mode whose Worker timestamp is fresh (not older than 2 min, not in the future). */
