@@ -60,7 +60,7 @@ test("brief v8: no git commits, forecast rule, alternatives in schema, within li
   for (const n of [1, 4, 9, 14]) {
     const r = m.jobBody(Array.from({ length: n }, (_, i) => mk(i)));
     assert.ok(r.fits, `fits ${n}`); assert.ok(r.limits.chars <= 6999);
-    assert.ok(!/git add|commit,/.test(r.body), "no git commit duty"); assert.match(r.body, /native artifact/); assert.match(r.body, /alternatives/); assert.doesNotMatch(r.body, /NO BET/i); assert.match(r.body, /FORECAST ONLY/); assert.match(r.body, /try 2 books/);
+    assert.ok(!/git add|commit,/.test(r.body), "no git commit duty"); assert.match(r.body, /native artifact/); assert.match(r.body, /alternatives/); assert.doesNotMatch(r.body, /NO BET/i); assert.match(r.body, /FORECAST ONLY/); assert.match(r.body, /try 2 books/); assert.match(r.body, /retry (each )?missing primary quote/i); assert.match(r.body, /(preserve|keep) pick/i);
   }
 });
 

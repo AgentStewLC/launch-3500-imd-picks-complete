@@ -7,10 +7,11 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { LANGS, LOCALES, useLang, useT, type Lang } from "./i18n";
 import { leagueByName, pct, timeFmt } from "./games";
 import { Markdown } from "./markdown";
-import { combine, condText, freshness, jointBounds, winningCondition } from "./conditions";
+import { condText, freshness, jointBounds, winningCondition } from "./conditions";
 import { SPORTS20 } from "./sports";
 import { reportPicks, displayPrices, pickPct, primaryQuote, utcText, HISTORICAL_NOTE, type EventPicks } from "./toppicks";
 import { ForecastCards } from "./forecastCardsView";
+import { forecastCards } from "./forecastCards";
 import { CardPicks, PicksBoard } from "./toppicksboard";
 import { verdictOf } from "./verdict";
 import { canSharePdf, isIOS, savePdf, sharePdf, type PdfFile } from "./reportpdf";
@@ -339,12 +340,11 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
   const toggleAll = () => { const open = !allOpen; root.current?.querySelectorAll<HTMLDetailsElement>("details.rpanel").forEach((d) => { d.open = open; }); setAllOpen(open); };
   // V16 overview: approximate combined odds of the primary forecasts (only when every one has a verified price) and
   // the Fréchet bounds on all of them winning; the independence product is shown as a labelled assumption.
-  const combo = useMemo(() => {
-    const legs = ev.map((e) => { const p = primaryQuote(e, doc.cutoff).price; return { decimal: p?.decimal ?? null, book: p?.book ?? null, probability: e.primary?.probability ?? null }; });
-    return { c: combine(legs), j: jointBounds(legs.map((l) => l.probability)) };
-  }, [ev, doc.cutoff]);
-  // V19: BEST PICK #1 and two ranked alternatives per event, strongest event first (toppicks.ts; the PDF uses the same).
   const pk = useMemo(() => reportPicks(doc), [doc]);
+  const combo = useMemo(() => {
+    const cards = forecastCards(t, pk, doc.cutoff);
+    return { c: cards.combined, j: jointBounds(cards.legs.map(l => l.primary?.probability)), partial: cards.partial, missingEvents: cards.missingEvents };
+  }, [pk, doc.cutoff, t]);
   const picksOf = (n: number) => pk.events.find((x) => x.e.n === n);
   const best = (e: DocEvent) => picksOf(e.n)?.picks[0];
   if (!ev.length) return null;
@@ -394,7 +394,9 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
             <div><dt>{t("Approximate combined odds")}</dt><dd className="num strong">{combo.c.decimal !== null ? <>{combo.c.decimal.toFixed(2)} <span className="muted">({combo.c.american})</span></> : "–"}</dd></div>
             <div><dt>{t("Chance all forecasts win")}</dt><dd className="num">{combo.j ? `${pct(combo.j.lower, 1)}–${pct(combo.j.upper, 1)}` : "–"}</dd></div>
           </dl>
-          {combo.c.missing > 0 && <p className="fine">{t("{n} of {m} selections have no verified price, so the combined total is incomplete.", { n: combo.c.missing, m: ev.length })}</p>}
+          {combo.c.missing > 0 && <p className="fine">{t("{n} of {m} selections have no verified price, so the combined total is incomplete.", { n: combo.c.missing, m: combo.c.priced + combo.c.missing })}</p>}
+          {combo.partial && <p className="fine">{combo.partial}</p>}
+          {!!combo.missingEvents.length && <p className="fine">{t("Selections without verified odds")}: {combo.missingEvents.join("; ")}</p>}
           {combo.c.crossBook && <p className="fine">{t("Cross-book product: theoretical, not an executable offer.")}</p>}
           {doc.combined && <p className="fine" lang={reportLang}>{doc.combined}</p>}
           {combo.j && <p className="fine">{t("Supported bounds without a joint model: {a}–{b}.", { a: pct(combo.j.lower, 1), b: pct(combo.j.upper, 1) })} {combo.j.independent !== null && t("If the events were independent (an assumption, not a forecast): {p}.", { p: pct(combo.j.independent, 1) })}</p>}

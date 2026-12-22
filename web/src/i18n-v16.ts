@@ -154,6 +154,18 @@ const galleryLabels: Record<string, [string, string]> = {
     "अगले खेल"
   ]
 };
+const quoteCoverage: Record<string, [string, string]> = {
+  fr: ["Cote théorique partielle ({n}/{m} sélections ; non exécutable) : {odds}", "Sélections sans cote vérifiée"],
+  es: ["Cuota teórica parcial ({n}/{m} selecciones; no ejecutable): {odds}", "Selecciones sin cuota verificada"],
+  pt: ["Odd teórica parcial ({n}/{m} seleções; não executável): {odds}", "Seleções sem odd verificada"],
+  it: ["Quota teorica parziale ({n}/{m} selezioni; non eseguibile): {odds}", "Selezioni senza quota verificata"],
+  ru: ["Частичный теоретический коэффициент ({n}/{m} выборов; недоступен для ставки): {odds}", "Выборы без проверенного коэффициента"],
+  ja: ["部分的な理論オッズ（{n}/{m}件、購入不可）：{odds}", "検証済みオッズのない選択"],
+  zh: ["部分理论赔率（{n}/{m}项，不可实际投注）：{odds}", "无已验证赔率的选择"],
+  th: ["ราคาต่อรองตามทฤษฎีบางส่วน ({n}/{m} ตัวเลือก; ใช้เดิมพันจริงไม่ได้): {odds}", "ตัวเลือกที่ไม่มีราคายืนยัน"],
+  pcm: ["Partial odds for theory ({n}/{m} selections; you no fit place am): {odds}", "Selections wey no get confirmed odds"],
+  hi: ["आंशिक सैद्धांतिक ऑड्स ({n}/{m} चयन; वास्तविक दांव नहीं): {odds}", "सत्यापित ऑड्स के बिना चयन"],
+};
 export const V16_DICTS: Record<string, Record<string, string>> = Object.fromEntries(
-  Object.entries(ROWS).map(([l, row]) => [l, { ...WALLET_REPORT_STRINGS[l], ...SCORE_STRINGS[l], ...(l === "hi" ? { ...HI_ALL, ...HI_CORE } : {}), ...V161_DICTS[l], ...Object.fromEntries(V16_KEYS.map((k, i) => [k, row[i]])), ...V1611_DICTS[l], ...(galleryLabels[l] && { "Previous sports": galleryLabels[l][0], "Next sports": galleryLabels[l][1] }), ...FUNDING_STRINGS[l], ...SOL_STRINGS[l], ...CHECKOUT_RECOVERY_STRINGS[l], ...PREDICTION_QUALITY_STRINGS[l], ...SPORTS_EXPERIENCE_STRINGS[l], "Show more events": moreEvents[l] }]),
+  Object.entries(ROWS).map(([l, row]) => [l, { ...WALLET_REPORT_STRINGS[l], ...SCORE_STRINGS[l], ...(l === "hi" ? { ...HI_ALL, ...HI_CORE } : {}), ...V161_DICTS[l], ...Object.fromEntries(V16_KEYS.map((k, i) => [k, row[i]])), ...V1611_DICTS[l], ...(galleryLabels[l] && { "Previous sports": galleryLabels[l][0], "Next sports": galleryLabels[l][1] }), ...FUNDING_STRINGS[l], ...SOL_STRINGS[l], ...CHECKOUT_RECOVERY_STRINGS[l], ...PREDICTION_QUALITY_STRINGS[l], ...SPORTS_EXPERIENCE_STRINGS[l], "Show more events": moreEvents[l], ...(quoteCoverage[l] ? { "Partial theoretical odds ({n}/{m} selections; not executable): {odds}": quoteCoverage[l][0], "Selections without verified odds": quoteCoverage[l][1] } : {}) }]),
 );

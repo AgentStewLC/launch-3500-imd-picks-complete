@@ -48,5 +48,8 @@ export function forecastCards(t: Translate, summary: PicksSummary, cutoff?: stri
   const note = combined.missing ? t("{n} of {m} selections have no verified price, so the combined total is incomplete.", { n: combined.missing, m: legs.length })
     : t("Theoretical combined odds (not executable)");
   const breakEven = combined.decimal && legs.every(leg => leg.binary) ? pctText(1 / legs.reduce((product, leg) => product * leg.quote!.decimal!, 1)) : undefined;
-  return { legs, total, note, breakEven };
+  const partial = combined.missing > 0 && combined.partialDecimal !== null
+    ? t("Partial theoretical odds ({n}/{m} selections; not executable): {odds}", { n: combined.priced, m: legs.length, odds: combined.partialDecimal.toFixed(2) }) : undefined;
+  const missingEvents = legs.filter(l => !l.quote).map(l => l.event);
+  return { legs, combined, total, note, breakEven, partial, missingEvents };
 }

@@ -8,7 +8,7 @@ import { tr } from "./i18n";
 import { forecastCards } from "./forecastCards";
 import { pct, timeFmt } from "./games";
 import { alternatives, american, customerNote, decText, marketLabel, methodText, analysisBlocks, type DocEvent, type Link, type ReportDoc } from "./reportdoc";
-import { combine, condText, jointBounds, winningCondition } from "./conditions";
+import { condText, jointBounds, winningCondition } from "./conditions";
 import { colorOf, eventMeta, evText, lineCell, marketText, specRest, sportOf } from "./reportdash";
 import { V38_KEYS } from "./i18n-ui/v38";
 import { CANON_RULE, evText as pickEv, RANK_RULE, HISTORICAL_NOTE, primaryQuote, displayPrices, utcText, isStamp, calcText, confNote, confText, label as pickText, oddsText, pctText, pickPct, rankTitle, forecastStatus, forecastTitle, settlementText, reasonText, reportPicks, riskText, riskWord, valueText, type Conf, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
@@ -460,7 +460,8 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
     if (cards.legs.length > 1) {
       pg.need(110);
       pg.heading(tr("Approximate combined odds"), MINT);
-      pg.text([cards.total, cards.breakEven && tr("Break-even") + " " + cards.breakEven, cards.note].filter(Boolean).join(" · "), { size: 19 });
+      pg.text([cards.total, cards.breakEven && tr("Break-even") + " " + cards.breakEven, cards.note, cards.partial].filter(Boolean).join(" · "), { size: 19 });
+      if (cards.missingEvents.length) pg.text(tr("Selections without verified odds") + ": " + cards.missingEvents.join("; "), { size: 16, color: MUTED });
     }
     followUp(pg, o.followUp);
     if (doc.disclaimer) pg.text(doc.disclaimer, { size: 16, color: MUTED });
@@ -483,10 +484,10 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   probabilityChart(pg, pk);
   // V16: combined odds and supported bounds, same rules as the web overview.
   if (doc.events.length > 1) {
-    const legs = doc.events.map((e) => { const p = primaryQuote(e, doc.cutoff).price; return { decimal: p?.decimal ?? null, book: p?.book ?? null, probability: e.primary?.probability ?? null }; });
-    const c = combine(legs), j = jointBounds(legs.map((l) => l.probability));
+    const cards = forecastCards(tr, pk, doc.cutoff), c = cards.combined;
+    const j = jointBounds(cards.legs.map(l => l.primary?.probability));
     pg.text(`${tr("Approximate combined odds")}: ${c.decimal !== null ? `${c.decimal.toFixed(2)} (${c.american})` : "–"} · ${tr("Chance all forecasts win")}: ${j ? `${pct(j.lower, 1)}–${pct(j.upper, 1)}` : "–"}`, { size: 18, weight: 600, color: INK });
-    pg.text([c.missing > 0 ? tr("{n} of {m} selections have no verified price, so the combined total is incomplete.", { n: c.missing, m: legs.length }) : "", c.crossBook ? tr("Cross-book product: theoretical, not an executable offer.") : "", j && j.independent !== null ? tr("If the events were independent (an assumption, not a forecast): {p}.", { p: pct(j.independent, 1) }) : "", tr("Probabilities are uncalibrated estimates unless the report cites a settled track record.")].filter(Boolean).join(" "), { size: 16, color: MUTED });
+    pg.text([c.missing > 0 ? tr("{n} of {m} selections have no verified price, so the combined total is incomplete.", { n: c.missing, m: cards.legs.length }) : "", cards.partial, cards.missingEvents.length ? tr("Selections without verified odds") + ": " + cards.missingEvents.join("; ") : "", c.crossBook ? tr("Cross-book product: theoretical, not an executable offer.") : "", j && j.independent !== null ? tr("If the events were independent (an assumption, not a forecast): {p}.", { p: pct(j.independent, 1) }) : "", tr("Probabilities are uncalibrated estimates unless the report cites a settled track record.")].filter(Boolean).join(" "), { size: 16, color: MUTED });
   }
   // V18: best bets ranked strongest first, HIGH PROBABILITY / BEST VALUE / NO BET, with the warnings (same rules as the page).
   warnings(pg, pk);
