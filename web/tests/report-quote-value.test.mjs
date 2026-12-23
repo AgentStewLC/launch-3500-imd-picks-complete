@@ -45,6 +45,34 @@ const primaryOf = (bundle, id = "nhl:espn:401892841") => {
 const picked = (doc, id = "nhl:espn:401892841") => m.reportPicks(doc).events.find(e => e.e.eventId === id);
 const gameTables = html => [...html.matchAll(/<div class="table-scroll" role="region" aria-label="Game markets · [^"]*"[^>]*><table\b[\s\S]*?<\/table>/g)].map(x => x[0]);
 
+test("combined forecast odds require a web source even when an unsourced observation remains readable", () => {
+  for (const url of [undefined, "", "reports/internal-odds.md", "javascript:unverified", "https://example.com/verified-odds"]) {
+    const doc = read(JSON.parse(stored));
+    const event = doc.events.find(e => e.eventId === "nhl:espn:401892841");
+    doc.events = [event];
+    const primary = event.canon.picks.find(p => p.rank === 1);
+    primary.url = url;
+    for (const row of event.prices.filter(p => p.key === primary.key)) row.url = url;
+    const summary = m.reportPicks(doc);
+    assert.equal(summary.events[0].picks[0].odds.decimal, primary.decimal, "the recorded price is still readable");
+    const cards = m.forecastCards(t, summary, doc.cutoff);
+    const sourced = url === "https://example.com/verified-odds";
+    assert.equal(cards.combined.priced, sourced ? 1 : 0);
+    assert.equal(cards.combined.missing, sourced ? 0 : 1);
+    assert.equal(Boolean(cards.legs[0].quote), sourced);
+  }
+});
+
+test("unverifiable quote labels are translated without claiming the only problem is its time", () => {
+  const key = "Odds unavailable because the recorded quote could not be verified";
+  for (const lang of ["fr", "es", "pt", "it", "ru", "ja", "zh", "th", "pcm", "hi"]) {
+    m.setLang(lang);
+    assert.ok(m.hasEntry(lang, key));
+    assert.notEqual(m.tr(key), key);
+  }
+  m.setLang("en");
+});
+
 test("the delivered NHL forecasts keep their exact picks, order, confidence and valid prices when replayed years later", t => {
   t.mock.method(Date, "now", () => Date.parse("2036-12-02T22:40:00Z"));
   const bundle = JSON.parse(stored), original = JSON.stringify(bundle);

@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url)); const dir = mkdtempSync(jo
 const store = new Map();
 globalThis.localStorage ??= { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
 globalThis.document ??= { documentElement: {} };
-const out = await build({ stdin: { contents: `export { calibrationRecord, primarySample, relevantRecord, metrics } from "./src/forecastReview"; export { reportOfJson, isPicksBody, canonicalGame } from "./src/swarm"; export { jobBody, PAYLOAD_MAX, eventsOfBody, questionOf, validatePayload } from "./src/orders"; export { hasEntry, setLang, tr } from "./src/i18n";`, resolveDir: join(here, ".."), loader: "ts" },
+const out = await build({ stdin: { contents: `export { calibrationRecord, primarySample, relevantRecord, metrics } from "./src/forecastReview"; export { reportOfJson, isPicksBody, canonicalGame } from "./src/swarm"; export { jobBody, PAYLOAD_MAX, REPORT_LANGS, eventsOfBody, questionOf, validatePayload } from "./src/orders"; export { hasEntry, setLang, tr } from "./src/i18n";`, resolveDir: join(here, ".."), loader: "ts" },
   bundle: true, format: "esm", platform: "node", write: false, logLevel: "error", loader: { ".woff2": "empty", ".webp": "empty", ".jpg": "empty", ".css": "empty" } });
 const f = join(dir, "b.mjs"); writeFileSync(f, out.outputFiles[0].text); const m = await import(pathToFileURL(f).href);
 const json = JSON.parse(readFileSync(join(here, "fixtures/job-0189caff/report.json"), "utf8"));
@@ -49,6 +49,33 @@ test("F a6f78d65: 14 long-named events fit 6,999 in Hindi with a full follow-up,
     assert.doesNotMatch(all, /NO BET/i);
     assert.match(b.steps[2].objective, /lower.bound.*full.win/i);
     assert.match(b.steps[2].objective, /positive conservative EV|conservative EV>0/i);
+    assert.match(b.steps[2].objective, /price\?:\{decimal,book,observedAt,url\}/);
+    assert.match(b.steps[2].objective, /No quote: omit price\/derived fields; no placeholders/);
+  }
+});
+
+test("14-event mixed-league repeat requests retain the full question and quote rules in every report language", () => {
+  const games = slip(14, false).map((game, i) => i % SPX.length === 5
+    ? { ...game, league: { name: "Big Bash League", path: "cricket/8044", sport: "Cricket" } } : game);
+  const feedback = "hockey 40 70/60; basketball 50 70/64; baseball 60 65/60; football 40 66/60; tennis 50 70/65";
+  for (const lang of Object.keys(m.REPORT_LANGS)) for (const question of ["a".repeat(280), "ह".repeat(280)]) {
+    const job = m.jobBody(games, question, feedback, lang, 2);
+    assert.equal(job.fits, true, `${lang}: ${job.limits.chars} characters`);
+    assert.ok(job.limits.chars <= m.PAYLOAD_MAX);
+    assert.equal(m.validatePayload(job.body, 14), null);
+    assert.equal(m.questionOf(job.body), question);
+    assert.deepEqual(m.eventsOfBody(job.body).map(event => event.espnId), games.map(game => game.espnId));
+    const { objective, steps, outputs } = JSON.parse(job.body);
+    assert.match(objective, /Fresh research request #2/);
+    assert.match(objective, /Big Bash League \(espn cricket\/8044\)/);
+    assert.deepEqual(outputs.map(output => output.path), ["artifacts/report.md", "artifacts/report.json"]);
+    const reviewer = steps[2].objective;
+    assert.match(reviewer, /No quote: omit price\/derived fields; no placeholders\./);
+    assert.match(reviewer, /price\?:\{decimal,book,observedAt,url\}/);
+    assert.match(reviewer, /Parse JSON\. Match both files per ordered event/);
+    assert.match(reviewer, /## Summary.*events strongest first,overall risk,warnings/);
+    assert.match(reviewer, /## Parlay.*correlation,uncertainty;never forced;cross-book odds not executable/);
+    assert.match(reviewer, /20% for validation and submission/);
   }
 });
 

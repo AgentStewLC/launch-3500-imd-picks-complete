@@ -18,7 +18,8 @@ const out = await build({
     import { useSchedule } from "./src/games.tsx";
     const use = React.useSyncExternalStore;
     React.useSyncExternalStore = (subscribe, get, serverGet) => use(subscribe, get, serverGet ?? get);
-    export { loadGames, refreshSchedule, retrySchedule } from "./src/games.tsx";
+    export { LEAGUES, loadGames, refreshSchedule, retrySchedule } from "./src/games.tsx";
+    export { feedGapsFor } from "./src/feed.ts";
     export function snapshot() {
       let value;
       function Probe() { value = useSchedule(); return null; }
@@ -100,16 +101,16 @@ test("stalled scoreboard fetch and JSON body become dated gaps without losing su
   t.mock.method(globalThis, "fetch", async (input, init) => {
     const url = String(input);
     if (url.startsWith("/api/fixtures/")) return fixtureResponse();
-    const query = new URL(url).searchParams;
-    if (query.get("league") === "hockey/nhl") {
+    const source = new URL(url);
+    if (source.pathname.endsWith("/hockey/nhl/scoreboard")) {
       nhlReads++;
       if (nhlReads <= 2) {
-        timedOut.push({ day: query.get("date"), signal: init.signal });
+        timedOut.push({ day: source.searchParams.get("dates"), signal: init.signal });
         return nhlReads === 1 ? never() : { ok: true, status: 200, json: never };
       }
       return response({ events: nhlReads === 3 ? [event("nhl-live")] : [] });
     }
-    return response({ events: query.get("league") === "basketball/nba" ? [event("nba-live")] : [] });
+    return response({ events: source.pathname.endsWith("/basketball/nba/scoreboard") ? [event("nba-live")] : [] });
   });
   const caller = new AbortController();
   const pending = schedule.loadGames(caller.signal);
@@ -150,7 +151,7 @@ test("a timed-out shared refresh releases Retry and a late old response cannot r
   t.mock.method(globalThis, "fetch", async input => {
     const url = String(input);
     if (url.startsWith("/api/fixtures/")) return fixtureResponse();
-    if (new URL(url).searchParams.get("league") === "hockey/nhl") {
+    if (new URL(url).pathname.endsWith("/hockey/nhl/scoreboard")) {
       nhlReads++;
       return healthy ? response({ events: [event("recovered")] }) : late;
     }
@@ -175,4 +176,122 @@ test("a timed-out shared refresh releases Retry and a late old response cannot r
   release(response({ events: [event("stale-late-response")] }));
   await flush();
   assert.deepEqual(schedule.snapshot().data.events.map(game => game.espnId), ["recovered"]);
+});
+
+const dayAt = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+const keyAt = offset => dayAt(offset).replaceAll("-", "");
+function scoreboardRequest(input) {
+  const url = new URL(String(input));
+  assert.equal(url.origin, "https://site.api.espn.com", "upcoming schedules read ESPN directly");
+  const match = /^\/apis\/site\/v2\/sports\/([^/]+\/[^/]+)\/scoreboard$/.exec(url.pathname);
+  assert.ok(match, "the provider URL contains a league scoreboard path");
+  assert.match(url.searchParams.get("dates"), /^\d{8}$/);
+  assert.equal(url.searchParams.get("limit"), "500");
+  assert.equal(url.searchParams.has("league"), false, "relay-only query fields are not sent to ESPN");
+  return { path: match[1], day: url.searchParams.get("dates") };
+}
+function cricketEvent(id, offset, timeValid = true) {
+  const out = event(id, dayAt(offset) + "T09:00:00Z");
+  if (timeValid !== undefined) out.competitions[0].timeValid = timeValid;
+  return out;
+}
+
+test("every upcoming ESPN league reads the primary source while fixture routes remain separate", async t => {
+  const paths = new Set();
+  let fixtures = 0;
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    if (String(input).startsWith("/api/fixtures/")) { fixtures++; return fixtureResponse(); }
+    paths.add(scoreboardRequest(input).path);
+    assert.ok(init.signal instanceof AbortSignal, "the existing per-day deadline reaches the source request");
+    return response({ events: [] });
+  });
+  const result = await schedule.loadGames(new AbortController().signal);
+  assert.deepEqual([...paths].sort(), schedule.LEAGUES.filter(league => !league.path.startsWith("se24/")).map(league => league.path).sort());
+  assert.equal(fixtures, fixtureLeagues.length);
+  assert.deepEqual(result.failed, []);
+  assert.deepEqual(result.unavailable, []);
+});
+
+test("BBL reads its published calendar and keeps verified event identities and start times", async t => {
+  const reads = [], expectedDays = [keyAt(0), keyAt(1), keyAt(3)];
+  const firstEvent = cricketEvent("bbl-first", 1), laterEvent = cricketEvent("bbl-later", 3);
+  const calendar = [dayAt(1), dayAt(3), dayAt(20)].map(day => day + "T00:00:00Z");
+  t.mock.method(globalThis, "fetch", async input => {
+    if (String(input).startsWith("/api/fixtures/")) return fixtureResponse();
+    const { path, day } = scoreboardRequest(input);
+    if (path !== "cricket/8044") return response({ events: [] });
+    reads.push(day);
+    return response({ leagues: [{ id: "8044", name: "Big Bash League", calendar }],
+      events: day === expectedDays[1] ? [firstEvent] : day === expectedDays[2] ? [laterEvent] : [] });
+  });
+  const result = await schedule.loadGames(new AbortController().signal);
+  assert.deepEqual(reads.sort(), expectedDays.sort(), "unpublished and out-of-window days are not fetched");
+  assert.deepEqual(result.events.map(game => ({ key: game.key, id: game.espnId, path: game.league.path, start: game.start, unconfirmed: game.unconfirmed })), [
+    { key: "21:bbl-first:bbl-first", id: "bbl-first", path: "cricket/8044", start: firstEvent.date, unconfirmed: undefined },
+    { key: "21:bbl-later:bbl-later", id: "bbl-later", path: "cricket/8044", start: laterEvent.date, unconfirmed: undefined },
+  ]);
+  assert.deepEqual(result.unavailable, []);
+  assert.deepEqual(result.gaps, []);
+});
+
+test("a valid empty IPL scoreboard stays empty rather than unavailable", async t => {
+  const reads = [];
+  t.mock.method(globalThis, "fetch", async input => {
+    if (String(input).startsWith("/api/fixtures/")) return fixtureResponse();
+    const { path, day } = scoreboardRequest(input);
+    if (path === "cricket/8048") {
+      reads.push(day);
+      return response({ leagues: [{ id: "8048", name: "Indian Premier League", calendar: [] }], events: [] });
+    }
+    return response({ events: [] });
+  });
+  const result = await schedule.loadGames(new AbortController().signal);
+  assert.equal(new Set(reads).size, 14, "an empty calendar does not invent unpublished playing dates");
+  assert.deepEqual(result.events, []);
+  assert.deepEqual(result.failed, []);
+  assert.deepEqual(result.unavailable, []);
+  assert.deepEqual(result.gaps, []);
+});
+
+test("real primary failures remain dated gaps or an unavailable league, with successful cricket days preserved", async t => {
+  const failedDays = [keyAt(1), keyAt(2), keyAt(3)], goodDay = keyAt(4);
+  const calendar = [1, 2, 3, 4].map(offset => dayAt(offset) + "T00:00:00Z");
+  t.mock.method(globalThis, "fetch", async input => {
+    if (String(input).startsWith("/api/fixtures/")) return fixtureResponse();
+    const { path, day } = scoreboardRequest(input);
+    if (path === "cricket/8048") return { ok: false, status: 503 };
+    if (path !== "cricket/8044") return response({ events: [] });
+    if (day === failedDays[0]) return { ok: false, status: 503 };
+    if (day === failedDays[1]) return response({ error: "Unavailable" });
+    if (day === failedDays[2]) return { ok: true, status: 200, json: async () => { throw new SyntaxError("Invalid JSON"); } };
+    return response({ leagues: [{ id: "8044", calendar }], events: day === goodDay ? [cricketEvent("verified-bbl-day", 4)] : [] });
+  });
+  const result = await schedule.loadGames(new AbortController().signal);
+  assert.deepEqual(result.unavailable, ["Indian Premier League"]);
+  assert.deepEqual(result.gaps, failedDays.map((day, index) => ({ league: "Big Bash League", day, status: [503, "invalid scoreboard", "SyntaxError"][index] })));
+  assert.deepEqual(result.events.map(game => game.espnId), ["verified-bbl-day"]);
+  assert.deepEqual(schedule.feedGapsFor([
+    { start: dayAt(1) + "T09:00:00Z", league: { name: "Big Bash League" } },
+    { start: dayAt(4) + "T09:00:00Z", league: { name: "Indian Premier League" } },
+  ], result.gaps, result.unavailable), ["Big Bash League", "Indian Premier League"], "payment rechecks retain unavailable days and leagues");
+});
+
+test("the primary cricket feed still requires a published valid start time", async t => {
+  const pending = cricketEvent("bbl-time-pending", 2, false);
+  const missing = cricketEvent("bbl-time-missing", 2);
+  delete missing.competitions[0].timeValid;
+  const confirmed = cricketEvent("bbl-time-confirmed", 2, true);
+  t.mock.method(globalThis, "fetch", async input => {
+    if (String(input).startsWith("/api/fixtures/")) return fixtureResponse();
+    const { path } = scoreboardRequest(input);
+    return response({ events: path === "cricket/8044" ? [pending, missing, confirmed] : [] });
+  });
+  const result = await schedule.loadGames(new AbortController().signal);
+  const byId = new Map(result.events.map(game => [game.espnId, game]));
+  for (const id of ["bbl-time-pending", "bbl-time-missing"]) {
+    assert.equal(byId.get(id).unconfirmed, true);
+    assert.equal(byId.get(id).dateOnly, true);
+  }
+  assert.equal(byId.get("bbl-time-confirmed").unconfirmed, undefined);
+  assert.equal(result.events.length, 3, "daily copies of the same event remain deduplicated");
 });

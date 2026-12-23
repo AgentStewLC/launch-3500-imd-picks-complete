@@ -1,4 +1,7 @@
 export const SPORTS_SCOREBOARD_URL = "https://imd-picks-sports.shytoshisotama.workers.dev/scoreboard";
+/** Upcoming schedules use the same public ESPN source as live scores and MLB joins, without a relay dependency. */
+export const espnScoreboardUrl = (path: string, day: string) =>
+  `https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard?${new URLSearchParams({ dates: day, limit: "500" })}`;
 /**
  * V16.1.2: the ESPN scoreboard adapter, kept free of React so Node tests can run it.
  * - Odds are grouped per bookmaker and per snapshot (close / open / current). A no-vig split and margin are only

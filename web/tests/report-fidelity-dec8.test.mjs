@@ -98,7 +98,8 @@ test("only internal stage documents are moved out of web citations; malformed ex
   const doc = buildDoc(undefined, [], { v3: bundle, known, deliveredAtMs });
   assert.match(doc.problems.join(" "), /failed validation.*http\(s\) URL/);
   assert.equal(doc.events[0].primary, undefined);
-  assert.equal(doc.events[0].canon, undefined);
+  assert.deepEqual(doc.events[0].canon.picks, []);
+  assert.ok(doc.events[0].canon.gap);
 });
 
 test("a malformed source entry is a validation failure instead of crashing the report reader", () => {
@@ -107,7 +108,8 @@ test("a malformed source entry is a validation failure instead of crashing the r
   const doc = buildDoc(undefined, [], { v3: bundle, known, deliveredAtMs });
   assert.ok(doc.problems.some(p => p.includes("failed validation")));
   assert.equal(doc.events[0].primary, undefined);
-  assert.equal(doc.events[0].canon, undefined);
+  assert.deepEqual(doc.events[0].canon.picks, []);
+  assert.ok(doc.events[0].canon.gap);
 });
 
 test("source metadata recovery never accepts invalid model probabilities", () => {
@@ -115,7 +117,8 @@ test("source metadata recovery never accepts invalid model probabilities", () =>
   bundle.reports[0].markets.find(m => m.id === bundle.reports[0].primary.marketId).outcomes.find(o => o.id === bundle.reports[0].primary.outcomeId).p = 1.1;
   const doc = buildDoc(undefined, [], { v3: bundle, known, deliveredAtMs });
   assert.ok(doc.problems.some(p => p.includes("failed validation")));
-  assert.equal(doc.events[0].canon, undefined);
+  assert.deepEqual(doc.events[0].canon.picks, []);
+  assert.ok(doc.events[0].canon.gap);
 });
 
 test("generic sports namespace cannot match the same ESPN number in a different sport", () => {
@@ -124,7 +127,8 @@ test("generic sports namespace cannot match the same ESPN number in a different 
   assert.ok(v3Checks(bundle, { known, deliveredAtMs })[0].some(p => p.includes("not one of the purchased events")));
   const doc = buildDoc(undefined, [], { v3: bundle, known, deliveredAtMs });
   assert.ok(doc.problems.some(p => p.includes("failed validation")));
-  assert.equal(doc.events[0].canon, undefined);
+  assert.deepEqual(doc.events[0].canon.picks, []);
+  assert.ok(doc.events[0].canon.gap);
 });
 
 test("display recovery keeps duplicate-event and unrelated-purchase guards", () => {
@@ -138,7 +142,8 @@ test("display recovery keeps duplicate-event and unrelated-purchase guards", () 
   unrelated.reports[0].event.id = "sports:espn:999999999";
   assert.ok(v3Checks(unrelated, { known, deliveredAtMs })[0].some(p => p.includes("not one of the purchased events")));
   const wrong = buildDoc(undefined, [], { v3: unrelated, known, deliveredAtMs });
-  assert.equal(wrong.events[0].canon, undefined);
+  assert.deepEqual(wrong.events[0].canon.picks, []);
+  assert.ok(wrong.events[0].canon.gap);
   assert.equal(wrong.events[0].primary, undefined);
 });
 
