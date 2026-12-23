@@ -58,6 +58,8 @@ export type CoverageEntry = { market: string; status: string; reason?: string; u
  */
 export type CanonPick = { rank: number; key: string; market: string; selection: string; line?: number; unit?: string; period?: string; rule?: string;
   p: number; range?: [number, number]; decimal?: number; book?: string; at?: string; url?: string; implied?: number; ev?: number; evStated: boolean; undatedQuote?: boolean;
+  /** The original canonical quote was excluded from the display copy; no replacement price is implied. */
+  quoteUnavailable?: boolean;
   /** The same settlement evidence used by the fallback price path; a legacy binary EV cannot replace a missing split. */
   settle?: Settle; settleMissing?: boolean;
   confidence?: string; evidence?: string; tier?: string; why?: string; outcomeWhy?: string;
@@ -952,31 +954,57 @@ export function v3Checks(b: Bundle, opts: { deliveredAtMs?: number; known?: Know
   });
 }
 
-function withoutUndatedOdds(r: Report, errors: string[]) {
-  if (!r?.primary?.marketId || !r.primary.outcomeId || !errors.some(e => e.endsWith("fetchedAt must be a valid time") || e.endsWith("price needs a valid observation time"))) return;
-  if (!errors.every(e => /: (?:fetchedAt must be a valid time|price needs a valid observation time|break-even wrong|EV wrong|no-vig must come from the same market, book and time)$/.test(e))) return;
-  const undated = (at?: string) => Number.isNaN(Date.parse(at ?? ""));
-  const badSources = r.sources.filter(s => undated(s.fetchedAt));
-  if (badSources.some(s => !/\b(?:odds|prices?|bookmaker)\b/i.test(s.kind) && !/\/odds(?:[/?#]|$)/i.test(s.url))) return;
+/** Quarantine unusable observations only in a display copy, then run every report check again. */
+function withoutUnusableOdds(r: Report, errors: string[]) {
+  if (!errors.length || !r?.primary?.marketId || !r.primary.outcomeId) return;
+  // Structural failures are not price repairs. In particular, never turn a malformed
+  // market/outcome collection into an apparently complete forecast.
+  if (!Array.isArray(r.sources) || r.sources.some(s => !s || typeof s !== "object")
+      || !Array.isArray(r.markets) || r.markets.some(m => !m || !Array.isArray(m.outcomes)
+        || !["pick", "lean", "no-pick", "probability-only"].includes(m.verdict)
+        || (m.verdict === "pick" && m.evidenceQuality === "weak")
+        || m.outcomes.some(o => !o || typeof o !== "object" || (o.prices != null && !Array.isArray(o.prices))))) return;
+  const undated = (at: unknown) => typeof at !== "string" || !Number.isFinite(Date.parse(at));
+  const badSources = r.sources.filter(s => undated(s.fetchedAt) && /^https?:\/\/\S+$/.test(s.url)
+    && (/\b(?:odds|prices?|bookmaker)\b/i.test(s.kind) || /\/odds(?:[/?#]|$)/i.test(s.url)));
   const urls = new Set(badSources.map(s => s.url));
-  const sources = r.sources.filter(s => !urls.has(s.url));
+  const sources = r.sources.filter(s => !badSources.includes(s));
   if (!sources.length) return;
-  const withheld = new Set<string>();
+  type Reason = "decimal" | "bookmaker" | "time" | "source";
+  const issues = (value: unknown): Reason[] => {
+    const q = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+    const reasons: Reason[] = [];
+    if (typeof q.decimal !== "number" || !Number.isFinite(q.decimal) || q.decimal <= 1) reasons.push("decimal");
+    if (typeof q.book !== "string" || !q.book.trim()) reasons.push("bookmaker");
+    if (undated(q.observedAt) || (typeof q.url === "string" ? urls.has(q.url) : urls.size > 0)) reasons.push("time");
+    if (q.url !== undefined && (typeof q.url !== "string" || !/^https?:\/\/\S+$/.test(q.url))) reasons.push("source");
+    return reasons;
+  };
+  const withheld = new Map<string, Reason[]>(), excluded: { key: string; reasons: Reason[] }[] = [];
   const markets = r.markets.map(m => {
-    const unusable = (q: NonNullable<typeof m.outcomes[number]["price"]>) =>
-      undated(q.observedAt) || (q.url ? urls.has(q.url) : urls.size > 0);
-    const lostPrimaryQuote = m.outcomes.some(o => o.price && unusable(o.price));
-    const outcomes = m.outcomes.map(o => {
-      const prices = o.prices?.filter(q => !unusable(q));
-      if (o.price && unusable(o.price)) {
-        withheld.add(m.id + "/" + o.id);
-        return { ...o, price: undefined, prices, ev: undefined, breakEven: undefined, noVig: undefined, edge: undefined };
-      }
-      return lostPrimaryQuote ? { ...o, prices, noVig: undefined, edge: undefined } : { ...o, prices };
+    const lost = new Set<string>();
+    let outcomes = m.outcomes.map(o => {
+      const key = `${m.id}/${o.id}`;
+      const prices = o.prices?.filter(q => {
+        if (q == null) return false;
+        const reasons = issues(q);
+        if (!reasons.length) return true;
+        excluded.push({ key, reasons });return false;
+      });
+      const reasons = o.price == null ? [] : issues(o.price);
+      if (!reasons.length) return { ...o, prices };
+      withheld.set(key, reasons);excluded.push({ key, reasons });lost.add(o.id);
+      return { ...o, price: undefined, prices, ev: undefined, breakEven: undefined, noVig: undefined, edge: undefined };
     });
-    return lostPrimaryQuote ? { ...m, outcomes, bestValue: null, verdict: "probability-only" as const } : { ...m, outcomes };
+    // A missing side invalidates this market's no-vig comparison, not an independently
+    // usable quote or the exact probability and forecast on another outcome.
+    if (lost.size) outcomes = outcomes.map(o => ({ ...o, noVig: undefined, edge: undefined }));
+    const unpriced = outcomes.every(o => !o.price);
+    return { ...m, outcomes, bestValue: unpriced || (m.bestValue && lost.has(m.bestValue)) ? null : m.bestValue,
+      verdict: lost.size && unpriced && (m.verdict === "pick" || m.verdict === "lean") ? "probability-only" as const : m.verdict };
   });
-  return { report: { ...r, markets, sources }, withheld };
+  if (!excluded.length && !badSources.length) return;
+  return { report: { ...r, markets, sources }, withheld, excluded, removedSources: badSources.length };
 }
 
 /**
@@ -989,6 +1017,8 @@ function withoutUndatedOdds(r: Report, errors: string[]) {
  */
 function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; known?: Known[] } = {}): { events: DocEvent[]; problems: string[]; resolvedMdWarnings: Set<string> } {
   const problems: string[] = [];
+  const rejected: Report[] = [];
+  const invalidForecastGap = "The structured forecast could not be validated. No other market or Markdown table row is substituted; the original research remains available.";
   const checks = v3Checks(b, opts);
   const noIds = mdDoc.events.every((e) => !e.eventId && !e.espnId);
   const used = new Set<DocEvent>();
@@ -1019,7 +1049,7 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
       r = { ...r, sources: r.sources.filter(s => !internalSources.includes(s)) };
       errs = v3Checks({ ...b, reports: [r] }, opts)[0];
     }
-    const recovery = withoutUndatedOdds(r, errs);
+    const recovery = withoutUnusableOdds(r, errs);
     if (recovery) {
       r = recovery.report;
       errs = v3Checks({ ...b, reports: [r] }, opts)[0];
@@ -1047,10 +1077,12 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
       errs = v3Checks({ ...b, reports: [r] }, opts)[0];
     }
     if (errs.length) {
+      rejected.push(r);
       problems.push(`Event ${i + 1} (${label}): the structured report failed validation (${errs.slice(0, 3).join("; ")}${errs.length > 3 ? "; …" : ""}). Its numbers are not shown; the original research stays available.`);
       if (isResearchEventId(r?.event?.id)) return { ...blank(i + 1, label), eventId: r.event.id, espnId: reportEventIdOf(r.event.id), sport: r.event.sport, sourceKind: "research", start: r.event.start, md: base.md,
         canon: { picks: [], gap: "The customer event verification or requested-market review could not be validated. Read the original report for its findings." } };
-      return { ...base, n: i + 1, label: base.label || label, eventId: base.eventId, primary: md ? base.primary : undefined, prices: md ? base.prices : [] };
+      return { ...base, n: i + 1, label: base.label || label, eventId: base.eventId, primary: undefined, winner: undefined, prices: [],
+        canon: { picks: [], gap: invalidForecastGap } };
     }
     // Recent reports attach source metadata to each claim. The report views consume text.
     const evidenceText = (items: unknown): string[] => Array.isArray(items)
@@ -1136,7 +1168,10 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
       const confidenceConflict = forecastConfidence && marketConfidence && confLevel(forecastConfidence) !== confLevel(marketConfidence)
         ? { forecast: forecastConfidence, market: marketConfidence } : undefined;
       return { rank, key: `${cm.id}/${cx.id}`, kind: str(cm.kind), market: cm.label, selection: cx.label, line: lineOf(cm.line), ...(({ unit, period, rule }) => ({ unit, period, rule }))(spec(cm)),
-        p: cx.p, range: cx.interval, undatedQuote: recovery?.withheld.has(cm.id + "/" + cx.id) || undefined, decimal: dec, book: pr?.book ?? rec?.book, at: pr?.observedAt ?? rec?.at, url: pr?.url ?? rec?.url,
+        p: cx.p, range: cx.interval,
+        quoteUnavailable: dec === undefined && recovery?.withheld.has(cm.id + "/" + cx.id) || undefined,
+        undatedQuote: dec === undefined && recovery?.withheld.get(cm.id + "/" + cx.id)?.every(reason => reason === "time") || undefined,
+        decimal: dec, book: pr?.book ?? rec?.book, at: pr?.observedAt ?? rec?.at, url: pr?.url ?? rec?.url,
         implied: dec !== undefined ? be ?? 1 / dec : undefined, ev, evStated: ev !== undefined && !calculatedEv.has(`${cm.id}/${cx.id}`) && (evS !== undefined || (recoveredEv !== undefined && rec?.evStated === true)),
         settle: cx.settle, settleMissing: dec !== undefined && computed === undefined,
         confidence, confidenceConflict, evidence: str(cm.evidenceQuality), tier: str(d.tier), why: str(typeof d.why === "string" ? d.why.trim() : undefined), outcomeWhy: str(typeof cx.why === "string" ? cx.why.trim() : undefined),
@@ -1159,6 +1194,10 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     // price movement, reviewer challenges) are recovered as labelled notes, exactly as written.
     const EXTRA: [string, string][] = [["facts", "Statistics and form"], ["goaltending", "Goaltending"], ["availability", "Injuries and availability"], ["lineups", "Lineups"], ["matchups", "Matchups"], ["rest", "Rest and schedule"], ["weather", "Weather"], ["news", "News"], ["counterEvidence", "Counter-evidence"], ["priceMovement", "Price movement"], ["disagreements", "Reviewer challenges"]];
     const extraNotes = EXTRA.flatMap(([k, lab]) => { const v = rx[k]; const t = typeof v === "string" ? v.trim() : Array.isArray(v) ? v.filter((y) => typeof y === "string" && y.trim()).join(" ") : ""; return t ? [{ label: lab, text: t }] : []; });
+    if (recovery) {
+      const reasons = [...new Set(recovery.excluded.flatMap(q => q.reasons))].map(reason => ({ decimal: "missing or invalid decimal odds", bookmaker: "missing or invalid bookmaker", time: "unverified observation time", source: "invalid source URL" })[reason]);
+      extraNotes.push({ label: "Unavailable price observations", text: `${recovery.excluded.length} price observation(s) excluded${reasons.length ? `: ${reasons.join(", ")}` : ""}.${recovery.removedSources ? ` ${recovery.removedSources} undated odds-source reference(s) excluded.` : ""} Declared forecasts and valid independent observations are preserved; unavailable canonical prices are not replaced. The original artifact is unchanged.` });
+    }
     if (repairMath) extraNotes.push({ label: "Price calculations", text: "IMD PICKS recalculated derived price figures from the recorded odds, probabilities and settlement rules where available." });
     if (internalSources.length) extraNotes.push({ label: "Internal research references", text: `${internalSources.map(s => s.url).join(", ")} — listed by the Swarm as specialist documents; not external web citations.` });
     for (const pick of canonPicks) if (pick.confidenceConflict) extraNotes.push({ label: "Confidence in source report", text: `${pick.selection}: the forecast states ${pick.confidenceConflict.forecast} confidence; its market table states ${pick.confidenceConflict.market}. The forecast-specific confidence is shown.` });
@@ -1218,7 +1257,11 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
   // Markdown sections that no structured report covers stay visible as Markdown-only cards, with a note.
   for (const e of mdDoc.events) if (!used.has(e) && !events.some((x) => x.eventId && e.eventId === x.eventId)) {
     problems.push(`${e.label}: covered in the Markdown only, not in the verified structured report.`);
-    events.push({ ...e, n: events.length + 1 });
+    // A paid-id mismatch can prevent a Markdown section from joining the rejected
+    // JSON. It is still the same rejected event, not a second chance to rank its table.
+    const failed = rejected.some(r => (e.eventId && e.eventId === r.event?.id)
+      || (e.espnId && e.espnId === reportEventIdOf(r.event?.id)) || sameEvent(e.label, r.event?.name ?? ""));
+    events.push(failed ? { ...e, n: events.length + 1, primary: undefined, winner: undefined, prices: [], canon: { picks: [], gap: invalidForecastGap } } : { ...e, n: events.length + 1 });
   }
   return { events, problems, resolvedMdWarnings };
 }

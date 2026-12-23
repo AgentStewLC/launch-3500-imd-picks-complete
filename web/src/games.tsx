@@ -82,7 +82,7 @@ export const leadMin = (n: number) => leadFor(Math.max(1, n), latency).leadMin;
 const leadMs = (n: number) => leadMin(n) * 60_000;
 
 export type { Competitor, Odds, Game, Quote, DayGap } from "./feed";
-import { SPORTS_SCOREBOARD_URL, parse, ymd, cricketDates, feedGapsFor, type Competitor, type Odds, type Game, type DayGap } from "./feed";
+import { espnScoreboardUrl, parse, ymd, cricketDates, feedGapsFor, type Competitor, type Odds, type Game, type DayGap } from "./feed";
 export { parse } from "./feed";
 
 /** American odds to the bookmaker's implied probability (vig included). */
@@ -106,7 +106,7 @@ async function loadLeague(lg: League, signal: AbortSignal): Promise<{ games: Gam
   const readDay = async (day: string) => {
     try {
       return await readSchedule(async (daySignal) => {
-        const r = await fetch(`${SPORTS_SCOREBOARD_URL}?league=${encodeURIComponent(lg.path)}&date=${day}`, { signal: daySignal });
+        const r = await fetch(espnScoreboardUrl(lg.path, day), { signal: daySignal });
         if (!r.ok) return { day, status: r.status };
         const json = await r.json();
         if (!Array.isArray(json?.events)) return { day, status: "invalid scoreboard" };
