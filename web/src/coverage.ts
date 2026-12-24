@@ -50,7 +50,7 @@ const EXISTING_COVERAGE: readonly SportCoverage[] = [
   { sport: "cricket", feed: "espn", provider: "espn", note: "Big Bash League and IPL fixtures in the next 14 days, from the published playing calendar." },
   { sport: "american-football", feed: "espn", provider: "espn", note: "NFL and selected NCAA college football games" },
   { sport: "baseball", feed: "espn", provider: "espn", note: "MLB from the MLB Stats API (statsapi.mlb.com; in the off-season it lists the next scheduled games), joined to ESPN for research, odds and form. ESPN-only when the Stats API cannot be read" },
-  { sport: "hockey", feed: "espn", provider: "espn", note: "NHL" },
+  { sport: "hockey", feed: "espn", provider: "espn", note: "NHL from ESPN; KHL through TheSportsDB's limited daily calendar over the next 14 days, with a fresh exact-event check before payment." },
   { sport: "mma", feed: "espn", provider: "espn", note: "UFC cards, bout by bout" },
   { sport: "boxing", feed: "worker", provider: "thesportsdb", note: "World title bouts from OpenBoxing and fixtures from TheSportsDB. A published card opening can set the research deadline. Other date-only bouts open when a time is confirmed." },
   { sport: "motorsports", feed: "espn", provider: "espn", note: "Formula 1 race weekends (multi-participant field events)" },

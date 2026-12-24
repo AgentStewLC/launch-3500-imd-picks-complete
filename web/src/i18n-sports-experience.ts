@@ -278,9 +278,23 @@ const translations: Record<string, readonly string[]> = {
   ],
 };
 
+const KHL_COVERAGE_NOTICE = "KHL: this feed lists a limited number of games per day. More games may be available.";
+const khlCoverage: Record<string, string> = {
+  fr: "KHL : ce flux affiche un nombre limité de matchs par jour. D’autres matchs peuvent être disponibles.",
+  es: "KHL: esta fuente muestra un número limitado de partidos por día. Puede haber más partidos disponibles.",
+  pt: "KHL: esta fonte mostra um número limitado de jogos por dia. Pode haver mais jogos disponíveis.",
+  it: "KHL: questa fonte mostra un numero limitato di partite al giorno. Potrebbero essere disponibili altre partite.",
+  ru: "КХЛ: этот источник показывает ограниченное число матчей в день. Могут быть доступны и другие матчи.",
+  ja: "KHL：このデータソースが表示する1日あたりの試合数には制限があります。他にも試合がある場合があります。",
+  zh: "KHL：此数据源每天显示的比赛数量有限，可能还有其他比赛。",
+  th: "KHL: แหล่งข้อมูลนี้แสดงจำนวนแมตช์ต่อวันอย่างจำกัด อาจมีแมตช์อื่นเพิ่มเติม",
+  pcm: "KHL: this feed dey show only some games each day. Other games fit dey available.",
+  hi: "KHL: यह स्रोत हर दिन सीमित संख्या में मैच दिखाता है। अन्य मैच भी उपलब्ध हो सकते हैं।",
+};
+
 export const SPORTS_EXPERIENCE_STRINGS: Record<string, Record<string, string>> = Object.fromEntries(
   Object.entries(translations).map(([lang, values]) => [
     lang,
-    Object.fromEntries(SPORTS_EXPERIENCE_KEYS.map((key, index) => [key, values[index]])),
+    { ...Object.fromEntries(SPORTS_EXPERIENCE_KEYS.map((key, index) => [key, values[index]])), [KHL_COVERAGE_NOTICE]: khlCoverage[lang] ?? KHL_COVERAGE_NOTICE },
   ]),
 );

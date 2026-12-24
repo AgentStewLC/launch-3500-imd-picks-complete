@@ -43,6 +43,7 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 const never = () => new Promise(() => {});
 const response = json => ({ ok: true, status: 200, json: async () => json });
 const fixtureResponse = () => response({ data: [], partial: false, checkedAt: new Date().toISOString() });
+const khlResponse = () => response({ data: [], partial: false, checkedAt: new Date().toISOString(), source: "TheSportsDB" });
 const event = (id, date = new Date(Date.now() + 2 * 86400000).toISOString()) => ({
   id, date, name: `${id} Visitors at ${id} Hosts`, competitions: [{ id, date, status: { type: { state: "pre" } },
     competitors: [{ homeAway: "away", team: { displayName: `${id} Visitors` } }, { homeAway: "home", team: { displayName: `${id} Hosts` } }] }],
@@ -105,6 +106,7 @@ test("stalled scoreboard fetch and JSON body become dated gaps without losing su
   const timedOut = [];
   t.mock.method(globalThis, "fetch", async (input, init) => {
     const url = String(input);
+    if (url.startsWith("/api/khl/")) return khlResponse();
     if (url.startsWith("/api/fixtures/")) return fixtureResponse();
     const source = new URL(url);
     if (source.pathname.endsWith("/hockey/nhl/scoreboard")) {
@@ -155,6 +157,7 @@ test("a timed-out shared refresh releases Retry and a late old response cannot r
   const late = new Promise(resolve => { release = resolve; });
   t.mock.method(globalThis, "fetch", async input => {
     const url = String(input);
+    if (url.startsWith("/api/khl/")) return khlResponse();
     if (url.startsWith("/api/fixtures/")) return fixtureResponse();
     if (new URL(url).pathname.endsWith("/hockey/nhl/scoreboard")) {
       nhlReads++;
@@ -206,13 +209,14 @@ test("every upcoming ESPN league reads the primary source while fixture routes r
   const paths = new Set();
   let fixtures = 0;
   t.mock.method(globalThis, "fetch", async (input, init) => {
+    if (String(input).startsWith("/api/khl/")) return khlResponse();
     if (String(input).startsWith("/api/fixtures/")) { fixtures++; return fixtureResponse(); }
     paths.add(scoreboardRequest(input).path);
     assert.ok(init.signal instanceof AbortSignal, "the existing per-day deadline reaches the source request");
     return response({ events: [] });
   });
   const result = await schedule.loadGames(new AbortController().signal);
-  assert.deepEqual([...paths].sort(), schedule.LEAGUES.filter(league => !league.path.startsWith("se24/")).map(league => league.path).sort());
+  assert.deepEqual([...paths].sort(), schedule.LEAGUES.filter(league => !league.path.startsWith("se24/") && league.path !== "tsdb/khl").map(league => league.path).sort());
   assert.equal(fixtures, fixtureLeagues.length);
   assert.deepEqual(result.failed, []);
   assert.deepEqual(result.unavailable, []);
@@ -225,6 +229,7 @@ test("five golf tours each use one request, preserve simultaneous tournaments an
     return { id, name: "Tournament " + id, date, competitions: [comp] };
   }
   t.mock.method(globalThis, "fetch", async input => {
+    if (String(input).startsWith("/api/khl/")) return khlResponse();
     if (String(input).startsWith("/api/fixtures/")) return fixtureResponse();
     const { path } = scoreboardRequest(input);
     if (!path.startsWith("golf/")) return response({ events: [] });
@@ -259,6 +264,7 @@ test("new team competitions preserve provider IDs and require a confirmed start"
   const paths = ["soccer/eng.2", "soccer/sco.1", "soccer/bel.1", "soccer/por.1",
     "basketball/mens-college-basketball", "basketball/womens-college-basketball", "football/college-football"];
   t.mock.method(globalThis, "fetch", async input => {
+    if (String(input).startsWith("/api/khl/")) return khlResponse();
     if (String(input).startsWith("/api/fixtures/")) return fixtureResponse();
     const { path, day } = scoreboardRequest(input);
     if (!paths.includes(path) || day !== keyAt(2)) return response({ events: [] });
@@ -309,6 +315,7 @@ test("BBL reads its published calendar and keeps verified event identities and s
   const firstEvent = cricketEvent("bbl-first", 1), laterEvent = cricketEvent("bbl-later", 3);
   const calendar = [dayAt(1), dayAt(3), dayAt(20)].map(day => day + "T00:00:00Z");
   t.mock.method(globalThis, "fetch", async input => {
+    if (String(input).startsWith("/api/khl/")) return khlResponse();
     if (String(input).startsWith("/api/fixtures/")) return fixtureResponse();
     const { path, day } = scoreboardRequest(input);
     if (path !== "cricket/8044") return response({ events: [] });
@@ -329,6 +336,7 @@ test("BBL reads its published calendar and keeps verified event identities and s
 test("a valid empty IPL scoreboard stays empty rather than unavailable", async t => {
   const reads = [];
   t.mock.method(globalThis, "fetch", async input => {
+    if (String(input).startsWith("/api/khl/")) return khlResponse();
     if (String(input).startsWith("/api/fixtures/")) return fixtureResponse();
     const { path, day } = scoreboardRequest(input);
     if (path === "cricket/8048") {
@@ -349,6 +357,7 @@ test("real primary failures remain dated gaps or an unavailable league, with suc
   const failedDays = [keyAt(1), keyAt(2), keyAt(3)], goodDay = keyAt(4);
   const calendar = [1, 2, 3, 4].map(offset => dayAt(offset) + "T00:00:00Z");
   t.mock.method(globalThis, "fetch", async input => {
+    if (String(input).startsWith("/api/khl/")) return khlResponse();
     if (String(input).startsWith("/api/fixtures/")) return fixtureResponse();
     const { path, day } = scoreboardRequest(input);
     if (path === "cricket/8048") return { ok: false, status: 503 };
@@ -374,6 +383,7 @@ test("the primary cricket feed still requires a published valid start time", asy
   delete missing.competitions[0].timeValid;
   const confirmed = cricketEvent("bbl-time-confirmed", 2, true);
   t.mock.method(globalThis, "fetch", async input => {
+    if (String(input).startsWith("/api/khl/")) return khlResponse();
     if (String(input).startsWith("/api/fixtures/")) return fixtureResponse();
     const { path } = scoreboardRequest(input);
     return response({ events: path === "cricket/8044" ? [pending, missing, confirmed] : [] });
@@ -533,6 +543,7 @@ test("a pending browse refresh cannot supply a checkout result or block it", { t
   const browse = new Promise(resolve => { release = resolve; });
   let direct = 0;
   t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (String(url).startsWith("/api/khl/")) return khlResponse();
     if (String(url).startsWith("/api/fixtures/")) return fixtureResponse();
     if (init.cache !== "no-store") return browse;
     direct++;

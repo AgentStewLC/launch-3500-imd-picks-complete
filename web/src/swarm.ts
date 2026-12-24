@@ -765,6 +765,8 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   if (path?.startsWith("research/") || g.sourceKind === "research" || g.eventId?.includes(":research:") || /^r-[a-f0-9]{64}$/.test(g.espnId ?? "")) return manualGrade("Event or results source unavailable");
   const lg = path ? LEAGUES.find((l) => l.path === path) : g.league ? leagueByName(g.league) : undefined;
   if (!g.pick || g.verdict === "no-pick" || !g.pick.selection) return { result: "void" };
+  // KHL calendar data does not establish regulation, overtime or shootout settlement details.
+  if (path === "tsdb/khl" || lg?.path === "tsdb/khl") return manualGrade("Required score detail unavailable");
   // V16.3 revision: Worker-fed fixtures (openboxing/, tsdb/, oddsapi/, …) are routed to their provider's verified result.
   const prov = path && /^(tsdb|openboxing|bbs|oddsapi|sportstats|panda)\//.test(path) ? path : null;
   if (prov ? !g.espnId : !lg || !g.espnId) return manualGrade("Event or results source unavailable");

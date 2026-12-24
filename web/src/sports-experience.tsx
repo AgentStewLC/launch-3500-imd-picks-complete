@@ -9,7 +9,7 @@ export function ArrowIcon({ diagonal = false }: { diagonal?: boolean }) {
 
 /** Decorative sport marks, never used as a substitute for the sport's accessible name. */
 export function SportGlyph({ sport }: { sport: string }) {
-  const paths = sport === "NHL" ? <><path d="m8 3 6 14h6l1 3h-9L5 4" /><ellipse cx="5" cy="19" rx="3" ry="1.5" /></>
+  const paths = sport === "NHL" || sport === "KHL" ? <><path d="m8 3 6 14h6l1 3h-9L5 4" /><ellipse cx="5" cy="19" rx="3" ry="1.5" /></>
     : sport === "UFC" || sport === "Boxing" ? <><path d="M7 16V8a2 2 0 0 1 4 0V5a2 2 0 0 1 4 0v2a2 2 0 0 1 4 0v7l-3 4H8l-4-6a2 2 0 0 1 3-2" /><path d="M8 18v3h8v-3M11 8v4m4-5v5" /></>
     : sport === "NFL" ? <><path d="M3 21C0 9 9 0 21 3c3 12-6 21-18 18Z" /><path d="m8 16 8-8m-9 5 4 4m-1-7 4 4m-1-7 4 4" /></>
     : sport === "NBA" ? <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3v18M5.5 5.5a9 9 0 0 1 0 13M18.5 5.5a9 9 0 0 0 0 13" /></>

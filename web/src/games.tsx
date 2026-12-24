@@ -13,6 +13,7 @@ import { loadWorker, type WorkerRead } from "./coveragepanel";
 import { golfSource, fixtureLeagues, fixturePage, fixtureGames, recheckFixtures } from "./fixtureFeeds";
 import { readSchedule } from "./scheduleRead.ts";
 import { checkoutScoreboards } from "./checkoutSchedule";
+import { KHL_LEAGUE, isKhlPath, loadKhlSchedule, recheckKhl } from "./khlFeed";
 import { featuredFight, fightListing, officialBoxingCard, sameFight } from "./boxingCards";
 import type { AddEventSeed } from "./researchForm";
 import { isResearchGame, makeResearchCoupon } from "./researchRequest";
@@ -65,8 +66,9 @@ export const LEAGUES: League[] = [
   { id: 33, sport: "Basketball", name: "NCAA Men's Basketball", path: "basketball/mens-college-basketball", teams: true, optional: true, requireTime: true },
   { id: 34, sport: "Basketball", name: "NCAA Women's Basketball", path: "basketball/womens-college-basketball", teams: true, optional: true, requireTime: true },
   { id: 35, sport: "American football", name: "NCAA College Football", path: "football/college-football", teams: true, optional: true, requireTime: true },
+  KHL_LEAGUE,
 ];
-export const SPORTS = ["UFC", "NHL", "NFL", "NBA", "MLB", "Tennis", "Football", "Cricket", "Boxing", "Golf", "Motorsports", "Rugby", "Volleyball", "Floorball", "Water polo"];
+export const SPORTS = ["UFC", "NHL", "KHL", "NFL", "NBA", "MLB", "Tennis", "Football", "Cricket", "Boxing", "Golf", "Motorsports", "Rugby", "Volleyball", "Floorball", "Water polo"];
 export const leagueByName = (n: string) => LEAGUES.find((l) => l.name === n || l.name.toLowerCase() === n.toLowerCase());
 /**
  * Measured Swarm delivery latency, read from the indexer's /latency endpoint when an archive is configured
@@ -113,7 +115,8 @@ export function noVig(o?: Pick<Odds, "home" | "away" | "draw">) {
 export const pct = (p?: number | null, d = 0) => (p === undefined || p === null || Number.isNaN(p) ? "n/a" : `${(p * 100).toFixed(d)}%`);
 export const american = (a?: number) => (a === undefined ? "n/a" : a > 0 ? `+${a}` : `${a}`);
 
-async function loadLeague(lg: League, signal: AbortSignal): Promise<{ games: Game[]; gaps: DayGap[] }> {
+async function loadLeague(lg: League, signal: AbortSignal): Promise<{ games: Game[]; gaps: DayGap[]; limited?: string[] }> {
+  if (isKhlPath(lg.path)) return loadKhlSchedule(signal);
   if (lg.path.startsWith("se24/")) return { games: fixtureGames((await fixturePage(lg, undefined, signal)).data, lg), gaps: [] };
   const golf = lg.path.startsWith("golf/");
   const days = golf ? 60 : lg.sport === "Cricket" ? 14 : lg.teams ? 7 : 30;
@@ -147,7 +150,7 @@ async function loadLeague(lg: League, signal: AbortSignal): Promise<{ games: Gam
   return { games, gaps };
 }
 
-type LeagueRead = PromiseSettledResult<{ games: Game[]; gaps: DayGap[] }>;
+type LeagueRead = PromiseSettledResult<{ games: Game[]; gaps: DayGap[]; limited?: string[] }>;
 function summarize(res: LeagueRead[], pending: string[] = []) {
   const events = res.flatMap((r) => (r.status === "fulfilled" ? r.value.games : []))
     // V16.8.2 revision: a date-only MLB fixture is kept through its published date (its start instant is a placeholder).
@@ -156,7 +159,8 @@ function summarize(res: LeagueRead[], pending: string[] = []) {
   const failed = LEAGUES.filter((l, i) => res[i].status === "rejected" && !l.optional).map((l) => l.name);
   const unavailable = LEAGUES.filter((l, i) => res[i].status === "rejected" && l.optional).map((l) => l.name);
   const gaps = res.flatMap((r) => (r.status === "fulfilled" ? r.value.gaps : []));
-  return { events: dedupe(events), failed, unavailable, gaps, at: Date.now(), pending };
+  const limited = [...new Set(res.flatMap(r => r.status === "fulfilled" ? r.value.limited ?? [] : []))];
+  return { events: dedupe(events), failed, unavailable, gaps, limited, at: Date.now(), pending };
 }
 /**
  * V16.8: MLB reads the MLB Stats API first (src/mlb.ts) and falls back to the ESPN-only read when it cannot or when it
@@ -316,13 +320,15 @@ export function toggle(g: Game): "added" | "removed" | "full" | "too-soon" | "un
 /** The payment check is independent of the browsing calendar, including any refresh already underway. */
 export async function recheckForPayment(s: Game[], now = () => Date.now(), updateSavedSlip = true) {
   const scheduled = s.filter(g => !isResearchGame(g));
-  const workers = scheduled.filter(g => isWorkerPath(g.league.path));
+  const khl = scheduled.filter(g => isKhlPath(g.league.path));
+  const workers = scheduled.filter(g => isWorkerPath(g.league.path) && !isKhlPath(g.league.path));
   const fixtures = scheduled.filter(g => fixtureLeagues.some(l => l.path === g.league.path));
-  const scoreboards = scheduled.filter(g => !workers.includes(g) && !fixtures.includes(g));
-  const [espn, exact, worker] = await Promise.all([
+  const scoreboards = scheduled.filter(g => !workers.includes(g) && !fixtures.includes(g) && !khl.includes(g));
+  const [espn, exact, worker, khlChecked] = await Promise.all([
     checkoutScoreboards(scoreboards, LEAGUES),
     recheckFixtures(fixtures, { events: [] as Game[], unavailable: [] as string[] }),
     workers.length ? loadWorker(true).catch(() => null) : null,
+    recheckKhl(khl, now),
     refreshLatency(),
   ]);
   // The worker may retain old data on failure. Only a successful fresh read can confirm removal.
@@ -331,9 +337,9 @@ export async function recheckForPayment(s: Game[], now = () => Date.now(), updat
   const checkedAt = now();
   const verified = workerVerifiedKeys(worker, checkedAt);
   const unverified = workers.filter(g => !workerOk || (workerRows.some(x => x.key === g.key) && !verified.has(g.key)));
-  const events = [...espn.events, ...exact.events, ...workerRows];
+  const events = [...espn.events, ...exact.events, ...workerRows, ...khlChecked.events];
   const pending = scheduled.filter(g => events.find(x => x.key === g.key)?.unconfirmed);
-  const feed = { events, failed: [...new Set([...espn.failed, ...exact.unavailable, ...unverified.concat(pending).map(g => g.league.name)])] };
+  const feed = { events, failed: [...new Set([...espn.failed, ...exact.unavailable, ...khlChecked.failed, ...unverified.concat(pending).map(g => g.league.name)])] };
   const r = recheckSelection(s, feed, latency, checkedAt);
   // The fresh read (with its observation time) replaces the saved copy; only a material change asks to confirm again.
   if (updateSavedSlip && r.status === "ok" && (r.changed || r.eligible.length)) setSlip(r.eligible);
@@ -457,6 +463,7 @@ export function Matchup({ g }: { g: Game }) {
       </dl>
       {g.cardSource && <p className="fine"><a href={g.cardSource} target="_blank" rel="noreferrer">{t("Official card schedule")}</a> · {t("Individual bout time to be confirmed")}</p>}
       {g.league.path.startsWith("se24/") && <p className="fine">{t("Schedule")} · <a href="https://sportsevents24.com/" target="_blank" rel="noreferrer">SportsEvents24</a></p>}
+      {isKhlPath(g.league.path) && <p className="fine">{t("Schedule")} · <a href={g.sourceUrl} target="_blank" rel="noreferrer">TheSportsDB</a></p>}
       {!!g.odds?.quotes?.length && <BookmakerQuotes g={g} />}
       {g.mlb && MLB_ENABLED && <MlbStats g={g} />}
       {!g.mlbOnly && !g.league.path.startsWith("se24/") && !isWorkerPath(g.league.path) && <Center g={g} />}
@@ -740,6 +747,7 @@ export function GamesList({ limit, compact, renderBanner, onResearch, onAddEvent
         <div className="note warn" role="status"><p>{t("Coverage gap: these days could not be read, so events on them may be missing.")} {[...new Set(viewGaps.map((x) => x.league))].map((l) => `${l}: ${viewGaps.filter((x) => x.league === l).map((x) => gapDay(x.day)).join(", ")}`).join("; ")}</p>
           <button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button></div>
       )}
+      {!compact && data?.limited.includes("KHL") && (sport === "All" || matchesSport({ league: KHL_LEAGUE })) && <p className="note" role="status">{t("KHL: this feed lists a limited number of games per day. More games may be available.")} {onAddEvent && <button className="btn small ghost" onClick={() => onAddEvent({ categoryId: "khl" })}>{t("Add an event")}</button>}</p>}
       {!all && !err && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}
       {all && sport === "Favorites" && favs.length === 0 && <p className="muted pad">{t("No favorites yet. Tap the star beside a team or athlete in a matchup.")}</p>}
       {all && sport === "MLB" && !!data?.pending.length && shown.length === 0 && <p className="muted pad" role="status">{t("Loading the MLB schedule…")}</p>}

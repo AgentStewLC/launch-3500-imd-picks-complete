@@ -6,6 +6,8 @@ Sport photographs in `web/public/img/` (copied to `dist/img/` by the build) are 
 
 `swarm-ice.webp` (1800×750) and `swarm-ice-mobile.webp` (850×572) are the existing original AI-generated hockey cover artwork created for IMD PICKS, as identified in the public `web/public/photo-credits.html`. The sports-experience redesign reuses these files without editing their pixels.
 
+`khl-arena.png` (1586×992) is original AI-generated hockey artwork created for the KHL category on 24 December 2026. It illustrates hockey with fictional players and unbranded uniforms; it is not a photograph of a real KHL match and does not imply league or team endorsement. The supplied PNG is used without pixel editing in the home gallery and KHL category banner.
+
 ## Original seven sports and hero
 
 `hero.webp`, `nba.webp`, `nhl.webp`, `nfl.webp`, `mlb.webp`, `tennis.webp`, `football.webp`, `ufc.webp`: Unsplash, under the [Unsplash License](https://unsplash.com/license) (carried over from V14/V15; see README).

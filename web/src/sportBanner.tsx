@@ -1,6 +1,6 @@
 import { useId, useState, type CSSProperties } from "react";
 import { useT } from "./i18n";
-import { SPORT_BANNER_FOCUS, SPORT_PHOTOS } from "./sportArt";
+import { SPORT_BANNER_FOCUS, SPORT_PHOTOS, sportPhotoSrc } from "./sportArt";
 import "./sportBanner.css";
 
 /** The keyed inner component resets image failure state immediately when the active filter changes. */
@@ -18,7 +18,8 @@ function SportBannerView({ sport }: { sport: string }) {
   const hockey = file === "swarm-ice";
   const focus = imageState === "selected" && known ? SPORT_BANNER_FOCUS[sport] : "center 50%";
   const dimensions = hockey ? { width: 1800, height: 750 }
-    : file === "hero" ? { width: 1600, height: 900 } : { width: 640, height: 400 };
+    : file === "hero" ? { width: 1600, height: 900 }
+    : file === "khl-arena.png" ? { width: 1586, height: 992 } : { width: 640, height: 400 };
   const title = sport === "All" || !sport ? "Sports" : sport === "MLB" ? "Baseball" : sport;
   const onImageError = () => setImageState(file === "hero" ? "unavailable" : "fallback");
 
@@ -27,7 +28,7 @@ function SportBannerView({ sport }: { sport: string }) {
     <div className="sport-banner-grid" aria-hidden="true" />
     {imageState !== "unavailable" && <picture className="sport-banner-art" key={file}>
       {hockey && <source media="(max-width: 650px)" srcSet="./img/swarm-ice-mobile.webp" width={850} height={572} />}
-      <img src={`./img/${file}.webp`} alt="" {...dimensions} loading="eager" fetchPriority="high" decoding="async" onError={onImageError} />
+      <img src={sportPhotoSrc(file)} alt="" {...dimensions} loading="eager" fetchPriority="high" decoding="async" onError={onImageError} />
     </picture>}
     <span className="sport-banner-brand" aria-hidden="true">IMD <b>PICKS</b><svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1"><path d="M9 2v14M2 9h14" /></svg></span>
     <div className="sport-banner-copy">

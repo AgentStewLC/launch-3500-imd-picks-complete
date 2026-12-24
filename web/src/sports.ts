@@ -284,6 +284,9 @@ export const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g
  * V16.4: the compact sport protocol, one clause per selected sport (written once per sport, never per event). Each names
  * the sport-specific evidence the requester listed; the shared protocol (orders.ts SHARED_PROTOCOL) covers the rest.
  */
+/** KHL shares hockey rules, but NHL observations and calibration cannot supply its missing evidence. */
+export const KHL_RESEARCH_BRIEF = "KHL: verify KHL/club goalies, form, PP/PK and OT/shootout rules. Never use NHL data/calibration as KHL evidence; missing KHL xG/GSAx stays a gap.";
+
 export const SPORT_BRIEF: Record<SportId, string> = {
   ...Object.fromEntries(ADDITIONAL_SPORTS.map(s => [s.id, s.factors.slice(0, 3).join("; ")])) as Record<AddedSportId, string>,
   hockey: "confirmed goalies, GSAx, 5v5 xG, special teams (PP/PK), back-to-backs",

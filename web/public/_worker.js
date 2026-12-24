@@ -162,9 +162,110 @@ async function schedule(request, url) {
   }
 }
 
+// KHL is absent from ESPN's schedule. Use the existing public TheSportsDB API for this fixed league only.
+// Its free daily response is capped at three rows; hitting that cap is incomplete coverage, never a full calendar.
+// Shared calendar reads are short-lived; checkout looks up the selected event afresh by its immutable source id.
+const KHL_LEAGUE_ID = "4920";
+const KHL_FREE_DAY_LIMIT = 3;
+const KHL_BODY_LIMIT = 256 * 1024;
+const khlId = value => typeof value === "string" && /^[1-9]\d{0,14}$/.test(value);
+const khlLabel = value => typeof value === "string" && value.trim() && value.length <= 200 && !/[\u0000-\u001f\u007f]/.test(value) ? value.trim() : undefined;
+const khlScore = value => value !== null && value !== "" && value !== undefined && /^\d{1,3}$/.test(String(value)) ? Number(value) : undefined;
+const khlLogo = value => typeof value === "string" && /^https:\/\/(?:r2\.|www\.)thesportsdb\.com\//.test(value) ? value : undefined;
+function khlStart(event) {
+  // TheSportsDB's dateEvent/strTime and unzoned strTimestamp are UTC (not strTimeLocal).
+  const raw = event.strTimestamp || (event.dateEvent && event.strTime ? `${event.dateEvent}T${event.strTime}` : "");
+  if (typeof raw !== "string") return;
+  const normalized = raw.replace(" ", "T");
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?$/.exec(normalized);
+  if (!match || Number(match[2]) > 23 || Number(match[3]) > 59 || Number(match[4] || 0) > 59) return;
+  const date = Date.parse(match[1] + "T00:00:00Z"), time = Date.parse(normalized + (match[5] ? "" : "Z"));
+  if (!Number.isFinite(date) || isoDay(date) !== match[1] || !Number.isFinite(time)) return;
+  const result = new Date(time).toISOString();
+  // If both UTC representations are present, a disagreement is not a confirmed start time.
+  if (event.dateEvent && (event.dateEvent !== result.slice(0, 10))) return;
+  if (event.strTime && (!/^\d{2}:\d{2}(?::\d{2})?$/.test(event.strTime) || event.strTime !== result.slice(11, 11 + event.strTime.length))) return;
+  return result;
+}
+function khlStatus(event) {
+  const value = typeof event.strStatus === "string" ? event.strStatus.trim().toLowerCase() : "";
+  if (/^(?:yes|y|true|1)$/i.test(String(event.strPostponed || ""))) return "postponed";
+  if (/^(?:canc|cancelled|canceled|abandoned|abd|void|walkover|wo|awarded|awd|forfeit)$/.test(value)) return "cancelled";
+  if (/^(?:pst|postponed|postponed match)$/.test(value)) return "postponed";
+  if (/^(?:ft|aot|aet|ap|final|finished|match finished|after extra time|after overtime|after penalties)$/.test(value)) return "finished";
+  if (/^(?:live|in progress|inprogress|1p|2p|3p|p1|p2|p3|ot|so|bt|break|intermission)$/.test(value)) return "live";
+  // A score alongside NS contradicts the claimed pre-game state. Do not turn that row into a paid fixture.
+  if (/^(?:ns|not started|notstarted|scheduled)$/.test(value)
+    && [event.intHomeScore, event.intAwayScore].every(v => v === null || v === undefined || v === "")
+    && !event.strResult?.trim()) return "scheduled";
+  return "unknown";
+}
+function khlEvent(event) {
+  if (!record(event) || !khlId(event.idEvent) || String(event.idLeague) !== KHL_LEAGUE_ID || event.strSport !== "Ice Hockey") return null;
+  const home = khlLabel(event.strHomeTeam), away = khlLabel(event.strAwayTeam), startUtc = khlStart(event);
+  if (!home || !away || home.toLowerCase() === away.toLowerCase() || !startUtc
+    || [home, away].some(name => /^(?:tbd|tba|unknown|winner of|loser of)\b/i.test(name))) return null;
+  const optional = {
+    country: khlLabel(event.strCountry), venue: khlLabel(event.strVenue), homeLogo: khlLogo(event.strHomeTeamBadge), awayLogo: khlLogo(event.strAwayTeamBadge),
+    homeScore: khlScore(event.intHomeScore), awayScore: khlScore(event.intAwayScore)
+  };
+  return { id: event.idEvent, league: "KHL", home, away, startUtc, status: khlStatus(event), source: "TheSportsDB",
+    sourceUrl: "https://www.thesportsdb.com/event/" + event.idEvent,
+    ...Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined)) };
+}
+async function khlSchedule(request, url, ctx) {
+  const match = /^\/api\/khl\/(?:(\d{4}-\d{2}-\d{2})|event\/([1-9]\d{0,14}))$/.exec(url.pathname);
+  if (!match) return serviceReply({ error: "Unknown KHL schedule" }, 404);
+  if (request.method !== "GET") return serviceReply({ error: "Method not allowed" }, 405, { Allow: "GET" });
+  if (url.search) return serviceReply({ error: "Query parameters are not supported" }, 400);
+  const [, day, id] = match, now = Date.now();
+  if (day) {
+    const time = Date.parse(day + "T00:00:00Z");
+    if (!Number.isFinite(time) || isoDay(time) !== day || day < isoDay(now - 7 * DAY) || day > isoDay(now + 28 * DAY))
+      return serviceReply({ error: "Outside KHL schedule coverage" }, 422);
+  }
+  const key = day ? new Request(url.origin + url.pathname) : null;
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  if (key && cache) {
+    const cached = await cache.match(key);
+    if (cached) return cached;
+  }
+  const signal = AbortSignal.timeout(8000);
+  try {
+    const upstream = await fetch("https://www.thesportsdb.com/api/v1/json/123/" + (id ? "lookupevent.php?id=" + id : "eventsday.php?d=" + day + "&l=" + KHL_LEAGUE_ID), {
+      method: "GET", redirect: "manual", signal, headers: { Accept: "application/json", "Cache-Control": "no-cache, no-store" }, cf: { cacheTtl: -1 }
+    });
+    if (upstream.status !== 200 || !/^application\/json(?:\s*;|$)/i.test(upstream.headers.get("content-type") ?? "")
+      || /^(?:STALE|UPDATING)$/i.test(upstream.headers.get("cf-cache-status") ?? "")
+      || /(?:^|,\s*)11[01]\s/.test(upstream.headers.get("warning") ?? "")
+      || Number(upstream.headers.get("content-length")) > KHL_BODY_LIMIT) {
+      void upstream.body?.cancel().catch(() => {});
+      const retry = upstream.headers.get("retry-after");
+      return serviceReply({ error: "KHL schedule unavailable" }, upstream.status === 429 ? 429 : upstream.status === 504 ? 504 : 502,
+        upstream.status === 429 && retry && /^\d{1,6}$/.test(retry) ? { "Retry-After": retry } : {});
+    }
+    const page = JSON.parse(await boundedText(upstream.body, KHL_BODY_LIMIT, signal));
+    if (!record(page) || page.error || page.errors || !Object.hasOwn(page, "events") || !(page.events === null || Array.isArray(page.events)))
+      return serviceReply({ error: "Invalid KHL schedule" }, 502);
+    const rows = page.events || [], data = rows.map(khlEvent);
+    if (rows.length > 1500 || data.some(event => !event) || new Set(data.map(event => event.id)).size !== data.length
+      || (id && (data.length > 1 || data.some(event => event.id !== id)))
+      || (day && data.some(event => event.startUtc.slice(0, 10) !== day)))
+      return serviceReply({ error: "Invalid KHL schedule" }, 502);
+    const body = { data, partial: !id && rows.length >= KHL_FREE_DAY_LIMIT, checkedAt: new Date(Date.now()).toISOString(), source: "TheSportsDB" };
+    const response = id ? serviceReply(body) : reply(body, 200, 300);
+    if (key && cache && ctx?.waitUntil) ctx.waitUntil(cache.put(key, response.clone()));
+    return response;
+  } catch (error) {
+    const timedOut = signal.aborted || error?.name === "TimeoutError" || error?.name === "AbortError";
+    return serviceReply({ error: timedOut ? "KHL schedule timed out" : "KHL schedule unavailable" }, timedOut ? 504 : 502);
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/khl" || url.pathname.startsWith("/api/khl/")) return khlSchedule(request, url, ctx);
     if (url.pathname === "/api/schedule" || url.pathname.startsWith("/api/schedule/")) return schedule(request, url);
     if (url.pathname === "/api/swarm" || url.pathname.startsWith("/api/swarm/")) return serviceCheck(request, url);
     if (url.pathname === "/api/checkout/direct-uniswap") {

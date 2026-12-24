@@ -33,6 +33,8 @@ export type Game = { key: string; league: League; label: string; title: string; 
   country?: string; dateOnly?: boolean; cardSource?: string; source?: string;
   /** V16.3 revision: the source calendar date of a date-only fixture (YYYY-MM-DD), shown unchanged. */
   startDate?: string;
+  /** Public provider event page for schedule attribution. */
+  sourceUrl?: string;
   /** V16.8: the MLB Stats API game behind an MLB row (statistics panel). `mlbOnly`: not on ESPN yet, listed but not selectable. */
   mlb?: import("./mlb").MlbRef; mlbOnly?: boolean;
   /** V16.8 revision: joined to ESPN, but ESPN's time is a placeholder or differs from MLB's confirmed start: View only. */

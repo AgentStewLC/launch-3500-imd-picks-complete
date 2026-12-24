@@ -178,10 +178,16 @@ test("simulation guardrails survive brief compaction and all catalog photos exis
   for (const category of SPORTS_CATALOG) {
     const image = art.SPORT_PHOTOS[category.name];
     assert.ok(image, category.name);
-    assert.ok(existsSync(fileURLToPath(new URL("../public/img/" + image + ".webp", import.meta.url))), category.name);
+    assert.ok(existsSync(fileURLToPath(new URL("../public/" + art.sportPhotoSrc(image).slice(2), import.meta.url))), category.name);
     assert.ok(art.SPORT_BANNER_FOCUS[category.name], category.name);
   }
-  assert.equal(art.SPORT_PHOTOS.KHL, art.SPORT_PHOTOS.NHL);
+  assert.notEqual(art.SPORT_PHOTOS.KHL, art.SPORT_PHOTOS.NHL);
+  for (const label of [findCategory("khl").id, ...findCategory("khl").aliases]) {
+    assert.equal(art.SPORT_PHOTOS[label], art.SPORT_PHOTOS.KHL, label);
+    assert.equal(art.SPORT_BANNER_FOCUS[label], art.SPORT_BANNER_FOCUS.KHL, label);
+  }
+  assert.equal(art.sportPhotoSrc(art.SPORT_PHOTOS.KHL), "./img/khl-arena.png");
+  assert.equal(art.sportPhotoSrc(art.SPORT_PHOTOS.NHL), "./img/nhl.webp");
   assert.equal(art.SPORT_PHOTOS["Ice hockey"], art.SPORT_PHOTOS.NHL);
   assert.equal(art.SPORT_PHOTOS["Greyhound racing"], "hero");
 });

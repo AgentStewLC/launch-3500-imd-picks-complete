@@ -9,7 +9,7 @@ import "./forecastRanking.css";
 import "./sportFinder.css";
 import { ArenaStrip, ArrowIcon, PricingExperience, ReportExperience, SportGlyph } from "./sports-experience";
 import { SportBanner } from "./sportBanner";
-import { SPORT_PHOTOS as PHOTOS } from "./sportArt";
+import { SPORT_PHOTOS as PHOTOS, sportPhotoSrc } from "./sportArt";
 import { IMD, etherscan, loadRuntime, short } from "./config";
 import { startCapacity } from "./capacity";
 import { startLatency } from "./games";
@@ -89,7 +89,7 @@ function SportsGallery({ sports }: { sports: string[] }) {
     </div>
     <ul className="sport-tiles" ref={rail} id="sport-gallery">{sports.map(s => (
       <li key={s}><a className="tile" href={`#/sports/${encodeURIComponent(s)}`}>
-        {PHOTOS[s] ? <img src={`./img/${PHOTOS[s]}.webp`} alt="" loading="lazy" width={640} height={400} />
+        {PHOTOS[s] ? <img src={sportPhotoSrc(PHOTOS[s])} alt="" loading="lazy" width={640} height={400} />
           : <span className="tile-art" style={{ "--c": sportFor(s)?.color ?? "#40E5AC" } as CSSProperties} aria-hidden="true" />}
         <span className="tile-sport-mark"><SportGlyph sport={s} /></span>
         <span className="tile-name">{t(s)}</span><span className="tile-arrow"><ArrowIcon diagonal /></span>
