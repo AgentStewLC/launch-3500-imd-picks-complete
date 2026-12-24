@@ -140,14 +140,28 @@ const sampleLabels: Partial<Record<Lang, string>> = {
 };
 const dictsFor = (l: Lang): Record<string, string>[] =>
   l === "fr" ? [V16_DICTS.fr, FR, FR_FLOW, FR_NEW, FR_PAY, FR_UI, SAME] : [V16_DICTS[l], (DICTS as Record<string, Record<string, string>>)[l], (PAY_DICTS as Record<string, Record<string, string>>)[l], (UI_DICTS as Record<string, Record<string, string>>)[l]].filter(Boolean);
+const scheduleKeys = ["Loading more schedules…", "Showing recently loaded fixtures while their schedule is unavailable. Old odds are hidden. Events are checked again before payment."];
+const scheduleRows: Partial<Record<Lang, string[]>> = {
+  fr: ["Chargement des autres calendriers…", "Les derniers matchs chargés restent affichés pendant l’indisponibilité de leur calendrier. Les anciennes cotes sont masquées. Les événements seront revérifiés avant le paiement."],
+  es: ["Cargando más calendarios…", "Se muestran los eventos cargados recientemente mientras su calendario no está disponible. Las cuotas antiguas se ocultan. Los eventos se vuelven a comprobar antes del pago."],
+  ru: ["Загружаются другие расписания…", "Пока расписание недоступно, показаны недавно загруженные события. Старые коэффициенты скрыты. Перед оплатой события будут проверены снова."],
+  ja: ["他の日程を読み込み中…", "日程を取得できないため、最近読み込んだ試合を表示しています。古いオッズは非表示です。支払い前にイベントを再確認します。"],
+  zh: ["正在加载更多赛程…", "赛程暂不可用，当前显示最近加载的赛事。旧赔率已隐藏。付款前会再次核实赛事。"],
+  pt: ["Carregando mais calendários…", "Exibimos os eventos carregados recentemente enquanto o calendário está indisponível. As odds antigas estão ocultas. Os eventos serão verificados novamente antes do pagamento."],
+  it: ["Caricamento di altri calendari…", "Mostriamo gli eventi caricati di recente mentre il calendario non è disponibile. Le vecchie quote sono nascoste. Gli eventi saranno ricontrollati prima del pagamento."],
+  th: ["กำลังโหลดตารางการแข่งขันเพิ่มเติม…", "แสดงการแข่งขันที่โหลดล่าสุดขณะที่ตารางไม่พร้อมใช้งาน โดยซ่อนอัตราต่อรองเก่า และจะตรวจสอบการแข่งขันอีกครั้งก่อนชำระเงิน"],
+  hi: ["और कार्यक्रम लोड हो रहे हैं…", "कार्यक्रम उपलब्ध न होने पर हाल में लोड किए गए मुकाबले दिखाए जा रहे हैं। पुराने ऑड्स छिपाए गए हैं। भुगतान से पहले मुकाबलों की फिर से जाँच होगी।"],
+  pcm: ["We dey load more schedules…", "We dey show matches wey load recently while their schedule no dey available. Old odds dey hidden. We go check the events again before payment."],
+};
+const scheduleText = (l: Lang, s: string) => scheduleRows[l]?.[scheduleKeys.indexOf(s)];
 /** True when `l` has its own entry for the English source string `s` (English and en-NG use the source text). */
-export const hasEntry = (l: Lang, s: string) => l === "en" || l === "en-NG" || (s === "Forecast only" && !!forecastLabels[l]) || (s === sampleKey && !!sampleLabels[l]) || !!REPORT_READINESS_I18N[l]?.[s] || dictsFor(l).some((d) => s in d);
+export const hasEntry = (l: Lang, s: string) => l === "en" || l === "en-NG" || !!scheduleText(l, s) || (s === "Forecast only" && !!forecastLabels[l]) || (s === sampleKey && !!sampleLabels[l]) || !!REPORT_READINESS_I18N[l]?.[s] || dictsFor(l).some((d) => s in d);
 
 export function tr(s: string, v?: Record<string, string | number>) {
   if (s === sampleKey) return sampleLabels[lang] ?? s;
   if (s === "Forecast only") return forecastLabels[lang] ?? s;
   let out = lang === "en" || lang === "en-NG" ? s : V16_DICTS[lang]?.[s] !== undefined ? V16_DICTS[lang][s] : lang === "fr" ? FR[s] ?? FR_FLOW[s] ?? FR_NEW[s] ?? FR_PAY[s] ?? FR_UI[s] ?? SAME[s] ?? s : (DICTS as Record<string, Record<string, string>>)[lang]?.[s] ?? (PAY_DICTS as Record<string, Record<string, string>>)[lang]?.[s] ?? (UI_DICTS as Record<string, Record<string, string>>)[lang]?.[s] ?? s;
-  out = REPORT_READINESS_I18N[lang]?.[s] ?? out;
+  out = scheduleText(lang, s) ?? REPORT_READINESS_I18N[lang]?.[s] ?? out;
   if (v) for (const k in v) out = out.split(`{${k}}`).join(String(v[k]));
   return out;
 }

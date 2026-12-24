@@ -1,5 +1,5 @@
 export const SPORTS_SCOREBOARD_URL = "https://imd-picks-sports.shytoshisotama.workers.dev/scoreboard";
-/** Upcoming schedules use the same public ESPN source as live scores and MLB joins, without a relay dependency. */
+/** Direct source for independent checkout reads, live scores, MLB joins and the browsing fallback. */
 export const espnScoreboardUrl = (path: string, day: string) =>
   `https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard?${new URLSearchParams({ dates: day, limit: "500" })}`;
 /**

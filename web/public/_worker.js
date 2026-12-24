@@ -162,9 +162,124 @@ async function schedule(request, url) {
   }
 }
 
+// Browsing has its own short, shared cache. Checkout above always reads a fresh scoreboard.
+// Paths and date windows are fixed here; this endpoint cannot proxy an arbitrary URL or query.
+const BROWSE_LEAGUES = new Set([
+  "mma/ufc", "hockey/nhl", "football/nfl", "basketball/nba", "baseball/mlb",
+  "soccer/eng.1", "soccer/esp.1", "soccer/uefa.champions", "soccer/usa.1",
+  "tennis/atp", "tennis/wta", "soccer/ger.1", "soccer/ita.1", "soccer/fra.1",
+  "soccer/uefa.europa", "soccer/fifa.world", "golf/pga", "golf/lpga", "racing/f1",
+  "rugby/180659", "volleyball/womens-college-volleyball", "cricket/8044", "cricket/8048",
+  "golf/eur", "golf/champions-tour", "golf/ntw", "soccer/eng.2", "soccer/sco.1",
+  "soccer/bel.1", "soccer/por.1", "basketball/mens-college-basketball",
+  "basketball/womens-college-basketball", "football/college-football"
+]);
+const BROWSE_RANGES = new Set([
+  "mma/ufc", "tennis/atp", "tennis/wta", "golf/pga", "golf/lpga", "golf/eur",
+  "golf/champions-tour", "golf/ntw", "racing/f1", "rugby/180659"
+]);
+const browsePending = new Map();
+const browseReply = (body, status = 200, seconds = status === 200 ? 120 : 15) => Response.json(body, {
+  status, headers: { "Cache-Control": "public, max-age=" + seconds,
+    // An absolute retry time survives caching without restarting the provider's cooldown on each cache hit.
+    "X-Content-Type-Options": "nosniff", ...(status === 200 ? {} : { "Retry-After": status === 429
+      ? new Date(Date.now() + seconds * 1000).toUTCString() : String(seconds) }) }
+});
+function browseRetrySeconds(value) {
+  let seconds = 60;
+  if (value && /^\d{1,6}$/.test(value)) seconds = Number(value);
+  else if (value && Number.isFinite(Date.parse(value)) && new Date(value).toUTCString() === value)
+    seconds = Math.ceil((Date.parse(value) - Date.now()) / 1000);
+  return Math.min(86400, Math.max(15, seconds));
+}
+const eventDate = value => text(value) && Number.isFinite(Date.parse(value));
+function browseCompetition(value) {
+  return record(value)
+    && (value.date === undefined || eventDate(value.date))
+    && (value.startDate === undefined || eventDate(value.startDate))
+    && (value.competitors == null || (Array.isArray(value.competitors) && value.competitors.every(record)));
+}
+function browseEvent(value) {
+  if (!record(value) || !text(value.id) || (value.date !== undefined && !eventDate(value.date))
+    || (value.competitions != null && (!Array.isArray(value.competitions) || !value.competitions.every(browseCompetition)))
+    || (value.groupings != null && (!Array.isArray(value.groupings) || !value.groupings.every(group => record(group)
+      && (group.competitions == null || (Array.isArray(group.competitions) && group.competitions.every(browseCompetition))))))) return false;
+  // A pending field may have no entrants yet; tennis may put its matches under groupings.
+  const matches = [...(value.competitions ?? []), ...(value.groupings ?? []).flatMap(group => group.competitions ?? [])];
+  return eventDate(value.date) || matches.some(match => eventDate(match.date) || eventDate(match.startDate));
+}
+function browseDay(value) {
+  const day = value.slice(0, 4) + "-" + value.slice(4, 6) + "-" + value.slice(6);
+  const time = Date.parse(day + "T00:00:00Z");
+  return Number.isFinite(time) && isoDay(time) === day ? time : NaN;
+}
+async function readBrowseScoreboard(key, league, dates, ctx) {
+  // Cache failures must not take down a healthy public scoreboard read.
+  try {
+    const cached = await caches.default.match(key);
+    if (cached) return cached;
+  } catch { /* the cache is optional */ }
+  const signal = AbortSignal.timeout(6000);
+  let response;
+  try {
+    const upstream = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${league}/scoreboard?dates=${dates}&limit=500`, {
+      method: "GET", redirect: "manual", signal,
+      headers: { Accept: "application/json", "Cache-Control": "no-cache" }, cf: { cacheTtl: -1 }
+    });
+    if (upstream.status !== 200 || !/^application\/json(?:\s*;|$)/i.test(upstream.headers.get("content-type") ?? "")
+      || /^(?:STALE|UPDATING)$/i.test(upstream.headers.get("cf-cache-status") ?? "")
+      || /(?:^|,\s*)11[01]\s/.test(upstream.headers.get("warning") ?? "")
+      || Number(upstream.headers.get("content-length")) > SCHEDULE_LIMIT) {
+      void upstream.body?.cancel().catch(() => {});
+      response = upstream.status === 429
+        ? browseReply({ error: "Schedule temporarily rate limited" }, 429, browseRetrySeconds(upstream.headers.get("retry-after")))
+        : browseReply({ error: "Schedule unavailable" }, upstream.status === 504 ? 504 : 502);
+    } else {
+      const page = JSON.parse(await boundedText(upstream.body, SCHEDULE_LIMIT, signal));
+      if (!record(page) || page.error || page.ok === false || (page.errors && (!Array.isArray(page.errors) || page.errors.length))
+        || !Array.isArray(page.events) || !page.events.every(browseEvent)
+        || (page.leagues !== undefined && (!Array.isArray(page.leagues) || !page.leagues.every(record))))
+        response = browseReply({ error: "Invalid schedule" }, 502);
+      else response = browseReply({ events: page.events,
+        ...(page.leagues ? { leagues: page.leagues.map(league => ({ ...(Array.isArray(league.calendar) ? { calendar: league.calendar } : {}) })) } : {}),
+        checkedAt: new Date(Date.now()).toISOString() });
+    }
+  } catch (error) {
+    const timedOut = signal.aborted || error?.name === "TimeoutError" || error?.name === "AbortError";
+    response = browseReply({ error: timedOut ? "Schedule timed out" : "Schedule unavailable" }, timedOut ? 504 : 502);
+  }
+  try {
+    const stored = caches.default.put(key, response.clone()).catch(() => {});
+    // Keep this read coalesced until its cache write completes, including non-Worker test runtimes.
+    ctx?.waitUntil?.(stored);
+    await stored;
+  } catch { /* serve the result even if the shared cache is unavailable */ }
+  return response;
+}
+async function browseScoreboard(request, url, ctx) {
+  const match = /^\/api\/browse-scoreboard\/([^/]+\/[^/]+)\/(\d{8}(?:-\d{8})?)$/.exec(url.pathname);
+  if (!match || !BROWSE_LEAGUES.has(match[1])) return serviceReply({ error: "Unknown schedule" }, 404);
+  if (request.method !== "GET") return serviceReply({ error: "Method not allowed" }, 405, { Allow: "GET" });
+  if (url.search) return serviceReply({ error: "Query parameters are not supported" }, 400);
+  const [, league, dates] = match, parts = dates.split("-");
+  const from = browseDay(parts[0]), to = browseDay(parts[1] ?? parts[0]);
+  const today = Date.parse(isoDay(Date.now()) + "T00:00:00Z");
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from < today - 2 * DAY || to > today + 60 * DAY
+    || to < from || to - from > 59 * DAY || (parts.length === 2 && !BROWSE_RANGES.has(league)))
+    return serviceReply({ error: "Outside schedule coverage" }, 422);
+  const key = new Request(url.origin + url.pathname);
+  let pending = browsePending.get(key.url);
+  if (!pending) {
+    pending = readBrowseScoreboard(key, league, dates, ctx).finally(() => { browsePending.delete(key.url); });
+    browsePending.set(key.url, pending);
+  }
+  return (await pending).clone();
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/browse-scoreboard" || url.pathname.startsWith("/api/browse-scoreboard/")) return browseScoreboard(request, url, ctx);
     if (url.pathname === "/api/schedule" || url.pathname.startsWith("/api/schedule/")) return schedule(request, url);
     if (url.pathname === "/api/swarm" || url.pathname.startsWith("/api/swarm/")) return serviceCheck(request, url);
     if (url.pathname === "/api/checkout/direct-uniswap") {
