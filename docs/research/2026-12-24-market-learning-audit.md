@@ -14,6 +14,9 @@ This private, local, retrospective evaluator extends the chain evidence pilot wi
 - The NFL metrics use the sum of three squared errors and a uniform 1/3 baseline, not the binary Brier score. Binary and ternary counts are distinct; eligible and coverage totals include both. Keep the pilot thresholds separate; neither authorizes fitting.
 - Recognize canonical sport/league ESPN event IDs only for the corresponding league, and retain existing exact identity, chronology, receipt and artifact gates.
 
+## Original best alternative
+An optional alternativeReview uses the same exact marketId/outcomeId/identityAndRulesReviewed shape as primaryReview. Only the original, uniquely lowest numerical rank in the alternatives array is eligible, and only if its market differs from the primary. No alternative is inferred from other market probabilities. Its scores and coverage are separate from Best Picks, including NFL ternary scores, and an invalid or absent alternative does not disqualify the primary or winner. The same strict evidence and supported settlement gates apply.
+
 ## Running
 ```sh
 node --test web/tests/learning-chain-evidence.test.mjs

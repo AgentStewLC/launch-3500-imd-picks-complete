@@ -278,3 +278,26 @@ test("current scheduler slash-qualified ESPN IDs are admitted only for matching 
  const evaluate=await marketAudit(),{b,bundle,rec}=nflAuditFixture("moneyline",j=>j.reports[0].event.id="football/nfl:espn:123");
  const o=await evaluate(bundle,mock(()=>{},hash(b)).fetcher);assert.equal(o.nfl.winner.n,1);
 });
+test("original highest-ranked NFL alternative is scored separately; lower rank, duplicate rank and same market rejected",async()=>{
+ const evaluate=await marketAudit();
+ for(const mode of ["valid","lower","duplicate","same"]){
+  const {b,bundle,rec}=nflAuditFixture("spread",j=>{
+    const r=j.reports[0];
+    r.alternatives=[{rank:2,marketId:"full-winner",outcomeId:"home-outcome"},{rank:3,marketId:"full-winner",outcomeId:"away-outcome"}];
+    if(mode==="duplicate")r.alternatives[1].rank=2;
+    if(mode==="same")r.alternatives[0]={rank:2,marketId:"spread",outcomeId:"a"};
+  });
+  rec.alternativeReview={marketId:mode==="same"?"spread":"full-winner",outcomeId:mode==="lower"?"away-outcome":mode==="same"?"a":"home-outcome",identityAndRulesReviewed:true};
+  const o=await evaluate(bundle,mock(()=>{},hash(b)).fetcher);
+  assert.equal(o.nfl.primary.counts.push,1);
+  assert.equal(o.alternative.eligible,mode==="valid"?1:0);
+  if(mode==="valid")assert.equal(o.nfl.alternative.counts.win,1);
+  else assert.equal(o.nfl.alternative,null);
+ }
+});
+test("binary original alternative can be scored without reviewed primary",async()=>{
+ const evaluate=await marketAudit(),{b,bundle}=auditFixture("total",j=>j.reports[0].alternatives=[{rank:1,marketId:"full-winner",outcomeId:"home-outcome"}]);
+ const r=bundle.deliveries[0].records[0];r.primaryReview=null;r.alternativeReview={marketId:"full-winner",outcomeId:"home-outcome",identityAndRulesReviewed:true};
+ const o=await evaluate(bundle,mock(()=>{},hash(b)).fetcher);
+ assert.equal(o.primary.eligible,0);assert.equal(o.alternative.overall.correct,1);assert.equal(o.nfl.alternative,null);
+});

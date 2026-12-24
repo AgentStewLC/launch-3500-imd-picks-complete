@@ -3,6 +3,7 @@
 import {readFinalDelivery,verifyOriginalArtifact,extractOriginalForecast,extractOriginalNFLForecast,reviewedEventId} from "./learning-chain-evidence.mjs";
 import {gradeReviewedForecast,gradeReviewedNFLForecast,aggregateForecastMetrics} from "./learning-ledger.mjs";
 import {scoreNFLPrimary,ternaryMetrics} from "./learning-nfl-audit.mjs";
+import {reviewedSelection} from "./learning-original-selection.mjs";
 const leagues=["NHL","NBA","NFL","MLB"];
 const kinds=["moneyline","puck-line","point-spread","total","team-total"];
 const must=(c,m)=>{if(!c)throw Error(m);};
@@ -16,10 +17,11 @@ const scoreTerms={NHL:"OT included, SO +1, no push",NBA:"OT included, no push"};
 
 // First the caller must verify this event's original ML and reviewed final result.
 // A primary must be separately reviewed; labels are exact, never inferred by array order.
-function primaryScore(original,forecast,result,review,winnerReview){
+function primaryScore(original,forecast,result,review,winnerReview,slot="primary"){
   must(exact(review,["marketId","outcomeId","identityAndRulesReviewed"])&&id(review.marketId)&&id(review.outcomeId)&&review.identityAndRulesReviewed===true,"Explicit primary review required");
   const r=original.report.reports.find(r=>r.event.id===forecast.eventId);
-  must(r?.primary?.marketId===review.marketId&&r.primary.outcomeId===review.outcomeId,"Reviewed market differs from original primary");
+  const selected=reviewedSelection(r,review,slot);
+  must(selected?.marketId===review.marketId&&selected.outcomeId===review.outcomeId,"Reviewed market differs from original selection");
   const matches=r.markets.filter(m=>m.id===review.marketId);must(matches.length===1,"Ambiguous primary market");
   const m=matches[0],outcomes=m.outcomes,home=r.event.participants.find(p=>p.id===forecast.homeId).name,away=r.event.participants.find(p=>p.id===forecast.awayId).name;
   must(exactBinary(m),"Only coherent two-outcome non-push primaries are supported");
@@ -71,7 +73,7 @@ function metrics(rows,primary=false){
  */
 export async function evaluateAuthorizedMarketCohort(bundle,fetcher=fetch,now=Date.now()){
   must(exact(bundle,["mode","asOf","cohort","deliveries"])&&["synthetic","shadow"].includes(bundle.mode)&&Number.isSafeInteger(now)&&utc(bundle.asOf)<=now&&Array.isArray(bundle.cohort)&&bundle.cohort.length<=140&&Array.isArray(bundle.deliveries)&&bundle.deliveries.length<=10,"Invalid bounded market cohort");
-  const asOf=utc(bundle.asOf),expected=new Map(),eventKeys=new Set(),seen=new Set(),requests=new Set(),transactions=new Set(),results=new Set(),winners=[],primaries=[],nflWinners=[],nflPrimaries=[],excluded={},primaryExcluded={};
+  const asOf=utc(bundle.asOf),expected=new Map(),eventKeys=new Set(),seen=new Set(),requests=new Set(),transactions=new Set(),results=new Set(),winners=[],primaries=[],alternatives=[],nflWinners=[],nflPrimaries=[],nflAlternatives=[],excluded={},primaryExcluded={},alternativeExcluded={};
   const count=(obj,k,n=1)=>{obj[k]=(obj[k]??0)+n;};
   for(const e of bundle.cohort){
     must(exact(e,["fixtureId","league","eventId","start"])&&id(e.fixtureId)&&leagues.includes(e.league)&&reviewedEventId(e.eventId,e.league)&&utc(e.start)<asOf,"Invalid expected fixture");
@@ -86,7 +88,7 @@ export async function evaluateAuthorizedMarketCohort(bundle,fetcher=fetch,now=Da
     requests.add(request);transactions.add(tx);
     // Validate identity and duplicate conditions before any network or scoring.
     for(const record of d.records){
-      must(exact(record,["fixtureId","review","result","primaryReview"])&&id(record.fixtureId)&&leagues.includes(record.review?.league),"Invalid record");
+      must((exact(record,["fixtureId","review","result","primaryReview"])||exact(record,["fixtureId","review","result","primaryReview","alternativeReview"]))&&id(record.fixtureId)&&leagues.includes(record.review?.league),"Invalid record");
       const key=record.review.league+":"+record.fixtureId,e=expected.get(key);
       must(e&&!seen.has(key)&&e.eventId===record.review.eventId&&e.start===record.review.start,"Unexpected, duplicate or mismatched fixture");
       seen.add(key);
@@ -111,12 +113,18 @@ export async function evaluateAuthorizedMarketCohort(bundle,fetcher=fetch,now=Da
       catch{count(excluded,"official-result-unverified");continue;}
       if(f.league==="NFL"){
         nflWinners.push({probabilities:{home:f.homeProbability,away:f.awayProbability,tie:f.tieProbability},actual:y});
+        if(record.alternativeReview==null)count(alternativeExcluded,"not-reviewed");
+        else try{nflAlternatives.push(scoreNFLPrimary(original,f,record.result,record.alternativeReview,record.review,"alternative"));}
+        catch{count(alternativeExcluded,"unsupported-or-unverified-alternative");}
         if(record.primaryReview===null){count(primaryExcluded,"not-reviewed");continue;}
         try{nflPrimaries.push(scoreNFLPrimary(original,f,record.result,record.primaryReview,record.review));}
         catch{count(primaryExcluded,"unsupported-or-unverified-primary");}
         continue;
       }
       winners.push({league:f.league,p:f.homeProbability,y});
+      if(record.alternativeReview==null)count(alternativeExcluded,"not-reviewed");
+      else try{alternatives.push(primaryScore(original,f,record.result,record.alternativeReview,record.review,"alternative"));}
+      catch{count(alternativeExcluded,"unsupported-or-unverified-alternative");}
       if(record.primaryReview===null){count(primaryExcluded,"not-reviewed");continue;}
       try{primaries.push(primaryScore(original,f,record.result,record.primaryReview,record.review));}
       catch{count(primaryExcluded,"unsupported-or-unverified-primary");}
@@ -127,7 +135,8 @@ export async function evaluateAuthorizedMarketCohort(bundle,fetcher=fetch,now=Da
   return {mode:bundle.mode,expected:expected.size,eligible:winners.length+nflWinners.length,coverage:expected.size?(winners.length+nflWinners.length)/expected.size:0,
     excluded,winner:{binaryEligible:winners.length,overall:metrics(winners),byLeague:by(winners,leagues,"league",false)},
     primary:{eligible:primaries.length+nflPrimaries.length,coverage:expected.size?(primaries.length+nflPrimaries.length)/expected.size:0,excluded:primaryExcluded,binaryEligible:primaries.length,overall:metrics(primaries,true),byLeague:by(primaries,leagues,"league",true),byMarket:by(primaries,kinds,"kind",true)},
-    nfl:{winner:ternaryMetrics(nflWinners,["home","away","tie"]),primary:ternaryMetrics(nflPrimaries,["win","loss","push"]),primaryByMarket:Object.fromEntries(["moneyline","point-spread","total"].map(k=>[k,ternaryMetrics(nflPrimaries.filter(r=>r.kind===k),["win","loss","push"])])),separateFromBinary:true},
+    alternative:{eligible:alternatives.length+nflAlternatives.length,coverage:expected.size?(alternatives.length+nflAlternatives.length)/expected.size:0,binaryEligible:alternatives.length,excluded:alternativeExcluded,overall:metrics(alternatives,true),byLeague:by(alternatives,leagues,"league",true),byMarket:by(alternatives,kinds,"kind",true)},
+    nfl:{winner:ternaryMetrics(nflWinners,["home","away","tie"]),primary:ternaryMetrics(nflPrimaries,["win","loss","push"]),primaryByMarket:Object.fromEntries(["moneyline","point-spread","total"].map(k=>[k,ternaryMetrics(nflPrimaries.filter(r=>r.kind===k),["win","loss","push"])])),alternative:ternaryMetrics(nflAlternatives,["win","loss","push"]),alternativeByMarket:Object.fromEntries(["moneyline","point-spread","total"].map(k=>[k,ternaryMetrics(nflAlternatives.filter(r=>r.kind===k),["win","loss","push"])])),separateFromBinary:true},
     calibration:{status:"descriptive-only",minimumStrictMatchesForPilot:100,stillNeededForPilot:Math.max(0,100-winners.length),nflStillNeededForPilot:Math.max(0,100-nflWinners.length),independentChronologicalHoldoutRequired:true,fitEnabled:false,applyEnabled:false},
     cohortIndependentlyRegistered:false,sourceAuthenticityVerified:false,realAccuracyValidated:false,productionEnabled:false,status:"independent-review-required"};
 }

@@ -1,15 +1,17 @@
 // Three-outcome descriptive evaluation, isolated from binary calibration and production.
 import {pushDistribution} from "./learning-chain-evidence.mjs";
+import {reviewedSelection} from "./learning-original-selection.mjs";
 const must=(c,m)=>{if(!c)throw Error(m);};
 const exact=(x,keys)=>x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).sort().join("|")===[...keys].sort().join("|");
 const near=(a,b)=>Math.abs(a-b)<=1e-6;
 const validLine=n=>typeof n==="number"&&Number.isFinite(n)&&Math.abs(n)<=1000&&Number.isInteger(n*2);
 const signed=/^(.*) ([+-]\d+(?:\.\d+)?)$/;
-export function scoreNFLPrimary(original,f,result,review,winnerReview){
+export function scoreNFLPrimary(original,f,result,review,winnerReview,slot="primary"){
   must(f.league==="NFL"&&f.rules==="completed-nfl-full-game-home-away-tie","NFL forecast required");
   must(exact(review,["marketId","outcomeId","identityAndRulesReviewed"])&&review.identityAndRulesReviewed===true,"Explicit primary review required");
   const r=original.report.reports.find(r=>r.event.id===f.eventId);
-  must(r?.primary?.marketId===review.marketId&&r.primary.outcomeId===review.outcomeId,"Original primary mismatch");
+  const selected=reviewedSelection(r,review,slot);
+  must(selected?.marketId===review.marketId&&selected.outcomeId===review.outcomeId,"Original selection mismatch");
   const matching=r.markets.filter(m=>m.id===review.marketId);
   must(matching.length===1,"Ambiguous primary market");
   const m=matching[0],os=m.outcomes;
