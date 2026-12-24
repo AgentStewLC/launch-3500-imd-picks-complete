@@ -15,6 +15,21 @@ const { SPORTS_CATALOG, findCategory, gameInCategory, categoryForStakeUrl } = ca
 const game = (sport, name = sport, path = "provider/unknown") => ({ league: { sport, name, path } });
 const matches = (category, event) => gameInCategory(findCategory(category), event);
 
+test("retired KHL is absent from browsing while existing research identities remain readable", () => {
+  assert.equal(catalog.BROWSE_CATALOG.some(category => category.id === "khl"), false);
+  assert.equal(catalog.BROWSE_CATALOG.length, SPORTS_CATALOG.length - 1);
+  for (const label of ["KHL", "khl", "КХЛ", "Kontinental Hockey League"]) {
+    assert.equal(catalog.findBrowseCategory(label), undefined);
+    assert.equal(findCategory(label)?.id, "khl", "historical requests retain their original identity");
+    assert.equal(catalog.browseSportsHash("#/sports/" + encodeURIComponent(label)), "#/sports");
+  }
+  assert.equal(catalog.findBrowseCategory("NHL")?.id, "nhl");
+  assert.equal(catalog.browseSportsHash("#/sports/NHL"), "#/sports/NHL");
+  assert.equal(categoryForStakeUrl("https://stake.com/sports/ice-hockey/russia/khl/fixture-123")?.id, "khl");
+  assert.equal(catalog.browseSportsHash("#/research/0x123"), "#/research/0x123");
+  assert.equal(catalog.browseSportsHash("#/sports/%"), "#/sports/%");
+});
+
 test("original protocol indices are preserved and added categories have honest research-only coverage", () => {
   assert.deepEqual(sports.SPORTS20.slice(0, 22).map(s => s.id), ["football", "basketball", "tennis", "cricket", "american-football", "baseball", "hockey", "mma", "boxing", "motorsports", "esports", "rugby", "volleyball", "golf", "handball", "horse-racing", "table-tennis", "badminton", "darts", "snooker", "floorball", "water-polo"]);
   assert.equal(coverage.COVERAGE.length, sports.SPORTS20.length);

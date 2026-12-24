@@ -22,6 +22,7 @@ import type { Coupon } from "./stakeSlip";
 import { AtomicCheckout } from "./atomic";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
 import { GameCard, GamesList, Logo, Matchup, RemovePick, Slip, SPORTS, type Game, liveSlip, noVig, pct, timeFmt, toggle, tooSoon, useSchedule, useSlip } from "./games";
+import { browseSportsHash, isRetiredCategory } from "./sportsCatalog";
 import { priceText } from "./tiers";
 import { Scoreboard } from "./scoreboardView";
 import { Swap } from "./swap";
@@ -40,9 +41,14 @@ const NAV = [
 const ALIAS: Record<string, string> = { "#/history": "#/mine", "#/dashboard": "#/mine", "#/safe": "#/how", "#/economy": "#/" };
 const HIDDEN = ["#/research", "#/admin", "#/live"];
 const useHash = () => {
-  const [h, set] = useState(location.hash || "#/");
+  const [h, set] = useState(() => browseSportsHash(location.hash || "#/"));
   useEffect(() => {
-    const f = () => { set(location.hash || "#/"); scrollTo(0, 0); requestAnimationFrame(() => document.getElementById("main")?.focus({ preventScroll: true })); };
+    const f = () => {
+      const raw = location.hash || "#/", next = browseSportsHash(raw);
+      if (next !== raw) history.replaceState(history.state, "", next);
+      set(next); scrollTo(0, 0); requestAnimationFrame(() => document.getElementById("main")?.focus({ preventScroll: true }));
+    };
+    if (browseSportsHash(location.hash) !== location.hash) f();
     addEventListener("hashchange", f); return () => removeEventListener("hashchange", f);
   }, []);
   return ALIAS[h] ?? h;
@@ -140,7 +146,7 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
   // Discovery is the supported sport catalogue, not an availability claim. A partial schedule feed must not
   // erase other sports from the photographic navigation; event eligibility remains in GamesList.
   const tiles = useMemo(() => {
-    return [...new Set(["UFC", "NHL", "KHL", "NFL", "NBA", "Football", "Tennis", ...SPORTS, ...(data?.events ?? []).map((g) => g.league.sport)])];
+    return [...new Set(["UFC", "NHL", "NFL", "NBA", "Football", "Tennis", ...SPORTS, ...(data?.events ?? []).map((g) => g.league.sport)])].filter(name => !isRetiredCategory(name));
   }, [data]);
   const next = [...open.filter((g) => noVig(g.odds)), ...open.filter((g) => !noVig(g.odds))].slice(0, 4);
   const delivered = recent?.filter((r) => r.outcome?.status === 0).length ?? 0;

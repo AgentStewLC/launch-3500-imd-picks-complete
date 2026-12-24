@@ -20,7 +20,7 @@ import { canonicalFightCoupon, duplicatePick, isCanonicalFight, recheckSelection
 import type { Coupon } from "./stakeSlip";
 import { SPORTS20 } from "./sports";
 import { SportFinder } from "./sportFinder";
-import { findCategory, gameInCategory } from "./sportsCatalog";
+import { findBrowseCategory as findCategory, gameInCategory, browseSportsHash, isRetiredCategory } from "./sportsCatalog";
 import { countdownBand } from "./conditions";
 import { MLB_ENABLED, loadMlbBounded, mlbDateOnlyOpen, setMlbFallback } from "./mlb";
 import { MlbBoard, MlbStats } from "./mlbpanel";
@@ -623,7 +623,7 @@ export function GamesList({ limit, compact, renderBanner, onResearch, onAddEvent
   const favs = useFavorites();
   // Existing league routes remain exact; the directory also opens categories without a scheduled feed.
   const fromHash = () => {
-    const hash = typeof location !== "undefined" ? location.hash : "";
+    const hash = browseSportsHash(typeof location !== "undefined" ? location.hash : "");
     if (hash === "#/sports") return "All";
     const m = /^#\/sports\/([^/]+)$/.exec(hash);
     try { return m ? decodeURIComponent(m[1]) : null; } catch { return "All"; }
@@ -673,7 +673,7 @@ export function GamesList({ limit, compact, renderBanner, onResearch, onAddEvent
   const shown = matchingGames.slice(0, limit ?? visibleCount);
   const sugg = useMemo(() => suggest(fallback ? [...(all ?? []), fightListing] : all ?? [], q), [all, q, fallback]);
   // Quick filters stay usable even during schedule gaps. Other categories are searchable in the directory.
-  const sportKeys = useMemo(() => [...new Set([...SPORTS, ...(all ?? []).map((g) => g.league.sport), ...(sport !== "All" && sport !== "Favorites" ? [sport] : [])])], [all, sport]);
+  const sportKeys = useMemo(() => [...new Set([...SPORTS, ...(all ?? []).map((g) => g.league.sport), ...(sport !== "All" && sport !== "Favorites" ? [sport] : [])])].filter(name => !isRetiredCategory(name)), [all, sport]);
   const counts = useMemo(() => Object.fromEntries(sportKeys.map((x) => [x, (all ?? []).filter((g) => matchesSport(g, x) && !g.unconfirmed && !tooSoon(g)).length])), [all, sportKeys]);
   // Show published fixtures with pending times in their sport even when none can be selected.
   const tabs = sportKeys.filter((x) => x === "Boxing" || x === "Golf" || (counts[x] ?? 0) > 0 || x === sport || (all ?? []).some((g) => matchesSport(g, x) && g.unconfirmed));
