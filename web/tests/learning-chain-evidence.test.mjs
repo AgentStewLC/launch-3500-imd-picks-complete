@@ -105,3 +105,38 @@ test("chain evidence can enter the existing Learning Engine grader only after a 
  assert.equal(z.eligible,0);assert.equal(z.excluded["chain-or-original-evidence-unverified"],1);
  await assert.rejects(evaluateAuthorizedChainCohort({...b,records:[record,record]},mock().fetcher),/duplicate/);
 });
+
+test("legacy NHL/NBA full-game terms and UTC minute precision preserve original probabilities",()=>{
+ for(const [league,sport,period,settlement] of [
+  ["NHL","nhl","full game","OT included, SO +1, no push"],
+  ["NHL","hockey","full game incl. OT/SO","win/lose; outright winner incl. OT/SO"],
+  ["NHL","hockey/nhl","Full game including overtime and shootout","Higher final score wins. A shootout adds one goal to the winner."],
+  ["NBA","basketball","full game incl. OT","win/lose; outright winner incl. OT"],
+  ["NBA","nba","full game","OT included, no push"],
+  ["NBA","basketball/nba","Full game including overtime","Higher final score wins."]
+ ]){
+  const b=altered(j=>{const r=j.reports[0];r.event.sport=sport;r.event.start="2025-12-20T23:00Z";Object.assign(r.markets[0],{period,settlement});});
+  const a={...anchor,resultHash:hash(b)};
+  assert.equal(extractOriginalForecast(a,verifyOriginalArtifact(a,b),{...review,league}).homeProbability,.7);
+ }
+});
+test("abbreviated original outcomes demand explicit identity review and exact IDs and labels",()=>{
+ const b=altered(j=>{const m=j.reports[0].markets[0];m.outcomes[0].label="AWY ML";m.outcomes[1].label="HME ML";});
+ const a={...anchor,resultHash:hash(b)},o=verifyOriginalArtifact(a,b);
+ const mapping={homeOutcomeId:"home-outcome",awayOutcomeId:"away-outcome",homeLabel:"HME ML",awayLabel:"AWY ML"};
+ assert.throws(()=>extractOriginalForecast(a,o,review));
+ assert.equal(extractOriginalForecast(a,o,{...review,outcomeMapping:mapping}).homeProbability,.7);
+ assert.throws(()=>extractOriginalForecast(a,o,{...review,outcomeMapping:{...mapping,homeLabel:"Home"}}));
+ assert.throws(()=>extractOriginalForecast(anchor,verifyOriginalArtifact(anchor,raw),{...review,outcomeMapping:{homeOutcomeId:"away-outcome",awayOutcomeId:"home-outcome",homeLabel:"Away",awayLabel:"Home"}}));
+});
+test("explicit binary settlement allowed, pushes and inconsistent settlement remain rejected",()=>{
+ for(const [push,win,ok] of [[0,.7,true],[.02,.7,false],[0,.5,false]]){
+  const b=altered(j=>{const m=j.reports[0].markets[0];m.period="Full game";m.settlement="Full game including OT and shootout. Credit the shootout winner one goal. Win/loss on completion.";m.outcomes[1].settle={win,loss:1-win-push,push,halfWin:0,halfLoss:0};});
+  const a={...anchor,resultHash:hash(b)},o=verifyOriginalArtifact(a,b);
+  if(ok)assert.equal(extractOriginalForecast(a,o,review).homeProbability,.7);
+  else assert.throws(()=>extractOriginalForecast(a,o,review));
+ }
+ const b=altered(j=>{const r=j.reports[0];r.event.sport="football/nfl";Object.assign(r.markets[0],{period:"Full game including overtime",settlement:"Higher final score wins. A final tie pushes."});});
+ const a={...anchor,resultHash:hash(b)};
+ assert.throws(()=>extractOriginalForecast(a,verifyOriginalArtifact(a,b),{...review,league:"NFL"}));
+});

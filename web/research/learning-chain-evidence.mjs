@@ -104,11 +104,36 @@ const leaguePeriod={
   NFL:new Set(["full game incl. ot","full game including overtime"]),
   MLB:new Set(["full game incl. extra innings","full game including extra innings"])
 };
+// Legacy Stage 3 reports use different exact phrases for equivalent contracts.
+const legacyTerms={
+  NHL:new Map([
+    ["full game",new Set(["OT included, SO +1, no push","Full game including OT and shootout. Credit the shootout winner one goal. Win/loss on completion."])],
+    ["full game incl. ot/so",new Set(["win/lose; outright winner incl. OT/SO"])],
+    ["full game including overtime and shootout",new Set(["Higher final score wins. A shootout adds one goal to the winner."])]
+  ]),
+  NBA:new Map([
+    ["full game",new Set(["OT included, no push"])],
+    ["full game incl. ot",new Set(["win/lose; outright winner incl. OT"])],
+    ["full game including overtime",new Set(["Higher final score wins."])]
+  ])
+};
+const sportAliases={NHL:["nhl","hockey/nhl","hockey"],NBA:["nba","basketball/nba","basketball"],NFL:["nfl","football/nfl"],MLB:["mlb","baseball/mlb"]};
+// Minute-precision UTC appears in older reports; only normalize the original scheduled time.
+const originalStart=v=>iso(typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/.test(v)?v.slice(0,-1)+":00Z":v);
+const probability=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0&&x<=1;
+const close=(a,b)=>Math.abs(a-b)<=.005;
+function binarySettlement(o){
+  if(o.settle===undefined)return true;
+  const s=o.settle;
+  return s&&exact(s,["win","loss","push","halfWin","halfLoss"])&&probability(s.win)&&probability(s.loss)&&s.push===0&&s.halfWin===0&&s.halfLoss===0&&close(s.win,o.p)&&close(s.win+s.loss,1);
+}
 /** Strict original full-game winner extraction, not the Best Pick if that is a different market.
  * Requires independently reviewed canonical identity/terms; no manual probability field is accepted.
  */
 export function extractOriginalForecast(anchor,original,review){
-  must(exact(review,["league","eventId","homeId","awayId","start","marketId","identityAndRulesReviewed"])&&leaguePeriod[review.league]&&id(review.eventId)&&id(review.homeId)&&id(review.awayId)&&review.homeId!==review.awayId&&id(review.marketId)&&review.identityAndRulesReviewed===true,"Reviewed exact event and market mapping required");
+  const base=["league","eventId","homeId","awayId","start","marketId","identityAndRulesReviewed"];
+  const explicit=exact(review,[...base,"outcomeMapping"]);
+  must((exact(review,base)||explicit)&&leaguePeriod[review.league]&&id(review.eventId)&&id(review.homeId)&&id(review.awayId)&&review.homeId!==review.awayId&&id(review.marketId)&&review.identityAndRulesReviewed===true,"Reviewed exact event and market mapping required");
   const delivery=iso(anchor.deliveredAt),start=iso(review.start);
   must(Number.isFinite(delivery)&&Number.isFinite(start)&&delivery<start,"Delivery was not before scheduled start");
   const reports=original.report?.reports;
@@ -117,18 +142,28 @@ export function extractOriginalForecast(anchor,original,review){
   const matching=reports.filter(r=>r?.event?.id===review.eventId);
   must(matching.length===1,"Missing or ambiguous exact event");
   const r=matching[0],e=r.event;
-  must(r.schema==="imd-picks.report/5"&&r.timing==="pre-event"&&typeof r.modelVersion==="string"&&r.modelVersion.trim().length>0&&r.modelVersion.length<=160&&Number.isFinite(iso(r.createdAt))&&iso(r.createdAt)<=delivery&&typeof e.sport==="string"&&e.sport.toUpperCase()===review.league&&iso(e.start)===start,"Original report chronology or identity mismatch");
+  must(r.schema==="imd-picks.report/5"&&r.timing==="pre-event"&&typeof r.modelVersion==="string"&&r.modelVersion.trim().length>0&&r.modelVersion.length<=160&&Number.isFinite(iso(r.createdAt))&&iso(r.createdAt)<=delivery&&typeof e.sport==="string"&&sportAliases[review.league].includes(e.sport.toLowerCase())&&originalStart(e.start)===start,"Original report chronology or identity mismatch");
   must(Array.isArray(e.participants)&&e.participants.length===2,"Ambiguous participant mapping");
   const home=e.participants.find(p=>p?.id===review.homeId),away=e.participants.find(p=>p?.id===review.awayId);
   must(home&&away&&typeof home.name==="string"&&typeof away.name==="string"&&home.name.trim()&&away.name.trim()&&home.name!==away.name,"Exact participant identities not found");
   const markets=Array.isArray(r.markets)?r.markets.filter(m=>m?.id===review.marketId):[];
   must(markets.length===1,"Missing or ambiguous market");
   const m=markets[0];
-  must(["winner","moneyline"].includes(m.kind)&&m.line==null&&leaguePeriod[review.league].has(String(m.period).trim().toLowerCase())&&m.settlement==="Win/loss; normal completion; no push or halves","Market is not the supported binary full-game contract");
+  const period=String(m.period).trim().toLowerCase();
+  const accepted=(leaguePeriod[review.league].has(period)&&m.settlement==="Win/loss; normal completion; no push or halves")||legacyTerms[review.league]?.get(period)?.has(m.settlement);
+  must(["winner","moneyline"].includes(m.kind)&&m.line==null&&accepted,"Market is not the supported binary full-game contract");
   must(Array.isArray(m.outcomes)&&m.outcomes.length===2,"Binary original probabilities required");
-  const hp=m.outcomes.find(o=>o?.label===home.name),ap=m.outcomes.find(o=>o?.label===away.name);
-  const p=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0&&x<=1;
-  must(hp&&ap&&id(hp.id)&&id(ap.id)&&hp.id!==ap.id&&p(hp.p)&&p(ap.p)&&Math.abs(hp.p+ap.p-1)<=.005&&!hp.settle&&!ap.settle,"No coherent original binary probabilities");
+  let hp=m.outcomes.find(o=>o?.label===home.name),ap=m.outcomes.find(o=>o?.label===away.name);
+  if(explicit){
+    const mp=review.outcomeMapping;
+    must(exact(mp,["homeOutcomeId","awayOutcomeId","homeLabel","awayLabel"])&&id(mp.homeOutcomeId)&&id(mp.awayOutcomeId)&&mp.homeOutcomeId!==mp.awayOutcomeId&&typeof mp.homeLabel==="string"&&typeof mp.awayLabel==="string"&&mp.homeLabel.trim()&&mp.awayLabel.trim()&&mp.homeLabel!==mp.awayLabel,
+      "Explicit reviewed outcome mapping required");
+    const hMatch=m.outcomes.find(o=>o?.id===mp.homeOutcomeId&&o.label===mp.homeLabel);
+    const aMatch=m.outcomes.find(o=>o?.id===mp.awayOutcomeId&&o.label===mp.awayLabel);
+    must(hMatch&&aMatch&&(!hp||hp===hMatch)&&(!ap||ap===aMatch)&&hMatch.label!==away.name&&aMatch.label!==home.name,"Reviewed outcome mapping contradicts original labels");
+    hp=hMatch;ap=aMatch;
+  }
+  must(hp&&ap&&id(hp.id)&&id(ap.id)&&hp.id!==ap.id&&probability(hp.p)&&probability(ap.p)&&close(hp.p+ap.p,1)&&binarySettlement(hp)&&binarySettlement(ap),"No coherent original binary probabilities");
   return {league:review.league,eventId:review.eventId,homeId:review.homeId,awayId:review.awayId,start:new Date(start).toISOString(),
     freezeAt:anchor.deliveredAt,reportedModelVersion:r.modelVersion,rules:RULE,homeProbability:hp.p,originalEvidenceSha256:original.artifactSha256,
     evidenceKind:original.artifactKind,actualStartVerified:false,sourceAuthenticityVerified:false,productionEnabled:false,status:"private-chain-anchored-candidate-review-required"};
