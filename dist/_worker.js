@@ -118,9 +118,54 @@ async function serviceCheck(request, url) {
   }
 }
 
+// Checkout must see a fresh scoreboard, including when a previous attempt succeeded.
+// Keep these reads separate from the shared fixture cache below.
+const SCHEDULE_LIMIT = 2 * 1024 * 1024;
+function scheduleEvent(event) {
+  return record(event) && text(event.id) && text(event.date) && Number.isFinite(Date.parse(event.date))
+    && Array.isArray(event.competitions) && event.competitions.length > 0 && event.competitions.every(c =>
+      record(c) && Array.isArray(c.competitors) && c.competitors.length >= 2 && c.competitors.every(record));
+}
+async function schedule(request, url) {
+  const match = /^\/api\/schedule\/(basketball\/nba|football\/nfl|hockey\/nhl)\/(\d{8})$/.exec(url.pathname);
+  if (!match) return serviceReply({ error: "Unknown schedule" }, 404);
+  if (request.method !== "GET") return serviceReply({ error: "Method not allowed" }, 405, { Allow: "GET" });
+  if (url.search) return serviceReply({ error: "Query parameters are not supported" }, 400);
+  const [, league, dates] = match;
+  const day = dates.slice(0, 4) + "-" + dates.slice(4, 6) + "-" + dates.slice(6);
+  const time = Date.parse(day + "T00:00:00Z"), now = Date.now();
+  if (!Number.isFinite(time) || isoDay(time) !== day || day < isoDay(now - 2 * DAY) || day > isoDay(now + 10 * DAY))
+    return serviceReply({ error: "Outside schedule coverage" }, 422);
+
+  const signal = AbortSignal.timeout(6000);
+  try {
+    const upstream = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${league}/scoreboard?dates=${dates}&limit=500`, {
+      method: "GET", redirect: "manual", signal,
+      headers: { Accept: "application/json", "Cache-Control": "no-cache, no-store" },
+      cf: { cacheTtl: -1 }
+    });
+    if (upstream.status !== 200 || !/^application\/json(?:\s*;|$)/i.test(upstream.headers.get("content-type") ?? "")
+      || /^(?:STALE|UPDATING)$/i.test(upstream.headers.get("cf-cache-status") ?? "")
+      || /(?:^|,\s*)11[01]\s/.test(upstream.headers.get("warning") ?? "")
+      || Number(upstream.headers.get("content-length")) > SCHEDULE_LIMIT) {
+      void upstream.body?.cancel().catch(() => {});
+      return serviceReply({ error: "Schedule unavailable" }, upstream.status === 504 ? 504 : 502);
+    }
+    const page = JSON.parse(await boundedText(upstream.body, SCHEDULE_LIMIT, signal));
+    if (!record(page) || page.error || page.ok === false || (page.errors && (!Array.isArray(page.errors) || page.errors.length))
+      || !Array.isArray(page.events) || !page.events.every(scheduleEvent))
+      return serviceReply({ error: "Invalid schedule" }, 502);
+    return serviceReply({ events: page.events });
+  } catch (error) {
+    const timedOut = signal.aborted || error?.name === "TimeoutError" || error?.name === "AbortError";
+    return serviceReply({ error: timedOut ? "Schedule timed out" : "Schedule unavailable" }, timedOut ? 504 : 502);
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/schedule" || url.pathname.startsWith("/api/schedule/")) return schedule(request, url);
     if (url.pathname === "/api/swarm" || url.pathname.startsWith("/api/swarm/")) return serviceCheck(request, url);
     if (url.pathname === "/api/checkout/direct-uniswap") {
       return Response.json({ available: request.method === "GET" }, {

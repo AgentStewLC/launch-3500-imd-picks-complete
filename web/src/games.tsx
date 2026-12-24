@@ -12,6 +12,7 @@ import { compareScheduleDates, dedupe, eventDay, inScheduleWindow, matches, sear
 import { loadWorker, type WorkerRead } from "./coveragepanel";
 import { golfSource, fixtureLeagues, fixturePage, fixtureGames, recheckFixtures } from "./fixtureFeeds";
 import { readSchedule } from "./scheduleRead.ts";
+import { checkoutScoreboards } from "./checkoutSchedule";
 import { featuredFight, fightListing, officialBoxingCard, sameFight } from "./boxingCards";
 import type { AddEventSeed } from "./researchForm";
 import { isResearchGame, makeResearchCoupon } from "./researchRequest";
@@ -97,7 +98,7 @@ export const leadMin = (n: number) => leadFor(Math.max(1, n), latency).leadMin;
 const leadMs = (n: number) => leadMin(n) * 60_000;
 
 export type { Competitor, Odds, Game, Quote, DayGap } from "./feed";
-import { espnScoreboardUrl, parse, ymd, cricketDates, feedGapsFor, type Competitor, type Odds, type Game, type DayGap } from "./feed";
+import { espnScoreboardUrl, parse, ymd, cricketDates, type Competitor, type Odds, type Game, type DayGap } from "./feed";
 export { parse } from "./feed";
 
 /** American odds to the bookmaker's implied probability (vig included). */
@@ -312,28 +313,28 @@ export function toggle(g: Game): "added" | "removed" | "full" | "too-soon" | "un
   setSlip([...slip, g]);
   return "added";
 }
-/**
- * V9.1 recheck at the charge boundary: re-reads the latency/queue feed and forces a fresh schedule load, then decides
- * with recheckAgainstFeed (engine/deadline.ts). A load that failed, or a selected league that did not answer, returns
- * status "unavailable": nothing is charged and the customer retries. An event missing from a league that answered is
- * removed. When anything the order depends on changed, the slip is replaced by the revised selection and `changed` is
- * true: the caller stops so the quote, tier, deadline, order key and job body are rebuilt and confirmed again.
- */
+/** The payment check is independent of the browsing calendar, including any refresh already underway. */
 export async function recheckForPayment(s: Game[], now = () => Date.now(), updateSavedSlip = true) {
-  const t0 = Date.now();
   const scheduled = s.filter(g => !isResearchGame(g));
-  await Promise.all([refreshLatency(), scheduled.length ? refreshSchedule(true) : null]);
-  const d = state.data;
-  const fresh = scheduled.length && d && d.at >= t0 ? await recheckFixtures(scheduled, d) : null;
-  // V16.1.2: a selected fixture whose league (or whose own UTC day) could not be read is unverifiable, not removed.
-  // V16.3 revision: a selected Worker fixture is charged for only when this fresh read verified it now (its provider
-  // slice answered successfully and recently). Present but unverified = unavailable (kept, retry); absent from a good
-  // Worker read = removed (the Worker deletes a row only when a successful refresh no longer lists it).
-  const wx = fresh as (typeof fresh & { workerOk?: boolean; workerVerified?: Set<string> }) | null;
-  const unverified = wx ? scheduled.filter((g) => isWorkerPath(g.league.path) && (!wx.workerOk || (wx.events.some((x) => x.key === g.key) && !wx.workerVerified?.has(g.key)))).map((g) => g.league.name) : [];
-  const dateOnly = fresh ? scheduled.filter((g) => fresh.events.find((x) => x.key === g.key)?.unconfirmed).map((g) => g.league.name) : [];
-  const feed = fresh ? { ...fresh, failed: [...new Set([...fresh.failed, ...feedGapsFor(scheduled, fresh.gaps ?? [], fresh.unavailable), ...unverified, ...dateOnly])] } : null;
-  const r = recheckSelection(s, feed, latency, now());
+  const workers = scheduled.filter(g => isWorkerPath(g.league.path));
+  const fixtures = scheduled.filter(g => fixtureLeagues.some(l => l.path === g.league.path));
+  const scoreboards = scheduled.filter(g => !workers.includes(g) && !fixtures.includes(g));
+  const [espn, exact, worker] = await Promise.all([
+    checkoutScoreboards(scoreboards, LEAGUES),
+    recheckFixtures(fixtures, { events: [] as Game[], unavailable: [] as string[] }),
+    workers.length ? loadWorker(true).catch(() => null) : null,
+    refreshLatency(),
+  ]);
+  // The worker may retain old data on failure. Only a successful fresh read can confirm removal.
+  const workerOk = worker && !worker.failed && worker.data;
+  const workerRows = workerOk ? workerGames(worker) : [];
+  const checkedAt = now();
+  const verified = workerVerifiedKeys(worker, checkedAt);
+  const unverified = workers.filter(g => !workerOk || (workerRows.some(x => x.key === g.key) && !verified.has(g.key)));
+  const events = [...espn.events, ...exact.events, ...workerRows];
+  const pending = scheduled.filter(g => events.find(x => x.key === g.key)?.unconfirmed);
+  const feed = { events, failed: [...new Set([...espn.failed, ...exact.unavailable, ...unverified.concat(pending).map(g => g.league.name)])] };
+  const r = recheckSelection(s, feed, latency, checkedAt);
   // The fresh read (with its observation time) replaces the saved copy; only a material change asks to confirm again.
   if (updateSavedSlip && r.status === "ok" && (r.changed || r.eligible.length)) setSlip(r.eligible);
   return r;

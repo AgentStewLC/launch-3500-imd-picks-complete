@@ -8,7 +8,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { formatEther, type Address, type Hash } from "viem";
-import { ARCHIVE_URL, CHAIN_ID, PAID_RESEARCH_OPEN, errText, etherscan, publicClient, short } from "./config";
+import { ARCHIVE_URL, CHAIN_ID, PAID_RESEARCH_OPEN, errText, etherscan, publicClient, checkoutReader, historyClient, short } from "./config";
 import { capacityOpen, refreshCapacity, useCapacity } from "./capacity";
 import * as co from "./engine/checkout";
 import { timeFmt, getLatency, liveSlip, recheckForPayment, refreshLatency, riskyOf, useLatency, useSlip } from "./games";
@@ -132,6 +132,20 @@ const LABEL: Record<string, string> = {
 };
 export const reasonText = (t: (k: string) => string, c: string) => (LABEL[c] ? `${t(LABEL[c])} (${c})` : c);
 
+// Limit the time spent waiting for a read, never the wallet signature or receipt. A late
+// response cannot open checkout. The user can retry with the same selections.
+async function checkedQuote(customer: Address, n: number, job: Pick<ReturnType<typeof jobBody>, "slipId" | "legacySlipIds">,
+  progress?: (checked: number, total: number) => void) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
+  try {
+    const deadline = new Promise<never>((_, reject) => controller.signal.addEventListener("abort", () =>
+      reject(Error("Ethereum took too long to check your order. Your picks are saved. Please retry.")), { once: true }));
+    return await Promise.race([deadline, co.quote(checkoutReader as never, customer, n, job.slipId, job.legacySlipIds,
+      { idOfBody: selectionIdOfBody, history: historyClient as never, progress, signal: controller.signal })]);
+  } finally { clearTimeout(timer); }
+}
+
 export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupon?: Coupon }) {
   const t = useT();
   const savedSlip = useSlip();
@@ -212,18 +226,22 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
   const readAt = slip.map((g) => g.odds?.readAt).filter((x): x is string => !!x).sort().pop();
 
   const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [orderProgress, setOrderProgress] = useState<{ checked: number; total: number } | null>(null);
+  const [checkingPicks, setCheckingPicks] = useState(false);
   const readVersion = useRef(0);
   const load = async () => {
     const version = ++readVersion.current;
     if (!address || !supportedNetwork || !open || n === 0) return;
-    const got = await co.quote(publicClient as never, address as Address, n, job.slipId, job.legacySlipIds, { idOfBody: selectionIdOfBody });
+    setOrderProgress(null); setQuoteError(null);
+    const got = await checkedQuote(address as Address, n, job, (checked, total) => {
+      if (version === readVersion.current) setOrderProgress({ checked, total });
+    });
     if (version !== readVersion.current) return;
     setQuoteError(null);
     setQ(got);
     if (got.existing && paid?.requestId !== got.existing) {
-      const orders = await co.ordersOf(publicClient as never, address as Address).catch(() => []);
-      const o = orders.find((x) => x.requestId === got.existing);
-      const pu = o ? await co.purchaseOf(publicClient as never, o.requestId, o.paidAt).catch(() => null) : null;
+      const o = await co.orderById(checkoutReader as never, got.existing).catch(() => null);
+      const pu = o ? await co.purchaseOf(historyClient as never, o.requestId, o.paidAt).catch(() => null) : null;
       if (version !== readVersion.current) return;
       setPaid({ requestId: got.existing, block: pu?.block ?? null, tx: pu?.tx ?? null });
     }
@@ -314,15 +332,17 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
    * admission answer for the exact body. Any stop throws (the sheet shows why) or returns null when the selection was
    * revised; the wallet is opened only after all of them pass.
    */
-  const preflight = async () => {
+  const verifyPicks = async () => {
     if (!PAID_RESEARCH_OPEN) throw new Error(t("Paid research is paused while we verify report delivery and recovery."));
-    const c = await refreshCapacity();
-    if (!capacityOpen(c)) throw new Error(t("New paid orders are paused by the operator right now. Nothing was charged. Your selection stays saved in this browser.") + (c?.reasons.length ? ` (${c.reasons.map((x) => reasonText(t, x)).join(", ")})` : ""));
-    if ((await refreshLive(true)) !== "verified") throw new Error(t("The checkout contract is not on Ethereum yet, so nothing can be charged. Your selection stays saved in this browser."));
-    // Ordinary picks validate every supplied event. A scheduled coupon can never carry research metadata.
     if (!researchMode && coupon && rawSlip.some(isResearchGame)) throw new Error(t("Customer-supplied events need a separate unlisted-event research request."));
-    if (researchMode) await refreshLatency();
-    const chk = researchMode ? recheckResearchCoupon(coupon, Date.now(), getLatency()) : await recheckForPayment(rawSlip, Date.now, !coupon);
+    // Independent reads can start together. Only the selected fixtures are refreshed.
+    const [c, contract, chk] = await Promise.all([
+      refreshCapacity(), refreshLive(true),
+      researchMode ? refreshLatency().then(() => recheckResearchCoupon(coupon, Date.now(), getLatency()))
+        : recheckForPayment(rawSlip, Date.now, !coupon),
+    ]);
+    if (!capacityOpen(c)) throw new Error(t("New paid orders are paused by the operator right now. Nothing was charged. Your selection stays saved in this browser.") + (c?.reasons.length ? ` (${c.reasons.map((x) => reasonText(t, x)).join(", ")})` : ""));
+    if (contract !== "verified") throw new Error(t("The checkout contract is not on Ethereum yet, so nothing can be charged. Your selection stays saved in this browser."));
     if (chk.status === "unavailable") throw new Error(researchMode
       ? t("The research request could not be validated. Nothing was charged.") + " " + chk.unavailable.join(" ")
       : t("Could not confirm the schedule for {x}. Nothing was charged. Review your selection and try again.", { x: chk.unavailable.join(", ") || "ESPN" }));
@@ -331,10 +351,9 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     const after = riskyOf(chk.eligible).map((g) => g.key).join("|");
     if (after && after !== ack) { setAck(""); throw new Error(t("Delivery risk changed for your selection. Read the warning and confirm it again.")); }
     // V16.2: a tab opened on an older release must reload first (the 0x2e341e…0c77 refusal came from an outdated bundle).
-    const fresh = await bundleIsCurrent();
-    if (!fresh.current) throw new Error(t("A newer version of IMD PICKS is available. Reload the page before paying. Nothing was charged."));
     const body = jobBody(chk.eligible, question, getFeedback(), getLang(), attempt, !!coupon);
-    const a = await admit(body);
+    const [fresh, a] = await Promise.all([bundleIsCurrent(), admit(body)]);
+    if (!fresh.current) throw new Error(t("A newer version of IMD PICKS is available. Reload the page before paying. Nothing was charged."));
     setAdm(a);
     if (!a.ok || !a.live) throw new Error(a.unavailable ? t("Live admission check unavailable. Nothing was charged.") : t("The Swarm's admission check refused this job, so nothing was charged: {x}", { x: a.reason ?? "" }));
     // Last look at the operator switch right before the wallet opens (a pause during the checks above still stops it).
@@ -343,11 +362,16 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     if (liveSlip(chk.eligible).length !== chk.eligible.length) throw new Error(t("This event is past its research deadline for a selection of this size."));
     return { chk, body };
   };
+  const preflight = async () => {
+    setCheckingPicks(true);
+    try { return await verifyPicks(); }
+    finally { setCheckingPicks(false); }
+  };
   const checkFundingOrder = async (permittedChain = Number(CHAIN_ID)) => {
     if (!orderReady || !q || !address || !client || intent.current !== checkoutKey || !await directCheckoutAvailable()) return false;
     const checked = await preflight();
     if (!checked || checked.body.slipId !== job.slipId || intent.current !== checkoutKey) return false;
-    const fresh = await co.quote(publicClient as never, address, n, job.slipId, job.legacySlipIds, { idOfBody: selectionIdOfBody });
+    const fresh = await checkedQuote(address, n, job);
     const [accounts, net] = await Promise.all([client.getAddresses(), client.getChainId()]);
     if (intent.current !== checkoutKey || accounts[0]?.toLowerCase() !== address.toLowerCase() || net !== permittedChain || fresh.existing || !fresh.intakeOk || !fresh.recipientOk || fresh.price !== q.price || fresh.balance !== q.balance)
       throw Error(t("Your order or quote changed. Refresh the quote and review it again."));
@@ -422,7 +446,7 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     if (!pre || pre.body.slipId !== job.slipId) return;
     const buyer = address as Address;
     const { chk, body } = pre;
-    const orderQuote = () => co.quote(publicClient as never, buyer, chk.eligible.length, body.slipId, body.legacySlipIds, { idOfBody: selectionIdOfBody });
+    const orderQuote = () => checkedQuote(buyer, chk.eligible.length, body);
     const changed = () => new Error(t("Your order or quote changed. Refresh the quote and review it again."));
     const checkWallet = async () => {
       const [accounts, network] = await Promise.all([client.getAddresses(), client.getChainId()]);
@@ -575,7 +599,9 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
           </>
           : <>
             {open && !q && quoteError && <div className="note err" role="alert">{t(quoteError)} <button className="btn ghost small" type="button" onClick={refreshOrder}>{t("Retry")}</button></div>}
-            {open && !q && !quoteError && <p className="note" role="status">{t("Checking your order on Ethereum…")}</p>}
+            {open && !q && !quoteError && n > 0 && <p className="note" role="status">{orderProgress
+              ? t("Checking previous orders to prevent a duplicate payment ({n}/{total})…", { n: orderProgress.checked, total: orderProgress.total })
+              : t("Checking your order on Ethereum…")}</p>}
             <label className="check"><input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> {t("I am of legal age where I live and understand the report is analysis, not a guarantee.")}</label>
             {chainId === CHAIN_ID && q?.enough && orderReady && <button className="btn ghost" type="button" disabled={!!busy} onClick={() => setOtherCurrency(v => !v)}>{t(otherCurrency ? "Pay with IMD" : "Pay with another currency")}</button>}
             {q && (!q.enough || otherCurrency || !!ethOrigin(chainId)) && (orderReady
@@ -592,9 +618,9 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
                   <div><dt>{t("Spender (IMD PICKS checkout contract)")}</dt><dd className="addr"><a href={etherscan("address", co.CHECKOUT)} target="_blank" rel="noreferrer">{co.CHECKOUT}</a></dd></div>
                   <div><dt>{t("Allowance")}</dt><dd className="num">{t("{p} IMD, this payment only", { p: imd(q.price) })}</dd></div>
                 </dl>
-                <button className="btn primary block" disabled={!canPay || !!busy} onClick={approve}>{t(busy === "approve" ? "Waiting for your wallet…" : "Allow exactly {p} IMD for this payment", { p: imd(q.price) })}</button>
+                <button className="btn primary block" disabled={!canPay || !!busy} onClick={approve}>{t(checkingPicks ? "Checking selected events and Swarm availability…" : busy === "approve" ? "Waiting for your wallet…" : "Allow exactly {p} IMD for this payment", { p: imd(q.price) })}</button>
               </>
-              : <button className="btn primary block" disabled={!canPay || !!busy} onClick={pay}>{t(busy === "pay" ? "Waiting for your wallet…" : "Pay {p} IMD and start the Swarm", { p: priceText(n) })}</button>)}
+              : <button className="btn primary block" disabled={!canPay || !!busy} onClick={pay}>{t(checkingPicks ? "Checking selected events and Swarm availability…" : busy === "pay" ? "Waiting for your wallet…" : "Pay {p} IMD and start the Swarm", { p: priceText(n) })}</button>)}
           </>}
         {revised && <p className="note err" role="alert">{t("Your selection changed while checkout was open (start times, prices or research deadlines). Review the revised selection above, then confirm again.")}</p>}
         {converted && !paid && <p className="fine" role="status">{t("Conversion complete. Your IMD is in your wallet. Confirm the report order to start research.")}</p>}
@@ -626,7 +652,10 @@ export function useCheckoutOrderIds(address?: Address | null) {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!address || live !== "verified") { setIds([]); return; }
-    co.ordersOf(publicClient as never, address).then((o) => setIds(o.map((x) => x.requestId)), () => {});
+    let active = true;
+    setIds([]);
+    co.orderIdsOf(checkoutReader as never, address).then(ids => { if (active) setIds(ids); }, () => {});
+    return () => { active = false; };
   }, [address, live, tick]);
   return { ids, reload: () => setTick((x) => x + 1) };
 }
