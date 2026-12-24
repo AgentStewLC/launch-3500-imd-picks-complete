@@ -1,4 +1,4 @@
-import test, { after } from "node:test";
+import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
@@ -19,6 +19,7 @@ const out = await build({
     const use = React.useSyncExternalStore;
     React.useSyncExternalStore = (subscribe, get, serverGet) => use(subscribe, get, serverGet ?? get);
     export { LEAGUES, loadGames, refreshSchedule, retrySchedule, recheckForPayment, parse } from "./src/games.tsx";
+    export { BROWSE_ATTEMPT_MS } from "./src/browseScoreboard.ts";
     export { makeResearchCoupon } from "./src/researchRequest.ts";
     export { feedGapsFor } from "./src/feed.ts";
     export { sportKey } from "./src/forecastReview.ts";
@@ -38,10 +39,12 @@ const out = await build({
 });
 const bundle = join(dir, "schedule.mjs");
 writeFileSync(bundle, out.outputFiles[0].text);
-const schedule = await import(pathToFileURL(bundle).href);
+let schedule, instance = 0;
+// Each scenario starts in a fresh browser session. Retries within a test retain the real shared cache and circuit.
+beforeEach(async () => { schedule = await import(pathToFileURL(bundle).href + "?scenario=" + ++instance); });
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const never = () => new Promise(() => {});
-const response = json => ({ ok: true, status: 200, json: async () => json });
+const response = json => ({ ok: true, status: 200, headers: new Headers(), json: async () => json });
 const fixtureResponse = () => response({ data: [], partial: false, checkedAt: new Date().toISOString() });
 const event = (id, date = new Date(Date.now() + 2 * 86400000).toISOString()) => ({
   id, date, name: `${id} Visitors at ${id} Hosts`, competitions: [{ id, date, status: { type: { state: "pre" } },
@@ -102,31 +105,36 @@ test("fetch and body consumption share one deadline", async t => {
 test("stalled scoreboard fetch and JSON body become dated gaps without losing successful days", { timeout: 2000 }, async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let nhlReads = 0;
+  const failedDays = [keyAt(0), keyAt(1)];
   const timedOut = [];
   t.mock.method(globalThis, "fetch", async (input, init) => {
     const url = String(input);
     if (url.startsWith("/api/fixtures/")) return fixtureResponse();
-    const source = new URL(url);
-    if (source.pathname.endsWith("/hockey/nhl/scoreboard")) {
+    const { path, day, transport } = scoreboardRequest(input);
+    if (path === "hockey/nhl") {
       nhlReads++;
-      if (nhlReads <= 2) {
-        timedOut.push({ day: source.searchParams.get("dates"), signal: init.signal });
-        return nhlReads === 1 ? never() : { ok: true, status: 200, json: never };
+      if (failedDays.includes(day)) {
+        timedOut.push({ day, transport, signal: init.signal });
+        return day === failedDays[0] ? never() : { ok: true, status: 200, json: never };
       }
-      return response({ events: nhlReads === 3 ? [event("nhl-live")] : [] });
+      return response({ events: day === keyAt(2) ? [event("nhl-live")] : [] });
     }
-    return response({ events: source.pathname.endsWith("/basketball/nba/scoreboard") ? [event("nba-live")] : [] });
+    return response({ events: path === "basketball/nba" ? [event("nba-live")] : [] });
   });
   const caller = new AbortController();
   const pending = schedule.loadGames(caller.signal);
   await flush();
-  t.mock.timers.tick(SCHEDULE_READ_TIMEOUT_MS);
+  t.mock.timers.tick(schedule.BROWSE_ATTEMPT_MS);
+  await flush();
+  t.mock.timers.tick(schedule.BROWSE_ATTEMPT_MS);
+  await flush();
   const result = await pending;
-  assert.equal(nhlReads, 7);
+  assert.equal(nhlReads, 9, "seven primary days plus a fallback for each timed-out day");
   assert.deepEqual(result.failed, []);
   assert.deepEqual(result.unavailable, []);
-  assert.deepEqual(result.gaps, timedOut.map(({ day }) => ({ league: "NHL", day, status: "TimeoutError" })));
+  assert.deepEqual(result.gaps, failedDays.map(day => ({ league: "NHL", day, status: "TimeoutError" })));
   assert.deepEqual(result.events.map(game => game.espnId).sort(), ["nba-live", "nhl-live"]);
+  for (const day of failedDays) assert.deepEqual(timedOut.filter(row => row.day === day).map(row => row.transport), ["proxy", "direct"]);
   assert.ok(timedOut.every(({ signal }) => signal.aborted && signal.reason.name === "TimeoutError"));
   assert.equal(caller.signal.aborted, false);
 });
@@ -156,7 +164,7 @@ test("a timed-out shared refresh releases Retry and a late old response cannot r
   t.mock.method(globalThis, "fetch", async input => {
     const url = String(input);
     if (url.startsWith("/api/fixtures/")) return fixtureResponse();
-    if (new URL(url).pathname.endsWith("/hockey/nhl/scoreboard")) {
+    if (scoreboardRequest(input).path === "hockey/nhl") {
       nhlReads++;
       return healthy ? response({ events: [event("recovered")] }) : late;
     }
@@ -165,17 +173,20 @@ test("a timed-out shared refresh releases Retry and a late old response cannot r
   const first = schedule.refreshSchedule(true);
   assert.equal(schedule.refreshSchedule(true), first, "concurrent refreshes share the same load");
   await flush();
-  t.mock.timers.tick(SCHEDULE_READ_TIMEOUT_MS);
+  t.mock.timers.tick(schedule.BROWSE_ATTEMPT_MS);
+  await flush();
+  t.mock.timers.tick(schedule.BROWSE_ATTEMPT_MS);
+  await flush();
   await first;
   assert.deepEqual(schedule.snapshot().data.failed, ["NHL"]);
-  assert.equal(nhlReads, 7);
+  assert.equal(nhlReads, 14, "each primary NHL day and its direct fallback reach their deadline");
 
   healthy = true;
   schedule.retrySchedule();
   const retry = schedule.refreshSchedule(true);
   assert.notEqual(retry, first);
   await retry;
-  assert.equal(nhlReads, 14, "Retry performs a new provider read");
+  assert.equal(nhlReads, 21, "Retry performs seven fresh day reads while the failed proxy cools down");
   assert.deepEqual(schedule.snapshot().data.failed, []);
   assert.deepEqual(schedule.snapshot().data.events.map(game => game.espnId), ["recovered"]);
   release(response({ events: [event("stale-late-response")] }));
@@ -185,16 +196,29 @@ test("a timed-out shared refresh releases Retry and a late old response cannot r
 
 const dayAt = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 const keyAt = offset => dayAt(offset).replaceAll("-", "");
-function scoreboardRequest(input) {
-  const url = new URL(String(input));
-  assert.equal(url.origin, "https://site.api.espn.com", "upcoming schedules read ESPN directly");
-  const match = /^\/apis\/site\/v2\/sports\/([^/]+\/[^/]+)\/scoreboard$/.exec(url.pathname);
-  assert.ok(match, "the provider URL contains a league scoreboard path");
-  if (match[1].startsWith("golf/")) assert.equal(url.searchParams.get("dates"), keyAt(0) + "-" + keyAt(59));
-  else assert.match(url.searchParams.get("dates"), /^\d{8}$/);
-  assert.equal(url.searchParams.get("limit"), "500");
-  assert.equal(url.searchParams.has("league"), false, "relay-only query fields are not sent to ESPN");
-  return { path: match[1], day: url.searchParams.get("dates") };
+function scoreboardRequest(input, scope = "browse") {
+  const url = new URL(String(input), "https://imdpicks.com");
+  const proxy = /^\/api\/browse-scoreboard\/([^/]+\/[^/]+)\/(\d{8}(?:-\d{8})?)$/.exec(url.pathname);
+  let path, day, transport;
+  if (proxy) {
+    assert.equal(scope, "browse", "checkout must use its own fresh transport");
+    assert.equal(url.origin, "https://imdpicks.com", "browsing starts through the site's same-origin relay");
+    assert.equal(url.search, "");
+    [path, day, transport] = [proxy[1], proxy[2], "proxy"];
+  } else {
+    assert.equal(url.origin, "https://site.api.espn.com", "direct fallback and checkout use the real ESPN source");
+    const match = /^\/apis\/site\/v2\/sports\/([^/]+\/[^/]+)\/scoreboard$/.exec(url.pathname);
+    assert.ok(match, "the provider URL contains a league scoreboard path");
+    assert.equal(url.searchParams.get("limit"), "500");
+    assert.equal(url.searchParams.has("league"), false, "relay-only query fields are not sent to ESPN");
+    [path, day, transport] = [match[1], url.searchParams.get("dates"), "direct"];
+  }
+  const league = schedule.LEAGUES.find(league => league.path === path);
+  assert.ok(league, "only configured league scoreboard paths are requested");
+  if (scope === "browse" && !league.teams && league.sport !== "Cricket") {
+    assert.equal(day, keyAt(0) + "-" + keyAt(path.startsWith("golf/") ? 59 : 29));
+  } else assert.match(day, /^\d{8}$/);
+  return { path, day, transport };
 }
 function cricketEvent(id, offset, timeValid = true) {
   const out = event(id, dayAt(offset) + "T09:00:00Z");
@@ -202,17 +226,21 @@ function cricketEvent(id, offset, timeValid = true) {
   return out;
 }
 
-test("every upcoming ESPN league reads the primary source while fixture routes remain separate", async t => {
-  const paths = new Set();
+test("every upcoming ESPN league reads the same-origin primary relay while fixture routes remain separate", async t => {
+  const paths = new Map();
   let fixtures = 0;
   t.mock.method(globalThis, "fetch", async (input, init) => {
     if (String(input).startsWith("/api/fixtures/")) { fixtures++; return fixtureResponse(); }
-    paths.add(scoreboardRequest(input).path);
+    const { path, transport } = scoreboardRequest(input);
+    assert.equal(transport, "proxy", "a successful primary relay does not also contact ESPN from the browser");
+    paths.set(path, 1 + (paths.get(path) || 0));
     assert.ok(init.signal instanceof AbortSignal, "the existing per-day deadline reaches the source request");
     return response({ events: [] });
   });
   const result = await schedule.loadGames(new AbortController().signal);
-  assert.deepEqual([...paths].sort(), schedule.LEAGUES.filter(league => !league.path.startsWith("se24/")).map(league => league.path).sort());
+  const expected = schedule.LEAGUES.filter(league => !league.path.startsWith("se24/"));
+  assert.deepEqual([...paths.keys()].sort(), expected.map(league => league.path).sort());
+  for (const league of expected) assert.equal(paths.get(league.path), league.sport === "Cricket" ? 14 : league.teams ? 7 : 1, league.name);
   assert.equal(fixtures, fixtureLeagues.length);
   assert.deepEqual(result.failed, []);
   assert.deepEqual(result.unavailable, []);
@@ -409,7 +437,7 @@ test("payment reads only the selected NHL, NFL and NBA Eastern dates, once per l
     start: evening, sourceUrl: "https://www.pgatour.com/fixture" }], paymentNow()).games[0];
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
-    const { path, day } = scoreboardRequest(url);
+    const { path, day } = scoreboardRequest(url, "checkout");
     calls.push([path, day, init.cache, init.signal instanceof AbortSignal]);
     return response({ events: boards[path] });
   });
@@ -437,7 +465,7 @@ test("explicit checkout failures retry via the matching same-origin scoreboard, 
       const g = games.find(g => url === "/api/schedule/" + g.league.path + "/20261227");
       return response({ events: [event(g.espnId, evening)] });
     }
-    const { path } = scoreboardRequest(url);
+    const { path } = scoreboardRequest(url, "checkout");
     if (path === "hockey/nhl") throw new TypeError("blocked");
     if (path === "football/nfl") return { ok: false, status: 503 };
     signals.push(init.signal);
@@ -462,7 +490,7 @@ test("a UTC-day listing or a verified move across dates is recovered by exact ev
   const moved = event("1", "2026-12-28T23:00:00Z");
   moved.competitions[0].odds = [{ provider: { name: "Test" }, homeTeamOdds: { moneyLine: -161 }, awayTeamOdds: { moneyLine: 125 } }];
   t.mock.method(globalThis, "fetch", async url => {
-    const { day } = scoreboardRequest(url);
+    const { day } = scoreboardRequest(url, "checkout");
     calls.push(day);
     return response({ events: day === "20261228" ? [moved] : [] });
   });

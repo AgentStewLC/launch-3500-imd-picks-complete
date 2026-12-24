@@ -1,5 +1,5 @@
 {
   "version": 1,
-  "include": ["/api/fixtures/*", "/api/schedule/*", "/api/checkout/direct-uniswap", "/api/swarm/*"],
+  "include": ["/api/fixtures/*", "/api/browse-scoreboard/*", "/api/schedule/*", "/api/checkout/direct-uniswap", "/api/swarm/*"],
   "exclude": []
 }

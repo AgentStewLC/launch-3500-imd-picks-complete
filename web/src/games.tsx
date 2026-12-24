@@ -11,7 +11,8 @@ import { TierTable, priceText } from "./tiers";
 import { compareScheduleDates, dedupe, eventDay, inScheduleWindow, matches, search, suggest } from "./search";
 import { loadWorker, type WorkerRead } from "./coveragepanel";
 import { golfSource, fixtureLeagues, fixturePage, fixtureGames, recheckFixtures } from "./fixtureFeeds";
-import { readSchedule } from "./scheduleRead.ts";
+import { browseScoreboard } from "./browseScoreboard";
+import { recoverSchedule } from "./scheduleRecovery";
 import { checkoutScoreboards } from "./checkoutSchedule";
 import { featuredFight, fightListing, officialBoxingCard, sameFight } from "./boxingCards";
 import type { AddEventSeed } from "./researchForm";
@@ -20,7 +21,9 @@ import { canonicalFightCoupon, duplicatePick, isCanonicalFight, recheckSelection
 import type { Coupon } from "./stakeSlip";
 import { SPORTS20 } from "./sports";
 import { SportFinder } from "./sportFinder";
-import { findBrowseCategory as findCategory, gameInCategory, browseSportsHash, isRetiredCategory } from "./sportsCatalog";
+import { findBrowseCategory as findCategory, gameInCategory, browseSportsHash } from "./sportsCatalog";
+import { publicSportTabs } from "./sportNavigation";
+import { SportGlyph } from "./sports-experience";
 import { countdownBand } from "./conditions";
 import { MLB_ENABLED, loadMlbBounded, mlbDateOnlyOpen, setMlbFallback } from "./mlb";
 import { MlbBoard, MlbStats } from "./mlbpanel";
@@ -98,7 +101,7 @@ export const leadMin = (n: number) => leadFor(Math.max(1, n), latency).leadMin;
 const leadMs = (n: number) => leadMin(n) * 60_000;
 
 export type { Competitor, Odds, Game, Quote, DayGap } from "./feed";
-import { espnScoreboardUrl, parse, ymd, cricketDates, type Competitor, type Odds, type Game, type DayGap } from "./feed";
+import { parse, ymd, cricketDates, type Competitor, type Odds, type Game, type DayGap } from "./feed";
 export { parse } from "./feed";
 
 /** American odds to the bookmaker's implied probability (vig included). */
@@ -118,32 +121,26 @@ async function loadLeague(lg: League, signal: AbortSignal): Promise<{ games: Gam
   const golf = lg.path.startsWith("golf/");
   const days = golf ? 60 : lg.sport === "Cricket" ? 14 : lg.teams ? 7 : 30;
   const now = new Date();
-  // Bound each day through its JSON body. A stalled day is a coverage gap; successful days remain available.
+  // Team endpoints reject ranges. Tournament endpoints support one range instead of 30 duplicate daily reads.
   const dayKeys = Array.from({ length: days }, (_, i) => ymd(new Date(now.getTime() + i * 864e5)));
   const readDay = async (day: string) => {
     try {
-      return await readSchedule(async (daySignal) => {
-        const r = await fetch(espnScoreboardUrl(lg.path, day), { signal: daySignal });
-        if (!r.ok) return { day, status: r.status };
-        const json = await r.json();
-        if (!Array.isArray(json?.events)) return { day, status: "invalid scoreboard" };
-        return { day, json, at: new Date().toISOString() };
-      }, signal);
+      const { json, at } = await browseScoreboard(lg.path, day, signal);
+      return { day, json, at };
     } catch (e) {
-      if (signal.aborted) throw e;
-      return { day, status: String((e as Error)?.name ?? "network") };
+      const error = e as Error & { status?: number };
+      return { day, status: error?.status ?? (error?.message === "Invalid scoreboard" ? "invalid scoreboard" : String(error?.name ?? "network")) };
     }
   };
   const first = lg.sport === "Cricket" ? await readDay(dayKeys[0]) : undefined;
   const saved = first ? slip.filter(g => g.league.path === lg.path && Number.isFinite(Date.parse(g.start))).map(g => ymd(new Date(g.start))) : [];
-  // Golf supports multi-day scoreboards. Team feeds can reject ranges, so keep their individual day checks.
-  const wanted = golf ? [dayKeys[0] + "-" + dayKeys[days - 1]]
+  const wanted = !lg.teams && lg.sport !== "Cricket" ? [dayKeys[0] + "-" + dayKeys[days - 1]]
     : first ? cricketDates(dayKeys, first.json?.leagues?.[0]?.calendar, saved) : dayKeys;
   const each = await Promise.all(wanted.map(day => first && first.day === day ? first : readDay(day)));
   const gaps: DayGap[] = each.filter((x): x is { day: string; status: number | string } => "status" in x).map((x) => ({ league: lg.name, day: x.day, status: x.status }));
   if (gaps.length === each.length) throw new Error(`${lg.name} ${gaps.map((g) => g.status).join("/")}`);
   const seen = new Set<string>();
-  const games = each.flatMap((j) => ("json" in j ? parse(j.json, lg, j.at) : [])).filter((g) => !seen.has(g.key) && seen.add(g.key));
+  const games = each.flatMap((j) => (j.json ? parse(j.json, lg, j.at) : [])).filter((g) => !seen.has(g.key) && seen.add(g.key));
   return { games, gaps };
 }
 
@@ -158,24 +155,31 @@ function summarize(res: LeagueRead[], pending: string[] = []) {
   const gaps = res.flatMap((r) => (r.status === "fulfilled" ? r.value.gaps : []));
   return { events: dedupe(events), failed, unavailable, gaps, at: Date.now(), pending };
 }
-/**
- * V16.8: MLB reads the MLB Stats API first (src/mlb.ts) and falls back to the ESPN-only read when it cannot or when it
- * takes longer than MLB_TIMEOUT_MS. Revision: the other leagues never wait for it. When they have settled and the MLB
- * read has not, `onPartial` receives their schedule with MLB listed in `pending`; the returned value is the full one.
- */
+/** A slow source cannot keep queued browsing requests or the Retry action alive indefinitely. */
+export const SCHEDULE_LOAD_TIMEOUT_MS = 25_000;
+/** Publish completed leagues as they arrive. MLB keeps its independent official-source adapter. */
 export async function loadGames(signal: AbortSignal, onPartial?: (partial: ReturnType<typeof summarize>) => void) {
-  const pending: LeagueRead[] = [];
-  const reads = LEAGUES.map((l, i) => (l.sport === "MLB" && MLB_ENABLED
-    ? loadMlbBounded(l, signal).catch((e) => loadLeague(l, signal).then((r) => (setMlbFallback(String((e as Error)?.message ?? e), r.games.length), r)))
-    : loadLeague(l, signal)).then((value) => (pending[i] = { status: "fulfilled", value }), (reason) => (pending[i] = { status: "rejected", reason })));
-  const mlbIdx = LEAGUES.map((l, i) => (l.sport === "MLB" && MLB_ENABLED ? i : -1)).filter((i) => i >= 0);
-  if (onPartial && mlbIdx.length) {
-    await Promise.all(reads.filter((_, i) => !mlbIdx.includes(i)));
-    const waiting = mlbIdx.filter((i) => !pending[i]);
-    if (waiting.length) onPartial(summarize(LEAGUES.map((_, i) => pending[i] ?? { status: "fulfilled", value: { games: [], gaps: [] } }), waiting.map((i) => LEAGUES[i].name)));
+  signal.throwIfAborted();
+  const controller = new AbortController();
+  const cancel = () => controller.abort(signal.reason);
+  signal.addEventListener("abort", cancel, { once: true });
+  const timer = setTimeout(() => controller.abort(new DOMException("Schedule refresh timed out", "TimeoutError")), SCHEDULE_LOAD_TIMEOUT_MS);
+  const pending: (LeagueRead | undefined)[] = Array.from({ length: LEAGUES.length }, () => undefined);
+  const publish = () => {
+    const waiting = LEAGUES.filter((_, i) => !pending[i]).map(l => l.name);
+    if (waiting.length && onPartial) onPartial(summarize(pending.map(r => r ?? { status: "fulfilled", value: { games: [], gaps: [] } }), waiting));
+  };
+  try {
+    const reads = LEAGUES.map((l, i) => (l.sport === "MLB" && MLB_ENABLED
+      ? loadMlbBounded(l, controller.signal).catch((e) => loadLeague(l, controller.signal).then((r) => (setMlbFallback(String((e as Error)?.message ?? e), r.games.length), r)))
+      : loadLeague(l, controller.signal)).then(value => { pending[i] = { status: "fulfilled", value }; publish(); }, reason => { pending[i] = { status: "rejected", reason }; publish(); }));
+    await Promise.all(reads);
+    signal.throwIfAborted();
+    return summarize(pending as LeagueRead[]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", cancel);
   }
-  await Promise.all(reads);
-  return summarize(pending);
 }
 
 /**
@@ -183,7 +187,7 @@ export async function loadGames(signal: AbortSignal, onPartial?: (partial: Retur
  * with any failed league for RELOAD_AFTER_FAILURE. Every view using it re-checks on a timer and when the tab regains
  * focus; a stale schedule is refreshed in the background while the last one stays on screen.
  */
-type Schedule = Awaited<ReturnType<typeof loadGames>>;
+type Schedule = Awaited<ReturnType<typeof loadGames>> & { retainedAt?: Record<string, number> };
 /**
  * V16.3 (Agent #969 finding): Worker-fed events were listed in a side panel without Compare/Add. They are now merged
  * into the one schedule as ordinary Games, so cards, search, counts, the selection and the pre-payment recheck treat
@@ -233,10 +237,18 @@ export function workerVerifiedKeys(w: WorkerRead | null, now = Date.now()): Set<
   });
   return out;
 }
-async function loadAll(sig: AbortSignal, onPartial?: (x: Awaited<ReturnType<typeof withWorker>>) => void) {
-  const wp = loadWorker(true).catch(() => null);
+async function loadAll(sig: AbortSignal, onPartial?: (x: Awaited<ReturnType<typeof withWorker>>) => void, previous?: Schedule | null) {
+  let worker: WorkerRead | null = null;
+  let workerReady = false;
+  const wp = loadWorker(true).catch(() => null).then(value => { workerReady = true; return (worker = value); });
   let done = false;
-  const d = await loadGames(sig, onPartial && ((p) => { void wp.then((w) => { if (!done) onPartial(withWorker(p, w)); }); }));
+  const d = await loadGames(sig, onPartial && (p => {
+    if (done) return;
+    const partial = withWorker(p, worker);
+    // A fast ESPN result must not erase another provider's cards while that provider is still loading.
+    if (!workerReady) partial.pending = [...new Set([...partial.pending, ...(previous?.events ?? []).filter(game => isWorkerPath(game.league.path)).map(game => game.league.name)])];
+    onPartial(partial);
+  }));
   done = true;
   return withWorker(d, await wp);
 }
@@ -254,15 +266,14 @@ let state: { data: Schedule | null; err: string | null } = { data: null, err: nu
 let inflight: Promise<void> | null = null;
 const sched = new Set<() => void>();
 const emit = (s: typeof state) => { state = s; sched.forEach((f) => f()); };
-const stale = (d: Schedule | null) => !d || Date.now() - d.at >= (d.failed.length ? RELOAD_AFTER_FAILURE : SCHEDULE_TTL);
+const stale = (d: Schedule | null) => !d || Date.now() - d.at >= (d.failed.length || d.unavailable.length || d.gaps.length ? RELOAD_AFTER_FAILURE : SCHEDULE_TTL);
 /** Starts a load when the schedule is stale (or always, when forced). Concurrent callers share one load. */
 export function refreshSchedule(force = false) {
   if (inflight || (!force && !stale(state.data))) return inflight ?? Promise.resolve();
   if (!state.data && state.err) emit({ data: null, err: null });
-  // Revision: a first load shows the leagues that answered while the MLB read is still pending (never on a refresh,
-  // which keeps the last full schedule on screen until the new one is complete).
-  inflight = loadAll(new AbortController().signal, state.data ? undefined : (p) => { if (!state.data || state.data.pending.length) emit({ data: p, err: null }); })
-    .then((x) => emit({ data: x, err: null }), (e) => emit({ data: state.data, err: state.data ? null : String(e?.message ?? e) }))
+  const previous = state.data;
+  inflight = loadAll(new AbortController().signal, p => emit({ data: recoverSchedule(previous, p), err: null }), previous)
+    .then(x => emit({ data: recoverSchedule(previous, x), err: null }), (e) => emit({ data: state.data, err: state.data ? null : String(e?.message ?? e) }))
     .finally(() => { inflight = null; });
   return inflight;
 }
@@ -401,7 +412,9 @@ export function DeadlineBasis() {
 const sideProb = (g: Game, c: Competitor) => { const nv = noVig(g.odds); return nv && c.side ? (c.side === "home" ? nv.home : nv.away) : undefined; };
 
 export function Logo({ c, size = 28 }: { c: Competitor; size?: number }) {
-  return c.logo ? <img src={c.logo} alt="" width={size} height={size} loading="lazy" referrerPolicy="no-referrer" /> : <span className="mono-badge" aria-hidden="true">{c.name.slice(0, 1)}</span>;
+  const [failedSrc, setFailedSrc] = useState<string | undefined>();
+  useEffect(() => { setFailedSrc(undefined); }, [c.logo]);
+  return c.logo && c.logo !== failedSrc ? <img key={c.logo} src={c.logo} alt="" width={size} height={size} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailedSrc(c.logo)} /> : <span className="mono-badge" aria-hidden="true">{c.name.slice(0, 1)}</span>;
 }
 const Star = ({ on }: { on: boolean }) => (
   <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" fill={on ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg>
@@ -673,10 +686,10 @@ export function GamesList({ limit, compact, renderBanner, onResearch, onAddEvent
   const shown = matchingGames.slice(0, limit ?? visibleCount);
   const sugg = useMemo(() => suggest(fallback ? [...(all ?? []), fightListing] : all ?? [], q), [all, q, fallback]);
   // Quick filters stay usable even during schedule gaps. Other categories are searchable in the directory.
-  const sportKeys = useMemo(() => [...new Set([...SPORTS, ...(all ?? []).map((g) => g.league.sport), ...(sport !== "All" && sport !== "Favorites" ? [sport] : [])])].filter(name => !isRetiredCategory(name)), [all, sport]);
+  const sportKeys = useMemo(() => publicSportTabs(SPORTS, (all ?? []).map(g => g.league.sport), sport), [all, sport]);
   const counts = useMemo(() => Object.fromEntries(sportKeys.map((x) => [x, (all ?? []).filter((g) => matchesSport(g, x) && !g.unconfirmed && !tooSoon(g)).length])), [all, sportKeys]);
-  // Show published fixtures with pending times in their sport even when none can be selected.
-  const tabs = sportKeys.filter((x) => x === "Boxing" || x === "Golf" || (counts[x] ?? 0) > 0 || x === sport || (all ?? []).some((g) => matchesSport(g, x) && g.unconfirmed));
+  // A failed, loading or empty feed must never remove the controls used to browse its sport.
+  const tabs = sportKeys;
   const favCount = (all ?? []).filter((g) => g.competitors.some((c) => favs.includes(c.name))).length;
   // A league that did not answer is unknown, not empty: no zero count and no "no events" sentence is shown for it.
   // V16.1.2: an optional league whose every request failed is unreadable too (not "no events"); a sport or league view
@@ -686,6 +699,8 @@ export function GamesList({ limit, compact, renderBanner, onResearch, onAddEvent
   const sportDown = (x: string) => LEAGUES.some((l) => matchesSport({ league: l }, x) && downNames.includes(l.name));
   const viewDownNames = sport === "All" || sport === "Favorites" ? failedNames : league === "all" ? downNames.filter((n) => LEAGUES.some((l) => l.name === n && matchesSport({ league: l }))) : downNames.filter((n) => n === league);
   const viewDown = viewDownNames.length > 0;
+  const viewPending = (data?.pending ?? []).some(name => sport === "All" || sport === "Favorites" || LEAGUES.some(l => l.name === name && matchesSport({ league: l }) && (league === "all" || league === name)));
+  const showingRetained = shown.some(game => data?.retainedAt?.[game.key] !== undefined);
   const viewGaps = (data?.gaps ?? []).filter((x) => (sport === "All" || sport === "Favorites" ? false : league === "all" ? LEAGUES.some((l) => l.name === x.league && matchesSport({ league: l })) : x.league === league));
   const gapDay = (d: string) => dateFmt(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T12:00:00Z`);
   const unavailable = <span className="count num" title={t("Schedule unavailable")}>–<span className="sr">{t("Schedule unavailable")}</span></span>;
@@ -708,8 +723,9 @@ export function GamesList({ limit, compact, renderBanner, onResearch, onAddEvent
         <div className="filters">
           {onAddEvent && <SportFinder query={q} change={setQ} sport={sport} league={league} choose={chooseSport} suggestions={sugg} add={onAddEvent} />}
           <div className="chips" role="group" aria-label={t("Filter by sport")}>
-            {[...new Set(["All", ...(sport === "All" ? [] : [sport]), "Golf", "Boxing", ...(favs.length ? ["Favorites"] : []), ...tabs])].map((x) => (
+            {[...new Set(["All", ...(sport === "All" ? [] : [sport]), ...(favs.length ? ["Favorites"] : []), ...tabs])].map((x) => (
               <button key={x} className="chip" aria-pressed={sport === x} onClick={() => chooseSport(x)}>
+                {x !== "All" && x !== "Favorites" && <SportGlyph sport={x} />}
                 {t(x === "MLB" ? "Baseball" : x)}
                 {all && x !== "All" && ((x === "Favorites" ? favCount : counts[x]) > 0
                   ? <span className="count num">{x === "Favorites" ? favCount : counts[x]}</span>
@@ -731,7 +747,7 @@ export function GamesList({ limit, compact, renderBanner, onResearch, onAddEvent
       <p className="hint" role="status">{hint ?? t("Select 1–14 events across your favorite sports.")}</p>
       {!compact && filtered && <p className="reset-row"><button className="btn small ghost" onClick={reset}>{t("Reset filters")}</button> <span className="fine">{t("{n} events shown", { n: shown.length + Number(showFight) })}</span></p>}
       {!compact && <DeadlineBasis />}
-      {!compact && sport === "MLB" && data && MLB_ENABLED && <MlbBoard listed={inSport.length} pending={data.pending.length > 0} />}
+      {!compact && sport === "MLB" && data && MLB_ENABLED && <MlbBoard listed={inSport.length} pending={data.pending.includes("MLB")} />}
       {(err || (data && viewDown)) && (
         <div className="load-fail" role="alert"><p className="err-text">{err || data!.failed.length === LEAGUES.filter((l) => !l.optional).length ? t("ESPN schedules could not be loaded.") : <>{t("Schedule unavailable")}: {viewDownNames.join(", ")}</>}</p>
           <button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button></div>
@@ -740,10 +756,11 @@ export function GamesList({ limit, compact, renderBanner, onResearch, onAddEvent
         <div className="note warn" role="status"><p>{t("Coverage gap: these days could not be read, so events on them may be missing.")} {[...new Set(viewGaps.map((x) => x.league))].map((l) => `${l}: ${viewGaps.filter((x) => x.league === l).map((x) => gapDay(x.day)).join(", ")}`).join("; ")}</p>
           <button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button></div>
       )}
+      {showingRetained && <p className="note warn" role="status">{t("Showing recently loaded fixtures while their schedule is unavailable. Old odds are hidden. Events are checked again before payment.")}</p>}
+      {viewPending && <p className="fine" role="status">{t("Loading more schedules…")}</p>}
       {!all && !err && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}
       {all && sport === "Favorites" && favs.length === 0 && <p className="muted pad">{t("No favorites yet. Tap the star beside a team or athlete in a matchup.")}</p>}
-      {all && sport === "MLB" && !!data?.pending.length && shown.length === 0 && <p className="muted pad" role="status">{t("Loading the MLB schedule…")}</p>}
-      {all && !showFight && shown.length === 0 && !viewDown && !(sport === "Favorites" && favs.length === 0) && !(sport === "MLB" && data?.pending.length) && <div className="muted pad"><p>{category && !filtered ? t("No verified fixtures are listed here for {s} right now.", { s: category.name }) : t(q ? "No upcoming {s}events match that search." : "No upcoming {s}events in this window.", { s: sport === "All" ? "" : `${t(sport)} ` })}</p>{!compact && (onAddEvent ? <button className="btn ghost" onClick={() => onAddEvent({categoryId: (findCategory(q) ?? category)?.id, event: !findCategory(q) && !q.includes("://") ? q.trim().slice(0,180) : ""})}>{t("Add an event")}</button> : <a className="btn ghost" href={requestHref}>{t("Bring an event for research")}</a>)}</div>}
+      {all && !showFight && shown.length === 0 && !viewDown && !viewPending && !(sport === "Favorites" && favs.length === 0) && <div className="muted pad"><p>{category && !filtered ? t("No verified fixtures are listed here for {s} right now.", { s: category.name }) : t(q ? "No upcoming {s}events match that search." : "No upcoming {s}events in this window.", { s: sport === "All" ? "" : `${t(sport)} ` })}</p>{!compact && (onAddEvent ? <button className="btn ghost" onClick={() => onAddEvent({categoryId: (findCategory(q) ?? category)?.id, event: !findCategory(q) && !q.includes("://") ? q.trim().slice(0,180) : ""})}>{t("Add an event")}</button> : <a className="btn ghost" href={requestHref}>{t("Bring an event for research")}</a>)}</div>}
       <ul className="grid">
         {shown.flatMap((g, i) => {
           const dayKey = eventDay(g);
