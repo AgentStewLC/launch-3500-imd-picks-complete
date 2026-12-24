@@ -216,3 +216,65 @@ test("a documented fallback replaces only one explicit null receipt, never a con
  for(const mode of ["both","invalid"]){const x=run(mode);await assert.rejects(readFinalDelivery(input,x.fetcher));assert.equal(x.calls.filter(([u])=>u===ARCHIVE_READ_ENDPOINT).length,0);}
  const c=run("conflict");await assert.rejects(readFinalDelivery(input,c.fetcher),/disagree/);
 });
+
+function nflAuditFixture(kind="moneyline",mutate=()=>{}){
+ const j=structuredClone(result),r=j.reports[0];r.event.sport="football/nfl";r.event.id="nfl:synthetic:1";
+ const settle=(win,loss,push)=>({win,loss,push,halfWin:0,halfLoss:0});
+ const m=r.markets[0];Object.assign(m,{kind:"moneyline",period:"full game including overtime",settlement:"Final game including overtime; selected team wins outright; a final tie pushes.",line:null});
+ m.outcomes[0].p=.29;m.outcomes[0].settle=settle(.29,.70,.01);
+ m.outcomes[1].p=.70;m.outcomes[1].settle=settle(.70,.29,.01);
+ r.primary={marketId:m.id,outcomeId:"home-outcome",tier:"forecast-only"};
+ if(kind==="spread"){
+   r.markets.push({id:"spread",kind:"spread",label:"Spread",line:3,unit:"points",period:m.period,settlement:"Final game including overtime; handicap added to selected team score; equality pushes.",outcomes:[{id:"h",label:"Home -3",p:.48,settle:settle(.48,.47,.05)},{id:"a",label:"Away +3",p:.47,settle:settle(.47,.48,.05)}]});r.primary={marketId:"spread",outcomeId:"h",tier:"forecast-only"};
+ }else if(kind==="total"){
+   r.markets.push({id:"total",kind:"total",label:"Total",line:41.5,unit:"points",period:m.period,settlement:"Final game including overtime; over/under combined points; equality pushes (impossible at this half-point line).",outcomes:[{id:"o",label:"Over 41.5",p:.6,settle:settle(.6,.4,0)},{id:"u",label:"Under 41.5",p:.4,settle:settle(.4,.6,0)}]});r.primary={marketId:"total",outcomeId:"o",tier:"forecast-only"};
+ }
+ mutate(j);
+ const nr={...review,league:"NFL",eventId:r.event.id};
+ const rec={fixtureId:"synthetic-nfl-1",review:nr,result:{...auditedResult(nr),source:"https://www.nfl.com/games/synthetic",homeScore:24,awayScore:21,winnerId:nr.homeId},primaryReview:{marketId:r.primary.marketId,outcomeId:r.primary.outcomeId,identityAndRulesReviewed:true}};
+ const b=Buffer.from(JSON.stringify(j));
+ return {b,rec,bundle:{mode:"synthetic",asOf:"2025-12-21T03:00:00.000Z",cohort:[{fixtureId:rec.fixtureId,league:nr.league,eventId:nr.eventId,start}],deliveries:[{input,rawResult:b,rawReport:undefined,records:[rec]}]}};
+}
+test("NFL ties are distinct from defeats and cannot contaminate binary metrics",async()=>{
+ const {b,rec,bundle}=nflAuditFixture();rec.result.awayScore=24;rec.result.winnerId=null;
+ const evaluate=await marketAudit(),o=await evaluate(bundle,mock(()=>{},hash(b)).fetcher);
+ assert.equal(o.eligible,1);assert.equal(o.winner.overall,null);assert.equal(o.primary.overall,null);
+ assert.equal(o.nfl.winner.counts.tie,1);assert.equal(o.nfl.primary.counts.push,1);assert.equal(o.nfl.primary.counts.loss,0);
+ assert.ok(Math.abs(o.nfl.winner.brier-(.7**2+.29**2+.99**2))<1e-10);
+ assert.equal(o.calibration.stillNeededForPilot,100);
+});
+test("NFL primary point spread push and half-point total win are independently graded",async()=>{
+ const evaluate=await marketAudit();
+ for(const kind of ["spread","total"]){
+  const {b,bundle}=nflAuditFixture(kind),o=await evaluate(bundle,mock(()=>{},hash(b)).fetcher);
+  assert.equal(o.nfl.winner.counts.home,1);assert.equal(o.primary.eligible,1);
+  assert.equal(o.nfl.primary.counts[kind==="spread"?"push":"win"],1);
+  assert.equal(o.nfl.primaryByMarket[kind==="spread"?"point-spread":"total"].n,1);
+ }
+});
+test("NFL rejects contradictory push, missing original settlement, false tie and late kickoff",async()=>{
+ const evaluate=await marketAudit();
+ for(const mutate of [j=>delete j.reports[0].markets[0].outcomes[0].settle,j=>{j.reports[0].markets[0].outcomes[0].settle.push=.02;j.reports[0].markets[0].outcomes[0].settle.loss=.69;},j=>j.reports[0].markets[0].outcomes[0].settle.halfWin=.01]){
+  const {b,bundle}=nflAuditFixture("moneyline",mutate),o=await evaluate(bundle,mock(()=>{},hash(b)).fetcher);
+  assert.equal(o.eligible,0);assert.equal(o.nfl.winner,null);
+ }
+ const {b,rec,bundle}=nflAuditFixture();rec.result.winnerId=null;
+ let o=await evaluate(bundle,mock(()=>{},hash(b)).fetcher);assert.equal(o.eligible,0);
+ rec.result.winnerId=rec.review.homeId;rec.result.actualStart="2025-12-20T21:59:00.000Z";
+ o=await evaluate(bundle,mock(()=>{},hash(b)).fetcher);assert.equal(o.eligible,0);
+});
+test("NFL rejects unreviewed spread labels, wrong side and impossible half-point push",async()=>{
+ const evaluate=await marketAudit();
+ for(const mutate of [j=>j.reports[0].markets[1].outcomes[0].label="Other -3",j=>j.reports[0].markets[1].outcomes[1].label="Away -3",j=>{const m=j.reports[0].markets[1];m.line=3.5;m.outcomes[0].label="Home -3.5";m.outcomes[1].label="Away +3.5";}]){
+  const {b,bundle}=nflAuditFixture("spread",mutate),o=await evaluate(bundle,mock(()=>{},hash(b)).fetcher);
+  assert.equal(o.eligible,1);assert.equal(o.primary.eligible,0);assert.equal(o.nfl.primary,null);
+ }
+});
+test("current scheduler slash-qualified ESPN IDs are admitted only for matching leagues",async()=>{
+ const {reviewedEventId}=await import("../research/learning-chain-evidence.mjs");
+ assert.equal(reviewedEventId("football/nfl:espn:123","NFL"),true);
+ assert.equal(reviewedEventId("football/nfl:espn:123","NHL"),false);
+ assert.equal(reviewedEventId("football/../../private:espn:123","NFL"),false);
+ const evaluate=await marketAudit(),{b,bundle,rec}=nflAuditFixture("moneyline",j=>j.reports[0].event.id="football/nfl:espn:123");
+ const o=await evaluate(bundle,mock(()=>{},hash(b)).fetcher);assert.equal(o.nfl.winner.n,1);
+});

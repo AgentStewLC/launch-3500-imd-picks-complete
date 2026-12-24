@@ -60,16 +60,25 @@ export function verifyReceipt(s,r,trust,now=Date.now()){
   must(utc(r.witnessedAt)>=utc(s.sealedAt)&&utc(r.witnessedAt)<utc(s.forecast.start)&&utc(r.witnessedAt)<=now,"Witness time must be before start");
   return true;
 }
-export function gradeReviewedForecast(s,g,receipt,asOf){
+function validateReviewedResult(s,g,receipt,asOf){
   must(exact(g,["league","eventId","homeId","awayId","originalStart","actualStart","scheduleUnchanged","status","finalAt","homeScore","awayScore","winnerId","source","evidenceSha256","reviewed"]),
     "Invalid result fields");
   const f=s.forecast;
   must(g.league===f.league&&g.eventId===f.eventId&&g.homeId===f.homeId&&g.awayId===f.awayId&&g.originalStart===f.start,"Official result identity mismatch");
   must(g.status==="completed"&&g.reviewed===true&&official(g.source,g.league)&&hash(g.evidenceSha256),"Official completed result evidence required");
   must(g.scheduleUnchanged===true&&Number.isFinite(utc(g.actualStart))&&utc(receipt.witnessedAt)<utc(g.actualStart)&&Number.isFinite(utc(g.finalAt))&&utc(g.finalAt)>utc(g.actualStart)&&utc(g.finalAt)<=asOf,"Moved schedule or invalid actual-start/final chronology");
-  must(Number.isSafeInteger(g.homeScore)&&Number.isSafeInteger(g.awayScore)&&g.homeScore>=0&&g.awayScore>=0&&g.homeScore!==g.awayScore,"Undecided or invalid score");
-  must(g.winnerId===(g.homeScore>g.awayScore?f.homeId:f.awayId),"Winner contradicts score");
-  return Number(g.winnerId===f.homeId);
+  must(Number.isSafeInteger(g.homeScore)&&Number.isSafeInteger(g.awayScore)&&g.homeScore>=0&&g.awayScore>=0,"Invalid score");
+  must(g.winnerId===(g.homeScore===g.awayScore?null:g.homeScore>g.awayScore?f.homeId:f.awayId),"Winner contradicts score");
+}
+export function gradeReviewedForecast(s,g,receipt,asOf){
+  validateReviewedResult(s,g,receipt,asOf);
+  must(g.homeScore!==g.awayScore,"Undecided score");
+  return Number(g.winnerId===s.forecast.homeId);
+}
+export function gradeReviewedNFLForecast(s,g,receipt,asOf){
+  must(s.forecast.league==="NFL"&&s.forecast.rules==="completed-nfl-full-game-home-away-tie","NFL tie contract required");
+  validateReviewedResult(s,g,receipt,asOf);
+  return g.winnerId===null?"tie":g.winnerId===s.forecast.homeId?"home":"away";
 }
 export function aggregateForecastMetrics(rows){
   if(!rows.length)return null;

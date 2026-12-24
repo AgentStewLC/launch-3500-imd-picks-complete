@@ -5,8 +5,14 @@ This private, local, retrospective evaluator extends the chain evidence pilot wi
 ## Supported primary contracts
 - The original declared moneyline must match the reviewed full-game winner contract.
 - NHL score-grid half-goal puck lines, full-game totals and team totals; NBA full-game half-point spreads and totals/team totals. Score-based terms require exact explicit overtime and (for NHL) shootout treatment; team names/labels are exact. Handicap sides must be complementary and the original signed market line must match the visitor side. Any unsupported settlement, line, push, half outcome, ambiguous identity or contradictory original outcome is excluded rather than guessed.
-- All primary markets require a separately reviewed original primary market/outcome ID. They are evaluated only for fixtures that also pass the strict original winner and final-result gates. This is a deliberate pilot limitation: soccer, UFC, boxing, pushes, quarters, NFL tie markets and props are not silently scored.
+- All primary markets require a separately reviewed original primary market/outcome ID. They are evaluated only for fixtures that also pass the strict original winner and final-result gates. This is a deliberate pilot limitation: soccer, UFC, boxing, unsupported pushes, quarters and props are not silently scored.
 - Private aggregate counts, coverage, Brier, clipped log loss, and neutral 50% comparator are provided. A 50% winner forecast is counted as no directional decision. Primary correctness is the observed win of the original selected outcome, not the highest-probability winner, wager outcome or return. Group samples are explicitly reported and small groups are descriptive, not ranking or wagering advice. No prices or ROI are inferred.
+
+## NFL three-outcome extension
+- Only explicit full-game overtime-inclusive moneylines with a final tie as push, exact original win/loss/push probabilities, zero half outcomes and complementary sides are accepted. A final tied score must have a null winner.
+- Original primary moneylines, complementary explicitly labeled point spreads and half-point game totals with exact supported settlement are scored separately as win/loss/push. Integer spreads can push; half-point spreads and totals cannot. Mismatches are excluded; no normalization or post-event reconstruction.
+- The NFL metrics use the sum of three squared errors and a uniform 1/3 baseline, not the binary Brier score. Binary and ternary counts are distinct; eligible and coverage totals include both. Keep the pilot thresholds separate; neither authorizes fitting.
+- Recognize canonical sport/league ESPN event IDs only for the corresponding league, and retain existing exact identity, chronology, receipt and artifact gates.
 
 ## Running
 ```sh

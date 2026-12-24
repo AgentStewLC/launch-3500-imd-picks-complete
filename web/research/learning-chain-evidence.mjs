@@ -24,6 +24,10 @@ const goodHash=v=>bytes32(v)&&!/^0x0{64}$/i.test(v);
 const commitmentTopic=()=>"0x"+h("Completed(bytes32,uint8,bytes32,string,bool)","keccak-256");
 const canon=v=>JSON.stringify(v);
 const id=v=>typeof v==="string"&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(v)&&!/^0x[0-9a-f]{40,}$/i.test(v);
+// Current scheduler emits sport/league:espn:<numeric event>. Accept only known paired prefixes.
+export const reviewedEventId=(v,league)=>id(v)||(typeof v==="string"&&v.length<=160&&({
+  NHL:/^hockey\/nhl:espn:[0-9]+$/,NBA:/^basketball\/nba:espn:[0-9]+$/,NFL:/^football\/nfl:espn:[0-9]+$/,MLB:/^baseball\/mlb:espn:[0-9]+$/
+}[league]?.test(v)===true));
 const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).sort().join("|")===[...keys].sort().join("|");
 function hashMatches(bytes,expected){
   if(typeof expected!=="string")return false;
@@ -142,13 +146,11 @@ function binarySettlement(o){
   const s=o.settle;
   return s&&exact(s,["win","loss","push","halfWin","halfLoss"])&&probability(s.win)&&probability(s.loss)&&s.push===0&&s.halfWin===0&&s.halfLoss===0&&close(s.win,o.p)&&close(s.win+s.loss,1);
 }
-/** Strict original full-game winner extraction, not the Best Pick if that is a different market.
- * Requires independently reviewed canonical identity/terms; no manual probability field is accepted.
- */
-export function extractOriginalForecast(anchor,original,review){
+// Common private identity/chronology validation for original, explicitly reviewed markets.
+function reviewedMarket(anchor,original,review){
   const base=["league","eventId","homeId","awayId","start","marketId","identityAndRulesReviewed"];
   const explicit=exact(review,[...base,"outcomeMapping"]);
-  must((exact(review,base)||explicit)&&leaguePeriod[review.league]&&id(review.eventId)&&id(review.homeId)&&id(review.awayId)&&review.homeId!==review.awayId&&id(review.marketId)&&review.identityAndRulesReviewed===true,"Reviewed exact event and market mapping required");
+  must((exact(review,base)||explicit)&&leaguePeriod[review.league]&&reviewedEventId(review.eventId,review.league)&&id(review.homeId)&&id(review.awayId)&&review.homeId!==review.awayId&&id(review.marketId)&&review.identityAndRulesReviewed===true,"Reviewed exact event and market mapping required");
   const delivery=iso(anchor.deliveredAt),start=iso(review.start);
   must(Number.isFinite(delivery)&&Number.isFinite(start)&&delivery<start,"Delivery was not before scheduled start");
   const reports=original.report?.reports;
@@ -164,9 +166,9 @@ export function extractOriginalForecast(anchor,original,review){
   const markets=Array.isArray(r.markets)?r.markets.filter(m=>m?.id===review.marketId):[];
   must(markets.length===1,"Missing or ambiguous market");
   const m=markets[0];
-  const period=String(m.period).trim().toLowerCase();
-  const accepted=(leaguePeriod[review.league].has(period)&&m.settlement==="Win/loss; normal completion; no push or halves")||legacyTerms[review.league]?.get(period)?.has(m.settlement);
-  must(["winner","moneyline"].includes(m.kind)&&m.line==null&&accepted,"Market is not the supported binary full-game contract");
+  return {r,home,away,m,explicit,start};
+}
+function reviewedSides(m,home,away,review,explicit){
   must(Array.isArray(m.outcomes)&&m.outcomes.length===2,"Binary original probabilities required");
   let hp=m.outcomes.find(o=>o?.label===home.name),ap=m.outcomes.find(o=>o?.label===away.name);
   if(explicit){
@@ -178,10 +180,40 @@ export function extractOriginalForecast(anchor,original,review){
     must(hMatch&&aMatch&&(!hp||hp===hMatch)&&(!ap||ap===aMatch)&&hMatch.label!==away.name&&aMatch.label!==home.name,"Reviewed outcome mapping contradicts original labels");
     hp=hMatch;ap=aMatch;
   }
-  must(hp&&ap&&id(hp.id)&&id(ap.id)&&hp.id!==ap.id&&probability(hp.p)&&probability(ap.p)&&close(hp.p+ap.p,1)&&binarySettlement(hp)&&binarySettlement(ap),"No coherent original binary probabilities");
+  must(hp&&ap&&id(hp.id)&&id(ap.id)&&hp.id!==ap.id,"Exact outcome identities not found");
+  return {hp,ap};
+}
+function forecastIdentity(anchor,original,review,r,start){
   return {league:review.league,eventId:review.eventId,homeId:review.homeId,awayId:review.awayId,start:new Date(start).toISOString(),
-    freezeAt:anchor.deliveredAt,reportedModelVersion:r.modelVersion,rules:RULE,homeProbability:hp.p,originalEvidenceSha256:original.artifactSha256,
+    freezeAt:anchor.deliveredAt,reportedModelVersion:r.modelVersion,rules:RULE,originalEvidenceSha256:original.artifactSha256,
     evidenceKind:original.artifactKind,actualStartVerified:false,sourceAuthenticityVerified:false,productionEnabled:false,status:"private-chain-anchored-candidate-review-required"};
+}
+
+/** Strict original full-game winner extraction, not the Best Pick if that is a different market. */
+export function extractOriginalForecast(anchor,original,review){
+  const {r,home,away,m,explicit,start}=reviewedMarket(anchor,original,review);
+  const period=String(m.period).trim().toLowerCase();
+  const accepted=(leaguePeriod[review.league].has(period)&&m.settlement==="Win/loss; normal completion; no push or halves")||legacyTerms[review.league]?.get(period)?.has(m.settlement);
+  must(["winner","moneyline"].includes(m.kind)&&m.line==null&&accepted,"Market is not the supported binary full-game contract");
+  const {hp,ap}=reviewedSides(m,home,away,review,explicit);
+  must(hp&&ap&&id(hp.id)&&id(ap.id)&&hp.id!==ap.id&&probability(hp.p)&&probability(ap.p)&&close(hp.p+ap.p,1)&&binarySettlement(hp)&&binarySettlement(ap),"No coherent original binary probabilities");
+  return {...forecastIdentity(anchor,original,review,r,start),homeProbability:hp.p};
+}
+const nflTieTerms=new Set(["Final game including overtime; selected team wins outright; a final tie pushes.","Higher final score wins. A final tie pushes."]);
+const almostExact=(a,b)=>Math.abs(a-b)<=1e-6;
+export function pushDistribution(o){
+  const s=o?.settle;
+  must(probability(o?.p)&&exact(s,["win","loss","push","halfWin","halfLoss"])&&probability(s.win)&&probability(s.loss)&&probability(s.push)&&s.halfWin===0&&s.halfLoss===0&&almostExact(s.win,o.p)&&almostExact(s.win+s.loss+s.push,1),"Original win/push/loss probabilities required");
+  return s;
+}
+/** Three-outcome NFL forecasts are deliberately not admitted to the binary winner ledger. */
+export function extractOriginalNFLForecast(anchor,original,review){
+  const {r,home,away,m,explicit,start}=reviewedMarket(anchor,original,review);
+  must(review.league==="NFL"&&["winner","moneyline"].includes(m.kind)&&m.line==null&&String(m.period).trim().toLowerCase()==="full game including overtime"&&nflTieTerms.has(m.settlement),"Unsupported NFL tie contract");
+  const {hp,ap}=reviewedSides(m,home,away,review,explicit);
+  const h=pushDistribution(hp),a=pushDistribution(ap);
+  must(almostExact(h.push,a.push)&&almostExact(h.win,a.loss)&&almostExact(h.loss,a.win)&&almostExact(h.win+a.win+h.push,1),"Contradictory NFL outcome distribution");
+  return {...forecastIdentity(anchor,original,review,r,start),rules:"completed-nfl-full-game-home-away-tie",homeProbability:h.win,awayProbability:a.win,tieProbability:h.push,homeOriginalLabel:hp.label,awayOriginalLabel:ap.label,homeOutcomeId:hp.id,awayOutcomeId:ap.id};
 }
 /** Real path: no candidate can be produced without a fresh quorum and verified original bytes. */
 export async function inspectDelivery(input,rawResult,rawReport,review,fetcher=fetch){
@@ -197,11 +229,11 @@ export async function evaluateAuthorizedChainCohort(bundle,fetcher=fetch,now=Dat
   must(exact(bundle,["cohort","records","asOf","mode"])&&["synthetic","shadow"].includes(bundle.mode)&&Array.isArray(bundle.cohort)&&Array.isArray(bundle.records)&&bundle.cohort.length<=20&&bundle.records.length<=20&&Number.isFinite(iso(bundle.asOf))&&iso(bundle.asOf)<=now,"Invalid bounded cohort");
   const asOf=iso(bundle.asOf),expected=new Map(),seen=new Set(),scored=[],excluded={};
   for(const e of bundle.cohort){
-    must(exact(e,["league","eventId","start"])&&leaguePeriod[e.league]&&id(e.eventId)&&iso(e.start)<asOf,"Invalid expected event");
+    must(exact(e,["league","eventId","start"])&&leaguePeriod[e.league]&&reviewedEventId(e.eventId,e.league)&&iso(e.start)<asOf,"Invalid expected event");
     const k=e.league+":"+e.eventId;must(!expected.has(k),"Duplicate cohort event");expected.set(k,e);
   }
   for(const r of bundle.records){
-    must(exact(r,["input","rawResult","rawReport","review","result"])&&r.review&&leaguePeriod[r.review.league]&&id(r.review.eventId),"Invalid explicit evidence record");
+    must(exact(r,["input","rawResult","rawReport","review","result"])&&r.review&&leaguePeriod[r.review.league]&&reviewedEventId(r.review.eventId,r.review.league),"Invalid explicit evidence record");
     const k=r.review.league+":"+r.review.eventId,e=expected.get(k);
     must(e&&!seen.has(k),"Unexpected or duplicate event");seen.add(k);
     let proof;
