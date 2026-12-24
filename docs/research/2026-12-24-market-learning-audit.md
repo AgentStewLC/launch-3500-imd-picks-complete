@@ -31,3 +31,57 @@ PRIVATE-BUNDLE JSON is supplied locally by an authorized operator, not committed
 An initial descriptive pilot requires at least 100 distinct strict matches, not a threshold that proves model improvement. No calibration can be fitted or applied by this module. Before a separate candidate is trained or used, register the cohort and baseline independently before outcomes, split chronologically, keep a sufficiently sized untouched test set per intended league/market, compare on identical fixtures and rules with no look-ahead, report calibration and paired market-reference performance, and review uncertainty, coverage and drift. Do not optimize on the first historical bundle. Production and payments remain untouched.
 
 Synthetic tests cover exact original primaries, complementary handicap/total decisions, push and label rejection, original selection mismatch, one RPC quorum per delivery, duplicates, missing evidence and late results. A separately permissioned local pilot has exercised the real chain-to-result path; no private sample, identifier, result, probability, manifest, or user-specific performance metric is present in this repository.
+
+## Prospective paired calibration gate (separate from retrospective scoring)
+The new holdout CLI commits to one exact future cohort, one league/winner contract,
+two distinct model versions and artifact SHA-256 digests, a training evidence
+digest, and a training cutoff. An independently pinned Ed25519 witness must sign
+the commitment before every fixture's scheduled and actual start. Both original
+and candidate forecasts must have their own witnessed, salted seal, match the
+registered fixture, participants, rules, version and model digest, and precede
+actual kickoff. Duplicate event or official result sources fail closed. Missing
+or invalid pairs remain in the denominator. The module also supports the NFL
+home/away/tie contract and canonical league-specific scheduler IDs; binary
+ledger metrics cannot absorb ternary records. The old binary ledger remains
+backward compatible.
+
+Evaluate privately:
+```sh
+node web/research/learning-holdout-cli.mjs commitment PRIVATE-PLAN.json
+node web/research/learning-holdout-cli.mjs evaluate PRIVATE-BUNDLE.json PINNED-WITNESS.json
+```
+Plan fields: version ("imd-picks.holdout/1"), mode ("synthetic" or "shadow"),
+league (NHL/NBA/NFL/MLB), rules (existing full-game binary rule, or existing NFL
+three-outcome rule), baselineVersion, candidateVersion, baselineModelSha256,
+candidateModelSha256, trainingEvidenceSha256, trainingCutoff (UTC milliseconds),
+cohort (unique eventId, homeId, awayId, start). Bundle fields: plan, registration
+(signed witness receipt over the domain-separated plan commitment), asOf,
+records (eventId, baseline and candidate each with sealed/receipt, and reviewed
+result). Both forecast seals must include modelArtifactSha256. Keep all of
+these private; only opaque commitments may be sent to the witness.
+
+Brier is normalized to half the sum of squared class errors for both binary
+and ternary holdout comparisons. Log loss is clipped for finite scores. Class
+reliability bins report sample counts and suppress rates below 100 observations.
+The pilot requires complete coverage, at least 100 fixtures, at least 20 UTC
+days, lower paired event-weighted Brier and log loss, and a negative conditional
+one-sided 95% upper bound for equal-day-weighted Brier differences. The bound
+uses Hoeffding under an **unverified independence-between-days assumption**;
+it does not establish significance if days are dependent, and is not adjusted
+for repeated tests across cohorts or models. No automatic promotion, training
+or calibration is enabled, even for an excellent synthetic or shadow result.
+Real independent model execution, training cutoff, data provenance, source
+bytes, cohort selection, witness key custody and multiple-testing review are
+still required. A signed plan is not proof that the asserted training and
+model bytes were used. Do not fit a candidate to the same historical sample
+and then call it a holdout.
+
+For official NFL static/CDN and GSIS gamebook minute-level observations, a
+reviewed result may explicitly add timingPrecision "minute-conservative-bounds".
+In that case actualStart is a conservative earliest bound (reported kickoff
+minute minus one minute), and finalAt a conservative latest bound (reported
+kickoff plus published duration plus two minutes); both must be whole-minute
+UTC timestamps. Keep the original reported minute, duration, exact PDF bytes,
+digest, and identity/score review privately. These bounds only enforce
+chronology; they are not second-precision actual times. The evaluator cannot
+independently prove the reviewer derived them correctly.

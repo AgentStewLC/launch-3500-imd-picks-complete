@@ -2,11 +2,16 @@
 import {createHash,randomBytes,createPublicKey,verify} from "node:crypto";
 const VERSION="imd-picks.learning/1";
 const RULE="completed-full-game-winner-including-overtime-if-applicable";
+const NFL_RULE="completed-nfl-full-game-home-away-tie";
 const leagues=new Set(["NHL","NBA","NFL","MLB"]);
 const officials={NHL:["api-web.nhle.com","www.nhl.com","nhl.com"],NBA:["www.nba.com","nba.com"],NFL:["www.nfl.com","nfl.com","www.nflgsis.com"],MLB:["statsapi.mlb.com","www.mlb.com","mlb.com"]};
 const digest=s=>createHash("sha256").update(s).digest("hex");
 const hash=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
 const id=v=>typeof v==="string"&&/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,79}$/.test(v)&&!/^0x[0-9a-f]{40,}$/i.test(v);
+// Match the scheduler's sport/league prefix; do not accept arbitrary slash IDs.
+export const ledgerEventId=(v,league)=>id(v)||(typeof v==="string"&&v.length<=160&&({
+  NHL:/^hockey\/nhl:espn:[0-9]+$/,NBA:/^basketball\/nba:espn:[0-9]+$/,NFL:/^football\/nfl:espn:[0-9]+$/,MLB:/^baseball\/mlb:espn:[0-9]+$/
+}[league]?.test(v)===true));
 const p=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=1;
 const utc=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v?Date.parse(v):NaN;
 const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).sort().join("|")===[...keys].sort().join("|");
@@ -18,7 +23,11 @@ function canonical(v){
 }
 // Official NFL gamebooks use versioned CDN paths. Restrict the additional host
 // to the per-fixture PDF route; different versions of the same UUID are one source.
+const nflGsisGamebookPath=/^\/[0-9]{4}\/reg\/[0-9]{1,2}\/[0-9]+\/Gamebook\.pdf$/;
 const nflGamebookPath=/^\/image\/upload\/v[0-9]+\/gamecenter\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\.pdf$/i;
+function minuteGamebook(source){
+  try{const u=new URL(source);return u.protocol==="https:"&&!u.username&&!u.password&&!u.port&&!u.search&&((u.hostname==="static.www.nfl.com"&&nflGamebookPath.test(u.pathname))||(u.hostname==="www.nflgsis.com"&&nflGsisGamebookPath.test(u.pathname)));}catch{return false;}
+}
 function official(source,league){
   try{const u=new URL(source);if(u.protocol!=="https:"||u.username||u.password||u.port)return false;
     if(league==="NFL"&&u.hostname==="static.www.nfl.com")return !u.search&&nflGamebookPath.test(u.pathname);
@@ -31,10 +40,15 @@ export function reviewedResultSourceKey(source,league){
   return gamebook?league+":gamebook:"+gamebook[1].toLowerCase():league+":"+u.hostname.toLowerCase()+u.pathname.replace(/\/$/,"").toLowerCase();
 }
 function validateForecast(f){
-  must(exact(f,["league","eventId","homeId","awayId","start","freezeAt","modelVersion","rules","homeProbability","originalEvidenceSha256"]),
+  const ternary=f?.rules===NFL_RULE;
+  const keys=["league","eventId","homeId","awayId","start","freezeAt","modelVersion","rules","homeProbability","originalEvidenceSha256"];
+  if(ternary)keys.push("awayProbability","tieProbability");
+  if(f?.modelArtifactSha256!==undefined){must(hash(f.modelArtifactSha256),"Invalid model artifact digest");keys.push("modelArtifactSha256");}
+  must(exact(f,keys),
     "Invalid forecast fields: no customer, report or wallet identifiers");
-  must(leagues.has(f.league)&&id(f.eventId)&&id(f.homeId)&&id(f.awayId)&&f.homeId!==f.awayId&&id(f.modelVersion),"Invalid event/model identity");
-  must(f.rules===RULE&&p(f.homeProbability)&&hash(f.originalEvidenceSha256),"Only original numerical full-game winner forecasts");
+  must(leagues.has(f.league)&&ledgerEventId(f.eventId,f.league)&&id(f.homeId)&&id(f.awayId)&&f.homeId!==f.awayId&&id(f.modelVersion),"Invalid event/model identity");
+  must((f.rules===RULE||ternary&&f.league==="NFL")&&p(f.homeProbability)&&hash(f.originalEvidenceSha256),"Only original numerical full-game winner forecasts");
+  if(ternary)must(p(f.awayProbability)&&p(f.tieProbability)&&Math.abs(f.homeProbability+f.awayProbability+f.tieProbability-1)<=1e-9,"Invalid NFL probability distribution");
   must(Number.isFinite(utc(f.start))&&Number.isFinite(utc(f.freezeAt))&&utc(f.freezeAt)<utc(f.start),"Invalid pregame cutoff");
 }
 export function sealForecast(f,now=Date.now()){
@@ -72,8 +86,12 @@ export function verifyReceipt(s,r,trust,now=Date.now()){
   return true;
 }
 function validateReviewedResult(s,g,receipt,asOf){
-  must(exact(g,["league","eventId","homeId","awayId","originalStart","actualStart","scheduleUnchanged","status","finalAt","homeScore","awayScore","winnerId","source","evidenceSha256","reviewed"]),
-    "Invalid result fields");
+  const keys=["league","eventId","homeId","awayId","originalStart","actualStart","scheduleUnchanged","status","finalAt","homeScore","awayScore","winnerId","source","evidenceSha256","reviewed"];
+  // For official gamebooks with minute-level kickoff/duration use a conservative
+  // earliest-start and latest-finish bound, not invented precise timestamps.
+  const bounded=exact(g,[...keys,"timingPrecision"])&&g.timingPrecision==="minute-conservative-bounds"&&g.league==="NFL"&&
+    minuteGamebook(g.source)&&utc(g.actualStart)%60000===0&&utc(g.finalAt)%60000===0;
+  must(exact(g,keys)||bounded,"Invalid result fields or timing precision");
   const f=s.forecast;
   must(g.league===f.league&&g.eventId===f.eventId&&g.homeId===f.homeId&&g.awayId===f.awayId&&g.originalStart===f.start,"Official result identity mismatch");
   must(g.status==="completed"&&g.reviewed===true&&official(g.source,g.league)&&hash(g.evidenceSha256),"Official completed result evidence required");
@@ -83,6 +101,7 @@ function validateReviewedResult(s,g,receipt,asOf){
 }
 export function gradeReviewedForecast(s,g,receipt,asOf){
   validateReviewedResult(s,g,receipt,asOf);
+  must(s.forecast.rules===RULE,"Binary winner contract required");
   must(g.homeScore!==g.awayScore,"Undecided score");
   return Number(g.winnerId===s.forecast.homeId);
 }
@@ -109,19 +128,20 @@ export function evaluateLedger(bundle,trust,now=Date.now()){
   must(exact(bundle,["mode","asOf","cohort","records"])&&["synthetic","shadow"].includes(bundle.mode)&&Number.isFinite(utc(bundle.asOf))&&utc(bundle.asOf)<=now&&Array.isArray(bundle.cohort)&&Array.isArray(bundle.records),"Invalid evaluation bundle");
   const asOf=utc(bundle.asOf), expected=new Map(), seen=new Set(), rows=[], excluded={};
   for(const e of bundle.cohort){
-    must(exact(e,["league","eventId","start"])&&leagues.has(e.league)&&id(e.eventId)&&utc(e.start)<asOf,"Invalid expected event");
+    must(exact(e,["league","eventId","start"])&&leagues.has(e.league)&&ledgerEventId(e.eventId,e.league)&&utc(e.start)<asOf,"Invalid expected event");
     const k=e.league+":"+e.eventId;must(!expected.has(k),"Duplicate expected event");expected.set(k,e);
   }
   for(const r of bundle.records){
     must(exact(r,["sealed","receipt","result"]),"Invalid evaluation record");
     const f=r.sealed?.forecast;
-    must(leagues.has(f?.league)&&id(f?.eventId),"Invalid record identity");
+    must(leagues.has(f?.league)&&ledgerEventId(f?.eventId,f?.league),"Invalid record identity");
     const k=f.league+":"+f.eventId,e=expected.get(k);
     must(e&&!seen.has(k),"Duplicate or unexpected event");seen.add(k);
     let reason;
     try{verifySeal(r.sealed);must(f.start===e.start,"Schedule mismatch");}catch{reason="invalid-seal-or-schedule";}
     if(!reason)try{verifyReceipt(r.sealed,r.receipt,trust,asOf);}catch{reason="missing-or-invalid-independent-receipt";}
     let y;
+    if(!reason&&f.rules===NFL_RULE)reason="ternary-use-paired-holdout";
     if(!reason)try{y=gradeReviewedForecast(r.sealed,r.result,r.receipt,asOf);}catch{reason="missing-or-unverified-result";}
     if(reason){excluded[reason]=(excluded[reason]||0)+1;continue;}
     rows.push({league:f.league,modelVersion:f.modelVersion,p:f.homeProbability,y});
