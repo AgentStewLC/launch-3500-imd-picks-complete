@@ -180,6 +180,11 @@ export const historyClient = createPublicClient({ chain: CHAIN, transport: fallb
   [RPCS[2], RPCS[0], RPCS[1], ...RPCS.slice(3)].map(url => http(url, { timeout: 6500, retryCount: 0 })),
   { retryCount: 0 }
 ) });
+// Checkout lookups are read-only. Switch endpoints promptly on transport failures while
+// leaving transaction simulation, receipt polling and wallet writes on their normal clients.
+export const checkoutReader = createPublicClient({ chain: CHAIN, transport: fallback(
+  RPCS.map(url => http(url, { timeout: 2600, retryCount: 0 })), { retryCount: 0 }
+) });
 export const publicClient = createPublicClient({ chain: CHAIN, transport: fallback(RPCS.map((u) => http(u))) });
 
 export const erc20Abi = parseAbi([

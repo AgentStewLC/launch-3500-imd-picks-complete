@@ -214,3 +214,66 @@ test("approval revert and successful cancellation are different final states, wi
     await assert.rejects(co.recoverApproval(reader, CUSTOMER, UNIT, TX), expectTransactionError("unmatched", "approval", REPLACEMENT));
   }
 });
+
+// A new selection must not force one sequential chain scan per historical purchase.
+function history(size) {
+  const ids = Array.from({ length: size }, (_, i) => "0x" + (i + 1).toString(16).padStart(64, "0"));
+  const bodies = new Map(ids.map((id, i) => [id, stringToHex("fixture-" + i)]));
+  const calls = { count: 0, groups: 0, heads: 0, batches: 0, balances: 0 };
+  const row = id => [CUSTOMER, 3, 1770000000, UNIT, co.clientOrderIdOf("legacy-" + id), keccak256(bodies.get(id))];
+  const pc = {
+    async readContract({ functionName, args }) {
+      switch (functionName) {
+        case "quote": calls.balances++; return [UNIT, UNIT / 2n, UNIT, 0n];
+        case "payTo": return co.SWARM_TREASURY;
+        case "requestOf": return "0x" + "00".repeat(32);
+        case "orderCount": calls.count++; return BigInt(size);
+        case "orderIdsOf": return ids.slice(Number(args[1]), Number(args[1] + args[2]));
+        case "orders": return row(args[0]);
+        default: throw Error(functionName);
+      }
+    },
+    async multicall({ contracts, allowFailure }) {
+      calls.batches++; assert.equal(allowFailure, false);
+      return contracts.map(call => row(call.args[0]));
+    },
+    async getBlock() { calls.heads++; return { number: 29000000n, timestamp: 1770001200n }; },
+    async getLogs({ args, event }) {
+      assert.equal(event.name, "Requested");
+      calls.groups++;
+      return args.requestId.map(id => ({ args: { requestId: id, body: bodies.get(id) } })).reverse();
+    },
+  };
+  return { ids, pc, calls, bodies };
+}
+
+test("quote groups verified requests by ID and rechecks current contract data on every retry", async () => {
+  const { pc, calls, ids, bodies } = history(20);
+  const opts = { idOfBody: s => s, cache: new Map() };
+  assert.equal((await co.quote(pc, CUSTOMER, 3, "new", [], opts)).existing, null);
+  assert.deepEqual(calls, { count: 1, groups: 3, heads: 1, batches: 1, balances: 1 });
+  assert.equal((await co.quote(pc, CUSTOMER, 3, "fixture-0", [], opts)).existing, ids[0]);
+  assert.equal(calls.heads, 1);
+  assert.equal(calls.count, 2);
+  assert.equal(calls.balances, 2);
+  bodies.set(ids[0], stringToHex("changed-commitment"));
+  assert.equal((await co.quote(pc, CUSTOMER, 3, "changed-commitment", [], opts)).existing, ids[0]);
+  assert.equal(calls.groups, 4, "a different commitment cannot reuse a previous result");
+});
+
+test("incomplete history and unverified batch logs never clear the payment check", async () => {
+  const { pc, ids } = history(2), opts = { idOfBody: s => s, cache: new Map() };
+  const truncated = { ...pc, readContract: req => req.functionName === "orderIdsOf" ? [ids[0]] : pc.readContract(req) };
+  await assert.rejects(co.quote(truncated, CUSTOMER, 3, "new", [], opts), /incomplete order history/);
+  const bad = { ...pc, getLogs: async ({ event }) => event.name === "Purchased" ? [{blockNumber: 28999900n}]
+    : ids.map(requestId => ({ args: { requestId, body: stringToHex("wrong") } })) };
+  await assert.rejects(co.quote(bad, CUSTOMER, 3, "new", [], opts), /could not be verified/);
+  assert.equal(opts.cache.size, 0);
+  assert.equal((await co.quote(pc, CUSTOMER, 3, "fixture-1", [], opts)).existing, ids[1]);
+});
+
+test("failed metadata multicall falls back to ordinary reads and still finds a duplicate", async () => {
+  const { pc, ids } = history(3);
+  pc.multicall = async () => { throw Error("Unavailable"); };
+  assert.equal((await co.quote(pc, CUSTOMER, 3, "fixture-2", [], { idOfBody: s => s, cache: new Map() })).existing, ids[2]);
+});

@@ -4,7 +4,7 @@
  * could not be read (payment stays closed).
  */
 import { useSyncExternalStore } from "react";
-import { publicClient } from "./config";
+import { checkoutReader } from "./config";
 import { checkoutLive, type Live } from "./engine/checkout";
 
 export type LiveState = Live | "checking" | "error";
@@ -15,7 +15,7 @@ const subs = new Set<() => void>();
 
 export function refreshLive(force = false): Promise<LiveState> {
   if (!force && state !== "checking" && state !== "error" && Date.now() - at < 300_000) return Promise.resolve(state);
-  inflight ??= checkoutLive(publicClient as never)
+  inflight ??= checkoutLive(checkoutReader as never)
     .then((s) => s as LiveState, () => "error" as const)
     .then((s) => { state = s; at = Date.now(); subs.forEach((f) => f()); return s; })
     .finally(() => { inflight = null; });

@@ -68,6 +68,8 @@ export type Quote = { price: bigint; intakePrice: bigint; balance: bigint; allow
 export async function quote(pc: PublicClient, customer: Address, events: number, selectionId: string, legacyIds: string[] = [], opts: RecoverOpts = {}): Promise<Quote> {
   const n = Math.min(Math.max(events, 1), MAX_EVENTS);
   const ids = [selectionId, ...legacyIds.filter((x) => x && x !== selectionId)];
+  // Overlap the wallet count with the price reads. A direct match does not require history.
+  const count = opts.idOfBody ? orderCount(pc, customer).catch(() => null) : undefined;
   const [[price, intakePrice, balance, allowance], payTo, ...found] = await Promise.all([
     pc.readContract({ address: CHECKOUT, abi: checkoutAbi, functionName: "quote", args: [customer, n] }) as Promise<readonly [bigint, bigint, bigint, bigint]>,
     intakePayTo(pc),
@@ -78,7 +80,11 @@ export async function quote(pc: PublicClient, customer: Address, events: number,
   // V16.4 revision: a legacy order keyed by its old start time is invisible to requestOf once the provider moves the
   // fixture. Recover it from the wallet's own on-chain orders: read each earlier order's committed body and map it to
   // its stable fixture ids. A read failure throws, so checkout stays closed instead of risking a second charge.
-  if (!existing && opts.idOfBody) existing = await recoverExisting(pc, customer, selectionId, opts.idOfBody, opts.cache);
+  if (!existing && opts.idOfBody) {
+    const nOrders = await count;
+    if (nOrders == null) throw Error("Ethereum could not confirm your order history. Please retry.");
+    if (nOrders) existing = await recoverExisting(pc, customer, selectionId, opts.idOfBody, opts.cache, nOrders, opts);
+  }
   const recipientReason = recipientProblem(payTo as Address | null);
   return { price, intakePrice, balance, allowance, intakeOk: intakePrice > 0n && intakePrice <= SWARM_PRICE, payTo: payTo as Address | null, recipientOk: !recipientReason, recipientReason, enough: balance >= price, needsApproval: allowance < price, existing };
 }
@@ -210,48 +216,141 @@ export function purchasedIn(logs: readonly RawLog[]) {
 }
 
 export type CheckoutOrder = { requestId: Hash; customer: Address; events: number; paidAt: number; price: bigint; clientOrderId: Hash; bodyHash: Hash };
-/** Every order of a wallet, read from contract storage (no log ranges), newest first: recovery on any device. */
-export async function ordersOf(pc: PublicClient, customer: Address): Promise<CheckoutOrder[]> {
+async function orderCount(pc: PublicClient, customer: Address) {
   const n = Number(await pc.readContract({ address: CHECKOUT, abi: checkoutAbi, functionName: "orderCount", args: [customer] }));
+  if (!Number.isSafeInteger(n) || n < 0) throw Error("Invalid checkout order count.");
+  return n;
+}
+
+/** Read each page of IDs before assuming the history is complete. */
+export async function orderIdsOf(pc: PublicClient, customer: Address, count?: number) {
+  const n = count ?? await orderCount(pc, customer);
   const ids: Hash[] = [];
-  for (let i = 0; i < n; i += 50) ids.push(...((await pc.readContract({ address: CHECKOUT, abi: checkoutAbi, functionName: "orderIdsOf", args: [customer, BigInt(i), 50n] })) as Hash[]));
-  const rows = await Promise.all(ids.map(async (requestId) => {
-    const [c, events, paidAt, price, clientOrderId, bodyHash] = (await pc.readContract({ address: CHECKOUT, abi: checkoutAbi, functionName: "orders", args: [requestId] })) as readonly [Address, number, number, bigint, Hash, Hash];
-    return { requestId, customer: c, events: Number(events), paidAt: Number(paidAt), price, clientOrderId, bodyHash };
-  }));
-  return rows.reverse();
+  for (let i = 0; i < n; i += 50) {
+    const size = Math.min(n - i, 50);
+    const page = await pc.readContract({ address: CHECKOUT, abi: checkoutAbi, functionName: "orderIdsOf", args: [customer, BigInt(i), BigInt(size)] }) as Hash[];
+    if (page.length !== size) throw Error("Ethereum returned incomplete order history. Please retry.");
+    ids.push(...page);
+  }
+  if (new Set(ids).size !== n) throw Error("Ethereum returned inconsistent order history. Please retry.");
+  return ids.reverse();
+}
+
+type OrderRow = readonly [Address, number, number, bigint, Hash, Hash];
+const orderCall = (requestId: Hash) => ({ address: CHECKOUT, abi: checkoutAbi, functionName: "orders", args: [requestId] } as const);
+function toOrder(requestId: Hash, [customer, events, paidAt, price, clientOrderId, bodyHash]: OrderRow): CheckoutOrder {
+  return { requestId, customer, events: Number(events), paidAt: Number(paidAt), price, clientOrderId, bodyHash };
+}
+
+export async function orderById(pc: PublicClient, requestId: Hash) {
+  return toOrder(requestId, await pc.readContract(orderCall(requestId)) as OrderRow);
+}
+
+/** Only batch order metadata. Never route payment, price, allowance or recipient checks through Multicall. */
+async function orderRows(pc: PublicClient, ids: Hash[]): Promise<CheckoutOrder[]> {
+  if (ids.length > 1 && pc.multicall) {
+    try {
+      const rows = await pc.multicall({ contracts: ids.map(orderCall), allowFailure: false }) as readonly OrderRow[];
+      if (rows.length === ids.length) return rows.map((row, i) => toOrder(ids[i], row));
+    } catch { /* A provider without multicall support can still read the checkout directly. */ }
+  }
+  const out: CheckoutOrder[] = [];
+  for (let i = 0; i < ids.length; i += 4)
+    out.push(...await Promise.all(ids.slice(i, i + 4).map(id => orderById(pc, id))));
+  return out;
+}
+
+/** Every order of a wallet, read from contract storage (no log ranges), newest first. */
+export async function ordersOf(pc: PublicClient, customer: Address, count?: number): Promise<CheckoutOrder[]> {
+  const ids = await orderIdsOf(pc, customer, count);
+  const out: CheckoutOrder[] = [];
+  for (let i = 0; i < ids.length; i += 24) out.push(...await orderRows(pc, ids.slice(i, i + 24)));
+  if (out.some(row => row.customer.toLowerCase() !== customer.toLowerCase()))
+    throw Error("Ethereum could not confirm your order history. Please retry.");
+  return out;
 }
 
 /** Maps a job body to its stable selection id (orders.selectionIdOfBody), kept out of this module to avoid a cycle. */
-export type RecoverOpts = { idOfBody?: (body: string) => string | null; cache?: Map<string, string | null> };
+export type RecoverOpts = { idOfBody?: (body: string) => string | null; cache?: Map<string, string | null>; history?: PublicClient;
+  progress?: (checked: number, total: number) => void; signal?: AbortSignal };
 const REQUESTED = parseAbiItem("event Requested(bytes32 indexed requestId, address indexed payer, bytes32 indexed action, bytes body, address callbackTarget, bytes4 callbackSelector, address asset, uint256 amount)");
-/** requestId → stable selection id of its body (null = body unreadable as a selection). Bodies are immutable on chain. */
+/** requestId + committed bodyHash → stable selection id of its body (null = body unreadable as a selection). Bodies are immutable on chain. */
 const RECOVERED = new Map<string, string | null>();
 /**
  * The committed job body of one checkout order: the Intake's Requested log in the payment's block, accepted only when
  * keccak256(body) equals the order's on-chain bodyHash (so a forged or different log can never map an order).
  */
-export async function orderBody(pc: PublicClient, o: Pick<CheckoutOrder, "requestId" | "paidAt" | "bodyHash">): Promise<string | null> {
-  const block = await purchaseBlock(pc, o.requestId, o.paidAt);
-  if (block === null) throw new Error("An earlier order's payment block could not be read, so checkout stays closed. Nothing was charged.");
+export async function orderBody(pc: PublicClient, o: Pick<CheckoutOrder, "requestId" | "paidAt" | "bodyHash">, head?: ChainHead): Promise<string | null> {
+  const block = (await purchaseOf(pc, o.requestId, o.paidAt, head))?.block;
+  if (block == null) throw new Error("An earlier order's payment block could not be read, so checkout stays closed. Nothing was charged.");
   const logs = (await pc.getLogs({ address: INTAKE, event: REQUESTED, args: { requestId: o.requestId }, fromBlock: block, toBlock: block })) as unknown as { args: { body?: Hex } }[];
   const body = logs.map((l) => l.args.body).find((b): b is Hex => !!b && keccak256(b).toLowerCase() === o.bodyHash.toLowerCase());
   if (!body) throw new Error("An earlier order's committed request could not be verified, so checkout stays closed. Nothing was charged.");
   try { return hexToString(body); } catch { return null; }
 }
+type ChainHead = { number: bigint; timestamp: bigint };
+const historyKey = (o: CheckoutOrder) => (o.requestId + ":" + o.bodyHash).toLowerCase();
+const estimatedBlock = (head: ChainHead, paidAt: number) =>
+  head.number - BigInt(Math.max(0, Math.floor((Number(head.timestamp) - paidAt) / 12)));
+
 /**
- * The earlier order of this wallet whose committed body has the same stable selection id (same fixtures, same explicit
- * attempt and follow-up), whatever start time it was keyed with. Only orders whose clientOrderId is not the current
- * stable key are read; results are cached per request id. An intentional fresh order (attempt ≥ 2) has its own id.
+ * One indexed Intake log read can cover several purchases. The timestamp estimate is only
+ * a search hint. Missing or malformed logs fall back to the full Purchased → Requested path.
+ * No log, cache entry or RPC batch can clear an order without its own committed body hash.
  */
-export async function recoverExisting(pc: PublicClient, customer: Address, selectionId: string, idOfBody: (body: string) => string | null, cache: Map<string, string | null> = RECOVERED): Promise<Hash | null> {
-  const stable = clientOrderIdOf(selectionId).toLowerCase();
-  const orders = await ordersOf(pc, customer);
-  for (const o of orders) {
-    if (o.clientOrderId.toLowerCase() === stable) return o.requestId;
-    const k = o.requestId.toLowerCase();
-    if (!cache.has(k)) { const body = await orderBody(pc, o); cache.set(k, body === null ? null : (idOfBody(body)?.toLowerCase() ?? null)); }
-    if (cache.get(k) === selectionId.toLowerCase()) return o.requestId;
+async function readGroup(pc: PublicClient, orders: CheckoutOrder[], head: ChainHead, signal?: AbortSignal) {
+  const from = estimatedBlock(head, orders[orders.length - 1].paidAt) - 64n;
+  const newest = estimatedBlock(head, orders[0].paidAt);
+  const to = newest + (head.number - newest) / 50n + 96n;
+  const bodies = new Map<string, Hex>();
+  try {
+    const logs = await pc.getLogs({ address: INTAKE, event: REQUESTED, args: { requestId: orders.map(o => o.requestId) },
+      fromBlock: from < 0n ? 0n : from, toBlock: to > head.number ? head.number : to });
+    for (const { args } of logs) if (args.requestId && args.body) bodies.set(args.requestId.toLowerCase(), args.body);
+  } catch { /* Some providers limit blocks, logs or OR topics. Fall back below. */ }
+  const result: (string | null)[] = [];
+  for (const order of orders) {
+    signal?.throwIfAborted();
+    const body = bodies.get(order.requestId.toLowerCase());
+    if (body && keccak256(body).toLowerCase() === order.bodyHash.toLowerCase()) {
+      result.push(hexToString(body));
+    } else result.push(await orderBody(pc, order, head));
+  }
+  return result;
+}
+
+/** Compare the committed selections including rescheduled legacy orders. Never clear a
+ * duplicate check based on age, price tier, a local wallet list or an incomplete read. */
+export async function recoverExisting(pc: PublicClient, customer: Address, selectionId: string, idOfBody: (body: string) => string | null,
+  cache: Map<string, string | null> = RECOVERED, count?: number, opts: RecoverOpts = {}): Promise<Hash | null> {
+  const stable = clientOrderIdOf(selectionId).toLowerCase(), target = selectionId.toLowerCase();
+  const orders = await ordersOf(pc, customer, count);
+  const match = () => orders.find(o => o.clientOrderId.toLowerCase() === stable || cache.get(historyKey(o)) === target)?.requestId;
+  const found = match();
+  if (found) return found;
+  const pending = orders.filter(o => !cache.has(historyKey(o))).sort((a,b) => b.paidAt - a.paidAt);
+  if (!pending.length) return null;
+  let checked = orders.length - pending.length;
+  opts.progress?.(checked, orders.length);
+  opts.signal?.throwIfAborted();
+  const history = opts.history ?? pc;
+  const head = await history.getBlock();
+  const groups: CheckoutOrder[][] = [];
+  for (const order of pending) {
+    const group = groups[groups.length - 1];
+    if (!group || group.length >= 8 || group[0].paidAt - order.paidAt > 12_000) groups.push([order]);
+    else group.push(order);
+  }
+  for (let i = 0; i < groups.length; i += 4) {
+    opts.signal?.throwIfAborted();
+    await Promise.all(groups.slice(i, i + 4).map(async group => {
+      const bodies = await readGroup(history, group, head, opts.signal);
+      bodies.forEach((body, j) => cache.set(historyKey(group[j]), body === null ? null : (idOfBody(body)?.toLowerCase() ?? null)));
+      checked += group.length;
+      opts.progress?.(checked, orders.length);
+    }));
+    const existing = match();
+    if (existing) return existing;
   }
   return null;
 }
@@ -261,8 +360,8 @@ export async function purchaseBlock(pc: PublicClient, requestId: Hash, paidAt: n
   return (await purchaseOf(pc, requestId, paidAt))?.block ?? null;
 }
 /** V16.7: the block and transaction of an order's payment (its Purchased log), for the Intake API's per-transaction lookup. */
-export async function purchaseOf(pc: PublicClient, requestId: Hash, paidAt: number): Promise<{ block: bigint; tx: Hash } | null> {
-  const head = await pc.getBlock();
+export async function purchaseOf(pc: PublicClient, requestId: Hash, paidAt: number, knownHead?: ChainHead): Promise<{ block: bigint; tx: Hash } | null> {
+  const head = knownHead ?? await pc.getBlock();
   const back = BigInt(Math.max(0, Math.floor((Number(head.timestamp) - paidAt) / 12)));
   const lo = head.number - back - 64n, hi = head.number - (back * 9n) / 10n + 64n;
   const ev = checkoutAbi.find((x) => x.type === "event" && x.name === "Purchased")!;

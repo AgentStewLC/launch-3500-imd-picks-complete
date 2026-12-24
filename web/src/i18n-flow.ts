@@ -4,6 +4,10 @@
  * source text, as in i18n.ts; `{x}` placeholders are filled by tr().
  */
 export const FR_FLOW: Record<string, string> = {
+  "Checking selected events and Swarm availability…": "Vérification des événements choisis et de la disponibilité du Swarm…",
+  "Checking previous orders to prevent a duplicate payment ({n}/{total})…": "Vérification des commandes pour éviter un double paiement ({n}/{total})…",
+  "Ethereum took too long to check your order. Your picks are saved. Please retry.": "La vérification sur Ethereum a pris trop de temps. Vos choix sont conservés. Réessayez.",
+  "Ethereum could not confirm your order history. Please retry.": "Impossible de vérifier vos commandes sur Ethereum. Réessayez.",
   "Floorball": "Floorball",
   "Water polo": "Water-polo",
   "Main card": "Début du gala principal",

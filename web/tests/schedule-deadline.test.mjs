@@ -18,7 +18,8 @@ const out = await build({
     import { useSchedule } from "./src/games.tsx";
     const use = React.useSyncExternalStore;
     React.useSyncExternalStore = (subscribe, get, serverGet) => use(subscribe, get, serverGet ?? get);
-    export { LEAGUES, loadGames, refreshSchedule, retrySchedule } from "./src/games.tsx";
+    export { LEAGUES, loadGames, refreshSchedule, retrySchedule, recheckForPayment, parse } from "./src/games.tsx";
+    export { makeResearchCoupon } from "./src/researchRequest.ts";
     export { feedGapsFor } from "./src/feed.ts";
     export { sportKey } from "./src/forecastReview.ts";
     export { eventFromLegacy } from "./src/predict.ts";
@@ -385,4 +386,196 @@ test("the primary cricket feed still requires a published valid start time", asy
   }
   assert.equal(byId.get("bbl-time-confirmed").unconfirmed, undefined);
   assert.equal(result.events.length, 3, "daily copies of the same event remain deduplicated");
+});
+
+const paymentNow = () => Date.parse("2026-12-26T10:00:00Z");
+const evening = "2026-12-28T01:00:00Z";
+function selectedGame(path, source) {
+  const league = schedule.LEAGUES.find(g => g.path === path);
+  const [game] = schedule.parse({ events: [source] }, league);
+  assert.ok(game);
+  return game;
+}
+const check = (selected, now = paymentNow) => schedule.recheckForPayment(selected, now, false);
+
+test("payment reads only the selected NHL, NFL and NBA Eastern dates, once per league and afresh each time", async t => {
+  const boards = {
+    "hockey/nhl": [event("h1", evening), event("h2", "2026-12-28T02:00:00Z")],
+    "football/nfl": [event("f1", "2026-12-27T18:00:00Z")],
+    "basketball/nba": [event("b1", evening)],
+  };
+  const games = Object.entries(boards).flatMap(([path, rows]) => rows.map(row => selectedGame(path, row)));
+  const custom = schedule.makeResearchCoupon([{ categoryId: "golf", competition: "Tour", event: "Test Open",
+    start: evening, sourceUrl: "https://www.pgatour.com/fixture" }], paymentNow()).games[0];
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const { path, day } = scoreboardRequest(url);
+    calls.push([path, day, init.cache, init.signal instanceof AbortSignal]);
+    return response({ events: boards[path] });
+  });
+  for (let i = 0; i < 2; i++) {
+    calls.length = 0;
+    const result = await check([custom, ...games]);
+    assert.equal(result.status, "ok");
+    assert.equal(result.changed, false);
+    assert.deepEqual(result.eligible.map(g => g.key), [custom, ...games].map(g => g.key));
+    assert.deepEqual(calls.sort(), Object.keys(boards).map(path => [path, "20261227", "no-store", true]).sort());
+  }
+  calls.length = 0;
+  assert.equal((await check([custom])).status, "ok");
+  assert.equal(calls.length, 0);
+});
+
+test("explicit checkout failures retry via the matching same-origin scoreboard, including a stalled response body", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const games = ["hockey/nhl", "football/nfl", "basketball/nba"].map((path, i) => selectedGame(path, event(String(i), evening)));
+  const calls = [], signals = [];
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const url = String(input);
+    calls.push([url, init.cache]);
+    if (url.startsWith("/api/schedule/")) {
+      const g = games.find(g => url === "/api/schedule/" + g.league.path + "/20261227");
+      return response({ events: [event(g.espnId, evening)] });
+    }
+    const { path } = scoreboardRequest(url);
+    if (path === "hockey/nhl") throw new TypeError("blocked");
+    if (path === "football/nfl") return { ok: false, status: 503 };
+    signals.push(init.signal);
+    return { ok: true, json: never };
+  });
+  const pending = check(games);
+  await flush();
+  t.mock.timers.tick(SCHEDULE_READ_TIMEOUT_MS);
+  await flush();
+  const result = await pending;
+  assert.equal(result.status, "ok");
+  assert.equal(result.changed, false);
+  assert.ok(signals[0].aborted);
+  assert.equal(calls.length, 6);
+  assert.ok(calls.every(([, cache]) => cache === "no-store"));
+  for (const g of games) assert.ok(calls.some(([url]) => url === "/api/schedule/" + g.league.path + "/20261227"));
+});
+
+test("a UTC-day listing or a verified move across dates is recovered by exact event identity", async t => {
+  const game = selectedGame("basketball/nba", event("1", evening));
+  const calls = [];
+  const moved = event("1", "2026-12-28T23:00:00Z");
+  moved.competitions[0].odds = [{ provider: { name: "Test" }, homeTeamOdds: { moneyLine: -161 }, awayTeamOdds: { moneyLine: 125 } }];
+  t.mock.method(globalThis, "fetch", async url => {
+    const { day } = scoreboardRequest(url);
+    calls.push(day);
+    return response({ events: day === "20261228" ? [moved] : [] });
+  });
+  const revised = await check([game]);
+  assert.equal(revised.status, "ok");
+  assert.equal(revised.changed, true);
+  assert.equal(revised.moved[0].start, moved.date);
+  assert.equal(revised.eligible[0].odds.home, -161);
+  assert.deepEqual(calls, ["20261227", "20261228"]);
+});
+
+test("unconfirmed or missing days retain the entire selection, while an explicit cancellation is removed", async t => {
+  const nhl = selectedGame("hockey/nhl", event("11", evening));
+  const nba = selectedGame("basketball/nba", event("22", evening));
+  let mode;
+  t.mock.method(globalThis, "fetch", async url => {
+    if (String(url).includes("basketball/nba")) return response({ events: [event("22", evening)] });
+    if (mode === "failure") return response({ error: "invalid schedule" });
+    if (mode === "missing") return response({ events: [event("different-id", evening)] });
+    const row = event("11", evening);
+    if (mode === "tentative") row.competitions[0].timeValid = false;
+    if (mode === "cancelled") row.competitions[0].status.type.name = "STATUS_CANCELED";
+    return response({ events: [row] });
+  });
+  for (mode of ["failure", "missing", "tentative"]) {
+    const unavailable = await schedule.recheckForPayment([nhl, nba], paymentNow, true);
+    assert.equal(unavailable.status, "unavailable");
+    assert.deepEqual(unavailable.unavailable, ["NHL"]);
+    assert.deepEqual(unavailable.removed, []);
+    assert.deepEqual(unavailable.eligible, []);
+  }
+  mode = "cancelled";
+  const revised = await check([nhl, nba]);
+  assert.equal(revised.status, "ok");
+  assert.equal(revised.changed, true);
+  assert.deepEqual(revised.removed, [nhl]);
+  assert.deepEqual(revised.eligible, [nba]);
+});
+
+test("other ESPN leagues retry only the selected day and retain golf and cricket time requirements", async t => {
+  const date = "2026-12-28T11:00:00Z";
+  const row = event("101", date);
+  row.competitions[0].timeValid = true;
+  const games = ["golf/pga", "cricket/8044", "soccer/eng.1"].map(path => selectedGame(path, row));
+  const calls = new Map();
+  let tentative = false;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const parsed = new URL(String(url));
+    const path = parsed.pathname.split("/").slice(-3, -1).join("/");
+    assert.equal(parsed.searchParams.get("dates"), "20261228");
+    assert.equal(init.cache, "no-store");
+    calls.set(path, 1 + (calls.get(path) || 0));
+    if (calls.get(path) === 1) throw new TypeError("temporary");
+    return response({ events: [tentative ? event("101", date) : row] });
+  });
+  assert.equal((await check(games)).status, "ok");
+  assert.deepEqual([...calls.values()], [2, 2, 2]);
+  tentative = true;
+  const unavailable = await check(games);
+  assert.equal(unavailable.status, "unavailable");
+  assert.deepEqual(unavailable.unavailable.sort(), ["Big Bash League", "PGA Tour"]);
+});
+
+test("a pending browse refresh cannot supply a checkout result or block it", { timeout: 2000 }, async t => {
+  const row = event("checkout", evening);
+  const game = selectedGame("hockey/nhl", row);
+  let release;
+  const browse = new Promise(resolve => { release = resolve; });
+  let direct = 0;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (String(url).startsWith("/api/fixtures/")) return fixtureResponse();
+    if (init.cache !== "no-store") return browse;
+    direct++;
+    return response({ events: [event("checkout", "2026-12-28T02:30:00Z")] });
+  });
+  const loading = schedule.refreshSchedule(true);
+  await flush();
+  try {
+    const result = await check([game]);
+    assert.equal(result.status, "ok");
+    assert.equal(result.moved[0].start, "2026-12-28T02:30:00Z");
+    assert.equal(direct, 1);
+  } finally {
+    release(response({ events: [row] }));
+    await loading;
+  }
+});
+
+test("MLB checkout keeps the official join for a selected doubleheader game and refuses disagreement", async t => {
+  const built = await build({ entryPoints: [join(here, "../src/checkoutSchedule.ts")], bundle: true, format: "esm",
+    platform: "node", write: false, logLevel: "error", define: { "import.meta.env": "{}" } });
+  const path = join(dir, "checkout-mlb.mjs");
+  writeFileSync(path, built.outputFiles[0].text);
+  const { checkoutScoreboards } = await import(pathToFileURL(path));
+  const first = event("first", "2026-12-27T15:00:00Z");
+  const second = event("second", "2026-12-27T19:00:00Z");
+  second.competitions[0].competitors = first.competitions[0].competitors;
+  const selected = { ...selectedGame("baseball/mlb", second), mlb: { pk: 2, joined: true } };
+  let secondDate = second.date;
+  const official = (gamePk, gameDate) => ({ gamePk, gameDate, status: { abstractGameState: "Preview" },
+    teams: { away: { team: { id: 1, name: "first Visitors" } }, home: { team: { id: 2, name: "first Hosts" } } } });
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(init.cache, "no-store");
+    if (String(url).startsWith("https://statsapi.mlb.com/")) {
+      assert.match(url, /startDate=2026-12-27&endDate=2026-12-27/);
+      return response({ dates: [{ games: [official(1, first.date), official(2, secondDate)] }] });
+    }
+    return response({ events: [first, second] });
+  });
+  const read = () => checkoutScoreboards([selected], schedule.LEAGUES);
+  const verified = await read();
+  assert.deepEqual(verified.failed, []);
+  assert.equal(verified.events[0].mlb.pk, 2);
+  secondDate = "2026-12-27T21:00:00Z";
+  assert.deepEqual((await read()).failed, ["MLB"]);
 });
