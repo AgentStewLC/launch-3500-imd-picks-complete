@@ -161,7 +161,7 @@ test("normal slips keep one promoter research row and 1–13 scheduled fixtures 
     if (lang === "fr") assert.match(objective, /Report language: French/);
     assert.match(objective, /main card/i);
     assert.match(objective, /kickboxing/i);
-    assert.match(steps[2].objective, /Only the fight requires requestReview/);
+    assert.match(steps[2].objective, /Only research rows require requestReview/);
     const reviewer = steps[2].objective;
     assert.match(reviewer, /No quote: omit price/);
     assert.ok(reviewer.includes("verdict:'pick'|'lean'|'no-pick'|'probability-only'"));
@@ -170,7 +170,7 @@ test("normal slips keep one promoter research row and 1–13 scheduled fixtures 
   }
 });
 
-test("mixed jobs reject altered, duplicate, unrelated or expired research and preserve the scheduled card notice", t => {
+test("mixed jobs reject altered, duplicate or expired research and preserve the scheduled card notice", t => {
   const now = t.mock.method(Date, "now", () => Date.parse("2026-12-24T12:00:00Z"));
   const [fight] = makeResearchCoupon([featuredFight]).games;
   const scheduled = { ...scheduledGames[0], cardSource: "https://example.org/card" };
@@ -180,12 +180,104 @@ test("mixed jobs reject altered, duplicate, unrelated or expired research and pr
   assert.equal(j.slipId, O.selectionId([fight, scheduled].map(g => g.league.path + "/" + g.espnId)));
   assert.equal(O.jobBody([fight, scheduled], "", "", "en", 1, true).fits, false);
   assert.equal(O.jobBody([fight, scheduled, fight]).fits, false);
-  assert.equal(O.jobBody([game, scheduled]).fits, false);
+  const [hockey] = makeResearchCoupon([base({ start: scheduled.start })]).games;
+  assert.equal(O.jobBody([hockey, scheduled]).fits, true);
   assert.equal(O.jobBody([{ ...fight, research: { ...fight.research, selection: "Jake Paul" } }, scheduled]).fits, false);
   assert.ok(O.validatePayload(j.body.replace(featuredFight.sourceUrl, "https://example.org/fight"), 2));
   now.mock.mockImplementation(() => Date.parse(featuredFight.start));
   assert.ok(O.validatePayload(j.body, 2));
   assert.equal(O.jobBody([fight, scheduled]).fits, false);
+});
+
+const golfInput = (i = 0) => ({
+  categoryId: "golf", competition: "PGA Tour", event: `Golf Invitational ${i}`,
+  start: iso(Date.parse("2026-12-25T13:00:00Z") + i * 86400000),
+  sourceUrl: `https://www.pgatour.com/tournaments/fixture-${i}`,
+});
+const quotedGolf = { ...golfInput(), market: "Round total strokes", selection: "Under", line: 69.5,
+  period: "Round 1", unit: "strokes", settlement: "18 holes completed", decimalOdds: 1.95,
+  observedAt: "2026-12-24T10:00:00.000Z" };
+
+test("research-only My Picks match standalone orders and preserve every supplied market and price", t => {
+  t.mock.method(Date, "now", () => Date.parse("2026-12-24T12:00:00Z"));
+  for (const n of [1, 3, 9]) {
+    const c = makeResearchCoupon([quotedGolf, ...Array.from({ length: n - 1 }, (_, i) => golfInput(i + 1))]);
+    assert.ok(c);
+    const standalone = O.jobBody(c.games, c.question, "", "fr", 1, true);
+    const j = O.jobBody(c.games, "", "", "fr");
+    t.diagnostic(`${n} custom golf events: ${j.limits.chars} characters`);
+    assert.equal(j.fits, true, O.validatePayload(j.body, n));
+    assert.equal(j.slipId, standalone.slipId);
+    assert.equal(j.body, standalone.body);
+    assert.deepEqual(O.selectionIdsOfBody(j.body), [j.slipId, ...j.legacySlipIds]);
+    assert.doesNotMatch(j.body, /main card|kickboxing/i);
+    assert.match(j.body, /unverified claims/);
+    assert.match(j.body, /requestReview/);
+    const rows = R.purchasedEvents(j.body);
+    assert.equal(rows.length, n);
+    for (const row of rows) {
+      const g = c.games.find(x => x.espnId === row.id);
+      assert.equal(row.path, "research/golf");
+      assert.equal(row.provider, "research");
+      assert.deepEqual(row.research, g.research);
+      assert.equal(row.label, g.label);
+      assert.equal(row.start, g.start);
+    }
+  }
+});
+
+test("a full slip mixes scheduled games, the featured fight and multiple customer requests without merging identities", t => {
+  t.mock.method(Date, "now", () => Date.parse("2026-12-24T12:00:00Z"));
+  const custom = makeResearchCoupon([featuredFight, quotedGolf, { ...golfInput(1), competition: "A" },
+    base({ start: "2026-12-25T20:00:00Z" })]).games;
+  const scheduled = scheduledGames.slice(0, 10);
+  const games = [...scheduled, ...custom];
+  const q = "Compare the golf and hockey selections. ".repeat(8).slice(0, 280).trim();
+  for (const lang of ["en", "fr"]) {
+    const j = O.jobBody(games, q, "", lang, 2);
+    t.diagnostic(`14 events including 4 customer rows, ${lang}: ${j.limits.chars} characters`);
+    assert.equal(j.fits, true, O.validatePayload(j.body, 14));
+    assert.equal(O.validatePayload(j.body, 14), null);
+    assert.equal(O.questionOf(j.body), q);
+    assert.equal(O.selectionIdOfBody(j.body), j.slipId);
+    assert.ok(j.limits.chars <= O.PAYLOAD_MAX);
+    assert.equal(R.purchasedResearchEvents(j.body).length, 4);
+    assert.equal(R.purchasedEvents(j.body).filter(e => e.provider === "espn").length, 10);
+    assert.match(j.body, /main card/);
+    assert.match(j.body, /kickboxing/);
+    assert.match(j.body, /Only research rows require requestReview/);
+    for (const event of O.eventsOfBody(j.body)) {
+      const g = games.find(x => x.espnId === event.espnId);
+      assert.equal(event.path, g.league.path);
+      assert.equal(event.league, g.league.name);
+      assert.deepEqual(event.research, g.research);
+      assert.equal(event.sourceKind, g.research ? "research" : undefined);
+    }
+  }
+});
+
+test("serialized customer identities bind the source, date, sport, exact selection and copied price", t => {
+  t.mock.method(Date, "now", () => Date.parse("2026-12-24T12:00:00Z"));
+  const [g] = makeResearchCoupon([quotedGolf]).games;
+  const [other] = makeResearchCoupon([{ ...quotedGolf, selection: "Over" }]).games;
+  const scheduled = scheduledGames[0];
+  assert.equal(O.jobBody([g, other, scheduled]).fits, false);
+  assert.equal(O.jobBody([{ ...g, key: "fake" }, scheduled]).fits, false);
+  for (const games of [[g], [g, scheduled]]) {
+    const j = O.jobBody(games, "Explain these selections.");
+    assert.ok(j.fits);
+    assert.doesNotMatch(j.body, /main card|kickboxing/i);
+    assert.equal(O.questionOf(j.body), "Explain these selections.");
+    for (const [original, replacement] of [[g.espnId, "r-" + "c".repeat(64)], ["research/golf", "research/tennis"],
+      [quotedGolf.sourceUrl, "https://example.org/other"], [quotedGolf.start, golfInput(2).start],
+      ["Under", "Over"], ["69.5", "72.5"], ["1.95", "2.10"], ["18 holes completed", "Including playoff"]]) {
+      const changed = j.body.replace(original, replacement);
+      assert.notEqual(changed, j.body);
+      assert.ok(O.validatePayload(changed, games.length), original);
+    }
+    const enriched = O.jobBody([{ ...g, research: { ...g.research, decimalOdds: 3.1 } }, ...games.slice(1)]);
+    assert.equal(enriched.fits, false);
+  }
 });
 
 test("custom rows, metadata and selection identity round-trip without an ESPN claim", () => {

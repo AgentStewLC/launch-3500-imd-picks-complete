@@ -14,7 +14,7 @@ export type ResearchRequestInput = {
 const DAY = 86_400_000;
 const OPEN_MARKET = "Swarm chooses the best supported market";
 const OPEN_PERIOD = "To be verified by the Swarm";
-const QUESTION = "Independently verify and research these customer-supplied events and requested markets; explain insufficient evidence instead of guessing.";
+export const RESEARCH_QUESTION = "Independently verify and research these customer-supplied events and requested markets; explain insufficient evidence instead of guessing.";
 const TEXT_LIMITS = { competition: 100, event: 240, market: 160, period: 80, selection: 160, unit: 40, settlement: 200 } as const;
 const clean = (s: string) => s.normalize("NFC").trim().replace(/\s+/gu, " ");
 const hasText = (s: unknown): s is string => typeof s === "string" && !!s.trim();
@@ -155,7 +155,7 @@ export function makeResearchCoupon(inputs: ResearchRequestInput[], now = Date.no
 /** Stable metadata for a known listing. A template alone never establishes order eligibility. */
 export function researchTemplate(inputs: ResearchRequestInput[]): Coupon {
   const games = inputs.map(requestGame).sort((a, b) => a.key.localeCompare(b.key));
-  return { mode: "research", games, question: QUESTION, picks: Object.fromEntries(games.map(g => [g.key, pickText(g.research!)])) };
+  return { mode: "research", games, question: RESEARCH_QUESTION, picks: Object.fromEntries(games.map(g => [g.key, pickText(g.research!)])) };
 }
 
 /** Detect provenance even if a caller drops the Coupon mode. It must never enter the scheduled-payment branch. */
@@ -166,6 +166,14 @@ const stableJson = (value: unknown): string => JSON.stringify(value, (_key, v: u
 
 export const sameResearchDetails = (a: Game, b: Game) => stableJson(a) === stableJson(b);
 
+/** Preserve all supplied details when editing or checking a saved event. */
+export function researchInputOf(g: Game): ResearchRequestInput | undefined {
+  if (!g?.research || !g.league || typeof g.research !== "object") return undefined;
+  const d = g.research;
+  return { categoryId: d.categoryId, competition: g.league.name, event: g.label, start: g.start, sourceUrl: d.sourceUrl,
+    market: d.market, period: d.period, selection: d.selection, line: d.line, unit: d.unit, settlement: d.settlement, decimalOdds: d.decimalOdds, observedAt: d.observedAt };
+}
+
 /** Reconstruct the entire coupon from its attributed fields; mutated IDs, prices, sources, or mixed modes fail closed. */
 export function validateResearchCoupon(coupon: Coupon, now = Date.now(), stats?: LatencyStats | null): string[] {
   if (!coupon || coupon.mode !== "research" || !Array.isArray(coupon.games) || coupon.games.length < 1 || coupon.games.length > 14) return ["Use a separate unlisted-event research request with 1–14 events."];
@@ -173,9 +181,7 @@ export function validateResearchCoupon(coupon: Coupon, now = Date.now(), stats?:
   const errors: string[] = [];
   coupon.games.forEach((g, i) => {
     if (!g || !g.research || typeof g.research !== "object" || !g.league || g.odds !== undefined) { errors.push(`Event ${i + 1}: scheduled and customer-supplied events cannot be mixed.`); return; }
-    const d = g.research;
-    const input: ResearchRequestInput = { categoryId: d.categoryId, competition: g.league.name, event: g.label, start: g.start, sourceUrl: d.sourceUrl,
-      market: d.market, period: d.period, selection: d.selection, line: d.line, unit: d.unit, settlement: d.settlement, decimalOdds: d.decimalOdds, observedAt: d.observedAt };
+    const input = researchInputOf(g)!;
     inputs.push(input);
     errors.push(...validateResearchRequest(input, now, stats).map(e => `Event ${i + 1}: ${e}`));
   });

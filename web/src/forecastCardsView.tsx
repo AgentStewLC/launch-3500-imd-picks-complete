@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { settle, typeOfKind, type GradedPick } from "./swarm";
-import { useT } from "./i18n";
+import { useLang, useT } from "./i18n";
 import { InlineScore } from "./inlineScore";
 import { leagueByName } from "./games";
 import { forecastCards } from "./forecastCards";
+import { rankingLabels, winRanking } from "./forecastRanking";
 import type { PicksSummary, TopPick } from "./toppicks";
 
 type Fixture = { path?: string; espnId?: string; start: string; league: string; label: string };
@@ -30,10 +31,42 @@ function MainPickResult({ game, pick }: { game: Fixture; pick: TopPick }) {
   </div>;
 }
 
-export function ForecastCards({ picks, cutoff, sent = [] }: { picks: PicksSummary; cutoff?: string; sent?: Fixture[] }) {
+function Ranking({ picks, legs, id }: { picks: PicksSummary; legs: ReturnType<typeof forecastCards>["legs"]; id: string }) {
+  const labels = rankingLabels(useLang());
+  const [expanded, setExpanded] = useState(false);
+  const go = (index: number) => {
+    const card = document.getElementById(id + index);
+    card?.focus({ preventScroll: true });
+    card?.scrollIntoView({ block: "start" });
+  };
+  return <section className="win-ranking" aria-labelledby={id + "title"}>
+    <header><h2 id={id + "title"}>{labels.title}</h2><p>{labels.note}</p></header>
+    <ol id={id + "list"} data-preview={!expanded}>
+      {winRanking(picks).map(({ index, rank }) => {
+        const { event, primary } = legs[index];
+        return <li key={index} className="win-row">
+          <span className="win-place num">{rank ? "#" + rank : "–"}</span>
+          <div className="win-label">
+            {rank && primary && <strong>{primary.label}</strong>}
+            <span>{event}</span>
+          </div>
+          {rank && primary ? <strong className="win-rate num">{primary.percent}</strong> : <span className="win-unknown">{labels.unranked}</span>}
+          <button type="button" className="no-print" aria-controls={id + index} aria-label={labels.view + " · " + event}
+            onClick={() => go(index)}><span aria-hidden="true">›</span></button>
+        </li>;
+      })}
+    </ol>
+    {legs.length > 3 && <button type="button" className="win-expand no-print" aria-expanded={expanded} aria-controls={id + "list"}
+      onClick={() => setExpanded(!expanded)}>{expanded ? labels.fewer : labels.all + " (" + legs.length + ")"}</button>}
+  </section>;
+}
+
+export function ForecastCards({ picks, cutoff, sent = [], preliminary }: { picks: PicksSummary; cutoff?: string; sent?: Fixture[]; preliminary?: boolean }) {
   const t = useT();
+  const cardId = useId() + "-pick-";
   const { legs, total, note, breakEven, partial, missingEvents } = forecastCards(t, picks, cutoff);
   return <section className="forecast-cards" aria-label={t("Your forecasts at a glance")}>
+    {!preliminary && legs.length > 1 && <Ranking picks={picks} legs={legs} id={cardId} />}
     <ol>{legs.map(({ id, event, league, primary, alternative, missing, riskNote }, i) => {
       const row = picks.events[i];
       const pick = primary && row.picks.find(p => p.rank === 1);
@@ -41,12 +74,12 @@ export function ForecastCards({ picks, cutoff, sent = [] }: { picks: PicksSummar
       const game = fixtures.length === 1 ? fixtures[0] : undefined;
       const scorePath = game?.path ?? leagueByName(game?.league ?? row.e.league ?? "")?.path;
       return (
-      <li className="forecast-card" key={id}>
+      <li className="forecast-card" key={id} id={cardId + i} tabIndex={-1}>
         <header>{league && <span className="forecast-league">{league}</span>}<h2>{event}</h2></header>
         {primary ? <>
           <div className="forecast-primary">
             <div className="forecast-selection">
-              <p className="forecast-kicker">{t("BEST PICK #1")}</p>
+              <p className="forecast-kicker">{t(!preliminary && legs.length > 1 ? "Primary Swarm prediction" : "BEST PICK #1")}</p>
               <h3 className="forecast-choice">{primary.choice}</h3>
               <p className="forecast-market">{[primary.market, primary.period].filter(Boolean).join(" · ")}</p>
             </div>

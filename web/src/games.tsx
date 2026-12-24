@@ -10,14 +10,16 @@ import { QUESTION_MAX, setQuestion, toggleFavorite, useFavorites, useQuestion } 
 import { TierTable, priceText } from "./tiers";
 import { compareScheduleDates, dedupe, eventDay, inScheduleWindow, matches, search, suggest } from "./search";
 import { loadWorker, type WorkerRead } from "./coveragepanel";
-import { fixtureLeagues, fixturePage, fixtureGames, recheckFixtures } from "./fixtureFeeds";
+import { golfSource, fixtureLeagues, fixturePage, fixtureGames, recheckFixtures } from "./fixtureFeeds";
 import { readSchedule } from "./scheduleRead.ts";
 import { featuredFight, fightListing, officialBoxingCard, sameFight } from "./boxingCards";
+import type { AddEventSeed } from "./researchForm";
 import { isResearchGame, makeResearchCoupon } from "./researchRequest";
-import { canonicalFightCoupon, isCanonicalFight, recheckSelection } from "./featuredSelection";
+import { canonicalFightCoupon, duplicatePick, isCanonicalFight, recheckSelection, selectionErrors } from "./featuredSelection";
 import type { Coupon } from "./stakeSlip";
 import { SPORTS20 } from "./sports";
-import { findCategory, gameInCategory, SPORTS_CATALOG } from "./sportsCatalog";
+import { SportFinder } from "./sportFinder";
+import { findCategory, gameInCategory } from "./sportsCatalog";
 import { countdownBand } from "./conditions";
 import { MLB_ENABLED, loadMlbBounded, mlbDateOnlyOpen, setMlbFallback } from "./mlb";
 import { MlbBoard, MlbStats } from "./mlbpanel";
@@ -52,6 +54,16 @@ export const LEAGUES: League[] = [
   { id: 21, sport: "Cricket", name: "Big Bash League", path: "cricket/8044", teams: true, optional: true },
   { id: 22, sport: "Cricket", name: "Indian Premier League", path: "cricket/8048", teams: true, optional: true },
   ...fixtureLeagues,
+  { id: 26, sport: "Golf", name: "DP World Tour", path: "golf/eur", teams: false, field: true, optional: true },
+  { id: 27, sport: "Golf", name: "PGA Tour Champions", path: "golf/champions-tour", teams: false, field: true, optional: true },
+  { id: 28, sport: "Golf", name: "Korn Ferry Tour", path: "golf/ntw", teams: false, field: true, optional: true },
+  { id: 29, sport: "Football", name: "EFL Championship", path: "soccer/eng.2", teams: true, optional: true, requireTime: true },
+  { id: 30, sport: "Football", name: "Scottish Premiership", path: "soccer/sco.1", teams: true, optional: true, requireTime: true },
+  { id: 31, sport: "Football", name: "Belgian Pro League", path: "soccer/bel.1", teams: true, optional: true, requireTime: true },
+  { id: 32, sport: "Football", name: "Portuguese Primeira Liga", path: "soccer/por.1", teams: true, optional: true, requireTime: true },
+  { id: 33, sport: "Basketball", name: "NCAA Men's Basketball", path: "basketball/mens-college-basketball", teams: true, optional: true, requireTime: true },
+  { id: 34, sport: "Basketball", name: "NCAA Women's Basketball", path: "basketball/womens-college-basketball", teams: true, optional: true, requireTime: true },
+  { id: 35, sport: "American football", name: "NCAA College Football", path: "football/college-football", teams: true, optional: true, requireTime: true },
 ];
 export const SPORTS = ["UFC", "NHL", "NFL", "NBA", "MLB", "Tennis", "Football", "Cricket", "Boxing", "Golf", "Motorsports", "Rugby", "Volleyball", "Floorball", "Water polo"];
 export const leagueByName = (n: string) => LEAGUES.find((l) => l.name === n || l.name.toLowerCase() === n.toLowerCase());
@@ -102,7 +114,8 @@ export const american = (a?: number) => (a === undefined ? "n/a" : a > 0 ? `+${a
 
 async function loadLeague(lg: League, signal: AbortSignal): Promise<{ games: Game[]; gaps: DayGap[] }> {
   if (lg.path.startsWith("se24/")) return { games: fixtureGames((await fixturePage(lg, undefined, signal)).data, lg), gaps: [] };
-  const days = lg.sport === "Cricket" ? 14 : lg.teams ? 7 : 30;
+  const golf = lg.path.startsWith("golf/");
+  const days = golf ? 60 : lg.sport === "Cricket" ? 14 : lg.teams ? 7 : 30;
   const now = new Date();
   // Bound each day through its JSON body. A stalled day is a coverage gap; successful days remain available.
   const dayKeys = Array.from({ length: days }, (_, i) => ymd(new Date(now.getTime() + i * 864e5)));
@@ -122,7 +135,9 @@ async function loadLeague(lg: League, signal: AbortSignal): Promise<{ games: Gam
   };
   const first = lg.sport === "Cricket" ? await readDay(dayKeys[0]) : undefined;
   const saved = first ? slip.filter(g => g.league.path === lg.path && Number.isFinite(Date.parse(g.start))).map(g => ymd(new Date(g.start))) : [];
-  const wanted = first ? cricketDates(dayKeys, first.json?.leagues?.[0]?.calendar, saved) : dayKeys;
+  // Golf supports multi-day scoreboards. Team feeds can reject ranges, so keep their individual day checks.
+  const wanted = golf ? [dayKeys[0] + "-" + dayKeys[days - 1]]
+    : first ? cricketDates(dayKeys, first.json?.leagues?.[0]?.calendar, saved) : dayKeys;
   const each = await Promise.all(wanted.map(day => first && first.day === day ? first : readDay(day)));
   const gaps: DayGap[] = each.filter((x): x is { day: string; status: number | string } => "status" in x).map((x) => ({ league: lg.name, day: x.day, status: x.status }));
   if (gaps.length === each.length) throw new Error(`${lg.name} ${gaps.map((g) => g.status).join("/")}`);
@@ -272,6 +287,15 @@ const ls = new Set<() => void>();
 const setSlip = (s: Game[]) => { slip = s; localStorage.setItem(SLIP, JSON.stringify(s)); ls.forEach((f) => f()); };
 export const useSlip = () => useSyncExternalStore((f) => (ls.add(f), () => ls.delete(f)), () => slip);
 export const clearSlip = () => setSlip([]);
+/** A batch of extra picks is all-or-nothing. Never replace the existing selection on validation failure. */
+export function appendResearchPicks(games: Game[]): string | null {
+  if (!games.length || !games.every(isResearchGame)) return "Choose an event.";
+  const next = [...slip, ...games];
+  const [error] = selectionErrors(next, Date.now(), latency);
+  if (error) return error;
+  setSlip(next);
+  return null;
+}
 /** The events of a selection still open for research at the selection's own size: rechecked on every render and before paying. */
 export const liveSlip = (s: Game[]) => recheck(s, latency).eligible;
 export const excludedOf = (s: Game[]) => recheck(s, latency).excluded.map((x) => x.event);
@@ -281,7 +305,7 @@ export const tooSoon = (g: Game, n = slip.some((x) => x.key === g.key) ? slip.le
 export const riskyOf = (s: Game[]) => s.filter((g) => deadlineState(g.start, s.length, latency).deliveryRisk);
 export function toggle(g: Game): "added" | "removed" | "full" | "too-soon" | "unconfirmed" | "duplicate" {
   if (slip.some((x) => x.key === g.key)) { setSlip(slip.filter((x) => x.key !== g.key)); return "removed"; }
-  if ((isCanonicalFight(g) && slip.some(sameFight)) || (sameFight(g) && slip.some(isCanonicalFight))) return "duplicate";
+  if (slip.some(other => duplicatePick(g, other))) return "duplicate";
   if (slip.length >= MAX_GAMES) return "full";
   if (tooSoon(g)) return "too-soon";
   if (g.unconfirmed) return "unconfirmed";
@@ -395,6 +419,12 @@ export function Matchup({ g }: { g: Game }) {
     <p className="fine"><a href={featuredFight.sourceUrl} target="_blank" rel="noreferrer">{t("Official card schedule")}</a> · {t("Individual bout time to be confirmed")}</p>
     <p className="fine">{t("Research closes")} · {timeFmt(closesAt(g))}</p>
   </div>;
+  if (g.research) return <div className="matchup">
+    <p>{g.research.categoryName} · <time dateTime={g.start}>{timeFmt(g.start)}</time></p>
+    <p>{g.research.selection ? [g.research.market, g.research.selection, g.research.line, g.research.unit, g.research.period].filter(x => x !== undefined).join(" · ") : t("Swarm chooses the market")}</p>
+    <p className="fine">{t("Research closes")} · {timeFmt(closesAt(g))}</p>
+    <p className="fine">{t("Added manually")} · {t("The Swarm will check the source before forecasting.")}</p>
+  </div>;
   const nv = noVig(g.odds);
   const [a, b] = g.competitors;
   const labels = lineLabels(g);
@@ -505,17 +535,31 @@ function Center({ g }: { g: Game }) {
 }
 
 /** One event: the card body toggles the selection; Compare opens the matchup underneath. */
-export function GameCard({ g, on, onPick }: { g: Game; on: boolean; onPick: (g: Game) => void }) {
+export function GameCard({ g, on, onPick, onAddEvent, manual }: { onAddEvent?: (seed: AddEventSeed) => void; manual?: Game; g: Game; on: boolean; onPick: (g: Game) => void }) {
   const t = useT();
   const favs = useFavorites();
   const [open, setOpen] = useState(false);
   const nv = noVig(g.odds);
   const soon = tooSoon(g) || !!g.unconfirmed;
   const id = `mu-${g.key.replace(/[^a-z0-9]/gi, "")}`;
+  if (onAddEvent && g.unconfirmed && g.league.sport === "Golf") {
+    const source = golfSource(g);
+    return <div className={"game golf-option" + (manual ? " on" : "")}>
+      <button type="button" className="game-hit" aria-pressed={!!manual} onClick={() => manual ? onPick(manual)
+        : onAddEvent({categoryId:"golf", competition:g.league.name, event:g.label, day:g.startDate ?? g.start.slice(0,10), sourceUrl:source})}>
+        <span className="game-meta"><span className="league">{g.league.name}</span> · {cardDay(g)}</span>
+        <strong className="tournament-label">{g.label}</strong>
+        <span className="game-foot"><span className="fine">{manual ? timeFmt(manual.start) : t("Confirm the first tee time to request an analysis.")}</span>
+          <span className="add">{manual ? t("Remove") : t("Add tee time")}</span></span>
+      </button>
+      {source && <a className="game-more" rel="noreferrer" target="_blank" href={source}>{t("Tournament details")} ↗</a>}
+    </div>;
+  }
   return (
     <div className={`game${on ? " on" : ""}${soon && !on ? (g.mlb ? " off view" : " off") : ""}`}>
       <button className="game-hit" aria-pressed={on} onClick={() => onPick(g)} disabled={soon && !on}>
         <span className="game-meta"><span className="league">{g.league.name}{g.mlb?.series && g.mlb.type !== "R" ? ` · ${g.mlb.series}` : ""}</span><time dateTime={g.dateOnly && g.startDate ? g.startDate : g.start}>{g.dateOnly ? `${cardDay(g)} · ${t("Time to be confirmed")}` : (g.cardSource ? t("Card starts") + " · " : "") + timeFmt(g.start)}</time>{g.country ? <span className="fine"> · {g.country}</span> : null}</span>
+        {!g.competitors.length && <strong className="tournament-label">{g.label}</strong>}
         <span className="teams">{g.competitors.map((c) => (
           <span key={c.name} className="team"><Logo c={c} /><span className="tname" title={c.name}>{c.name}{favs.includes(c.name) && <span className="fav-dot"><Star on /><span className="sr">{t("Favorite team")}</span></span>}</span>
             <span className="tside num">{c.record ? c.record : ""}{nv && c.side ? <span className="prob"> {pct(c.side === "home" ? nv.home : nv.away)}</span> : null}</span></span>
@@ -571,7 +615,7 @@ function FightResearch({ review, onPick }: { review: (coupon: Coupon) => void; o
   </article>;
 }
 
-export function GamesList({ limit, compact, renderBanner, onResearch }: { onResearch?: (coupon: Coupon) => void; limit?: number; compact?: boolean; renderBanner?: (sport: string) => ReactNode }) {
+export function GamesList({ limit, compact, renderBanner, onResearch, onAddEvent }: { onAddEvent?: (seed: AddEventSeed) => void; onResearch?: (coupon: Coupon) => void; limit?: number; compact?: boolean; renderBanner?: (sport: string) => ReactNode }) {
   const t = useT();
   const { data, err, retry } = useSchedule();
   const all = data?.events ?? null;
@@ -584,7 +628,7 @@ export function GamesList({ limit, compact, renderBanner, onResearch }: { onRese
     try { return m ? decodeURIComponent(m[1]) : null; } catch { return "All"; }
   };
   const [sport, setSport] = useState(() => fromHash() ?? "All");
-  useEffect(() => { const f = () => { const h = fromHash(); if (h) { setSport(h); setLeague("all"); setCountry("all"); } }; addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
+  useEffect(() => { const f = () => { const h = fromHash(); if (h) { setSport(h); setLeague("all"); setCountry("all"); setDay("any"); setQ(""); setHint(null); } }; addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   const [country, setCountry] = useState("all");
   const [league, setLeague] = useState("all");
   const [day, setDay] = useState("any");
@@ -627,12 +671,11 @@ export function GamesList({ limit, compact, renderBanner, onResearch }: { onRese
   }, [all, sport, league, country, q, day, favs, fallback]);
   const shown = matchingGames.slice(0, limit ?? visibleCount);
   const sugg = useMemo(() => suggest(fallback ? [...(all ?? []), fightListing] : all ?? [], q), [all, q, fallback]);
-  // V16.3: a sport tab shows only when it has at least one selectable upcoming event (not closed, not unconfirmed);
-  // it returns by itself when fixtures do. The count is the selectable events.
+  // Quick filters stay usable even during schedule gaps. Other categories are searchable in the directory.
   const sportKeys = useMemo(() => [...new Set([...SPORTS, ...(all ?? []).map((g) => g.league.sport), ...(sport !== "All" && sport !== "Favorites" ? [sport] : [])])], [all, sport]);
   const counts = useMemo(() => Object.fromEntries(sportKeys.map((x) => [x, (all ?? []).filter((g) => matchesSport(g, x) && !g.unconfirmed && !tooSoon(g)).length])), [all, sportKeys]);
   // Show published fixtures with pending times in their sport even when none can be selected.
-  const tabs = sportKeys.filter((x) => x === "Boxing" || (counts[x] ?? 0) > 0 || x === sport || (all ?? []).some((g) => matchesSport(g, x) && g.unconfirmed));
+  const tabs = sportKeys.filter((x) => x === "Boxing" || x === "Golf" || (counts[x] ?? 0) > 0 || x === sport || (all ?? []).some((g) => matchesSport(g, x) && g.unconfirmed));
   const favCount = (all ?? []).filter((g) => g.competitors.some((c) => favs.includes(c.name))).length;
   // A league that did not answer is unknown, not empty: no zero count and no "no events" sentence is shown for it.
   // V16.1.2: an optional league whose every request failed is unreadable too (not "no events"); a sport or league view
@@ -645,9 +688,14 @@ export function GamesList({ limit, compact, renderBanner, onResearch }: { onRese
   const viewGaps = (data?.gaps ?? []).filter((x) => (sport === "All" || sport === "Favorites" ? false : league === "all" ? LEAGUES.some((l) => l.name === x.league && matchesSport({ league: l })) : x.league === league));
   const gapDay = (d: string) => dateFmt(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T12:00:00Z`);
   const unavailable = <span className="count num" title={t("Schedule unavailable")}>–<span className="sr">{t("Schedule unavailable")}</span></span>;
+  const chooseSport = (next: string) => {
+    setSport(next); reset(); setHint(null);
+    const path = "#/sports" + (next === "All" ? "" : "/" + encodeURIComponent(next));
+    if (location.hash !== path) location.hash = path;
+  };
   const onPick = (g: Game) => {
     const r = toggle(g);
-    setHint(r === "duplicate" ? t("This fight is already in your selection.") : r === "full" ? t("You can select at most {n} events. Remove one to add this.", { n: MAX_GAMES }) : r === "too-soon" ? t("This event is past its research deadline for a selection of this size.") : r === "unconfirmed" ? t(g.mlbOnly ? "Listed by the MLB Stats API. Research opens when ESPN lists this game." : g.mlbHold ? "ESPN's start time does not match the MLB Stats API yet. Research opens when both sources agree." : g.dateOnly ? "Start time not published yet. Selection opens when the source confirms it." : "Field and tee times not published yet. Selection opens when ESPN publishes them.") : r === "added" ? t("Added {x}.", { x: g.label }) : t("Removed {x}.", { x: g.label }));
+    setHint(r === "duplicate" ? t("This event is already in your selection.") : r === "full" ? t("You can select at most {n} events. Remove one to add this.", { n: MAX_GAMES }) : r === "too-soon" ? t("This event is past its research deadline for a selection of this size.") : r === "unconfirmed" ? t(g.mlbOnly ? "Listed by the MLB Stats API. Research opens when ESPN lists this game." : g.mlbHold ? "ESPN's start time does not match the MLB Stats API yet. Research opens when both sources agree." : g.dateOnly ? "Start time not published yet. Selection opens when the source confirms it." : "Field and tee times not published yet. Selection opens when ESPN publishes them.") : r === "added" ? t("Added {x}.", { x: g.label }) : t("Removed {x}.", { x: g.label }));
   };
   return (
     <>
@@ -655,20 +703,17 @@ export function GamesList({ limit, compact, renderBanner, onResearch }: { onRese
     {renderBanner?.(sport)}
     <section aria-labelledby="games-h" className="games">
       <h2 id="games-h" className={compact ? "" : "sr"}>{t("Upcoming events")}</h2>
-      {showFight && onResearch && <FightResearch review={onResearch} onPick={onPick} />}
       {!compact && (
         <div className="filters">
-          <div className="sport-directory">
-            <label>{t("All sports, leagues & esports")}<select aria-label={t("All sports, leagues & esports")} value={category?.id ?? ""} onChange={e => { const next = findCategory(e.target.value); setSport(next?.name || "All"); reset(); }}>
-              <option value="">{t("All scheduled sports")}</option>
-              {["Sports", "Esports", "Racing", "Specials"].map(group => <optgroup key={group} label={t(group)}>{SPORTS_CATALOG.filter(c => c.group === group).map(c => <option key={c.id} value={c.id}>{t(c.name)}</option>)}</optgroup>)}
-            </select></label>
-            <a className="btn primary" href={requestHref}>{t("Research an unlisted event")}</a>
-            <p className="sport-directory-note">{t("Live schedules cover selected competitions. Bring an event and its market for research in any category.")}</p>
-          </div>
+          {onAddEvent && <SportFinder query={q} change={setQ} sport={sport} league={league} choose={chooseSport} suggestions={sugg} add={onAddEvent} />}
           <div className="chips" role="group" aria-label={t("Filter by sport")}>
-            {["All", ...tabs, ...(favs.length ? ["Favorites"] : [])].map((x) => (
-              <button key={x} className="chip" aria-pressed={sport === x} onClick={() => { setSport(x); setLeague("all"); setCountry("all"); }}>{t(x === "MLB" ? "Baseball" : x)}{all && x !== "All" ? ((x === "Favorites" ? favCount === 0 && failedNames.length > 0 : counts[x] === 0 && sportDown(x)) ? unavailable : <span className="count num">{x === "Favorites" ? favCount : counts[x] || t((all ?? []).some(g => matchesSport(g, x) && g.dateOnly) ? "Time pending" : "Research")}</span>) : null}</button>
+            {[...new Set(["All", ...(sport === "All" ? [] : [sport]), "Golf", "Boxing", ...(favs.length ? ["Favorites"] : []), ...tabs])].map((x) => (
+              <button key={x} className="chip" aria-pressed={sport === x} onClick={() => chooseSport(x)}>
+                {t(x === "MLB" ? "Baseball" : x)}
+                {all && x !== "All" && ((x === "Favorites" ? favCount : counts[x]) > 0
+                  ? <span className="count num">{x === "Favorites" ? favCount : counts[x]}</span>
+                  : sportDown(x) ? unavailable : null)}
+              </button>
             ))}
           </div>
           <div className="filter-row">
@@ -678,12 +723,10 @@ export function GamesList({ limit, compact, renderBanner, onResearch }: { onRese
               <select value={country} onChange={(e) => setCountry(e.target.value)}><option value="all">{t("All countries")}</option>{countries.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>}
             <label className="field-inline"><span>{t("Date")}</span>
               <select value={day} onChange={(e) => setDay(e.target.value)}>{DAYS.map((d) => <option key={d.id} value={d.id}>{t(d.label)}</option>)}</select></label>
-            <label className="search"><span className="sr">{t("Search teams, players, competitions, countries, dates, bookmakers")}</span>
-              <input type="search" list="ev-suggest" autoComplete="off" placeholder={t("Search teams, players, competitions, countries, dates, bookmakers")} value={q} onChange={(e) => setQ(e.target.value)} />
-              <datalist id="ev-suggest">{sugg.map((x) => <option key={`${x.kind}:${x.value}`} value={x.value}>{x.label}</option>)}</datalist></label>
           </div>
         </div>
       )}
+      {showFight && onResearch && <FightResearch review={onResearch} onPick={onPick} />}
       <p className="hint" role="status">{hint ?? t("Select 1–14 events across your favorite sports.")}</p>
       {!compact && filtered && <p className="reset-row"><button className="btn small ghost" onClick={reset}>{t("Reset filters")}</button> <span className="fine">{t("{n} events shown", { n: shown.length + Number(showFight) })}</span></p>}
       {!compact && <DeadlineBasis />}
@@ -699,12 +742,13 @@ export function GamesList({ limit, compact, renderBanner, onResearch }: { onRese
       {!all && !err && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}
       {all && sport === "Favorites" && favs.length === 0 && <p className="muted pad">{t("No favorites yet. Tap the star beside a team or athlete in a matchup.")}</p>}
       {all && sport === "MLB" && !!data?.pending.length && shown.length === 0 && <p className="muted pad" role="status">{t("Loading the MLB schedule…")}</p>}
-      {all && !showFight && shown.length === 0 && !viewDown && !(sport === "Favorites" && favs.length === 0) && !(sport === "MLB" && data?.pending.length) && <div className="muted pad"><p>{category && !filtered ? t("No verified fixtures are listed here for {s} right now.", { s: category.name }) : t(q ? "No upcoming {s}events match that search." : "No upcoming {s}events in this window.", { s: sport === "All" ? "" : `${t(sport)} ` })}</p>{!compact && <a className="btn ghost" href={requestHref}>{t("Bring an event for research")}</a>}</div>}
+      {all && !showFight && shown.length === 0 && !viewDown && !(sport === "Favorites" && favs.length === 0) && !(sport === "MLB" && data?.pending.length) && <div className="muted pad"><p>{category && !filtered ? t("No verified fixtures are listed here for {s} right now.", { s: category.name }) : t(q ? "No upcoming {s}events match that search." : "No upcoming {s}events in this window.", { s: sport === "All" ? "" : `${t(sport)} ` })}</p>{!compact && (onAddEvent ? <button className="btn ghost" onClick={() => onAddEvent({categoryId: (findCategory(q) ?? category)?.id, event: !findCategory(q) && !q.includes("://") ? q.trim().slice(0,180) : ""})}>{t("Add an event")}</button> : <a className="btn ghost" href={requestHref}>{t("Bring an event for research")}</a>)}</div>}
       <ul className="grid">
         {shown.flatMap((g, i) => {
           const dayKey = eventDay(g);
           const head = !compact && (!i || eventDay(shown[i - 1]) !== dayKey) ? <li key={`d-${dayKey}`} className="day"><h3>{cardDay(g)}</h3></li> : null;
-          return [head, <li key={g.key}><GameCard g={g} on={picked.has(g.key)} onPick={onPick} /></li>];
+          return [head, <li key={g.key}><GameCard g={g} on={picked.has(g.key)} onPick={onPick} onAddEvent={onAddEvent}
+            manual={g.unconfirmed && g.league.sport === "Golf" ? s.find(row => row.research?.categoryId === "golf" && row.label === g.label && row.league.name === g.league.name && row.research.sourceUrl === golfSource(g)) : undefined} /></li>];
         })}
       </ul>
       {limit === undefined && shown.length < matchingGames.length && <button type="button" className="btn ghost" onClick={() => setVisibleCount(n => n + PAGE_SIZE)}>{t("Show more events")} ({shown.length}/{matchingGames.length})</button>}

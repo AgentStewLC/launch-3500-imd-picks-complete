@@ -138,6 +138,7 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
   const rawSlip = coupon?.games ?? savedSlip;
   const researchMode = coupon?.mode === "research";
   const fight = rawSlip.some(isCanonicalFight);
+  const manual = rawSlip.some(g => isResearchGame(g) && !isCanonicalFight(g));
   const requestErrors = researchMode ? validateResearchCoupon(coupon, Date.now(), getLatency())
     : coupon && rawSlip.some(isResearchGame) ? ["Customer-supplied events need a separate unlisted-event research request."]
     : selectionErrors(rawSlip, Date.now(), getLatency());
@@ -318,7 +319,7 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     const c = await refreshCapacity();
     if (!capacityOpen(c)) throw new Error(t("New paid orders are paused by the operator right now. Nothing was charged. Your selection stays saved in this browser.") + (c?.reasons.length ? ` (${c.reasons.map((x) => reasonText(t, x)).join(", ")})` : ""));
     if ((await refreshLive(true)) !== "verified") throw new Error(t("The checkout contract is not on Ethereum yet, so nothing can be charged. Your selection stays saved in this browser."));
-    // Only the exact promoter listing is allowed in ordinary picks. Custom and scheduled coupons stay separate.
+    // Ordinary picks validate every supplied event. A scheduled coupon can never carry research metadata.
     if (!researchMode && coupon && rawSlip.some(isResearchGame)) throw new Error(t("Customer-supplied events need a separate unlisted-event research request."));
     if (researchMode) await refreshLatency();
     const chk = researchMode ? recheckResearchCoupon(coupon, Date.now(), getLatency()) : await recheckForPayment(rawSlip, Date.now, !coupon);
@@ -539,15 +540,17 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
         {q && !q.intakeOk && <p className="note err" role="alert">{t("The Intake no longer sells this job for 0.5 IMD, so payment is closed. Nothing was charged.")}</p>}
         {slow && !paid && <p className="note warn" role="status">{slowMessage}</p>}
         <section aria-labelledby="ac-sel"><h3 id="ac-sel">{t("Selected events")}</h3>
-          <ul className="sel-list">{slip.map((g) => <li key={g.key}>{g.label}{coupon && <strong className="block">{coupon.picks[g.key]}</strong>}</li>)}</ul>
+          <ul className="sel-list">{slip.map((g) => <li key={g.key}>{g.label}{g.research && !isCanonicalFight(g) && <span className="fine block">{t("Added manually")} · {timeFmt(g.start)} · <a href={g.research.sourceUrl} target="_blank" rel="noreferrer">{t("Source")}</a></span>}
+            {coupon ? <strong className="block">{coupon.picks[g.key]}</strong> : g.research && <strong className="block">{g.research.selection ? [g.research.market, g.research.selection, g.research.line, g.research.unit, g.research.period, g.research.settlement].filter(x => x !== undefined).join(" · ") : t("Swarm chooses the market")}</strong>}</li>)}</ul>
           {!fullCoupon && <p role="alert" className="note warn">{t("This event is past its research deadline for a selection of this size.")}</p>}</section>
-        {fight ? <section className="note" aria-labelledby="ac-fight">
+        {fight && <section className="note" aria-labelledby="ac-fight">
           <h3 id="ac-fight">{t("Main card")} · <time dateTime={featuredFight.start}>{timeFmt(featuredFight.start)}</time></h3>
           <p>{t("The boxing deadline uses the promoter’s main card start. The exact fight time may vary.")} <a href={featuredFight.sourceUrl} target="_blank" rel="noreferrer">{t("Official card schedule")}</a></p>
           <p className="fine">{t("The Swarm checks this fight independently and may withhold a pick if evidence is insufficient. The fight is excluded from automatic grading and the verified record.")}</p>
-        </section> : researchMode && <section className="note" aria-labelledby="ac-research"><h3 id="ac-research">{t("Unlisted-event research")}</h3>
-          <p>{t("You supplied these event details, start times, sources and selections. They have not been verified by a schedule feed. You are paying for the Swarm to verify and research them; it may return insufficient evidence without a prediction.")}</p>
-          <p className="fine">{t("The research deadline uses your stated start time. Copied odds are customer observations, not live prices. These events are not automatically graded or included in the verified performance record.")}</p>
+        </section>}
+        {manual && <section className="note" aria-labelledby="ac-research"><h3 id="ac-research">{t("Unlisted-event research")}</h3>
+          <p>{t("The Swarm independently checks manually added events. If it cannot verify the details, it may return insufficient evidence without a prediction.")}</p>
+          <p className="fine">{t("Manual events use the times you entered. Copied odds are unverified. Manual events are excluded from automatic grading and the verified record.")}</p>
         </section>}
         {!!requestErrors.length && <p className="note err" role="alert">{requestErrors.map(error => t(error)).join(" ")}</p>}
         {q?.existing && <p className="note" role="status">{t("You already ordered research for this exact selection. That order and its report are unchanged.")} <button className="btn small ghost" onClick={() => { setQ(null); setPaid(null); setAdult(false); setAck(""); setMsg(null); setAdm(null); setAttempt(previous => Math.max(previous + 1, Date.now())); }}>{t("Request fresh research as a new order")}</button> <span className="fine block">{t("A fresh request is a new paid order with its own request id. It is never sent automatically.")}</span></p>}

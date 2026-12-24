@@ -1,0 +1,64 @@
+/* Keep the event finder and the first fixtures within reach on a phone. */
+@media screen {
+  #root .sports-layout > .sport-banner { min-height:170px; }
+  #root .sports-layout .sport-banner-copy { gap:10px; padding:22px 30px; width:70%; }
+  #root .sports-layout .sport-banner-copy > p { display:none; }
+  #root .sports-layout .sport-banner-copy h1 { font-size:clamp(1.65rem,3.6vw,3rem); line-height:1.06; text-wrap:balance; overflow-wrap:anywhere; }
+  .picker-bar { display:flex; align-items:stretch; flex-wrap:wrap; gap:8px; min-width:0; }
+  .picker-bar .btn { min-height:46px; font-size:.88rem; gap:8px; padding-inline:13px; white-space:normal; }
+  .picker-bar .num { color:var(--mint); font-size:.82rem; }
+  main .games .picker-bar .search { flex:1 1 260px; position:relative; }
+  .picker-bar .search svg { color:var(--muted); position:absolute; top:50%; left:12px; transform:translateY(-50%); pointer-events:none; }
+  main .games .picker-bar .search input { min-width:0; font-size:1rem; padding-inline:39px 10px; }
+  .picker-menu { border-top:1px solid var(--line); padding-top:12px; min-width:0; }
+  .picker-menu[hidden], .picker-suggestions:empty { display:none; }
+  .picker-groups,.picker-suggestions { display:flex; gap:6px; flex-wrap:wrap; }
+  .picker-groups { margin-bottom:10px; }
+  .picker-options { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,166px),1fr)); overflow-y:auto; max-height:min(40dvh,360px); gap:6px; scrollbar-color:var(--line-2) transparent; }
+  .picker-menu button,.picker-suggestions button { background:var(--card-2); text-align:left; color:var(--text); border:1px solid var(--line); padding:9px 12px; min-height:44px; border-radius:7px; font-size:.88rem; cursor:pointer; overflow-wrap:anywhere; }
+  .picker-suggestions button { min-height:36px; background:transparent; color:var(--muted); }
+  .picker-options button { display:flex; justify-content:space-between; align-items:center; gap:6px; }
+  .picker-menu button span, .picker-menu button[aria-pressed=true], .picker-menu button:hover,.picker-suggestions button:hover { color:var(--mint); border-color:var(--mint); }
+  .tournament-label { padding:8px 0; display:block; font-family:var(--font-display); font-size:1.1rem; font-weight:650; line-height:1.25; }
+  main .games .golf-option .game-more { display:inline-flex; align-items:center; font-size:.86rem; }
+  main .games .golf-option .game-foot .add { white-space:normal; text-align:center; }
+  .add-event-dialog { width:min(640px,calc(100vw - 22px)); margin:auto; max-height:90dvh; border:1px solid var(--line-2); border-radius:16px; background:var(--card); color:var(--text); padding:0; overscroll-behavior:contain; }
+  .add-event-dialog::backdrop { background:#020602cc; backdrop-filter:blur(4px); }
+  .add-event-dialog .request-layout { display:block; }
+  .add-event-dialog .request-form { gap:14px; border:none; padding:clamp(14px,3vw,24px); }
+  .add-event-dialog .request-form label { font-size:.9rem; }
+  .add-event-dialog .request-form :is(input,select) { font-size:1rem; }
+  .add-event-dialog .request-form .request-fields { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+  .pick-dialog-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .pick-dialog-heading h2,.pick-confirmation h2 { font-size:1.45rem; line-height:1.2; overflow-wrap:anywhere; }
+  .pick-dialog-heading .x { flex:0 0 44px; }
+  .add-event-dialog .request-actions button { width:100%; }
+  .pick-confirmation { display:grid; gap:16px; padding:26px; }
+  .pick-confirmation :is(h2,p) { margin:0; }
+  @media(max-width:650px) {
+    #root .sports-layout > .sport-banner { display:grid; min-height:122px; align-items:center; }
+    #root .sports-layout .sport-banner-art { position:absolute; width:60%; height:100%; right:0; inset-block:0; left:auto; }
+    #root .sports-layout .sport-banner-art::after { inset:0; background:linear-gradient(90deg,#0b130d,transparent 80%); }
+    #root .sports-layout .sport-banner-brand, #root .sports-layout .sport-banner-eyebrow { display:none; }
+    #root .sports-layout .sport-banner-copy { width:76%; padding:14px 16px; }
+    main .games .picker-bar .search { flex-basis:100%; }
+    .picker-bar .btn { flex:1 1 38%; font-size:.83rem; padding:8px; }
+    .picker-options { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .picker-groups button,.picker-options button { padding:7px; font-size:.8rem; }
+    .add-event-dialog .request-form .request-fields select, .add-event-dialog .request-form .request-fields input { padding:7px; }
+  }
+}
+
+.tee-summary { display:grid; gap:7px; border-inline-start:3px solid var(--mint); padding:6px 12px; }
+.tee-summary strong { font-size:1.1rem; overflow-wrap:anywhere; }
+.tee-summary .linkish { justify-self:start; }
+.pick-zone { display:grid; align-items:center; }
+.pick-zone label { display:flex; align-items:center; flex-wrap:wrap; }
+.add-event-dialog .request-form .pick-zone select { width:auto; max-width:100%; flex:1; }
+.event-source summary { cursor:pointer; color:var(--mint); font-size:.9rem; padding-block:6px; }
+.event-source summary[hidden] { display:none; }
+.add-event-dialog .request-form .request-actions { position:sticky; bottom:0; background:var(--card); padding-block:10px; }
+.add-event-dialog .request-form .request-fields input { text-overflow:ellipsis; }
+@media(max-width:430px) {
+  .add-event-dialog .request-form .request-fields:has(select) { grid-template-columns:minmax(0,1fr); }
+}

@@ -234,10 +234,19 @@ test("scheduled changes require review and unavailable leagues block the whole s
   assert.equal(recheckSelection(four,feed,slow(3),preFight).eligible.length,4);
 });
 
-test("mutated listings, custom requests and duplicate bouts cannot enter a mixed order", () => {
+test("canonical supplied events join a mixed order, tampering and duplicates fail closed", () => {
   assert.ok(isCanonicalFight(bout));
   const other = makeResearchCoupon([base({start:"2026-12-25T20:00:00Z"})],preFight).games[0];
-  for (const invalid of [other, {...bout, research:undefined}, {...bout, start:fixture(1).start},
+  const feed = {events:[fixture(1)],failed:[]};
+  const result = recheckSelection([other,fixture(1),bout],feed,null,preFight);
+  assert.equal(result.status,"ok");
+  assert.equal(result.changed,false);
+  assert.deepEqual(result.eligible,[other,fixture(1),bout]);
+  assert.equal(recheckSelection([other],null,null,preFight).status,"ok");
+  assert.equal(recheckSelection([other,fixture(1)],null,null,preFight).status,"unavailable");
+  const copied = makeResearchCoupon([base({start:other.start,sourceUrl:"https://example.org/other"})],preFight).games[0];
+  assert.equal(recheckSelection([other,copied],null,null,preFight).status,"unavailable");
+  for (const invalid of [{...other, label:"Changed"}, {...other, research:{...other.research, market:"Changed"}}, {...bout, research:undefined}, {...bout, start:fixture(1).start},
     {...bout, odds:{provider:"Fake"}}, {...bout, research:{...bout.research,sourceUrl:"https://example.org"}}]) {
     assert.equal(isCanonicalFight(invalid),false);
     assert.equal(recheckSelection([fixture(1),invalid],{events:[fixture(1)],failed:[]},null,preFight).status,"unavailable");

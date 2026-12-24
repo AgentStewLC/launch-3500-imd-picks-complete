@@ -1,6 +1,7 @@
 import type { Game } from "./feed";
+import { fold, sportFor } from "./sports";
 import { featuredFight, sameFight } from "./boxingCards";
-import { isResearchGame, researchTemplate, sameResearchDetails, validateResearchCoupon } from "./researchRequest";
+import { isResearchGame, researchTemplate, sameResearchDetails, validateResearchRequest, researchInputOf, researchEventIdentity } from "./researchRequest";
 import { leadFor, recheck, recheckAgainstFeed, type LatencyStats, type PayCheck, type PayFeed } from "./engine/deadline";
 
 // Stable identity for saved picks and historical receipts, even after the event. Never use as proof of availability.
@@ -9,17 +10,38 @@ const canonical = canonicalFightCoupon.games[0];
 export const isCanonicalFight = (g: Game) => g?.key === canonical.key && sameResearchDetails(g, canonical);
 const marked = (g: Game) => isResearchGame(g) || /^research\//i.test(g.key);
 
-/** An ordinary selection can include this one exact promoter listing. Custom requests stay separate. */
+/** Recreate the entire event from its inputs. Check time separately, including on reload and before payment. */
+export function isCanonicalResearchGame(g: Game) {
+  const input = researchInputOf(g);
+  if (!input || g.odds !== undefined) return false;
+  try { return sameResearchDetails(g, researchTemplate([input]).games[0]); }
+  catch { return false; }
+}
+
+const matchup = (label: string) => fold(label).split(/ (?:at|vs\.?|v\.?|contre) /).sort().join("|");
+export function duplicatePick(a: Game, b: Game): boolean {
+  if (a.key === b.key) return true;
+  if (!marked(a) && !marked(b)) return false;
+  if (isCanonicalFight(a) && sameFight(b) || isCanonicalFight(b) && sameFight(a)) return true;
+  const one = researchInputOf(a), two = researchInputOf(b);
+  if (one && two && researchEventIdentity(one) === researchEventIdentity(two)) return true;
+  const sport = (g: Game) => g.research ? g.league.path.split("/")[1] : sportFor(g.league.sport)?.id;
+  if (sport(a) !== sport(b) || Date.parse(a.start) !== Date.parse(b.start)) return false;
+  return matchup(a.label) === matchup(b.label);
+}
+
+/** Each custom row keeps its own source, rules and identity alongside scheduled games. */
 export function selectionErrors(games: Game[], now: number, stats?: LatencyStats | null): string[] {
   const research = games.filter(marked);
   if (!research.length) return [];
-  if (research.length !== 1 || !isCanonicalFight(research[0]))
-    return ["Customer-supplied events need a separate unlisted-event research request."];
-  if (games.length > 14 || new Set(games.map(g => g.key)).size !== games.length
-      || games.some(g => !marked(g) && sameFight(g))) return ["Remove duplicate events and select at most 14 events."];
-  // Check the template against the hard cutoff. Apply measured latency once, at the combined size.
-  const errors = validateResearchCoupon(canonicalFightCoupon, now);
-  if (errors.length) return errors;
+  for (const game of research) {
+    const input = researchInputOf(game);
+    if (!input || !isCanonicalResearchGame(game)) return ["The research details changed. Rebuild and review the request before paying."];
+    const errors = validateResearchRequest(input, now);
+    if (errors.length) return errors;
+  }
+  if (games.length > 14 || games.some((g,i) => games.slice(0,i).some(other => duplicatePick(g,other))))
+    return ["Remove duplicate events and select at most 14 events."];
   return recheck(games, stats, now).eligible.length === games.length ? []
     : ["This event is past its research deadline for a selection of this size."];
 }
@@ -34,10 +56,10 @@ export function recheckSelection(games: Game[], feed: PayFeed<Game> | null, stat
   const checked = recheckAgainstFeed(scheduled, scheduled.length ? feed : { events: [], failed: [] }, stats, now);
   if (checked.status !== "ok") return checked;
   // The scheduled subset can have a different latency tier. Restore every matched row
-  // and evaluate its deadline with the fight included, preserving removals and price changes.
+  // and evaluate its deadline with all picks included, preserving removals and price changes.
   const rows = new Map(checked.eligible.map(g => [g.key, g]));
   for (const { event, reason } of checked.excluded) if (reason !== "removed") rows.set(event.key, event);
-  rows.set(canonical.key, canonical);
+  for (const game of games) if (marked(game)) rows.set(game.key, game);
   const refreshed = games.map(g => rows.get(g.key)).filter((g): g is Game => !!g);
   const all = recheck(refreshed, stats, now);
   return { ...checked, ...all, excluded: [...checked.excluded.filter(x => x.reason === "removed"), ...all.excluded],

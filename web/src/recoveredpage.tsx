@@ -65,7 +65,7 @@ export function RecoveredResearch({ jobId }: { jobId: string }) {
   const title = t("Recovered Swarm report");
   const verify = s.st === "ok" ? t("Partial: stage-1 research recovered from IMD job {x}; bundle SHA-256 {h}. Not verified by a second stage.", { x: id.slice(0, 8), h: s.man.bundle.sha256.slice(0, 16) }) : "";
   const full = usePdfExport(s.st === "ok" && doc ? () => downloadTextPdf(s.md, {
-    fileName: `IMD-PICKS-recovered-${id.slice(0, 8)}-full-research.pdf`, requestId: `job ${id}`, title, verify, summary: reportPicks(doc),
+    fileName: `IMD-PICKS-recovered-${id.slice(0, 8)}-full-research.pdf`, requestId: `job ${id}`, title, verify, summary: reportPicks(doc), preliminary: true,
   }) : undefined);
   if (s.st === "loading") return <section className="card" aria-busy="true"><p>{t("Loading recovered research…")}</p></section>;
   if (s.st === "missing") return <section className="card"><h1>{t("No recovered research")}</h1><p>{t("This build holds no recovered research for job {x}.", { x: id.slice(0, 8) })}</p><a className="btn small" href="#/mine">{t("My Research")}</a></section>;

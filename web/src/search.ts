@@ -43,7 +43,10 @@ export const countriesOfGame = (g: { league: { path: string }; country?: string 
 /** Everything a game can be found by, folded. */
 export function haystack(g: Searchable): string {
   const sport = sportFor(g.league.sport);
-  return fold([g.label, g.title, g.league.name, g.league.sport, sport?.name ?? "", ...(sport?.aliases.slice(0, 4) ?? []), ...g.competitors.map((c) => c.name),
+  const college = g.league.path === "football/college-football" ? "NCAAF"
+    : g.league.path === "basketball/mens-college-basketball" ? "NCAAB NCAAM college basketball"
+    : g.league.path === "basketball/womens-college-basketball" ? "NCAAB NCAAW college basketball" : "";
+  return fold([g.label, g.title, g.league.name, g.league.sport, college, sport?.name ?? "", ...(sport?.aliases.slice(0, 4) ?? []), ...g.competitors.map((c) => c.name),
     g.odds?.provider ?? "", g.venue ?? "", ...countriesOfGame(g), g.start.slice(0, 10)].join(" | "));
 }
 
@@ -110,8 +113,10 @@ export function dedupe<T extends Searchable>(list: T[]): T[] {
   return list.filter((g) => {
     const a = `${g.league.path}:${g.espnId ?? g.key}`;
     const b = `${[...g.competitors.map((c) => fold(c.name))].sort().join("|")}@${new Date(g.start).toISOString().slice(0, 16)}`;
-    if (seen.has(a) || seen.has(b)) return false;
-    seen.add(a); seen.add(b);
+    // Separate tournaments often share a date placeholder while their fields are still empty.
+    if (seen.has(a) || (g.competitors.length && seen.has(b))) return false;
+    seen.add(a);
+    if (g.competitors.length) seen.add(b);
     return true;
   });
 }

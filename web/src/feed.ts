@@ -11,7 +11,7 @@ export const espnScoreboardUrl = (path: string, day: string) =>
  */
 import { cleanLabel } from "./engine/labels";
 
-export type League = { id: number; sport: string; name: string; path: string; teams: boolean; field?: boolean; optional?: boolean };
+export type League = { id: number; sport: string; name: string; path: string; teams: boolean; field?: boolean; optional?: boolean; requireTime?: boolean };
 export type Competitor = { name: string; logo?: string; record?: string; side?: "home" | "away" };
 /** One bookmaker snapshot as the feed published it. American prices; absent sides stay absent. */
 export type Quote = { provider: string; snapshot: "close" | "open" | "current"; home?: number; away?: number; draw?: number; complete: boolean };
@@ -94,7 +94,13 @@ export function parse(json: { events?: Raw[] }, lg: League, readAt?: string): Ga
       const start = c.date ?? c.startDate ?? ev.date;
       if (!start || !ev.id || !Number.isFinite(Date.parse(start))) continue;
       const cricket = lg.sport === "Cricket";
-      const dateOnly = cricket && c.timeValid !== true;
+      const golf = lg.path.startsWith("golf/");
+      // Golf commonly reports midnight Eastern as a placeholder. A field alone does not confirm a tee time.
+      const needsTime = golf || lg.requireTime;
+      if (needsTime && (!/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(start)
+          || new Date(start.slice(0, 10)).toISOString().slice(0, 10) !== start.slice(0, 10))) continue;
+      const dateOnly = cricket ? c.timeValid !== true
+        : needsTime && (c.timeValid !== true || !/T\d\d:\d\d.*(?:Z|[+-]\d\d:\d\d)$/.test(start));
       if (lg.teams) comps = [...comps].sort((a) => (a.side === "away" ? -1 : 1));
       out.push({
         key: `${lg.id}:${ev.id}:${c.id ?? ev.id}`, espnId: String(c.id ?? ev.id), league: lg, title: lg.teams ? lg.name : String(ev.name ?? lg.name),
@@ -129,7 +135,7 @@ export const normCountry = (raw?: string): string | undefined => {
   return COUNTRY_ALIASES[k] ?? KNOWN.get(k) ?? raw!.trim();
 };
 const DOMESTIC: [RegExp, string][] = [[/^soccer\/eng\./, "England"], [/^soccer\/esp\./, "Spain"], [/^soccer\/ger\./, "Germany"], [/^soccer\/ita\./, "Italy"], [/^soccer\/fra\./, "France"],
-  [/^soccer\/ned\./, "Netherlands"], [/^soccer\/por\./, "Portugal"], [/^soccer\/sco\./, "Scotland"], [/^soccer\/mex\./, "Mexico"], [/^soccer\/bra\./, "Brazil"], [/^soccer\/arg\./, "Argentina"]];
+  [/^soccer\/ned\./, "Netherlands"], [/^soccer\/por\./, "Portugal"], [/^soccer\/sco\./, "Scotland"], [/^soccer\/bel\./, "Belgium"], [/^soccer\/mex\./, "Mexico"], [/^soccer\/bra\./, "Brazil"], [/^soccer\/arg\./, "Argentina"]];
 export function countryOf(venue: RawComp["venue"] | undefined, path: string): string | undefined {
   const explicit = normCountry(venue?.address?.country);
   if (explicit) return explicit;
