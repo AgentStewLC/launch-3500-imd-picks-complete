@@ -15,7 +15,7 @@ import { timeFmt, getLatency, liveSlip, recheckForPayment, refreshLatency, risky
 import { deliverByFor, leadFor, REPORT_TARGET_MIN } from "./engine/deadline";
 import type { Coupon } from "./stakeSlip";
 import { featuredFight } from "./boxingCards";
-import { isCanonicalFight, selectionErrors } from "./featuredSelection";
+import { isCanonicalFight, selectionErrors, choosesMarkets, sameResearchOrder } from "./featuredSelection";
 import { isResearchGame, recheckResearchCoupon, validateResearchCoupon } from "./researchRequest";
 import { useQuestion } from "./prefs";
 import { getFeedback } from "./swarm";
@@ -176,7 +176,14 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
   const [pendingError, setPendingError] = useState<string | null>(null);
   const [memoryOnly, setMemoryOnly] = useState(false);
   const [transactionError, setTransactionError] = useState<{ tx: Hash; phase: "payment" | "approval"; status: co.CheckoutTransactionError["status"] } | null>(null);
-  const [revised, setRevised] = useState(false);
+  const [revised, setRevised] = useState<string[] | null>(null);
+  const review = useRef<HTMLDivElement>(null);
+  const automatic = choosesMarkets(rawSlip, question, !!coupon);
+  useEffect(() => {
+    if (!revised) return;
+    review.current?.focus({ preventScroll: true });
+    review.current?.scrollIntoView({ block: "center" });
+  }, [revised]);
   const [adult, setAdult] = useState(false);
   const [adm, setAdm] = useState<{ ok: boolean; live: boolean; unavailable?: boolean; reason?: string } | null>(null);
   // Delivery-risk acknowledgement in the shared sheet, keyed by the current risky set: every entry (dock, home, panel)
@@ -346,12 +353,29 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     if (chk.status === "unavailable") throw new Error(researchMode
       ? t("The research request could not be validated. Nothing was charged.") + " " + chk.unavailable.join(" ")
       : t("Could not confirm the schedule for {x}. Nothing was charged. Review your selection and try again.", { x: chk.unavailable.join(", ") || "ESPN" }));
-    if (chk.changed || !chk.eligible.length || priceFor(chk.eligible.length) !== q?.price) { setRevised(true); return null; }
+    const body = chk.eligible.length ? jobBody(chk.eligible, question, getFeedback(), getLang(), attempt, !!coupon) : null;
+    // Only an unchanged, independently reverified Swarm-chooses request can move past
+    // a display-only sportsbook refresh. A changed IMD amount always requires review.
+    if (!body || priceFor(chk.eligible.length) !== q?.price ||
+        (chk.changed && !(automatic && sameResearchOrder(rawSlip, chk, job, body)))) {
+      const changes = chk.moved.map(g => {
+        const old = rawSlip.find(x => x.key === g.key);
+        if (!old) return g.label;
+        if (old.label !== g.label) return old.label + " → " + g.label;
+        if (Date.parse(old.start) !== Date.parse(g.start))
+          return [g.label, t("Start time"), timeFmt(old.start) + " → " + timeFmt(g.start)].join(" · ");
+        if (old.cardSource !== g.cardSource) return g.label + " · " + t("Card schedule changed");
+        return g.label + " · " + t("Bookmaker odds or line changed");
+      });
+      for (const item of chk.excluded) changes.push(item.event.label + " · " +
+        t(item.reason === "deadline-passed" ? "Research deadline passed" : "No longer scheduled"));
+      setRevised(changes.length ? changes : [t("Review the updated event count and IMD price.")]);
+      return null;
+    }
     if (!deliverByFor(chk.eligible)) throw new Error(t("This event is past its research deadline for a selection of this size."));
     const after = riskyOf(chk.eligible).map((g) => g.key).join("|");
     if (after && after !== ack) { setAck(""); throw new Error(t("Delivery risk changed for your selection. Read the warning and confirm it again.")); }
     // V16.2: a tab opened on an older release must reload first (the 0x2e341e…0c77 refusal came from an outdated bundle).
-    const body = jobBody(chk.eligible, question, getFeedback(), getLang(), attempt, !!coupon);
     const [fresh, a] = await Promise.all([bundleIsCurrent(), admit(body)]);
     if (!fresh.current) throw new Error(t("A newer version of IMD PICKS is available. Reload the page before paying. Nothing was charged."));
     setAdm(a);
@@ -363,6 +387,7 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     return { chk, body };
   };
   const preflight = async () => {
+    setRevised(null);
     setCheckingPicks(true);
     try { return await verifyPicks(); }
     finally { setCheckingPicks(false); }
@@ -587,10 +612,15 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
           : <p className="note err" role="alert">{t("The Swarm's admission check refused this job, so nothing was charged: {x}", { x: adm.reason ?? "" })}</p>)}
         {adm?.ok && adm.live && <p className="fine">{t("Admission check passed for this exact job.")}</p>}
         <p className="fine">{t("Payment is final. There is no refund if the Swarm refuses the job or does not deliver. The same selection cannot be charged twice from this wallet.")}</p>
-        {!researchMode && readAt && <p className="fine">{t("Odds last checked {d}. They are rechecked when you pay; only a changed start, line or price asks you to confirm again.", { d: new Date(readAt).toLocaleString() })}</p>}
+        {!researchMode && readAt && <p className="fine">{t(automatic ? "Odds checked {d}. Bookmaker prices refresh automatically when your research request and IMD fee stay the same." : "Odds last checked {d}. They are rechecked when you pay; only a changed start, line or price asks you to confirm again.", { d: new Date(readAt).toLocaleString() })}</p>}
         <p className="fine">{n > 0 && due && t("Estimated delivery about {m} min after payment", { m: delivery.estimatedDeliveryMin })}</p>
         {risky.length > 0 && !paid && <div className="note warn" role="status"><p>{t("Delivery risk: the report may arrive close to the start of {x}.", { x: risky.map((g) => g.label).join(", ") })}</p>
           <label className="check"><input type="checkbox" checked={ack === riskKey} onChange={(e) => setAck(e.target.checked ? riskKey : "")} /> {t("I understand the report could arrive late for these events.")}</label></div>}
+        {revised && !paid && <div ref={review} className="note warn" role="alert" tabIndex={-1}>
+          <strong>{t("Your selection changed while checkout was open.")}</strong>
+          <ul>{revised.map((line, i) => <li key={i}>{line}</li>)}</ul>
+          <span>{t(coupon || !n ? "Return to your selection to review these changes." : "Review these changes, then press the button below to continue.")}</span>
+        </div>}
         {paid ? <JobProgress requestId={paid.requestId} block={paid.block} tx={paid.tx} onOpen={onClose} />
           : !address ? <button className="btn primary block" onClick={() => openSheet(true)}>{t("Connect a wallet to pay")}</button>
           : !supportedNetwork ? <>
@@ -622,7 +652,6 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
               </>
               : <button className="btn primary block" disabled={!canPay || !!busy} onClick={pay}>{t(checkingPicks ? "Checking selected events and Swarm availability…" : busy === "pay" ? "Waiting for your wallet…" : "Pay {p} IMD and start the Swarm", { p: priceText(n) })}</button>)}
           </>}
-        {revised && <p className="note err" role="alert">{t("Your selection changed while checkout was open (start times, prices or research deadlines). Review the revised selection above, then confirm again.")}</p>}
         {converted && !paid && <p className="fine" role="status">{t("Conversion complete. Your IMD is in your wallet. Confirm the report order to start research.")}</p>}
         {walletStep && busy && <p className="note" role="status">{t(walletStep)}</p>}
         {pendingPayment && !paid && <div className="note" role="status">

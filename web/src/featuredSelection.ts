@@ -65,3 +65,27 @@ export function recheckSelection(games: Game[], feed: PayFeed<Game> | null, stat
   return { ...checked, ...all, excluded: [...checked.excluded.filter(x => x.reason === "removed"), ...all.excluded],
     changed: checked.moved.length > 0 || all.eligible.length !== games.length };
 }
+
+type ReviewedJob = { body: string; slipId: string; fits: boolean };
+
+/** The current Swarm-chooses brief has no scheduled bookmaker prices. Always re-read
+ * them, but distinguish a feed refresh from a change to the customer's paid request.
+ * An explicit market, imported coupon or follow-up keeps its separate review gate. */
+export function choosesMarkets(games: Game[], question: string, coupon: boolean) {
+  return !coupon && !question.trim() && !games.some(g => g.research &&
+    (g.research.selection || g.research.line !== undefined || g.research.decimalOdds !== undefined));
+}
+
+export function sameResearchOrder(before: Game[], check: PayCheck<Game>, shown: ReviewedJob, fresh: ReviewedJob) {
+  if (check.status !== "ok" || !check.moved.length || check.excluded.length || check.removed.length ||
+      !shown.fits || !fresh.fits || fresh.slipId !== shown.slipId || fresh.body !== shown.body ||
+      !before.length || before.length !== check.eligible.length) return false;
+  return before.every((old, i) => {
+    const next = check.eligible[i];
+    if (marked(old) || marked(next)) return sameResearchDetails(old, next);
+    return old.key === next.key && old.espnId === next.espnId && old.league.path === next.league.path &&
+      old.league.id === next.league.id && old.league.name === next.league.name && old.league.sport === next.league.sport &&
+      old.label === next.label && old.cardSource === next.cardSource && old.source === next.source &&
+      !next.unconfirmed && !next.mlbHold && !next.mlbOnly && Date.parse(old.start) === Date.parse(next.start);
+  });
+}
