@@ -5,6 +5,8 @@ import "./styles.css";
 import "./editorial.css";
 import "./sports-experience.css";
 import "./sports-surfaces.css";
+import "./forecastRanking.css";
+import "./sportFinder.css";
 import { ArenaStrip, ArrowIcon, PricingExperience, ReportExperience, SportGlyph } from "./sports-experience";
 import { SportBanner } from "./sportBanner";
 import { SPORT_PHOTOS as PHOTOS } from "./sportArt";
@@ -14,7 +16,8 @@ import { startLatency } from "./games";
 import { useCheckoutLive } from "./live";
 import { usePaidGate } from "./gate";
 import { StakePage } from "./stakePage";
-import { ResearchRequestPage } from "./researchRequestPage";
+import { AddEventDialog, ResearchRequestPage } from "./researchRequestPage";
+import type { AddEventSeed } from "./researchForm";
 import type { Coupon } from "./stakeSlip";
 import { AtomicCheckout } from "./atomic";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
@@ -275,6 +278,8 @@ function App() {
   const hash = useHash();
   const slip = useSlip();
   const [pay, setPay] = useState(false);
+  const [addEvent, setAddEvent] = useState<AddEventSeed>();
+  useEffect(() => { setAddEvent(undefined); }, [hash]);
   const [coupon, setCoupon] = useState<Coupon>();
   const mine = /^#\/research\/(0x[0-9a-fA-F]{64})$/.exec(hash)?.[1];
   const pub = /^#\/r\/(0x[0-9a-fA-F]{64})\/(\d+)$/.exec(hash);
@@ -313,7 +318,7 @@ function App() {
       <main id="main" className={page === "#/" ? "wrap editorial-home" : "wrap"} tabIndex={-1}>
         {page === "#/" && <Home onCheckout={() => checkout()} />}
         {page === "#/live" && <Scoreboard query={hash.split("?")[1] ?? ""} />}
-        {page === "#/sports" && <div className="layout sports-layout"><GamesList onResearch={checkout} renderBanner={sport => <SportBanner sport={sport} />} /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={() => checkout()} /></aside></div>}
+        {page === "#/sports" && <div className="layout sports-layout"><GamesList onAddEvent={setAddEvent} onResearch={checkout} renderBanner={sport => <SportBanner sport={sport} />} /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={() => checkout()} /></aside></div>}
         {page === "#/stake" && <StakePage key={hash} checkout={checkout} />}
         {page === "#/request" && <ResearchRequestPage key={hash} checkout={checkout} />}
         {page === "#/picks" && <Picks onCheckout={() => checkout()} />}
@@ -354,6 +359,7 @@ function App() {
         <p className="fine">{t("1 IMD for 1–4 events, 1.5 IMD for 5–9, 2 IMD for 10–14, plus gas.")} {t("Paid in the IMD token {token} on Ethereum Mainnet. Every payment is public on Etherscan.", { token: short(IMD) })} <a href={etherscan("token", IMD)} target="_blank" rel="noreferrer">Etherscan</a> · <a href="#/how">{t("Payment terms and disclosures")}</a> · <a href="./photo-credits.html">{t("Photo credits")}</a></p>
       </footer>
       {/* V14: every new order goes through the atomic checkout contract (one transaction: Swarm job, burn, rewards). */}
+      {addEvent && page === "#/sports" && <AddEventDialog seed={addEvent} dismiss={() => setAddEvent(undefined)} checkout={checkout} />}
       {pay && <AtomicCheckout coupon={coupon} onClose={() => setPay(false)} />}
     </>
   );

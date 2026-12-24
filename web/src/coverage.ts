@@ -44,11 +44,11 @@ export const PROVIDERS: Record<Provider["id"], Provider> = {
 export type SportCoverage = { sport: SportId; feed: FeedKind; provider: Provider["id"] | null; note: string; observed?: string };
 
 const EXISTING_COVERAGE: readonly SportCoverage[] = [
-  { sport: "football", feed: "espn", provider: "espn", note: "Premier League, LaLiga, Champions League, MLS (+ Bundesliga, Serie A, Ligue 1, Europa League, World Cup when ESPN answers)" },
-  { sport: "basketball", feed: "espn", provider: "espn", note: "NBA" },
+  { sport: "football", feed: "espn", provider: "espn", note: "Premier League, EFL Championship, Scottish Premiership, Belgian Pro League, Primeira Liga, LaLiga, Bundesliga, Serie A, Ligue 1, MLS, Champions League, Europa League and World Cup fixtures when published" },
+  { sport: "basketball", feed: "espn", provider: "espn", note: "NBA and selected NCAA men’s and women’s games" },
   { sport: "tennis", feed: "espn", provider: "espn", note: "ATP and WTA tournaments (matches appear when draws are published)" },
   { sport: "cricket", feed: "espn", provider: "espn", note: "Big Bash League and IPL fixtures in the next 14 days, from the published playing calendar." },
-  { sport: "american-football", feed: "espn", provider: "espn", note: "NFL" },
+  { sport: "american-football", feed: "espn", provider: "espn", note: "NFL and selected NCAA college football games" },
   { sport: "baseball", feed: "espn", provider: "espn", note: "MLB from the MLB Stats API (statsapi.mlb.com; in the off-season it lists the next scheduled games), joined to ESPN for research, odds and form. ESPN-only when the Stats API cannot be read" },
   { sport: "hockey", feed: "espn", provider: "espn", note: "NHL" },
   { sport: "mma", feed: "espn", provider: "espn", note: "UFC cards, bout by bout" },
@@ -57,9 +57,9 @@ const EXISTING_COVERAGE: readonly SportCoverage[] = [
   { sport: "esports", feed: "worker", provider: "pandascore", note: "CS2, LoL, Dota 2, Valorant matches once PANDASCORE_TOKEN is set", observed: "not measured: needs the free token" },
   { sport: "rugby", feed: "espn", provider: "espn", note: "Six Nations (seasonal; empty outside the tournament window)" },
   { sport: "volleyball", feed: "espn", provider: "espn", note: "NCAA women's volleyball" },
-  { sport: "golf", feed: "espn", provider: "espn", note: "PGA Tour and LPGA (field events, selectable once the field is published)" },
+  { sport: "golf", feed: "espn", provider: "espn", note: "PGA Tour, LPGA, DP World Tour, PGA Tour Champions and Korn Ferry Tour over the next 60 days. Selection requires a published field and confirmed start." },
   { sport: "handball", feed: "worker", provider: "thesportsdb", note: "EHF European League, Handball-Bundesliga and others", observed: "3 events per queried day on 1, 3 and 6 Dec 2026 (free key caps the list)" },
-  { sport: "horse-racing", feed: "none", provider: null, note: "No permitted free racecard feed found; research only" },
+  { sport: "horse-racing", feed: "none", provider: null, note: "Add a race using the official racecard and the scheduled start." },
   { sport: "table-tennis", feed: "worker", provider: "thesportsdb", note: "TheSportsDB table tennis events through the Worker", observed: "0 events returned for 1, 3 and 6 Dec 2026" },
   { sport: "badminton", feed: "worker", provider: "thesportsdb", note: "BWF World Tour events", observed: "1 event (BWF Guwahati Masters) on 1 Dec 2026; 0 on 3 and 6 Dec" },
   { sport: "darts", feed: "worker", provider: "thesportsdb", note: "PDC and WDF events", observed: "0 events returned for 1, 3 and 6 Dec 2026 (the PDC World Championship starts mid-December)" },
@@ -77,7 +77,7 @@ export const COVERAGE: readonly SportCoverage[] = Object.freeze([
       ? "No verified simulation feed or calibrated performance record. Named-event research must report insufficient evidence without numerical predictions unless independently validated records exist."
       : s.id === "specials"
         ? "No automatic special-markets feed. Named-event research requires the exact question, deadline and authoritative resolution source."
-        : "Research protocol available; no verified automatic schedule or market feed is activated for this category.",
+        : "Add the event name, start time and a public source for independent verification.",
   })),
 ]);
 
@@ -99,5 +99,5 @@ export const FEED_STATE_TEXT: Record<FeedState, string> = {
   partial: "Partial: some days failed to load, retrying automatically",
   failed: "Feed failed: retrying automatically",
   "not-activated": "Free feed not activated yet",
-  unsupported: "No permitted free feed: research only",
+  unsupported: "Add your event for analysis",
 };

@@ -21,10 +21,10 @@ const canvasContext = () => {
 const storage = new Map();
 globalThis.localStorage ??= { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) };
 globalThis.document ??= { documentElement: {}, addEventListener() {}, createElement: tag => tag === "canvas" ? { width: 0, height: 0, getContext: canvasContext, toDataURL: () => "data:image/jpeg;base64,AAAA" } : { click() {}, remove() {} }, body: { appendChild() {} } };
-const built = await build({ stdin: { contents: `export { buildDoc, pushCapable, v3Checks } from "./src/reportdoc"; export { reportPicks } from "./src/toppicks"; export { forecastCards } from "./src/forecastCards"; export { canonicalGame } from "./src/swarm"; export { customerText } from "./src/reportdoc"; export { verdictOf } from "./src/verdict"; export { picksRows, downloadReportPdf } from "./src/reportpdf"; export { setLang, hasEntry, tr } from "./src/i18n";`, resolveDir: web, loader: "ts" }, bundle: true, platform: "node", format: "esm", write: false, logLevel: "error", define: { "import.meta.env": "{}" }, loader: { ".woff2": "empty", ".css": "empty" } });
+const built = await build({ stdin: { contents: `export { buildDoc, pushCapable, v3Checks } from "./src/reportdoc"; export { reportPicks } from "./src/toppicks"; export { forecastCards } from "./src/forecastCards"; export { winRanking } from "./src/forecastRanking"; export { canonicalGame } from "./src/swarm"; export { customerText } from "./src/reportdoc"; export { verdictOf } from "./src/verdict"; export { picksRows, downloadReportPdf, downloadTextPdf } from "./src/reportpdf"; export { setLang, hasEntry, tr } from "./src/i18n";`, resolveDir: web, loader: "ts" }, bundle: true, platform: "node", format: "esm", write: false, logLevel: "error", define: { "import.meta.env": "{}" }, loader: { ".woff2": "empty", ".css": "empty" } });
 const path = join(mkdtempSync(join(tmpdir(), "imd-dec8-fidelity-")), "report.mjs");
 writeFileSync(path, built.outputFiles[0].text);
-const { buildDoc, pushCapable, v3Checks, reportPicks, forecastCards, customerText, canonicalGame, verdictOf, picksRows, downloadReportPdf, setLang, hasEntry, tr } = await import(pathToFileURL(path).href);
+const { buildDoc, pushCapable, v3Checks, reportPicks, forecastCards, winRanking, customerText, canonicalGame, verdictOf, picksRows, downloadReportPdf, downloadTextPdf, setLang, hasEntry, tr } = await import(pathToFileURL(path).href);
 const jsonText = readFileSync(join(web, "tests/fixtures/job-09f1c2d9/report.json"), "utf8");
 const md = readFileSync(join(web, "tests/fixtures/job-09f1c2d9/report.md"), "utf8");
 const source = JSON.parse(jsonText), deliveredAtMs = Date.parse("2026-12-05T22:05:00Z");
@@ -190,12 +190,43 @@ test("a quote from another handicap line, period or ambiguous row is never attac
   }
 });
 
+test("highest primary probability comes first without reordering the original report, alternatives or combined odds", () => {
+  const doc = buildDoc(md, [], { v3: JSON.parse(jsonText), known, deliveredAtMs });
+  const summary = reportPicks(doc), incoming = JSON.stringify(summary);
+  const ranked = winRanking(summary);
+  assert.deepEqual(ranked.map(x => x.index), [4, 0, 5, 3, 2, 1]);
+  assert.deepEqual(ranked.map(x => x.probability), [0.712, 0.689, 0.651, 0.635, 0.593, 0.571]);
+  assert.deepEqual(ranked.map(x => x.rank), [1, 2, 3, 4, 5, 6]);
+  assert.equal(JSON.stringify(summary), incoming);
+  assert.equal(forecastCards(translate, summary, doc.cutoff).total, "9.35 (+835)");
+});
+
+test("ties retain their source order, zero is valid, missing and unverified picks remain unranked", () => {
+  const doc = buildDoc(md, [], { v3: JSON.parse(jsonText), known, deliveredAtMs });
+  const item = reportPicks(doc).events[0];
+  const row = (p, attrs = {}) => ({ ...item, picks: [
+    { ...item.picks[1], rank: 2, p: .99 }, { ...item.picks[0], p, odds: undefined, ...attrs },
+  ] });
+  const events = [row(.45), row(.77), row(0, { noP: true }), row(.77), row(0), row(NaN),
+    { ...row(.95), status: "nobet" }, { ...row(.98), e: { ...item.e, sourceKind:"research", requestReview:{verification:"unverified"} } },
+    { ...row(.84), e: { ...item.e, sourceKind:"research", requestReview:{verification:"verified",coverage:"analysed"} } },
+    row(1.01), row(-.1), { ...row(.89), status:"undelivered" }];
+  const result = winRanking({events});
+  assert.deepEqual(result.map(x => x.index), [8,1,3,0,4,2,5,6,7,9,10,11]);
+  assert.deepEqual(result.slice(0,5).map(x => x.rank), [1,2,2,4,5]);
+  assert.equal(result[4].probability, 0);
+  assert.ok(result.slice(5).every(x => x.rank === undefined && x.probability === undefined));
+});
+
 test("compact PDF exports all six primary forecasts and alternatives once, including the two confidence disclosures", async () => {
   setLang("en");
   draws.length = 0;
   const doc = buildDoc(md, [], { v3: JSON.parse(jsonText), known, deliveredAtMs });
   const file = await downloadReportPdf(doc, { fileName: "six-match-regression.pdf", requestId: "09f1c2d9-9770-4a38-99ec-3d366a7f4c81", title: "IMD PICKS", verify: "Verified original artifacts", leagues: doc.events.map(e => e.league), starts: doc.events.map(e => e.start), compact: true });
   assert.doesNotMatch(draws.join(" "), /\bNO BET\b/i);
+  assert.ok(draws.includes("Picks by win probability"));
+  const order = ["71.2%", "68.9%", "65.1%", "63.5%", "59.3%", "57.1%"].map(item => draws.indexOf(item));
+  assert.ok(order.every((at, i) => at >= 0 && (!i || at > order[i-1])));
   assert.ok(file.pages <= 6, `six-event compact PDF has ${file.pages} pages`);
   assert.equal(draws.filter(s => s === "BEST PICK #1").length, 6);
   assert.equal(draws.filter(s => s.startsWith("Alternative #1")).length, 6);
@@ -207,6 +238,20 @@ test("compact PDF exports all six primary forecasts and alternatives once, inclu
   const pdf = Buffer.from(await file.blob.arrayBuffer()).toString("latin1");
   assert.match(pdf, /^%PDF-/);
   URL.revokeObjectURL(file.url);
+});
+
+test("the full French export includes the ranking and recovered preliminary research omits it", async () => {
+  const summary = reportPicks(buildDoc(md, [], { v3: JSON.parse(jsonText), known, deliveredAtMs }));
+  setLang("fr");
+  try {
+    for (const preliminary of [false, true]) {
+      draws.length = 0;
+      const pdf = await downloadTextPdf("# Rapport", { fileName: "fixture.pdf", requestId: "test", title: "Test", verify: "Test", summary, preliminary });
+      assert.equal(draws.includes("Pronostics par probabilité de gain"), !preliminary);
+      if (!preliminary) assert.ok(draws.indexOf("71.2%") >= 0 && draws.indexOf("71.2%") < draws.indexOf("68.9%"));
+      URL.revokeObjectURL(pdf.url);
+    }
+  } finally { setLang("en"); }
 });
 
 test("confidence discrepancy note is available in every supported non-English language", () => {

@@ -4,7 +4,8 @@
  * writes a PDF file (application/pdf) with clickable source links. No library, no server: the file is made in the
  * browser from the same verified report the page shows. Text is drawn with the page's fonts, so every script renders.
  */
-import { tr } from "./i18n";
+import { getLang, tr } from "./i18n";
+import { rankingLabels, winRanking } from "./forecastRanking";
 import { forecastCards } from "./forecastCards";
 import { pct, timeFmt } from "./games";
 import { alternatives, american, customerNote, decText, marketLabel, methodText, analysisBlocks, type DocEvent, type Link, type ReportDoc } from "./reportdoc";
@@ -196,6 +197,12 @@ function mdTable(pg: Pager, head: string[], rows: string[][], color: string) {
 export const priceRows = (e: DocEvent, prop = false, cutoff?: string) => displayPrices(e, cutoff).filter(p => p.prop === prop).map((p) => [`${mlab(p)}\n${specRest(tr, p)}`, p.outcome, p.probability !== undefined ? pct(p.probability, 1) : "–", p.book ? `${p.book}${isStamp(p.at) ? `\n${utcText(p.at!)}` : ""}` : "–", decText(p.decimal) ?? "–", american(p.decimal) ?? "–", p.implied !== undefined ? pct(p.implied, 1) : "–", p.valueNote ? tr(p.valueNote) : evText(p.ev)]);
 const PRICE_HEAD = () => [tr("Market"), tr("Outcome"), tr("Swarm"), tr("Bookmaker"), tr("Decimal"), tr("American"), tr("Implied"), tr("Value")];
 
+/** The Swarm may also state a winner when the best pick is a different market. */
+function drawWinner(pg: Pager, e: DocEvent) {
+  if (e.winner && e.winner.name !== e.primary?.selection) pg.text(`${tr("Most probable winner")}: ${e.winner.name}${e.winner.probability !== undefined ? ` · ${pct(e.winner.probability, 1)}` : ""}`, { size: 19, weight: 600 });
+  if (e.winner?.text) pg.text(e.winner.text, { size: 17, color: MUTED });
+}
+
 function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, unc?: boolean, gaps?: string[], wide: Link[] = [], picks?: EventPicks, cutoff?: string, preliminary?: boolean) {
   const x = pg.x, color = colorOf(league), pq = primaryQuote(e, cutoff), price = pq.price, hist = pq.historical;
   pg.need(470);
@@ -217,6 +224,7 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
   // and key sources only. Full research blocks, market tables, coverage and methodology belong to the Full Research PDF.
   if (picks && (picks.picks.length || picks.noBet)) {
     drawVerdict(pg, verdictOf(tr, picks, { preliminary }), color);
+    if (e.winner && picks.picks.length && !picks.noBet && !picks.gap && picks.status === "ok") drawWinner(pg, e);
     const top = (xs: string[], n: number) => [...new Set(xs.map((s) => s.trim()).filter(Boolean))].slice(0, n);
     const sup = top(e.topics.support, 4), ag = top(e.topics.against, 3), rk = top(e.topics.risks, 4);
     if (sup.length) { pg.heading(tr("Supporting evidence"), "#0B8A5E"); pg.bullets(sup, "#12B886", true); }
@@ -260,8 +268,7 @@ function eventBlock(pg: Pager, e: DocEvent, league?: string, startIso?: string, 
   const alts = alternatives(e);
   // V20.1: the separate most-probable-winner forecast and its explanation, as in the online Alternative predictions panel.
   if (alts.length || e.winner) pg.heading(tr("Alternative predictions"));
-  if (e.winner && e.winner.name !== e.primary?.selection) pg.text(`${tr("Most probable winner")}: ${e.winner.name}${e.winner.probability !== undefined ? ` · ${pct(e.winner.probability, 1)}` : ""}`, { size: 19, weight: 600 });
-  if (e.winner?.text) pg.text(e.winner.text, { size: 17, color: MUTED });
+  drawWinner(pg, e);
   if (alts.length) { pg.table([tr("Outcome"), tr("Market"), tr("Swarm")], alts.map((p) => [p.outcome, `${mlab(p)}\n${specRest(tr, p)}${p.book ? `\n${p.book}${p.at ? ` ${p.at}` : ""}` : ""}`, pct(p.probability, 1)]), [3, 3, 1], color); }
   const games = e.prices.filter((p) => !p.prop), props = e.prices.filter((p) => p.prop);
   // V20: the statistics, prices, form, head-to-head and evidence sit under one "Statistical analysis" title, as online.
@@ -429,6 +436,7 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
       pg.text(tr("Analysis delivered for {d} of {p} purchased events.", { d: doc.delivered, p: doc.purchased }), { size: 18, color: AMBER });
     for (const issue of doc.problems ?? []) pg.text(issue, { size: 16, color: AMBER });
     const cards = forecastCards(tr, pk, doc.cutoff);
+    if (!o.preliminary) winTable(pg, pk);
     for (const leg of cards.legs) {
       pg.need(340);
       pg.heading([leg.league, leg.event].filter(Boolean).join(" · "), MINT);
@@ -477,11 +485,12 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   // V16.1.2: the page's source-language notice travels with the export.
   if (o.langNote) pg.text(o.langNote, { size: 17, weight: 600, color: INK, gap: 18 });
   followUp(pg, o.followUp);
+  if (!o.preliminary) winTable(pg, pk);
   // Overview of every match on the cover.
   pg.heading(tr("Swarm picks"), INK);
   pg.text(`${tr("{b} of {n} events have a BEST PICK #1.", { b: pk.withPick, n: pk.events.length })} ${tr("{n} markets analysed", { n: pk.marketsAnalysed })} · ${tr("Average BEST PICK #1 probability")}: ${pk.averageP !== null ? pctText(pk.averageP) : "–"}`, { size: 17, color: MUTED });
   forecastTable(pg, pk);
-  probabilityChart(pg, pk);
+  probabilityChart(pg, pk, o.preliminary);
   // V16: combined odds and supported bounds, same rules as the web overview.
   if (doc.events.length > 1) {
     const cards = forecastCards(tr, pk, doc.cutoff), c = cards.combined;
@@ -509,7 +518,7 @@ function followUp(pg: Pager, text?: string) {
  * paragraphs, lists and real tables), under the same cover, verification note and follow-up answer as the page.
  */
 export async function downloadTextPdf(md: string, o: { fileName: string; requestId: string; title: string; verify: string; langNote?: string; followUp?: string;
-  /** V21.1: the canonical forecasts (the same reportPicks result as the web report and Premium PDF), printed before the research. */ summary?: PicksSummary }) {
+  /** V21.1: the canonical forecasts (the same reportPicks result as the web report and Premium PDF), printed before the research. */ summary?: PicksSummary; preliminary?: boolean }) {
   await loadPdfFonts([md, o.title, o.verify, o.langNote ?? "", o.followUp ?? "", JSON.stringify(o.summary?.events.map((x) => [x.e.label, x.noBet, x.picks.map((p) => [p.market, p.selection, p.why])]) ?? ""), ...V38_KEYS.map((k) => tr(k, { n: 1, m: 2, a: 1, p: 1 })), ...["Research, not advice. No result is guaranteed. 18+ only.", "Page {n}", "Original report (verified text)", "Answer to the follow-up question", "Swarm report"].map((k) => tr(k, { n: 1 }))].join(" "));
   const pg = new Pager(o.title, `${tr("Research, not advice. No result is guaranteed. 18+ only.")} · ${o.requestId.slice(0, 14)}…`), x = pg.x;
   x.font = font(700, 40); const tls = wrap(x, o.title, W - 2 * M);
@@ -524,6 +533,7 @@ export async function downloadTextPdf(md: string, o: { fileName: string; request
   if (o.langNote) pg.text(o.langNote, { size: 17, weight: 600, color: INK, gap: 18 });
   followUp(pg, o.followUp);
   if (o.summary?.events.length) {
+    if (!o.preliminary) winTable(pg, o.summary);
     pg.heading(tr("Your forecasts at a glance"), INK);
     forecastTable(pg, o.summary);
     for (const x of o.summary.events) { const v = verdictOf(tr, x); if (v) { pg.text(`${x.e.label}: ${v.pick}`, { size: 17, weight: 700, gap: 0 }); pg.text(v.figures, { size: 16, color: MUTED, gap: 8 }); for (const n of v.notes.slice(0, -1)) pg.text(n, { size: 15, color: AMBER, gap: 4 }); } }
@@ -546,7 +556,21 @@ function finishPdf(pg: Pager, title: string, name: string): PdfFile {
 
 /** V21.1: the Swarm's stated event verdict as printed (BET / NO BET / as written), or a dash when none is stated. */
 const verdictWord = (x: EventPicks) => { const v = x.e.canon?.eventVerdict ?? (x.e.tier === "no-bet" ? "NO BET" : undefined); return !v ? "–" : /no[ -_]?bet|no[ -_]?pick|forecast[ _-]only/i.test(v) ? tr("Forecast only") : /^bet$/i.test(v.trim()) ? tr("BET") : v; };
-/** V21.1: the canonical forecast summary both PDFs print first (same rows, same words). */
+/** A probability index ahead of the original analysis. No odds or value scores in the sort. */
+function winTable(pg: Pager, summary: PicksSummary) {
+  if (summary.events.length < 2) return;
+  const text = rankingLabels(getLang());
+  pg.need(185);
+  pg.heading(text.title, MINT);
+  pg.text(text.note, { size: 16, color: MUTED });
+  pg.table(["#", tr("Event"), tr("Selection"), tr("Winning probability")], winRanking(summary).map(({ index, rank, probability }) => {
+    const event = summary.events[index], pick = event.picks.find(p => p.rank === 1);
+    return [rank ? String(rank) : "–", event.e.label, rank && pick ? pickText(pick) : "–",
+      probability === undefined ? text.unranked : pctText(probability)];
+  }), [.5, 4, 4.5, 2], MINT);
+}
+
+/** The canonical forecast summary retains the original rows and words. */
 function forecastTable(pg: Pager, s: PicksSummary) {
   const ov = picksRows(s);
   pg.table(ov.head, ov.rows, [0.4, 2.4, 2.8, 1.1, 1.8, 1.1, 1.2, 1.1], MINT);
@@ -562,14 +586,17 @@ export function picksRows(s: PicksSummary) {
   };
 }
 /** V19: a bar chart of every event's three picks (BEST PICK #1 thick, alternatives thin), in the sport colour. */
-function probabilityChart(pg: Pager, s: PicksSummary) {
-  const rows = s.events.filter((x) => x.picks.length && !x.picks[0].noP);
+function probabilityChart(pg: Pager, s: PicksSummary, preliminary = false) {
+  // Preliminary reports retain their event order but never receive a probability ranking.
+  const rows = preliminary
+    ? s.events.filter(ev => ev.picks.length && !ev.picks[0].noP).map(ev => ({ ev, rank: undefined }))
+    : winRanking(s).filter(row => row.rank !== undefined).map(({ index, rank }) => ({ ev: s.events[index], rank }));
   if (!rows.length) return;
   const x = pg.x;
-  pg.heading(tr("Winning probability by pick"), INK);
+  pg.heading(tr("Statistical analysis") + " · " + tr("Winning probability by pick"), INK);
   const lw = 330, bx = M + lw + 16, bw = W - M - bx - 90;
-  for (const ev of rows) {
-    x.font = font(600, 17); const ll = wrap(x, `${ev.rank}. ${ev.e.label}`, lw);
+  for (const { ev, rank } of rows) {
+    x.font = font(600, 17); const ll = wrap(x, rank ? `#${rank}  ${ev.e.label}` : ev.e.label, lw);
     const h = Math.max(26 + (ev.picks.length - 1) * 16 + 14, ll.length * 22 + 12);
     pg.need(h); const y = pg.y, c = colorOf(ev.e.league);
     x.font = font(600, 17); x.fillStyle = INK; ll.forEach((l, i) => x.fillText(l, M, y + 19 + i * 22));

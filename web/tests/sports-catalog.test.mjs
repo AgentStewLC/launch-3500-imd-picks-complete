@@ -60,6 +60,24 @@ test("exact aliases preserve old navigation and do not infer categories from unr
   assert.equal(findCategory(undefined), undefined);
 });
 
+test("expanded leagues use their actual sport and independently researched disciplines remain separate", () => {
+  for (const tour of ["PGA Tour", "LPGA", "DP World Tour", "PGA Tour Champions", "Korn Ferry Tour"]) {
+    assert.equal(findCategory(tour).id, "golf");
+    assert.equal(sports.sportFor(tour).id, "golf");
+  }
+  const college = game("American football", "NCAA College Football", "football/college-football");
+  assert.equal(matches("american-football", college), true);
+  assert.equal(matches("football", college), false);
+  assert.equal(matches("basketball", game("Basketball", "NCAA Women's Basketball", "basketball/womens-college-basketball")), true);
+  assert.equal(matches("football", game("Football", "EFL Championship", "soccer/eng.2")), true);
+  for (const [alias, id] of [["Premier Padel", "padel"], ["PPA Tour", "pickleball"], ["GLORY Kickboxing", "kickboxing"],
+    ["boxe thaï", "muay-thai"], ["IJF World Tour", "judo"], ["natation", "swimming"], ["mixed doubles curling", "curling"], ["patinage de vitesse", "speed-skating"]]) {
+    assert.equal(findCategory(alias).id, id);
+    assert.equal(sports.sportFor(alias).id, id);
+    assert.equal(coverage.coverageOf(id).feed, "none");
+  }
+});
+
 test("NHL and KHL stay separate while Ice hockey includes both", () => {
   const nhl = game("NHL", "NHL", "hockey/nhl");
   const khl = game("Ice hockey", "KHL", "se24/141694");

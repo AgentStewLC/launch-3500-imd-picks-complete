@@ -14,7 +14,8 @@ type AddedSportId =
   | "alpine-skiing" | "athletics" | "aussie-rules" | "bandy" | "beach-soccer" | "beach-volleyball" | "biathlon" | "bowls"
   | "cross-country" | "cycling" | "field-hockey" | "futsal" | "gaelic-football" | "gaelic-hurling" | "kabaddi" | "lacrosse"
   | "netball" | "rugby-sevens" | "ski-jumping" | "squash" | "wrestling" | "greyhound-racing" | "harness-racing" | "chess"
-  | "sports-esports" | "simulated-sports" | "specials" | "other-sports";
+  | "sports-esports" | "simulated-sports" | "specials" | "other-sports"
+  | "padel" | "pickleball" | "kickboxing" | "muay-thai" | "judo" | "swimming" | "curling" | "speed-skating";
 
 export type SportId =
   | "football" | "basketball" | "tennis" | "cricket" | "american-football" | "baseball" | "hockey" | "mma" | "boxing" | "motorsports"
@@ -101,6 +102,14 @@ const ADDITIONAL_SPORTS: readonly Sport[] = [
   researchSport("simulated-sports", "Simulated sports", ["simulated sports", "simulated reality", "simulated reality league", "srl", "fifa bots", "nba2k bots", "soccer srl", "tennis srl", "cricket srl"], ["verify the simulation provider, version and event identity separately from real teams", "require independently validated comparable simulation records before any probability or claimed predictive edge", "otherwise report insufficient evidence without numerical predictions; real-team statistics do not validate simulated outcomes"], "outcome", "#A78BFA"),
   researchSport("specials", "Specials", ["specials", "special markets", "politics", "entertainment", "awards"], ["verify the exact question, deadline and authoritative resolution source", "use directly relevant public evidence with timestamps and counterevidence", "state uncertainty and leave unverifiable outcomes without a numerical prediction"], "outcome", "#A78BFA"),
   researchSport("other-sports", "Other sports", ["other sports", "other sport"], ["identify the sport, competition, participants and governing rules", "find independently verifiable records for the exact event type", "report insufficient evidence if the requested outcome cannot be supported"], "outcome"),
+  researchSport("padel", "Padel", ["padel", "premier padel", "fip tour", "padel tennis"], ["confirmed pairings and side assignments", "pair-specific serve and return form", "court speed, scoring rules and rest"], "game"),
+  researchSport("pickleball", "Pickleball", ["pickleball", "ppa tour", "major league pickleball"], ["singles or confirmed doubles pairing", "rally or side-out scoring and win margin", "comparable opponents, recent workload and court conditions"], "game"),
+  researchSport("kickboxing", "Kickboxing", ["kickboxing", "kick boxing", "glory kickboxing", "k-1 kickboxing"], ["promotion rules, weight and scheduled rounds", "kickboxing record and opponent quality", "range, leg kicks, knockdown history and layoffs"], "round"),
+  researchSport("muay-thai", "Muay Thai", ["muay thai", "thai boxing", "boxe thailandaise", "boxe thai"], ["weight, rounds and promotion scoring", "clinch, elbow and kick effectiveness under these rules", "recent comparable opposition, cuts and rest"], "round"),
+  researchSport("judo", "Judo", ["judo", "ijf world tour"], ["weight class, draw and stage", "grip, throw and groundwork matchups", "penalties, golden score record and rest"], "bout"),
+  researchSport("swimming", "Swimming", ["swimming", "natation", "pool swimming", "open water swimming"], ["stroke, distance, pool length or open-water course", "confirmed start list and stage", "comparable splits, taper and heat-to-final recovery"], "position"),
+  researchSport("curling", "Curling", ["curling", "mixed doubles curling", "world curling"], ["format, confirmed lineup and skip", "hammer allocation and scoring by end", "steal rates, ice conditions and fatigue"]),
+  researchSport("speed-skating", "Speed skating", ["speed skating", "short track speed skating", "long track speed skating", "patinage de vitesse"], ["track format, distance and round", "start list, lane draw and recent splits", "ice conditions, recovery and disqualification risk"], "position"),
 ];
 /** Title aliases extend the existing esports family without changing any historical registry entry or index. */
 const ESPORT_TITLES = ["arena of valor", "call of duty", "cs2 duels", "counter-strike 2 duels", "dota 2 duels", "king of glory", "kings of glory", "honor of kings",
@@ -108,13 +117,13 @@ const ESPORT_TITLES = ["arena of valor", "call of duty", "cs2 duels", "counter-s
   "rainbow six", "rainbow six siege", "crossfire", "halo", "overwatch", "overwatch 2", "apex legends", "age of empires", "rocket league", "cs go wingman"];
 
 export const SPORTS20: readonly Sport[] = Object.freeze([
-  { id: "football", name: "Football", color: "#84CC16", aliases: ["soccer", "futbol", "futebol", "calcio", "football", "premier league", "laliga", "la liga", "champions league", "ucl", "mls", "bundesliga", "serie a", "ligue 1", "world cup", "europa league"],
+  { id: "football", name: "Football", color: "#84CC16", aliases: ["soccer", "futbol", "futebol", "calcio", "football", "premier league", "laliga", "la liga", "champions league", "ucl", "mls", "bundesliga", "serie a", "ligue 1", "world cup", "europa league", "efl championship", "scottish premiership", "belgian pro league", "primeira liga"],
     unit: { one: "goal", many: "goals" }, period: "regulation time: 90 minutes plus stoppage", coverage: "schedule",
     factors: ["expected lineups and rotation before majors", "xG and xGA trends", "form over the last 5-10 matches weighted by opponent strength", "head-to-head with context", "home advantage and travel", "fixture congestion and fatigue", "missing stars and suspensions", "coaching changes and tactics", "motivation (title, relegation, qualification)", "weather and pitch"],
     markets: ["1X2", "double chance", "draw no bet", "Asian handicap", "total goals", "both teams to score", "team totals", "anytime/first scorer", "corners", "cards"],
     settlement: ["1X2, totals and handicaps settle on regulation time (90 minutes plus stoppage); extra time and penalties are excluded unless stated", "a draw loses a 1X2 team selection", "Asian quarter lines split the stake"],
     sources: [ESPN("soccer/"), { name: "FBref", url: "https://fbref.com/", kind: "stats" }, { name: "Understat", url: "https://understat.com/", kind: "stats" }, { name: "Club and league official sites", url: "https://www.premierleague.com/", kind: "official" }, WEATHER, ...BOOKS] },
-  { id: "basketball", name: "Basketball", color: "#FB923C", aliases: ["nba", "basket", "baloncesto", "pallacanestro", "wnba", "euroleague", "ncaab", "college basketball", "fiba"],
+  { id: "basketball", name: "Basketball", color: "#FB923C", aliases: ["basketball", "basket", "baloncesto", "pallacanestro", "nba", "wnba", "euroleague", "ncaab", "ncaaw", "college basketball", "ncaa men's basketball", "ncaa women's basketball", "fiba"],
     unit: { one: "point", many: "points" }, period: "full game including overtime", coverage: "schedule",
     factors: ["rest days and back-to-backs", "rotation minutes and load management", "pace and offensive/defensive rating", "injury reports and missing stars", "travel and altitude", "lineup chemistry and new recruits", "motivation (seeding, tanking, rivalry)", "coaching adjustments", "head-to-head with roster context"],
     markets: ["moneyline", "point spread", "total points", "team totals", "player points/rebounds/assists", "three-pointers made", "first-half lines"],
@@ -132,7 +141,7 @@ export const SPORTS20: readonly Sport[] = Object.freeze([
     markets: ["match winner", "draw (Tests)", "top batter", "top bowler", "total runs", "innings runs", "method of dismissal"],
     settlement: ["a tie or no result follows each book's dead-heat or void rule", "rain-reduced matches settle on the official DLS result"],
     sources: [ESPN("cricket/"), { name: "Cricsheet", url: "https://cricsheet.org/", kind: "stats" }, { name: "ESPNcricinfo", url: "https://www.espncricinfo.com/", kind: "stats" }, { name: "ICC", url: "https://www.icc-cricket.com/", kind: "official" }, WEATHER, ...BOOKS] },
-  { id: "american-football", name: "American football", color: "#A78BFA", aliases: ["nfl", "ncaaf", "college football", "gridiron", "american football", "football americain"],
+  { id: "american-football", name: "American football", color: "#A78BFA", aliases: ["american football", "football americain", "gridiron", "futbol americano", "nfl", "ncaaf", "college football"],
     unit: { one: "point", many: "points" }, period: "full game including overtime", coverage: "schedule",
     factors: ["quarterback health and depth", "offensive and defensive line matchups", "EPA per play and success rate", "rest, short weeks and travel", "weather and wind", "injury reports", "coaching and play-calling tendencies", "motivation and playoff picture"],
     markets: ["moneyline", "point spread", "total points", "team totals", "passing/rushing/receiving yards", "anytime touchdown"],
@@ -186,11 +195,11 @@ export const SPORTS20: readonly Sport[] = Object.freeze([
     markets: ["match winner", "set handicap", "total points", "correct score in sets"],
     settlement: ["a retired or abandoned match follows the book's rule"],
     sources: [ESPN("college-sports/volleyball/"), { name: "FIVB / Volleyball World", url: "https://en.volleyballworld.com/", kind: "official" }, ...BOOKS] },
-  { id: "golf", name: "Golf", color: "#4ADE80", aliases: ["golf", "pga", "pga tour", "lpga", "dp world tour", "liv", "masters", "ryder cup"],
+  { id: "golf", name: "Golf", color: "#4ADE80", aliases: ["golf", "golf professionnel", "professional golf", "golf tournament", "pga", "pga tour", "lpga", "dp world tour", "european tour", "pga tour champions", "champions tour", "korn ferry tour", "liv", "masters", "ryder cup"],
     unit: { one: "stroke", many: "strokes" }, period: "72 holes (or the official completed length)", coverage: "schedule",
-    factors: ["strokes gained by category", "course fit and history", "recent form", "weather and tee-time wave", "travel and fatigue"],
+    factors: ["confirmed field and first tee time", "tour, competition format and length", "strokes gained by category", "course fit and history", "recent form", "weather and tee-time wave", "travel and fatigue"],
     markets: ["outright winner", "top 5/10/20", "head-to-head matchups", "make the cut", "first-round leader"],
-    settlement: ["dead-heat rules reduce payouts on ties", "a withdrawal before tee-off is void"],
+    settlement: ["verify dead-heat and playoff rules", "check the quoted withdrawal, cut and shortened-event rules"],
     sources: [ESPN("golf/"), { name: "PGA Tour stats", url: "https://www.pgatour.com/stats", kind: "stats" }, WEATHER, ...BOOKS] },
   { id: "handball", name: "Handball", color: "#FB7185", aliases: ["handball", "balonmano", "pallamano", "ehf"],
     unit: { one: "goal", many: "goals" }, period: "60 minutes; extra time excluded unless stated", coverage: "research",

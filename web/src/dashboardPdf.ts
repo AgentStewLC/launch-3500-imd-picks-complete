@@ -36,6 +36,7 @@ function copyReport(root: HTMLElement, doc: Document, notes: Notes) {
   const header = root.querySelector(".rhead"), cards = root.querySelector(".forecast-cards");
   if (!header || !cards?.querySelector(".forecast-card")) throw new Error("The report cards are not ready.");
   content.append(doc.importNode(header, true), doc.importNode(cards, true));
+  content.querySelector(".win-ranking ol")?.removeAttribute("data-preview");
   content.querySelectorAll("button,.no-print,.pdf-ready").forEach(el => el.remove());
   // A paper copy cannot expand a disclosure, so include the actual settlement rules and delivery notices.
   content.querySelectorAll("details").forEach(el => el.open = true);
@@ -122,7 +123,7 @@ export async function dashboardPdf(root: HTMLElement, notes: Notes): Promise<Pdf
     content.getBoundingClientRect();
     await doc.fonts.ready;
     const rect = content.getBoundingClientRect(), lines = textLines(content);
-    const blocks = [...content.querySelectorAll(":scope > header,.forecast-card,.forecast-total,:scope > p")].map(el => {
+    const blocks = [...content.querySelectorAll(":scope > header,.win-ranking header,.win-row,.forecast-card,.forecast-total,:scope > p")].map(el => {
       const b = el.getBoundingClientRect();
       return { top: b.top - rect.top, bottom: b.bottom - rect.top };
     });

@@ -32,7 +32,3 @@ export function sameFight(g: Searchable) {
   return g.league?.sport?.toLowerCase() === "boxing" && Array.isArray(g.competitors) && (g.startDate || g.start.slice(0, 10)) === featuredFight.start.slice(0, 10)
     && namesKey(g.competitors.map(c => fold(c.name))) === namesKey(fighters.map(fold));
 }
-export function isFeaturedRequest(g: { label: string; start: string; research?: { sourceUrl: string; categoryId: string; selection: string } }) {
-  return g.label === featuredFight.event && g.start === featuredFight.start && g.research?.sourceUrl === featuredFight.sourceUrl
-    && g.research.categoryId === "boxing" && !g.research.selection;
-}

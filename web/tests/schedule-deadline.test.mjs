@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readSchedule, SCHEDULE_READ_TIMEOUT_MS } from "../src/scheduleRead.ts";
-import { fixtureLeagues, fixturePage } from "../src/fixtureFeeds.ts";
+import { fixtureLeagues, fixturePage, golfSource } from "../src/fixtureFeeds.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "imd-schedule-deadline-"));
@@ -20,6 +20,10 @@ const out = await build({
     React.useSyncExternalStore = (subscribe, get, serverGet) => use(subscribe, get, serverGet ?? get);
     export { LEAGUES, loadGames, refreshSchedule, retrySchedule } from "./src/games.tsx";
     export { feedGapsFor } from "./src/feed.ts";
+    export { sportKey } from "./src/forecastReview.ts";
+    export { eventFromLegacy } from "./src/predict.ts";
+    export { protocolLines, sportFor } from "./src/sports.ts";
+    export { matches } from "./src/search.ts";
     export function snapshot() {
       let value;
       function Probe() { value = useSchedule(); return null; }
@@ -185,7 +189,8 @@ function scoreboardRequest(input) {
   assert.equal(url.origin, "https://site.api.espn.com", "upcoming schedules read ESPN directly");
   const match = /^\/apis\/site\/v2\/sports\/([^/]+\/[^/]+)\/scoreboard$/.exec(url.pathname);
   assert.ok(match, "the provider URL contains a league scoreboard path");
-  assert.match(url.searchParams.get("dates"), /^\d{8}$/);
+  if (match[1].startsWith("golf/")) assert.equal(url.searchParams.get("dates"), keyAt(0) + "-" + keyAt(59));
+  else assert.match(url.searchParams.get("dates"), /^\d{8}$/);
   assert.equal(url.searchParams.get("limit"), "500");
   assert.equal(url.searchParams.has("league"), false, "relay-only query fields are not sent to ESPN");
   return { path: match[1], day: url.searchParams.get("dates") };
@@ -210,6 +215,92 @@ test("every upcoming ESPN league reads the primary source while fixture routes r
   assert.equal(fixtures, fixtureLeagues.length);
   assert.deepEqual(result.failed, []);
   assert.deepEqual(result.unavailable, []);
+});
+
+test("five golf tours each use one request, preserve simultaneous tournaments and lock unverified fields or times", async t => {
+  const reads = [], date = dayAt(34) + "T05:00Z";
+  function tournament(id, timeValid, players) {
+    const comp = { id: id + "7", date, timeValid, competitors: players.map(displayName => ({ athlete: { displayName } })) };
+    return { id, name: "Tournament " + id, date, competitions: [comp] };
+  }
+  t.mock.method(globalThis, "fetch", async input => {
+    if (String(input).startsWith("/api/fixtures/")) return fixtureResponse();
+    const { path } = scoreboardRequest(input);
+    if (!path.startsWith("golf/")) return response({ events: [] });
+    reads.push(path);
+    if (path === "golf/pga") return response({ events: [
+      tournament("11", false, []), tournament("12", false, []), tournament("11", false, []),
+      tournament("13", true, []), tournament("14", false, ["Player A", "Player B"]),
+      tournament("15", true, ["Player C", "Player D"]),
+      { id: "16", date: "2030-02-31T05:00Z", name: "Invalid date" },
+    ] });
+    if (path === "golf/eur") return response({ events: [{ id: "17", name: "Tournament 17", date }] });
+    return response({ events: [] });
+  });
+  const result = await schedule.loadGames(new AbortController().signal);
+  assert.deepEqual(reads.sort(), ["golf/champions-tour", "golf/eur", "golf/lpga", "golf/ntw", "golf/pga"]);
+  const events = new Map(result.events.map(g => [g.title, g]));
+  assert.equal(result.events.length, 6);
+  for (const id of ["11", "12", "14", "17"]) {
+    const g = events.get("Tournament " + id);
+    assert.equal(g.dateOnly, true);
+    assert.equal(g.unconfirmed, true);
+    assert.equal(g.startDate, dayAt(34));
+    assert.equal(golfSource(g), "https://www.espn.com/golf/leaderboard?tournamentId=" + id);
+  }
+  assert.equal(events.get("Tournament 13").unconfirmed, true);
+  assert.equal(events.get("Tournament 15").unconfirmed, undefined);
+  assert.equal(events.get("Tournament 15").espnId, "157");
+  assert.equal(events.has("Invalid date"), false);
+});
+
+test("new team competitions preserve provider IDs and require a confirmed start", async t => {
+  const paths = ["soccer/eng.2", "soccer/sco.1", "soccer/bel.1", "soccer/por.1",
+    "basketball/mens-college-basketball", "basketball/womens-college-basketball", "football/college-football"];
+  t.mock.method(globalThis, "fetch", async input => {
+    if (String(input).startsWith("/api/fixtures/")) return fixtureResponse();
+    const { path, day } = scoreboardRequest(input);
+    if (!paths.includes(path) || day !== keyAt(2)) return response({ events: [] });
+    const confirmed = event(path + "-confirmed");
+    confirmed.competitions[0].timeValid = true;
+    return response({ events: [confirmed, event(path + "-pending")] });
+  });
+  const result = await schedule.loadGames(new AbortController().signal);
+  assert.equal(result.events.length, paths.length * 2);
+  for (const path of paths) {
+    const games = result.events.filter(g => g.league.path === path);
+    assert.deepEqual(games.filter(g => !g.unconfirmed).map(g => g.espnId), [path + "-confirmed"]);
+    assert.equal(games.find(g => g.unconfirmed).dateOnly, true);
+    assert.ok(games.every(g => !golfSource(g)));
+  }
+});
+
+test("college and golf identities survive sport protocols, legacy reports, and league search", () => {
+  for (const [path, sport, check, query, excluded] of [
+    ["football/college-football", "american-football", /EPA\/play/i, "NCAAF", "NFL"],
+    ["basketball/mens-college-basketball", "basketball", /pace/i, "NCAAM", "NBA"],
+    ["basketball/womens-college-basketball", "basketball", /pace/i, "NCAAW", "NBA"],
+    ["golf/champions-tour", "golf", /strokes gained/i, "Golf", "LPGA"],
+    ["golf/lpga", "golf", /strokes gained/i, "LPGA", "Korn Ferry"],
+  ]) {
+    const league = schedule.LEAGUES.find(l => l.path === path);
+    const key = schedule.sportKey(path, league.sport);
+    assert.equal(key, sport);
+    assert.equal(schedule.sportFor(league.name)?.id, sport);
+    assert.match(schedule.protocolLines([key], 6).join(" "), check);
+    const row = { label: "First vs Second", league: league.name, espnId: "12345" };
+    assert.equal(schedule.eventFromLegacy(row, { path }).sport, sport);
+    assert.equal(schedule.eventFromLegacy(row).sport, sport);
+    const game = { ...row, league, title: league.name, start: dayAt(1) + "T12:00Z", competitors: [] };
+    assert.equal(schedule.matches(game, query), true);
+    assert.equal(schedule.matches(game, excluded), false);
+    assert.notEqual(league.sport, excluded);
+  }
+  for (const [path, name] of [["football/nfl", "NFL"], ["basketball/nba", "NBA"]]) {
+    const league = schedule.LEAGUES.find(l => l.path === path);
+    assert.equal(league.sport, name);
+    assert.equal(schedule.eventFromLegacy({ league: name }, { path }).sport, name.toLowerCase());
+  }
 });
 
 test("BBL reads its published calendar and keeps verified event identities and start times", async t => {

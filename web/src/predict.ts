@@ -226,6 +226,10 @@ export function participantsOf(label: string, eventId: string): Participant[] {
 const pidOf = (ps: Participant[], name?: string | null) => (name ? ps.find((p) => same(p.name, name))?.id ?? null : null);
 const sportOf = (path?: string | null, league?: string | null) => {
   if (path?.startsWith("research/")) return path.split("/")[1];
+  // Resolve provider paths before broad legacy labels such as "football" or "champions".
+  if (path === "football/college-football" || (!path && /^NCAA (?:College )?Football$/i.test(league ?? ""))) return "american-football";
+  if (/^basketball\/(?:mens|womens)-college-basketball$/.test(path ?? "") || (!path && /^NCAA (?:Men's |Women's )?Basketball$/i.test(league ?? ""))) return "basketball";
+  if (path?.startsWith("golf/") || (!path && /^(?:PGA Tour(?: Champions)?|Korn Ferry Tour|LPGA|DP World Tour)$/i.test(league ?? ""))) return "golf";
   const x = `${path ?? ""} ${league ?? ""}`.toLowerCase();
   return /mma|ufc/.test(x) ? "ufc" : /hockey|nhl/.test(x) ? "nhl" : /basketball|nba/.test(x) ? "nba" : /football\/nfl|\bnfl\b/.test(x) ? "nfl" : /baseball|mlb/.test(x) ? "mlb" : /tennis|atp|wta/.test(x) ? "tennis" : /soccer|football|premier|liga|serie|bundesliga|ligue|champions|mls/.test(x) ? "football" : null;
 };

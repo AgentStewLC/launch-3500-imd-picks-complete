@@ -2,6 +2,13 @@ import type { Game, League } from "./feed";
 import type { ProvCompetition } from "./results";
 import { readSchedule } from "./scheduleRead.ts";
 
+/** ESPN's tournament links use the event ID, which can differ from the competition ID. */
+export function golfSource(game: Game): string | undefined {
+  if (!game.league.path.startsWith("golf/")) return;
+  const id = /^\d+:(\d+):[^:]+$/.exec(game.key)?.[1];
+  return id ? "https://www.espn.com/golf/leaderboard?tournamentId=" + id : undefined;
+}
+
 export const fixtureLeagues: League[] = [
   { id: 23, sport: "Floorball", name: "F-liiga Men", path: "se24/20371", teams: true, optional: true },
   { id: 24, sport: "Floorball", name: "F-liiga Women", path: "se24/20372", teams: true, optional: true },

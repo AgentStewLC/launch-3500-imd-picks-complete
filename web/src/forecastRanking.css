@@ -1,0 +1,43 @@
+/* Independent of the detailed Swarm order. Keep the complete list in both print paths. */
+.win-ranking {
+  margin-bottom: 18px;
+  color: var(--text);
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--card);
+  overflow: hidden;
+}
+.win-ranking header { padding: 17px 18px 12px; }
+.win-ranking h2 { margin: 0; font: 700 1.15rem/1.25 var(--font-display); letter-spacing: -.02em; }
+.win-ranking header p { margin: 5px 0 0; font-size: .82rem; color: var(--muted); line-height: 1.45; }
+.forecast-cards .win-ranking ol { display: block; }
+.win-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  break-inside: avoid;
+}
+.win-place { flex: 0 0 2.15rem; font-size: .89rem; color: var(--muted); text-align: center; }
+.win-label { min-width: 0; flex: 1; overflow-wrap: anywhere; line-height: 1.35; }
+.win-label strong { display: block; font-size: .95rem; }
+.win-label span, .win-unknown { display: block; color: var(--muted); font-size: .8rem; }
+.win-rate { color: var(--mint); font-size: 1.08rem; }
+.win-row button, .win-expand { background: none; border: 0; color: var(--mint); cursor: pointer; }
+.win-row button { padding: 0; font-size: 1.4rem; line-height: 1; }
+.win-row button::after { content: ""; position: absolute; inset: 0; }
+.win-row:focus-within, .win-row:hover { background: var(--mint-soft); }
+.win-expand { width: 100%; padding: 13px; border-top: 1px solid var(--line); font-size: .88rem; font-weight: 650; }
+.forecast-card[id] { scroll-margin-top: 88px; }
+@media screen {
+  .rdash:not(.pdf-card-layout) .win-ranking ol[data-preview="true"] .win-row:nth-child(n+4) { display: none; }
+}
+@media (max-width: 520px) {
+  .win-row { gap: 7px; padding: 11px 10px; }
+  .win-place { flex-basis: 1.65rem; font-size: .8rem; }
+  .win-label strong { font-size: .88rem; }
+  .win-rate { font-size: .96rem; }
+}
+@media print { .win-ranking { overflow: visible; } }

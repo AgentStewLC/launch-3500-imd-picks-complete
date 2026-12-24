@@ -45,3 +45,8 @@ export function readResearchPrefill(): ResearchPrefill {
   } catch { return {}; }
 }
 export function clearResearchPrefill() { try { sessionStorage.removeItem(PREFILL); } catch { /* Optional browser storage. */ } }
+
+/** Only on-screen tournament details and the visitor's search are used to seed the inline form. */
+export type AddEventSeed = {
+  categoryId?: string; competition?: string; event?: string; day?: string; sourceUrl?: string;
+};
