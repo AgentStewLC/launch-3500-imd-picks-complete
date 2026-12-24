@@ -30,12 +30,17 @@ async function copyStyles(doc: Document) {
   }));
 }
 
+/** Export a recovery notice and its source even when no forecast card could be built. */
+export function reportExportSections(root: ParentNode) {
+  const header = root.querySelector(".rhead"), cards = root.querySelector(".forecast-cards"), readiness = root.querySelector(".report-readiness");
+  if (!header || (!readiness && !cards?.querySelector(".forecast-card"))) throw new Error("The report is not ready to export.");
+  return [header, readiness, cards].filter((section): section is Element => section !== null);
+}
+
 function copyReport(root: HTMLElement, doc: Document, notes: Notes) {
   const content = doc.createElement("main");
   content.className = "rdash pdf-card-layout";
-  const header = root.querySelector(".rhead"), cards = root.querySelector(".forecast-cards");
-  if (!header || !cards?.querySelector(".forecast-card")) throw new Error("The report cards are not ready.");
-  content.append(doc.importNode(header, true), doc.importNode(cards, true));
+  for (const section of reportExportSections(root)) content.append(doc.importNode(section, true));
   content.querySelector(".win-ranking ol")?.removeAttribute("data-preview");
   content.querySelectorAll("button,.no-print,.pdf-ready").forEach(el => el.remove());
   // A paper copy cannot expand a disclosure, so include the actual settlement rules and delivery notices.
@@ -123,7 +128,7 @@ export async function dashboardPdf(root: HTMLElement, notes: Notes): Promise<Pdf
     content.getBoundingClientRect();
     await doc.fonts.ready;
     const rect = content.getBoundingClientRect(), lines = textLines(content);
-    const blocks = [...content.querySelectorAll(":scope > header,.win-ranking header,.win-row,.forecast-card,.forecast-total,:scope > p")].map(el => {
+    const blocks = [...content.querySelectorAll(":scope > header,.win-ranking header,.win-row,.forecast-card,.forecast-total,.report-readiness > h2,.report-readiness > p,.report-readiness li,.report-source p,.report-source h1,.report-source h2,.report-source h3,:scope > p")].map(el => {
       const b = el.getBoundingClientRect();
       return { top: b.top - rect.top, bottom: b.bottom - rect.top };
     });

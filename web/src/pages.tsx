@@ -310,14 +310,14 @@ export function ResearchView({ requestId, block, order, owner }: { requestId: Ha
     { label: x.outcome && x.outcome.status !== 0 ? STATUS[x.outcome.status] : late ? lateLabel : "Report delivered", vars: late && !(x.outcome && x.outcome.status !== 0) ? { r: lateRefund } : undefined, done: !!x.outcome, at: doneAt.data ?? undefined, tx: x.outcome?.tx },
     // A refused or failed order has no report to verify: no pending hash step is shown for it.
     ...(x.outcome && x.outcome.status !== 0 ? [] : rep.data?.manifest ? [
-      { label: "Delivery manifest verified", done: rep.data.hashOk === true, at: undefined, tx: undefined },
-      { label: "Report files verified", done: !rep.data.missing?.length, at: undefined, tx: undefined },
+      { label: "Delivery manifest integrity verified", done: rep.data.hashOk === true, at: undefined, tx: undefined },
+      { label: "Report file integrity verified", done: !rep.data.missing?.length, at: undefined, tx: undefined },
     ] : [{ label: "Report matches its on-chain hash", done: rep.data?.jsonOk === true || (rep.data?.hashOk === true && !rep.data.json), at: undefined, tx: undefined }]),
   ];
   void copied; void setCopied;
   // V15.1: once a verified report reads as match cards, its title leads the page and the delivery steps and receipt
   // move into "Verification and downloads", so the first match card is on the first screen.
-  const prep = rep.data ? reportDocOf(rep.data, events, lang, reportLangOf(x.body)) : undefined;
+  const prep = rep.data ? reportDocOf(rep.data, events, lang, reportLangOf(x.body), typeof doneAt.data === "number" ? doneAt.data : undefined) : undefined;
   const visual = !!prep?.doc.events.length;
   // V16.2.1: sharing is off by default; the page states what public systems expose instead of offering a share link.
   const shareBtn = <span className="fine">{t("Private to your wallet")}</span>;
@@ -515,17 +515,16 @@ async function shareCard(title: string, rows: { label: string; pick: string }[],
 
 /** V16.7: whether any downloaded report bytes verified (structured predictions or text). */
 const verifiedAny = (f: Fetched) => f.jsonOk || (!!f.text && (f.artifacts ? f.textOk === true : f.hashOk === true));
-const verifyNote = (f: Fetched) => {
+export const verifyNote = (f: Fetched) => {
   if (f.hashOk === false) return "Warning: the report does not match its on-chain hash. Its predictions are not verified and are left out of the Track Record.";
   if (f.hashOk === null) return "The Swarm wrote no hash for this report, so it could not be verified. Its predictions are left out of the Track Record.";
   if (f.artifacts) {
-    if (f.jsonOk) return "Verified: the delivery manifest matches the hash the Swarm wrote on Ethereum, and the predictions below match the hash that manifest declares for their file.";
-    if (f.textOk) return "Verified: the delivery manifest matches the hash the Swarm wrote on Ethereum, and the report below matches the SHA-256 that manifest declares for it.";
+    if (f.jsonOk || f.textOk) return "File integrity verified: the downloaded report matches the recorded hash. Forecast availability is shown separately.";
     return "The delivery manifest matches its on-chain hash, but none of the files it lists could be downloaded and verified. Nothing unverified is shown as the report.";
   }
-  if (f.jsonOk) return f.jsonSource === "embedded" ? "Verified: the predictions below are inside the report whose bytes match the hash the Swarm wrote on Ethereum." : "Verified: the predictions below are the exact bytes that match the hash the Swarm wrote on Ethereum.";
+  if (f.jsonOk) return "File integrity verified: the downloaded report matches the recorded hash. Forecast availability is shown separately.";
   if (f.jsonSource === "sibling") return "The report text matches its on-chain hash. Predictions in a separate report.json are not covered by that hash, so they are not shown and are left out of the Track Record.";
-  return "Verified: the report's bytes match the hash the Swarm wrote on Ethereum.";
+  return "File integrity verified: the downloaded report matches the recorded hash. Forecast availability is shown separately.";
 };
 
 /** The language a paid brief asked the report in ("Report language: Japanese (ja)"); English for every earlier brief. */
@@ -545,7 +544,7 @@ export function reportDocOf(f: Fetched, events: ReturnType<typeof eventsOf>, lan
     if (hit) { text = hit[1]; docLang = lang; }
   }
   const json = f.jsonOk ? f.json : undefined;
-  const known = events.map((e) => ({ label: e.label, espnId: e.espnId, league: e.league, start: e.start, path: (e as { path?: string }).path }));
+  const known = events.map((e) => ({ label: e.label, espnId: e.espnId, eventId: e.eventId, league: e.league, start: e.start, path: e.path, research: e.research }));
   return { doc: buildDoc(text, json?.games ?? [], { v3: json?.v3, known, deliveredAtMs: typeof deliveredAtMs === "number" && Number.isFinite(deliveredAtMs) ? deliveredAtMs : undefined }), lang: docLang };
 }
 /** The opening prose of a report that has no recognisable event sections: its first paragraphs, never tables or code. */
@@ -615,7 +614,7 @@ export function ReportView({ f, events, title, requestId, onchain, reportLang = 
   const fullx = usePdfExport(visual && textOk ? onFullPdf : undefined);
   return (
     <>
-      {visual && <ReportDashboard doc={doc} sent={events} reportLang={docLang} title={title} reportId={requestId} pdfx={pdfx} share={share} />}
+      {visual && <ReportDashboard doc={doc} sent={events} reportLang={docLang} title={title} reportId={requestId} pdfx={pdfx} share={share} originalText={textOk ? f.text : undefined} originalLang={reportLang} />}
       <div className="card no-print">
         <h2>{t(visual ? "Verification and downloads" : "Swarm report")}</h2>
         {status}

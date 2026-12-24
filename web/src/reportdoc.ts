@@ -121,6 +121,16 @@ export function sameEvent(a: string, b: string) {
   const one = (x: string, y: string) => x === y || ` ${y} `.includes(` ${x.split(" ").pop()} `) || ` ${x} `.includes(` ${y.split(" ").pop()} `);
   return (one(sa[0], sb[0]) && one(sa[1], sb[1])) || (one(sa[0], sb[1]) && one(sa[1], sb[0]));
 }
+/** Identity inference requires complete participant names, never a shared nickname or surname. */
+function sameFullEvent(a: string, b: string) {
+  // A heading may append `— League (kick-off YYYY-MM-DD...)`; that dated
+  // annotation is metadata, not part of either participant's complete name.
+  const name = (s: string) => s.replace(/^\[[^\]]+\]\s*/, "").replace(/\s+[—–]\s+[^—–]*\([^)]*\d{4}-\d{2}-\d{2}[^)]*\)\s*$/, "");
+  a = name(a);b = name(b);
+  if (norm(a) === norm(b)) return true;
+  const sa = splitSides(a).map(norm), sb = splitSides(b).map(norm);
+  return sa.length === 2 && sb.length === 2 && ((sa[0] === sb[0] && sa[1] === sb[1]) || (sa[0] === sb[1] && sa[1] === sb[0]));
+}
 
 // Labels the Swarm uses for the primary forecast, the winner estimate and the sources, in every interface language.
 const PRIMARY_LABEL = /^(primary (forecast|prediction)|main (forecast|prediction)|prévision principale|pronostic principal|pronóstico principal|predicción principal|previsão principal|prognóstico principal|previsione principale|pronostico principale|основной прогноз|главный прогноз|主要予測|メイン予測|主な予測|主要预测|主预测|首要预测|การคาดการณ์หลัก|मुख्य पूर्वानुमान|प्राथमिक पूर्वानुमान|hauptprognose)/i;
@@ -399,7 +409,15 @@ export function parseMarkdown(md: string, known: Known[] = []): ReportDoc {
   const combinedLine = prose.map((l) => l.trim()).find((l) => /^\*\*combined probability/i.test(l));
   // Facts the customer's own order states (ESPN id, league, start) fill what a heading leaves out.
   for (const e of events) {
-    const k = known.find((x) => (e.espnId && x.espnId === e.espnId) || sameEvent(e.label, x.label));
+    const candidates = known.filter(x => {
+      if (e.start && x.start && Date.parse(e.start) !== Date.parse(x.start) && e.start !== x.start) return false;
+      if (!e.espnId) return sameFullEvent(e.label, x.label);
+      if (x.espnId !== e.espnId) return false;
+      if (!e.eventId || !x.path) return true;
+      const rawPathId = `${x.path}:${x.path.startsWith("research/") ? "research" : "espn"}:${x.espnId}`;
+      return e.eventId.toLowerCase() === rawPathId.toLowerCase() || prefixFits(e.eventId, x.path, e.sport);
+    });
+    const k = candidates.length === 1 ? candidates[0] : undefined;
     if (k) { e.espnId ??= k.espnId; e.league ??= k.league; e.start ??= k.start; }
     if (!e.league && e.sport) e.league = e.sport.charAt(0).toUpperCase() + e.sport.slice(1);
   }
@@ -715,7 +733,9 @@ function parseSection(sec: string[], n: number): DocEvent {
   const head = sec[0].replace(/^#+\s+/, "").replace(/^\d+[.)]\s+/, "").trim();
   const label = eventLabel(sec[0]);
   // V16.1: a stable id and start stated in the heading ("ESPN event tennis:espn:186853, start 2026-11-30T13:30:00.000Z").
-  const idM = /\b([a-z][a-z0-9-]*):(?:espn:(\d+)|research:(r-[a-f0-9]{64}))\b/i.exec(head);
+  // Keep a delivered provider path whole. Reading only `nhl:espn:...` from
+  // `hockey/nhl:espn:...` loses the identity that must be checked against the order.
+  const idM = /\b([a-z][a-z0-9.-]*(?:\/[a-z0-9.-]+)?):(?:espn:(\d+)|research:(r-[a-f0-9]{64}))\b/i.exec(head);
   const headStart = /\bstart\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z)/i.exec(head)?.[1];
   const sched = sec.map(plain).find((l) => SCHED.test(l.trim()));
   const espnLine = sec.slice(0, 8).find((l) => /ESPN\s+(?:id\s+)?\d{5,}/i.test(l));
@@ -940,7 +960,8 @@ export function v3Checks(b: Bundle, opts: { deliveredAtMs?: number; known?: Know
         : validate(bundledEvent(b.schema, r)).filter((x) => !/needs deliveredAt/.test(x));
     } catch (e) { errors = [`unreadable report: ${String((e as Error)?.message ?? e).slice(0, 80)}`]; }
     const id = reportEventIdOf(r?.event?.id);
-    if (want.length && (!id || !want.includes(id))) errors.push(`${String(r?.event?.id ?? "?")} is not one of the purchased events`);
+    if (!id) errors.push(want.length ? `${String(r?.event?.id ?? "?")} is not one of the purchased events` : `${String(r?.event?.id ?? "?")} has no recognised event identity`);
+    else if (want.length && !want.includes(id)) errors.push(`${String(r?.event?.id ?? "?")} is not one of the purchased events`);
     // V16.1.2: the full identity: "hockey:espn:1" is not the booked WTA event 1.
     else if (id) { const k = (opts.known ?? []).find((x) => x.espnId === id); if (k?.path && !prefixFits(String(r.event.id), k.path, r.event.sport)) errors.push(`${String(r.event.id)} is not one of the purchased events (purchased ${k.path} ${id})`); }
     if (isResearchEventId(r?.event?.id) && opts.known?.length) {
@@ -1008,6 +1029,34 @@ function withoutUnusableOdds(r: Report, errors: string[]) {
 }
 
 /**
+ * Some delivered reports copied the complete purchased provider path into the
+ * event-id namespace. Recover that serialization only when the immutable order
+ * identifies one exact path, provider id, matchup and start. This is a display
+ * copy: the original artifact and the strict delivery validator are unchanged.
+ */
+function purchasedPathIdentity(r: Report, known: Known[] = []): string | undefined {
+  const id = r?.event?.id;
+  const m = typeof id === "string" ? /^([a-z][a-z0-9-]*\/[a-z0-9.-]+):(espn|research):([^:\s]+)$/i.exec(id) : undefined;
+  if (!m) return;
+  const path = m[1].toLowerCase(), provider = m[2].toLowerCase(), fixture = m[3];
+  const [sport, league] = path.split("/");
+  if ((sport === "research") !== (provider === "research")) return;
+  if (provider === "espn" ? !/^\d+$/.test(fixture) : !/^r-[a-f0-9]{64}$/.test(fixture)) return;
+  const matches = known.filter(k => k.path?.toLowerCase() === path && k.espnId === fixture);
+  if (matches.length !== 1) return;
+  const k = matches[0];
+  if (!k.label || typeof r.event.name !== "string" || norm(k.label) !== norm(r.event.name)
+      || !k.start || !Number.isFinite(Date.parse(k.start)) || Date.parse(k.start) !== Date.parse(r.event.start)) return;
+  // Copying a path cannot turn a different sport into the purchased category.
+  // Customer categories also retain their separate requestReview gate.
+  const eventSport = typeof r.event.sport === "string" ? r.event.sport.trim().toLowerCase() : "";
+  if (provider === "espn" ? !(eventSport === path || prefixFits(`sports:espn:${fixture}`, path, eventSport))
+      : eventSport !== league && eventSport !== path) return;
+  const canonical = `${provider === "research" ? league : sport}:${provider}:${fixture}`;
+  return reportEventIdOf(canonical) === fixture && prefixFits(canonical, path, r.event.sport) ? canonical : undefined;
+}
+
+/**
  * Schema 3 (imd-picks.report/3): one report per event, every market with its outcomes. V16.1.1: each report is
  * validated (schema, delivered time when known, purchased ids) BEFORE projection; an invalid report contributes no
  * numbers. Markdown prose joins a report only by the full event id ("tennis:espn:186853"), or, when no section states
@@ -1015,19 +1064,41 @@ function withoutUnusableOdds(r: Report, errors: string[]) {
  * The primary forecast is the best-value outcome of a "pick" market, then of a "lean" market, otherwise the most likely
  * outcome of the winner market.
  */
-function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; known?: Known[] } = {}): { events: DocEvent[]; problems: string[]; resolvedMdWarnings: Set<string> } {
+function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; known?: Known[] } = {}): { events: DocEvent[]; problems: string[]; resolvedMdWarnings: Set<string>; eventIdAliases: Map<string, string> } {
   const problems: string[] = [];
   const rejected: Report[] = [];
   const invalidForecastGap = "The structured forecast could not be validated. No other market or Markdown table row is substituted; the original research remains available.";
+  const originals = b.reports;
+  const eventIdAliases = new Map<string, string>();
+  b = { ...b, reports: originals.map(r => {
+    const id = purchasedPathIdentity(r, opts.known);
+    if (!id) return r;
+    eventIdAliases.set(r.event.id.toLowerCase(), id);
+    return { ...r, event: { ...r.event, id } };
+  }) };
   const checks = v3Checks(b, opts);
-  const noIds = mdDoc.events.every((e) => !e.eventId && !e.espnId);
   const used = new Set<DocEvent>();
-  const joinOf = (r: Report) => {
+  const noIds = mdDoc.events.every(e => !e.eventId && !e.espnId);
+  const sameLabel = (a: string, c: string) => noIds ? sameEvent(a, c) : sameFullEvent(a, c);
+  const sameStart = (a?: string, c?: string) => !a || !c || Date.parse(a) === Date.parse(c) || a === c;
+  const canonicalId = (id: string) => eventIdAliases.get(id.toLowerCase()) ?? id;
+  const sameIdentity = (e: DocEvent, r: Report) => {
     const id = String(r?.event?.id ?? ""), espn = reportEventIdOf(id);
-    const byId = mdDoc.events.find((e) => e.eventId ? e.eventId.toLowerCase() === id.toLowerCase() : !!espn && e.espnId === espn && (!e.sport || id.toLowerCase().startsWith(`${e.sport}:`)));
-    if (byId || !noIds) return byId;
-    const lab = mdDoc.events.filter((e) => sameEvent(e.label, r?.event?.name ?? ""));
-    const rivals = b.reports.filter((x) => lab[0] && sameEvent(lab[0].label, x?.event?.name ?? ""));
+    if (e.eventId && canonicalId(e.eventId).toLowerCase() === id.toLowerCase()) return true;
+    if (!espn || e.espnId !== espn) return false;
+    if (!e.eventId) return !e.sport || id.toLowerCase().startsWith(`${e.sport}:`);
+    // The sport and its league alias may name the same exact purchased fixture.
+    // Matching the numeric suffix alone would cross sports and is never enough.
+    const purchased = (opts.known ?? []).filter(k => k.espnId === espn && k.path && prefixFits(id, k.path, r.event?.sport));
+    return purchased.length === 1 && prefixFits(e.eventId, purchased[0].path!, e.sport);
+  };
+  const joinOf = (r: Report) => {
+    const direct = mdDoc.events.filter(e => sameIdentity(e, r) && sameStart(e.start, r.event?.start));
+    if (direct.length) return direct.length === 1 ? direct[0] : undefined;
+    // An id-less section can join its own unambiguous event even if another
+    // section has an id. Previously one identified section disabled all joins.
+    const lab = mdDoc.events.filter(e => !e.eventId && !e.espnId && sameLabel(e.label, r?.event?.name ?? "") && sameStart(e.start, r.event?.start));
+    const rivals = b.reports.filter(x => lab[0] && sameLabel(lab[0].label, x?.event?.name ?? "") && sameStart(lab[0].start, x?.event?.start));
     return lab.length === 1 && rivals.length === 1 ? lab[0] : undefined;
   };
   const resolvedMdWarnings = new Set<string>();
@@ -1079,9 +1150,11 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     if (errs.length) {
       rejected.push(r);
       problems.push(`Event ${i + 1} (${label}): the structured report failed validation (${errs.slice(0, 3).join("; ")}${errs.length > 3 ? "; …" : ""}). Its numbers are not shown; the original research stays available.`);
+      if (md) resolvedMdWarnings.add(`Event ${md.n} (${md.label}): no primary prediction is stated.`);
       if (isResearchEventId(r?.event?.id)) return { ...blank(i + 1, label), eventId: r.event.id, espnId: reportEventIdOf(r.event.id), sport: r.event.sport, sourceKind: "research", start: r.event.start, md: base.md,
         canon: { picks: [], gap: "The customer event verification or requested-market review could not be validated. Read the original report for its findings." } };
-      return { ...base, n: i + 1, label: base.label || label, eventId: base.eventId, primary: undefined, winner: undefined, prices: [],
+      return { ...base, n: i + 1, label: base.label || label, eventId: r?.event?.id ?? base.eventId, espnId: reportEventIdOf(r?.event?.id) ?? base.espnId,
+        sport: r?.event?.sport ?? base.sport, start: r?.event?.start ?? base.start, primary: undefined, winner: undefined, prices: [],
         canon: { picks: [], gap: invalidForecastGap } };
     }
     // Recent reports attach source metadata to each claim. The report views consume text.
@@ -1194,6 +1267,7 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     // price movement, reviewer challenges) are recovered as labelled notes, exactly as written.
     const EXTRA: [string, string][] = [["facts", "Statistics and form"], ["goaltending", "Goaltending"], ["availability", "Injuries and availability"], ["lineups", "Lineups"], ["matchups", "Matchups"], ["rest", "Rest and schedule"], ["weather", "Weather"], ["news", "News"], ["counterEvidence", "Counter-evidence"], ["priceMovement", "Price movement"], ["disagreements", "Reviewer challenges"]];
     const extraNotes = EXTRA.flatMap(([k, lab]) => { const v = rx[k]; const t = typeof v === "string" ? v.trim() : Array.isArray(v) ? v.filter((y) => typeof y === "string" && y.trim()).join(" ") : ""; return t ? [{ label: lab, text: t }] : []; });
+    if (originals[i]?.event?.id !== r.event.id) extraNotes.push({ label: "Event identity format", text: `The delivered identifier ${originals[i].event.id} matches the purchased path, fixture, matchup and start. Its display namespace is ${r.event.id}; the original artifact is unchanged and every forecast check was repeated.` });
     if (recovery) {
       const reasons = [...new Set(recovery.excluded.flatMap(q => q.reasons))].map(reason => ({ decimal: "missing or invalid decimal odds", bookmaker: "missing or invalid bookmaker", time: "unverified observation time", source: "invalid source URL" })[reason]);
       extraNotes.push({ label: "Unavailable price observations", text: `${recovery.excluded.length} price observation(s) excluded${reasons.length ? `: ${reasons.join(", ")}` : ""}.${recovery.removedSources ? ` ${recovery.removedSources} undated odds-source reference(s) excluded.` : ""} Declared forecasts and valid independent observations are preserved; unavailable canonical prices are not replaced. The original artifact is unchanged.` });
@@ -1255,7 +1329,12 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
   });
   const events = events0.filter((x): x is DocEvent => !!x).map((e, k) => ({ ...e, n: k + 1 }));
   // Markdown sections that no structured report covers stay visible as Markdown-only cards, with a note.
-  for (const e of mdDoc.events) if (!used.has(e) && !events.some((x) => x.eventId && e.eventId === x.eventId)) {
+  for (const e of mdDoc.events) if (!used.has(e)) {
+    if (b.reports.some(r => sameIdentity(e, r))) {
+      resolvedMdWarnings.add(`Event ${e.n} (${e.label}): no primary prediction is stated.`);
+      if (!events.some(x => x.md === e.md)) problems.push(`${e.label}: an additional Markdown section names an already covered event. It is retained in the original research, without adding another forecast card.`);
+      continue;
+    }
     problems.push(`${e.label}: covered in the Markdown only, not in the verified structured report.`);
     // A paid-id mismatch can prevent a Markdown section from joining the rejected
     // JSON. It is still the same rejected event, not a second chance to rank its table.
@@ -1263,7 +1342,7 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
       || (e.espnId && e.espnId === reportEventIdOf(r.event?.id)) || sameEvent(e.label, r.event?.name ?? ""));
     events.push(failed ? { ...e, n: events.length + 1, primary: undefined, winner: undefined, prices: [], canon: { picks: [], gap: invalidForecastGap } } : { ...e, n: events.length + 1 });
   }
-  return { events, problems, resolvedMdWarnings };
+  return { events, problems, resolvedMdWarnings, eventIdAliases };
 }
 
 /**
@@ -1329,7 +1408,7 @@ function buildDoc0(md: string | undefined, games: ReportGame[] = [], opts: { v3?
     // events the JSON covers are not shown as problems.
     const problems = [...(doc.problems ?? []).filter(x => !v.resolvedMdWarnings.has(x)), ...v.problems];
     const b = opts.v3, sm = b.summary && typeof b.summary === "object" ? b.summary : undefined;
-    const swarm: SwarmMeta = { rankedEventIds: Array.isArray(sm?.rankedEventIds) ? sm!.rankedEventIds!.filter((x): x is string => typeof x === "string") : undefined, warning: str(sm?.warning),
+    const swarm: SwarmMeta = { rankedEventIds: Array.isArray(sm?.rankedEventIds) ? sm!.rankedEventIds!.filter((x): x is string => typeof x === "string").map(x => v.eventIdAliases.get(x.toLowerCase()) ?? x) : undefined, warning: str(sm?.warning),
       parlay: b.parlay && typeof b.parlay === "object" ? b.parlay : undefined, methodology: b.methodology && typeof b.methodology === "object" ? b.methodology : undefined, delivery: str(b.delivery), researchCutoff: str(b.researchCutoff) };
     return { ...doc, events: v.events, structured: true, problems: problems.length ? problems : undefined, swarm };
   }

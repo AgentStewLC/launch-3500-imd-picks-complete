@@ -12,6 +12,7 @@ import { SPORTS20 } from "./sports";
 import { reportPicks, displayPrices, pickPct, primaryQuote, utcText, HISTORICAL_NOTE, type EventPicks } from "./toppicks";
 import { ForecastCards } from "./forecastCardsView";
 import { forecastCards } from "./forecastCards";
+import { originalResearchText, reportReadiness } from "./reportReadiness";
 import { CardPicks, PicksBoard } from "./toppicksboard";
 import { verdictOf } from "./verdict";
 import { canSharePdf, isIOS, savePdf, sharePdf, type PdfFile } from "./reportpdf";
@@ -311,7 +312,8 @@ export function PdfStatus({ x, at, printable = true }: { x: PdfExport; at: strin
   </div>;
 }
 
-export function ReportDashboard({ doc, sent = [], reportLang = "en", title, reportId, onPdf, pdfx, share, printable = true, status, preliminary }: { doc: ReportDoc; sent?: Sent[]; reportLang?: string; title?: string; reportId?: string; onPdf?: () => Promise<PdfFile>;
+export function ReportDashboard({ doc, sent = [], reportLang = "en", title, reportId, onPdf, pdfx, share, printable = true, status, preliminary, originalText, originalLang }: { doc: ReportDoc; sent?: Sent[]; reportLang?: string; title?: string; reportId?: string; onPdf?: () => Promise<PdfFile>;
+  /** The verified original text, kept readable when the card reader cannot recover a forecast. */ originalText?: string; originalLang?: string;
   /** V20.1: the page's shared PDF export (ReportView), so this header button and the one under Verification and downloads are one. */ pdfx?: PdfExport;
   /** V20.1: research recovered before its verification stage; the final verdicts say verification did not run. */ preliminary?: boolean; share?: ReactNode;
   /** V19.1: false where the page has no "Print report" control (recovered research): the PDF error then points to the retry. */ printable?: boolean;
@@ -341,6 +343,8 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
   // V16 overview: approximate combined odds of the primary forecasts (only when every one has a verified price) and
   // the Fréchet bounds on all of them winning; the independence product is shown as a labelled assumption.
   const pk = useMemo(() => reportPicks(doc), [doc]);
+  const readiness = useMemo(() => reportReadiness(pk), [pk]);
+  const researchText = originalResearchText(doc, originalText);
   const combo = useMemo(() => {
     const cards = forecastCards(t, pk, doc.cutoff);
     return { c: cards.combined, j: jointBounds(cards.legs.map(l => l.primary?.probability)), partial: cards.partial, missingEvents: cards.missingEvents };
@@ -366,12 +370,23 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
         {/* V19.1: reading problems stay one tap away, so BEST PICK #1 and the PDF action share the first phone screen. */}
         {/* V19.5: the delivery count stays in the header on one line; the missing fixtures sit in a collapsed list, so a
             partial paid report also opens on BEST PICK #1. Each missing event keeps its own Analysis unavailable row. */}
-        {partial && <details className="note warn rproblems rmissing" role="status"><summary className="strong">{t("Analysis delivered for {d} of {p} purchased events.", { d: doc.delivered!, p: doc.purchased! })}</summary><p className="fine">{t("Still missing:")}</p><ul>{ev.filter((e) => e.missing).map((e) => <li key={e.n}>{e.label}</li>)}</ul></details>}
-        {!!problems.length && <details className="note err rproblems" role="note"><summary className="strong">{t("The report could not be read completely:")} <span className="num">{problems.length}</span></summary><ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul><p className="fine">{t("Nothing missing is filled in. The original research stays available below, and recovery is free.")}</p></details>}
+        {partial && !readiness.hasIssues && <details className="note warn rproblems rmissing" role="status"><summary className="strong">{t("Analysis delivered for {d} of {p} purchased events.", { d: doc.delivered!, p: doc.purchased! })}</summary><p className="fine">{t("Still missing:")}</p><ul>{ev.filter((e) => e.missing).map((e) => <li key={e.n}>{e.label}</li>)}</ul></details>}
+        {!!problems.length && !readiness.hasIssues && <details className="note err rproblems" role="note"><summary className="strong">{t("The report could not be read completely:")} <span className="num">{problems.length}</span></summary><ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul></details>}
       </header>
+      {readiness.hasIssues && <section className="report-readiness" data-report-state={readiness.state} role="status">
+        <h2>{t(readiness.state === "unavailable" ? "Report needs attention" : "Partial report")}</h2>
+        <p className="strong">{t("Research is readable for {n} of {m} events.", { n: readiness.readable, m: readiness.total })}</p>
+        <p>{t(readiness.state === "unavailable" ? "No forecast cards could be displayed. Read the original research below." : "Some forecasts could not be displayed. Read the available forecasts and the original research below.")}</p>
+        <details className="report-affected"><summary>{t("Affected events")} · {readiness.affected.length}</summary><ul>{readiness.affected.map(({ e }) => <li key={e.n}>{e.label}</li>)}</ul></details>
+        {!!problems.length && <details className="rproblems"><summary>{t("Report reading details")} · {problems.length}</summary><ul>{problems.map((problem, i) => <li key={i}>{problem}</li>)}</ul></details>}
+        {researchText ? <details className="report-source" open={readiness.state === "unavailable"}>
+          <summary>{t("Original report (verified text)")}</summary>
+          <div className="report-text" lang={originalText ? originalLang ?? reportLang : reportLang}><Markdown text={researchText} /></div>
+        </details> : <p className="fine">{t("Original research is unavailable in this view. Use the original file downloads.")}</p>}
+      </section>}
       <ForecastCards picks={pk} cutoff={doc.cutoff} sent={sent} preliminary={preliminary} />
       {share && <div className="row-actions wrap-row no-print rutil">{share}</div>}
-      <details className="forecast-details"><summary>{t("Complete Swarm analysis")}</summary>
+      {readiness.readable > 0 && <details className="forecast-details"><summary>{t("Complete Swarm analysis")}</summary>
       <PicksBoard s={pk} onGo={go} swarm={doc.swarm} onFilter={setVisible} />
       <div className="row-actions wrap-row no-print rutil">
         <button className="btn ghost small" onClick={toggleAll} aria-pressed={allOpen}>{t(allOpen ? "Collapse all" : "Expand all")}</button>
@@ -385,7 +400,7 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
       })}</ol></nav>}
       {/* V16.1: one compact summary row so the first match's primary forecast stays on the first phone screen; the
           calculation, the cross-book and independence notes sit in a collapsed details control. */}
-      {ev.length > 1 && <details className="rcombo-row">
+      {readiness.showCombined && <details className="rcombo-row">
         <summary aria-label={t("Combined selection")}><span className="fine">{t("Combined")}</span>
           <span className="num strong">{combo.c.decimal !== null ? `${combo.c.decimal.toFixed(2)} (${combo.c.american})` : t("Incomplete")}</span>
           <span className="num fine">{combo.j ? `${t("All win")} ${pct(combo.j.lower, 1)}–${pct(combo.j.upper, 1)}` : ""}</span></summary>
@@ -414,7 +429,7 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
       {(doc.intro || doc.tail) && <section className="card rmethod">
         <Panel title={t("How the Swarm researched this report")}><div className="report-text" lang={reportLang}><Markdown text={methodText(doc)} /></div></Panel>
       </section>}
-      </details>
+      </details>}
       {doc.disclaimer && <p className="fine" lang={reportLang}>{doc.disclaimer}</p>}
     </div>
   );

@@ -5,6 +5,7 @@ import { InlineScore } from "./inlineScore";
 import { leagueByName } from "./games";
 import { forecastCards } from "./forecastCards";
 import { rankingLabels, winRanking } from "./forecastRanking";
+import { reportReadiness } from "./reportReadiness";
 import type { PicksSummary, TopPick } from "./toppicks";
 
 type Fixture = { path?: string; espnId?: string; start: string; league: string; label: string };
@@ -34,6 +35,7 @@ function MainPickResult({ game, pick }: { game: Fixture; pick: TopPick }) {
 function Ranking({ picks, legs, id }: { picks: PicksSummary; legs: ReturnType<typeof forecastCards>["legs"]; id: string }) {
   const labels = rankingLabels(useLang());
   const [expanded, setExpanded] = useState(false);
+  const rows = winRanking(picks).filter(row => row.rank !== undefined);
   const go = (index: number) => {
     const card = document.getElementById(id + index);
     card?.focus({ preventScroll: true });
@@ -42,7 +44,7 @@ function Ranking({ picks, legs, id }: { picks: PicksSummary; legs: ReturnType<ty
   return <section className="win-ranking" aria-labelledby={id + "title"}>
     <header><h2 id={id + "title"}>{labels.title}</h2><p>{labels.note}</p></header>
     <ol id={id + "list"} data-preview={!expanded}>
-      {winRanking(picks).map(({ index, rank }) => {
+      {rows.map(({ index, rank }) => {
         const { event, primary } = legs[index];
         return <li key={index} className="win-row">
           <span className="win-place num">{rank ? "#" + rank : "–"}</span>
@@ -56,8 +58,8 @@ function Ranking({ picks, legs, id }: { picks: PicksSummary; legs: ReturnType<ty
         </li>;
       })}
     </ol>
-    {legs.length > 3 && <button type="button" className="win-expand no-print" aria-expanded={expanded} aria-controls={id + "list"}
-      onClick={() => setExpanded(!expanded)}>{expanded ? labels.fewer : labels.all + " (" + legs.length + ")"}</button>}
+    {rows.length > 3 && <button type="button" className="win-expand no-print" aria-expanded={expanded} aria-controls={id + "list"}
+      onClick={() => setExpanded(!expanded)}>{expanded ? labels.fewer : labels.all + " (" + rows.length + ")"}</button>}
   </section>;
 }
 
@@ -65,10 +67,13 @@ export function ForecastCards({ picks, cutoff, sent = [], preliminary }: { picks
   const t = useT();
   const cardId = useId() + "-pick-";
   const { legs, total, note, breakEven, partial, missingEvents } = forecastCards(t, picks, cutoff);
+  const readiness = reportReadiness(picks);
+  if (!readiness.readable) return null;
   return <section className="forecast-cards" aria-label={t("Your forecasts at a glance")}>
-    {!preliminary && legs.length > 1 && <Ranking picks={picks} legs={legs} id={cardId} />}
+    {!preliminary && readiness.showRanking && <Ranking picks={picks} legs={legs} id={cardId} />}
     <ol>{legs.map(({ id, event, league, primary, alternative, missing, riskNote }, i) => {
       const row = picks.events[i];
+      if (!readiness.available.includes(row)) return null;
       const pick = primary && row.picks.find(p => p.rank === 1);
       const fixtures = sent.filter(s => row.e.espnId ? s.espnId === row.e.espnId : s.label === row.e.label);
       const game = fixtures.length === 1 ? fixtures[0] : undefined;
@@ -112,6 +117,6 @@ export function ForecastCards({ picks, cutoff, sent = [], preliminary }: { picks
       {game?.path && game.espnId && pick && Date.parse(game.start) <= Date.now() &&
           <MainPickResult key={[game.path, game.espnId, pick.key].join("|")} game={game} pick={pick} />}
       </li>); })}</ol>
-    {legs.length > 1 && <div className="forecast-total"><h2>{t("Approximate combined odds")}</h2><strong>{total}</strong>{breakEven && <p>{t("Break-even")} · {breakEven}</p>}<p>{note}</p>{partial && <p>{partial}</p>}{missingEvents.length > 0 && <details><summary>{t("Selections without verified odds")}</summary><ul>{missingEvents.map((event, i) => <li key={i}>{event}</li>)}</ul></details>}</div>}
+    {readiness.showCombined && <div className="forecast-total"><h2>{t("Approximate combined odds")}</h2><strong>{total}</strong>{breakEven && <p>{t("Break-even")} · {breakEven}</p>}<p>{note}</p>{partial && <p>{partial}</p>}{missingEvents.length > 0 && <details><summary>{t("Selections without verified odds")}</summary><ul>{missingEvents.map((event, i) => <li key={i}>{event}</li>)}</ul></details>}</div>}
   </section>;
 }
