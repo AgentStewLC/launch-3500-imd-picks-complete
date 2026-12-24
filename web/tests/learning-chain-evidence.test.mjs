@@ -140,3 +140,61 @@ test("explicit binary settlement allowed, pushes and inconsistent settlement rem
  const a={...anchor,resultHash:hash(b)};
  assert.throws(()=>extractOriginalForecast(a,verifyOriginalArtifact(a,b),{...review,league:"NFL"}));
 });
+
+const marketAudit=async()=> (await import("../research/learning-market-audit.mjs")).evaluateAuthorizedMarketCohort;
+const auditedResult=(r=review)=>({league:r.league,eventId:r.eventId,homeId:r.homeId,awayId:r.awayId,originalStart:r.start,actualStart:"2025-12-20T23:05:00.000Z",scheduleUnchanged:true,status:"completed",finalAt:"2025-12-21T02:00:00.000Z",homeScore:3,awayScore:2,winnerId:r.homeId,source:"https://www.nhl.com/synthetic/"+r.eventId,evidenceSha256:"b".repeat(64),reviewed:true});
+function auditFixture(kind="total",mutate=()=>{}){
+ const j=structuredClone(result),r=j.reports[0];
+ const m={id:"primary",kind,period:"full game",settlement:"OT included, SO +1, no push",unit:"goals",label:"Game total",line:4.5,outcomes:[{id:"over",label:"Over",p:.65},{id:"under",label:"Under",p:.35}]};
+ if(kind==="team-total"){m.line=2.5;m.label="Home total";}
+ if(kind==="puck-line"){m.line=1.5;m.label="Puck line";m.outcomes=[{id:"over",label:"Away +1.5",p:.65},{id:"under",label:"Home -1.5",p:.35}];}
+ if(kind==="moneyline"){r.primary={marketId:"full-winner",outcomeId:"home-outcome",tier:"forecast-only"};}
+ else{r.markets.push(m);r.primary={marketId:"primary",outcomeId:"over",tier:"forecast-only"};}
+ mutate(j);
+ const b=Buffer.from(JSON.stringify(j)),rec={fixtureId:"public-fixture-1",review,result:auditedResult(),primaryReview:{marketId:r.primary.marketId,outcomeId:r.primary.outcomeId,identityAndRulesReviewed:true}};
+ return {b,bundle:{mode:"synthetic",asOf:"2025-12-21T03:00:00.000Z",cohort:[{fixtureId:rec.fixtureId,league:review.league,eventId:review.eventId,start}],deliveries:[{input,rawResult:b,rawReport:undefined,records:[rec]}]}};
+}
+test("market audit grades supported original half-line primaries separately from winner",async()=>{
+ const evaluate=await marketAudit();
+ for(const kind of ["moneyline","total","team-total","puck-line"]){
+  const {b,bundle}=auditFixture(kind),m=mock(()=>{},hash(b)),out=await evaluate(bundle,m.fetcher);
+  assert.equal(out.eligible,1);assert.equal(out.primary.eligible,1);assert.equal(out.primary.byMarket[kind].correct,1);
+  assert.equal(out.winner.overall.correct,1);assert.equal(out.calibration.stillNeededForPilot,99);assert.equal(out.calibration.applyEnabled,false);
+  assert.equal(out.productionEnabled,false);assert.equal(out.realAccuracyValidated,false);assert.equal(m.calls.length,8);
+  assert.ok(!JSON.stringify(out).includes("public-fixture-1"));assert.ok(!JSON.stringify(out).includes("synthetic exact version"));
+ }
+});
+test("market audit refuses pushes, wrong labels, inconsistent handicap and altered primary",async()=>{
+ const evaluate=await marketAudit();
+ for(const [kind,mutate] of [
+  ["total",j=>j.reports[0].markets[1].line=5],
+  ["total",j=>j.reports[0].markets[1].settlement="regulation only"],
+  ["total",j=>j.reports[0].markets[1].outcomes[1].p=.7],
+  ["total",j=>j.reports[0].markets[1].outcomes[0].settle={win:.65,push:.02,loss:.33}],
+  ["team-total",j=>j.reports[0].markets[1].label="Unknown total"],
+  ["puck-line",j=>j.reports[0].markets[1].outcomes[1].label="Home +1.5"],
+  ["puck-line",j=>j.reports[0].markets[1].line=-1.5],
+  ["puck-line",j=>j.reports[0].markets[1].outcomes[1].label="Unknown -1.5"]
+ ]){
+  const {b,bundle}=auditFixture(kind,mutate),o=await evaluate(bundle,mock(()=>{},hash(b)).fetcher);
+  assert.equal(o.eligible,1);assert.equal(o.primary.eligible,0);assert.equal(o.primary.excluded["unsupported-or-unverified-primary"],1);
+ }
+ const {b,bundle}=auditFixture();bundle.deliveries[0].records[0].primaryReview.outcomeId="under";
+ const o=await evaluate(bundle,mock(()=>{},hash(b)).fetcher);assert.equal(o.primary.eligible,0);
+});
+test("one receipt per delivery, missing records counted, duplicate source and canonical fixture rejected",async()=>{
+ const evaluate=await marketAudit(),{b,bundle}=auditFixture();
+ const j=JSON.parse(b),r=structuredClone(j.reports[0]);r.event.id="game2";j.reports.push(r);
+ const b2=Buffer.from(JSON.stringify(j)),d=bundle.deliveries[0],rec=structuredClone(d.records[0]);rec.fixtureId="public-fixture-2";rec.review.eventId="game2";rec.result=auditedResult(rec.review);d.records.push(rec);d.rawResult=b2;
+ bundle.cohort.push({fixtureId:rec.fixtureId,league:review.league,eventId:"game2",start},{fixtureId:"public-fixture-3",league:review.league,eventId:"game3",start});
+ const m=mock(()=>{},hash(b2)),out=await evaluate(bundle,m.fetcher);assert.equal(out.expected,3);assert.equal(out.eligible,2);assert.equal(out.primary.eligible,2);assert.equal(out.excluded["missing-record"],1);assert.equal(m.calls.length,8);
+ const dup=structuredClone(bundle);dup.deliveries[0].rawResult=b2;dup.deliveries[0].records[1].result.source=dup.deliveries[0].records[0].result.source;
+ await assert.rejects(evaluate(dup,m.fetcher),/Duplicate result source fixture/);
+ await assert.rejects(evaluate({...bundle,cohort:[...bundle.cohort,bundle.cohort[0]]},m.fetcher),/Duplicate expected fixture/);
+});
+test("market audit withholds all figures on tampering, late actual start, and missing primary review",async()=>{
+ const evaluate=await marketAudit(),{b,bundle}=auditFixture(),d=bundle.deliveries[0],m=()=>mock(()=>{},hash(b)).fetcher;
+ d.rawResult=Buffer.from("{}");let o=await evaluate(bundle,m());assert.equal(o.eligible,0);assert.equal(o.winner.overall,null);assert.equal(o.primary.eligible,0);
+ d.rawResult=b;d.records[0].result.actualStart="2025-12-20T21:59:00.000Z";o=await evaluate(bundle,m());assert.equal(o.excluded["official-result-unverified"],1);assert.equal(o.primary.eligible,0);
+ d.records[0].result=auditedResult();d.records[0].primaryReview=null;o=await evaluate(bundle,m());assert.equal(o.eligible,1);assert.equal(o.primary.excluded["not-reviewed"],1);
+});
