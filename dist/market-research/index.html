@@ -17,14 +17,15 @@
 <p class="intro">Une étude comparative de la fiabilité des prévisions du Swarm et des données publiques de Kalshi et Polymarket, sur les mêmes événements et avant leur début.</p>
 <p class="status"><strong>En attente de données historiques comparables.</strong> Aucun changement des prévisions en production.</p>
 <section class="grid" aria-label="État des essais">
-<div class="card"><div class="number green">14 / 14</div><div class="muted">Tests techniques réussis</div></div>
+<div class="card"><div class="number green">25 / 25</div><div class="muted">Tests techniques réussis</div></div>
 <div class="card"><div class="number">0</div><div class="muted">Événements historiques appariés</div></div>
 <div class="card"><div class="number">—</div><div class="muted">Gain de précision démontré</div></div>
 </section>
 <section class="card"><h2>Sources publiques</h2><div class="sources">
-<div><h3>Kalshi</h3><p class="muted small">Collecteur de métadonnées publiques prévu et testé avec réponses simulées : identifiant, options et règles.</p><a href="https://docs.kalshi.com/getting_started/quick_start_market_data">Documentation officielle</a></div>
-<div><h3>Polymarket</h3><p class="muted small">Catalogue sportif public consulté ; collecteur de métadonnées d'événement testé avec réponses simulées.</p><a href="https://docs.polymarket.com/market-data/discover-markets">Documentation officielle</a></div>
+<div><h3>Kalshi</h3><p class="muted small">Métadonnées et archives historiques à la minute : collecteurs testés avec des réponses simulées.</p><a href="https://docs.kalshi.com/getting_started/quick_start_market_data">Documentation officielle</a></div>
+<div><h3>Polymarket</h3><p class="muted small">Catalogue sportif public consulté ; collecteurs de métadonnées et d'archives v2 testés avec des réponses simulées.</p><a href="https://docs.polymarket.com/market-data/discover-markets">Documentation officielle</a></div>
 </div></section>
+<section class="card"><h2>Contrôle des archives</h2><p>Les données originales sont conservées dans un fichier local avec une empreinte SHA-256. Les observations hors fenêtre, trop anciennes, ambiguës ou incomplètes sont exclues.</p><p class="status">Les archives réelles et les prévisions IMD originales vérifiées restent nécessaires. Aucun résultat de précision réelle n’est encore calculable.</p></section>
 <section class="card"><h2>Premier rapprochement réel</h2><p><strong>Oklahoma City Thunder — Atlanta Hawks</strong><br><span class="muted">NBA · 20 décembre 2026</span></p><p>Les deux plateformes identifient ce match. Les règles exceptionnelles de règlement diffèrent, et les prévisions historiques synchronisées avec le Swarm ne sont pas disponibles dans cette étude.</p><p class="status">Exemple vérifié pour les identités publiques, exclu du calcul de précision.</p></section>
 <section class="card"><h2>Conditions minimales de l'étude</h2>
 <div class="row"><span>Échantillon commun</span><strong>100 événements minimum</strong></div>

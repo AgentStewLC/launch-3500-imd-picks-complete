@@ -40,9 +40,29 @@ node web/research/market-data-cli.mjs metadata kalshi KXNBAGAME-26DEC20OKCATL-OK
 node web/research/market-data-cli.mjs metadata polymarket nba-okc-atl-2026-12-20
 ```
 
-Only fixed HTTPS public GET paths are available; IDs are validated, redirects are refused, credentials omitted, and the response/body is bounded by size and timeout. Live prices and settlement results are not projected by this collector. The response digest is an audit reference, not proof of truth or a replacement for keeping the original archive bytes. Historical price and result records are imported only after separate source review; no archive connector or recurring collector is implemented yet.
+Only fixed HTTPS public GET paths are available; IDs are validated, redirects are refused, credentials omitted, and the response/body is bounded by size and timeout. Live prices and settlement results are not projected by this collector. The response digest is an audit reference, not proof of truth or a replacement for keeping the original archive bytes. Historical price and result records are imported only after separate source review. A separate one-off archive collector and offline integrity audit are now implemented below; there is no recurring collector.
 
 Schema and synthetic example generator: [market-data-fixtures.mjs](../../web/research/market-data-fixtures.mjs). Core: [market-data-preview.mjs](../../web/research/market-data-preview.mjs). CLI: [market-data-cli.mjs](../../web/research/market-data-cli.mjs). Test: [market-data-preview.test.mjs](../../web/tests/market-data-preview.test.mjs).
+
+## Historical archive collection (second phase)
+
+The read-only [archive adapter](../../web/research/market-history-archive.mjs) implements the documented Kalshi [recent](https://docs.kalshi.com/api-reference/market/get-market-candlesticks) and [historical](https://docs.kalshi.com/api-reference/historical/get-historical-market-candlesticks) one-minute candles, which have different field names, and the Polymarket [v2 price history](https://docs.polymarket.com/market-data/prices-order-books) explicit time-range endpoint. It requests only the 30 minutes before a supplied original forecast freeze, on already-started events. It accepts no arbitrary URL, credentials or redirects. Kalshi zero-volume and missing close prices are excluded. For Polymarket the exact asset ID must come from independently reviewed outcome mapping and remain a string; coarse-resolution, ambiguous, boundary-crossing and incomplete responses are not accepted. Prices are observations, not calibrated probabilities.
+
+To capture an individually reviewed request (in an environment with authorized public provider access), create a request JSON with these fields:
+
+- Kalshi: `provider: "kalshi"`, `marketId`, `route: "recent" | "historical"`, `series` (recent route only), `freezeAt`, `eventStart`.
+- Polymarket: `provider: "polymarket"`, `marketId`, `assetId` (string), `freezeAt`, `eventStart`.
+- Both timestamps are original UTC times with whole-second resolution. Do not substitute kickoff or the collection time for the actual forecast freeze.
+
+```sh
+node web/research/market-history-cli.mjs capture REVIEWED-REQUEST.json NEW-EVIDENCE.json
+node web/research/market-history-cli.mjs audit NEW-EVIDENCE.json
+node --test web/tests/market-history-archive.test.mjs
+```
+
+Capture writes a new, non-overwriting local file with raw response bytes in base64, request parameters, source URL, SHA-256 and the selected candidate. Audit reconstructs the requested URL and recalculates the candidate from the preserved bytes. Neither audit nor digest proves source authenticity, outcome identity, or whether the event was actually completed. The output is explicitly review-required, not linked into production or automatically accepted into the historical dataset. Keep raw evidence private and outside the repository; include only reviewed derived records in the evaluation. The original baseline and official completion evidence are still required.
+
+The 11 new archive tests are synthetic; overall research regression suite: 34 passing (25 market-lab tests plus 9 P3c tests). The actual known public Kalshi game archive request was inaccessible through the available research web access; Polymarket's specific winner asset ID was not independently verified. Checked-in report examples lack the necessary independently verified freeze/result/paired archive evidence; public track record aggregates are not individual original predictions. Customer report access has not been bypassed. No actual historical archive response is claimed, and the real matched sample remains zero.
 
 ## Evaluation protocol
 
