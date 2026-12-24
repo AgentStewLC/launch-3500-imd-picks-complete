@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>IMD PICKS — Research Lab</title>
+<style>
+:root{color-scheme:dark;--bg:#090e0b;--panel:#121a15;--border:#2a3930;--fg:#edf7ee;--muted:#b0bdb3;--green:#b7ff83;--amber:#f5ce83}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,sans-serif}main{width:min(100% - 36px,960px);margin:auto;padding:38px 0 60px}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding:0 0 18px;gap:16px}.brand{font-weight:850;letter-spacing:.08em;color:var(--green)}.tag{font-size:.75rem;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}h1{font-size:clamp(2rem,5.5vw,3.4rem);line-height:1.08;letter-spacing:-.045em;margin:20px 0 16px}h2{font-size:1.3rem;line-height:1.25;margin:0 0 12px}h3{font-size:1rem;margin:0 0 8px}.intro{max-width:720px;color:var(--muted);font-size:1.1rem}section{margin-top:24px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.card{border:1px solid var(--border);border-radius:12px;padding:18px;background:var(--panel)}.number{font-size:2.25rem;line-height:1.25;font-weight:750;letter-spacing:-.04em}.green{color:var(--green)}.muted{color:var(--muted)}.status{border-left:3px solid var(--amber);padding-left:14px;color:var(--amber)}.sources{display:grid;grid-template-columns:1fr 1fr;gap:12px}a{color:var(--green);text-underline-offset:3px}a:focus-visible{outline:2px solid var(--green);outline-offset:3px}ul{padding-left:1.25rem;margin:8px 0}.small{font-size:.875rem}.row{display:flex;justify-content:space-between;align-items:baseline;gap:20px;padding:12px 0;border-bottom:1px solid var(--border)}.row:last-child{border:0}footer{margin-top:24px;color:var(--muted);font-size:.85rem}
+@media(max-width:570px){main{padding-top:24px}.grid{grid-template-columns:1fr 1fr}.grid .card:last-child{grid-column:1/-1}.sources{grid-template-columns:1fr}.row{gap:8px;flex-wrap:wrap}}
+</style>
+</head>
+<body><main>
+<header><span class="brand">IMD PICKS / RESEARCH LAB</span><span class="tag">Préversion isolée</span></header>
+<h1>Tester les données des marchés de prédiction</h1>
+<p class="intro">Une étude comparative de la fiabilité des prévisions du Swarm et des données publiques de Kalshi et Polymarket, sur les mêmes événements et avant leur début.</p>
+<p class="status"><strong>En attente de données historiques comparables.</strong> Aucun changement des prévisions en production.</p>
+<section class="grid" aria-label="État des essais">
+<div class="card"><div class="number green">14 / 14</div><div class="muted">Tests techniques réussis</div></div>
+<div class="card"><div class="number">0</div><div class="muted">Événements historiques appariés</div></div>
+<div class="card"><div class="number">—</div><div class="muted">Gain de précision démontré</div></div>
+</section>
+<section class="card"><h2>Sources publiques</h2><div class="sources">
+<div><h3>Kalshi</h3><p class="muted small">Collecteur de métadonnées publiques prévu et testé avec réponses simulées : identifiant, options et règles.</p><a href="https://docs.kalshi.com/getting_started/quick_start_market_data">Documentation officielle</a></div>
+<div><h3>Polymarket</h3><p class="muted small">Catalogue sportif public consulté ; collecteur de métadonnées d'événement testé avec réponses simulées.</p><a href="https://docs.polymarket.com/market-data/discover-markets">Documentation officielle</a></div>
+</div></section>
+<section class="card"><h2>Premier rapprochement réel</h2><p><strong>Oklahoma City Thunder — Atlanta Hawks</strong><br><span class="muted">NBA · 20 décembre 2026</span></p><p>Les deux plateformes identifient ce match. Les règles exceptionnelles de règlement diffèrent, et les prévisions historiques synchronisées avec le Swarm ne sont pas disponibles dans cette étude.</p><p class="status">Exemple vérifié pour les identités publiques, exclu du calcul de précision.</p></section>
+<section class="card"><h2>Conditions minimales de l'étude</h2>
+<div class="row"><span>Échantillon commun</span><strong>100 événements minimum</strong></div>
+<div class="row"><span>Couverture des données comparables</span><strong>80 % minimum</strong></div>
+<div class="row"><span>Mesures</span><strong>Score de Brier et perte logarithmique</strong></div>
+<div class="row"><span>Sources et dates pré-match</span><strong>Vérification obligatoire</strong></div>
+<div class="row"><span>Validation indépendante</span><strong>Avant toute intégration</strong></div>
+</section>
+<footer>IMD PICKS · 24 décembre 2026 · Prototype statistique, sans modification des paiements ou des rapports publics. Les tests synthétiques ne mesurent pas la précision réelle.</footer>
+</main></body></html>
