@@ -85,3 +85,10 @@ UTC timestamps. Keep the original reported minute, duration, exact PDF bytes,
 digest, and identity/score review privately. These bounds only enforce
 chronology; they are not second-precision actual times. The evaluator cannot
 independently prove the reviewer derived them correctly.
+
+Official NHL Game Summary HTML at the exact per-fixture NHL score-report route
+may also use the minute-bounds format. Use reported start minus one minute and
+reported end plus one minute, resolving the arena's time zone and local date
+against the official schedule. Preserve the complete source bytes and hash.
+Exclude unresolved schedule/time-zone discrepancies rather than coercing the
+reported time to match the forecast.

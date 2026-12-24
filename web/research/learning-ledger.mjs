@@ -25,8 +25,8 @@ function canonical(v){
 // to the per-fixture PDF route; different versions of the same UUID are one source.
 const nflGsisGamebookPath=/^\/[0-9]{4}\/reg\/[0-9]{1,2}\/[0-9]+\/Gamebook\.pdf$/;
 const nflGamebookPath=/^\/image\/upload\/v[0-9]+\/gamecenter\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\.pdf$/i;
-function minuteGamebook(source){
-  try{const u=new URL(source);return u.protocol==="https:"&&!u.username&&!u.password&&!u.port&&!u.search&&((u.hostname==="static.www.nfl.com"&&nflGamebookPath.test(u.pathname))||(u.hostname==="www.nflgsis.com"&&nflGsisGamebookPath.test(u.pathname)));}catch{return false;}
+function minuteOfficialSummary(source,league){
+  try{const u=new URL(source);return u.protocol==="https:"&&!u.username&&!u.password&&!u.port&&!u.search&&((league==="NFL"&&((u.hostname==="static.www.nfl.com"&&nflGamebookPath.test(u.pathname))||(u.hostname==="www.nflgsis.com"&&nflGsisGamebookPath.test(u.pathname))))||(league==="NHL"&&u.hostname==="www.nhl.com"&&/^\/scores\/htmlreports\/[0-9]{8}\/GS[0-9]{6}\.HTM$/i.test(u.pathname)));}catch{return false;}
 }
 function official(source,league){
   try{const u=new URL(source);if(u.protocol!=="https:"||u.username||u.password||u.port)return false;
@@ -89,8 +89,8 @@ function validateReviewedResult(s,g,receipt,asOf){
   const keys=["league","eventId","homeId","awayId","originalStart","actualStart","scheduleUnchanged","status","finalAt","homeScore","awayScore","winnerId","source","evidenceSha256","reviewed"];
   // For official gamebooks with minute-level kickoff/duration use a conservative
   // earliest-start and latest-finish bound, not invented precise timestamps.
-  const bounded=exact(g,[...keys,"timingPrecision"])&&g.timingPrecision==="minute-conservative-bounds"&&g.league==="NFL"&&
-    minuteGamebook(g.source)&&utc(g.actualStart)%60000===0&&utc(g.finalAt)%60000===0;
+  const bounded=exact(g,[...keys,"timingPrecision"])&&g.timingPrecision==="minute-conservative-bounds"&&
+    minuteOfficialSummary(g.source,g.league)&&utc(g.actualStart)%60000===0&&utc(g.finalAt)%60000===0;
   must(exact(g,keys)||bounded,"Invalid result fields or timing precision");
   const f=s.forecast;
   must(g.league===f.league&&g.eventId===f.eventId&&g.homeId===f.homeId&&g.awayId===f.awayId&&g.originalStart===f.start,"Official result identity mismatch");

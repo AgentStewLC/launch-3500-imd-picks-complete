@@ -113,3 +113,12 @@ test("model artifact digest must match the preregistered version even with a val
   const x=evaluateHoldout(b,trust);assert.equal(x.eligible,1);
   assert.equal(x.excluded["missing-or-invalid-paired-forecast"],1);
 });
+test("NHL official game summary minute bounds require an exact fixture route",()=>{
+  const b=make("NHL",1),r=b.records[0];
+  r.result.timingPrecision="minute-conservative-bounds";
+  r.result.source="https://www.nhl.com/scores/htmlreports/20262027/GS020551.HTM";
+  assert.equal(evaluateHoldout(b,trust).eligible,1);
+  for(const source of ["https://www.nhl.com/news/GS020551.HTM","https://www.nhl.com/scores/htmlreports/20262027/GS020551.HTM?x=1","https://www.nhl.com.evil.invalid/scores/htmlreports/20262027/GS020551.HTM"]){
+    r.result.source=source;assert.equal(evaluateHoldout(b,trust).eligible,0);
+  }
+});
