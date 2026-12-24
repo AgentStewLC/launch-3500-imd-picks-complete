@@ -143,7 +143,7 @@ export function StakePage({ checkout }: { checkout: (coupon: Coupon) => void }) 
     </section>
     <section className="stake-box stake-unlisted">
       <h2>{say("Your event isn’t in the schedule?", "Ton événement ne figure pas au calendrier ?")}</h2>
-      <p>{say("Request research for KHL, another league, esports or an exact market from Stake. Add the public event link, start time and market details for the Swarm to verify.", "Demande une recherche sur la KHL, une autre ligue, l’esport ou un marché précis de Stake. Indique le lien public, l’heure et les détails à vérifier.")}</p>
+      <p>{say("Request research for a league, esports or an exact market from Stake. Add the public event link, start time and market details for the Swarm to verify.", "Demande une recherche sur une ligue, l’esport ou un marché précis de Stake. Indique le lien public, l’heure et les détails à vérifier.")}</p>
       <button type="button" className="btn primary" onClick={() => openResearchRequest()}>{say("Research an unlisted event", "Analyser un événement absent")}</button>
     </section>
     <section className="stake-box" aria-labelledby="stake-selection">

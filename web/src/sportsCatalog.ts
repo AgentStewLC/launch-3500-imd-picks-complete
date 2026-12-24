@@ -126,6 +126,25 @@ export function findCategory(value?: string | null): SportsCategory | undefined 
   return BY_LABEL.get(keyOf(value));
 }
 
+// Retired browse categories retain their canonical identities for previously saved and paid research.
+// KHL has no reliable live calendar on the current free feed, so it is no longer offered in discovery.
+const RETIRED_CATEGORIES = new Set(["khl"]);
+export const BROWSE_CATALOG = Object.freeze(SPORTS_CATALOG.filter(category => !RETIRED_CATEGORIES.has(category.id)));
+export function isRetiredCategory(value?: string | null): boolean {
+  const category = findCategory(value);
+  return !!category && RETIRED_CATEGORIES.has(category.id);
+}
+export function findBrowseCategory(value?: string | null): SportsCategory | undefined {
+  const category = findCategory(value);
+  return category && !RETIRED_CATEGORIES.has(category.id) ? category : undefined;
+}
+/** Old category links return to sports discovery without changing stored research identities. */
+export function browseSportsHash(hash: string): string {
+  const match = /^#\/sports\/([^/]+)$/.exec(hash);
+  try { return match && isRetiredCategory(decodeURIComponent(match[1])) ? "#/sports" : hash; }
+  catch { return hash; }
+}
+
 const TITLE_PREFIXES = SPORTS_CATALOG.filter(c => c.group === "Esports" && c.id !== "esports")
   .flatMap(category => keysOf(category).filter(key => key.length >= 3).map(key => ({ key, category })))
   .sort((a, b) => b.key.length - a.key.length);

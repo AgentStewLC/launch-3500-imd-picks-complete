@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useLang, useT } from "./i18n";
 import { fold } from "./sports";
-import { findCategory, SPORTS_CATALOG } from "./sportsCatalog";
+import { findBrowseCategory as findCategory, BROWSE_CATALOG as SPORTS_CATALOG } from "./sportsCatalog";
 import type { Suggestion } from "./search";
 import type { AddEventSeed } from "./researchForm";
 

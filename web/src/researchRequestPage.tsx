@@ -7,7 +7,7 @@ import { fold } from "./sports";
 import { jobBody } from "./orders";
 import { priceText } from "./tiers";
 import type { Coupon } from "./stakeSlip";
-import { findCategory, SPORTS_CATALOG } from "./sportsCatalog";
+import { findBrowseCategory as findCategory, findCategory as findStoredCategory, BROWSE_CATALOG as SPORTS_CATALOG } from "./sportsCatalog";
 import { makeResearchCoupon, researchEventIdentity, validateResearchRequest, type ResearchRequestInput } from "./researchRequest";
 import { type AddEventSeed, clearResearchPrefill, formStart, readResearchPrefill, startForForm } from "./researchForm";
 import "./researchRequest.css";
@@ -65,7 +65,7 @@ export function ResearchRequestPage({ checkout, seed, dismiss }: RequestProps) {
   const question = useQuestion();
   const fr = useLang() === "fr";
   const say = (en: string, french: string) => fr ? french : en;
-  const [form, setForm] = useState<Form>(() => seed ? { ...empty(), categoryId: seed.categoryId || "",
+  const [form, setForm] = useState<Form>(() => seed ? { ...empty(), categoryId: findCategory(seed.categoryId)?.id || "",
     competition: seed.competition || findCategory(seed.categoryId)?.league || "", event: seed.event || "", sourceUrl: seed.sourceUrl || "" } : initialForm());
   const [quickDay, setQuickDay] = useState(seed?.day ?? "");
   const [quickTime, setQuickTime] = useState("");
@@ -124,7 +124,7 @@ export function ResearchRequestPage({ checkout, seed, dismiss }: RequestProps) {
   };
   const edit = (i: number) => {
     const row = rows[i];
-    setForm({ ...empty(), ...row, start: startForForm(row.start, "utc"), zone: "utc", chooseBest: !row.selection,
+    setForm({ ...empty(), ...row, categoryId: findCategory(row.categoryId)?.id || "", start: startForForm(row.start, "utc"), zone: "utc", chooseBest: !row.selection,
       market: row.market || "", selection: row.selection || "", period: row.period || "", line: row.line === undefined ? "" : String(row.line),
       unit: row.unit || "", settlement: row.settlement || "", decimalOdds: row.decimalOdds === undefined ? "" : String(row.decimalOdds),
       observedAt: row.observedAt ? startForForm(row.observedAt, "utc") : "" });
@@ -144,7 +144,7 @@ export function ResearchRequestPage({ checkout, seed, dismiss }: RequestProps) {
       <a className="experience-link" href="#/sports">← {say("All sports", "Tous les sports")}</a>
       <span className="arena-eyebrow">{say("Your event. The Swarm’s research.", "Ton événement. La recherche du Swarm.")}</span>
       <h1>{say("Bring any sports event.", "Apporte ton événement sportif.")}</h1>
-      <p>{say("KHL, a smaller league, an esports match or an outright: bring the event and the exact market you want researched.", "KHL, une petite ligue, un match esport ou un pari à long terme : indique l’événement et le marché à analyser.")}</p>
+      <p>{say("A league, an esports match or an outright: bring the event and the exact market you want researched.", "Une ligue, un match esport ou un pari à long terme : indique l’événement et le marché à analyser.")}</p>
     </header>}
     <div className="request-layout">
       <form className="request-form" onSubmit={save} noValidate>
@@ -157,7 +157,7 @@ export function ResearchRequestPage({ checkout, seed, dismiss }: RequestProps) {
           <a className="linkish" target="_blank" rel="noreferrer" href={form.sourceUrl}>{say("Check the tournament schedule", "Consulter l’horaire du tournoi")} ↗</a>
         </div> : <>
         <div className="request-fields">
-          {(!quick || !seed?.categoryId) && <label>{say("Find a sport, league or game", "Chercher un sport, une ligue ou un jeu")}<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={say("KHL, Valorant, table tennis…", "KHL, Valorant, tennis de table…")} /></label>}
+          {(!quick || !seed?.categoryId) && <label>{say("Find a sport, league or game", "Chercher un sport, une ligue ou un jeu")}<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={say("NHL, Valorant, table tennis…", "NHL, Valorant, tennis de table…")} /></label>}
           <label>{say("Category", "Catégorie")}<select value={form.categoryId} onChange={e => { const cat = findCategory(e.target.value); setForm(old => ({ ...old, categoryId: e.target.value, competition: cat?.league || "" })); setSearch(""); setErrors([]); }} required>
             <option value="">{say("Choose a category", "Choisir une catégorie")}</option>
             {GROUPS.map(group => <optgroup key={group} label={group}>{categories.filter(c => c.group === group).map(c => <option key={c.id} value={c.id}>{c.name}{c.kind === "simulation" ? say(" · simulation", " · simulation") : ""}</option>)}</optgroup>)}
@@ -165,7 +165,7 @@ export function ResearchRequestPage({ checkout, seed, dismiss }: RequestProps) {
         {quick && seed?.categoryId && <label>{say("League or tour", "Ligue ou circuit")}<input value={form.competition} maxLength={100} onChange={e => update("competition",e.target.value)} placeholder={golf ? "PGA Tour" : category?.name} required /></label>}
         </div>
         {category?.kind === "simulation" && <p className="request-info">{say("This is a simulated event. Research can check its published rules and evidence; it cannot infer a hidden result from real-team statistics.", "Cet événement est simulé. La recherche vérifie les règles et les données publiées; les statistiques d’équipes réelles ne permettent pas d’en déduire le résultat caché.")}</p>}
-        {(!quick || !seed?.categoryId) && <label>{say("League / competition", "Ligue / compétition")}<input value={form.competition} maxLength={100} onChange={e => update("competition", e.target.value)} placeholder={say("e.g. KHL regular season", "Ex. Saison régulière de KHL")} required /></label>}
+        {(!quick || !seed?.categoryId) && <label>{say("League / competition", "Ligue / compétition")}<input value={form.competition} maxLength={100} onChange={e => update("competition", e.target.value)} placeholder={say("e.g. NHL regular season", "Ex. Saison régulière de NHL")} required /></label>}
         <label>{golf ? say("Tournament or matchup", "Tournoi ou duel") : say("Event / participants", "Événement / participants")}<input value={form.event} maxLength={180} onChange={e => update("event", e.target.value)} placeholder={say("Exact team or player names, or the named race / outright", "Noms complets des équipes, des joueurs ou de la course")} required /></label>
         </>}
         {quick && <div className="request-fields">
@@ -221,7 +221,7 @@ export function ResearchRequestPage({ checkout, seed, dismiss }: RequestProps) {
         <p className="request-info">{say("You supply the event details. The Swarm checks the event, timing, market rules and evidence before forecasting. If it cannot verify enough, the report explains the gaps and gives no pick.", "Tu fournis les détails. Le Swarm vérifie l’événement, l’heure, les règles et les données avant le pronostic. Si les preuves sont insuffisantes, le rapport explique les lacunes sans proposer de choix.")}</p>
         {!rows.length && <p className="request-empty">{say("Add an event to prepare your report.", "Ajoute un événement pour préparer ton rapport.")}</p>}
         <ol className="request-items">{rows.map((row, i) => <li key={i}>
-          <span className="fine">{findCategory(row.categoryId)?.name} · {row.competition}</span>
+          <span className="fine">{findStoredCategory(row.categoryId)?.name} · {row.competition}</span>
           <h3>{row.event}</h3><span className="fine">{timeFmt(row.start)}</span>
           <p>{row.selection ? [row.market, row.selection, row.line === undefined ? "" : String(row.line), row.unit, row.period].filter(Boolean).join(" · ") : say("Swarm chooses the market", "Le Swarm choisit le marché")}</p>
           {rowErrors[i]?.length > 0 && <p className="err-text" role="status">{rowErrors[i][0]}</p>}
