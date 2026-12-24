@@ -112,7 +112,7 @@ test("verified on-time reports become immutable predictions, settle from ingeste
 });
 
 // V9.1: the reviewer's reproduction. Model, bookmaker and prior model are scored on the same paired rows only.
-test("promotion compares candidate, bookmaker and prior model on the same paired holdout", () => {
+test("shadow evaluation compares candidate, bookmaker and an independently designated prior; never promotes", () => {
   const db = openDb(":memory:");
   const T0 = NOW - 400 * 3600_000;
   const put = (v, i, p, mp, res) => {
@@ -130,7 +130,7 @@ test("promotion compares candidate, bookmaker and prior model on the same paired
   assert.ok(Math.abs(row.brier - 0.49) < 1e-9, String(row.brier)); assert.ok(Math.abs(row.baseline_brier - 0.25) < 1e-9);
   assert.equal(db.prepare("SELECT promoted FROM model_versions WHERE version = 'cand'").get().promoted, 0);
 
-  // A model that beats the book on 50 paired rows is promoted; a later one is compared with it on the SAME rows.
+  // A favorable candidate remains shadow-only; a separately designated prior is used for paired comparison.
   const db2 = openDb(":memory:");
   const put2 = (v, i, p, mp, res, at = T0 + i * 60_000) => {
     const pid = `${v}:${i}`;
@@ -139,7 +139,9 @@ test("promotion compares candidate, bookmaker and prior model on the same paired
     db2.prepare("INSERT INTO settlements (prediction_id, result, result_source, known_at) VALUES (?, ?, 'espn-site test', ?)").run(pid, res, at + 4 * 3600_000);
   };
   for (let i = 0; i < 60; i++) put2("m1", i, 0.8, 0.6, "win");
-  assert.deepEqual(evaluateModels(db2, NOW), [{ version: "m1", n: 60, decision: "promoted" }]);
+  assert.deepEqual(evaluateModels(db2, NOW), [{ version: "m1", n: 60, decision: "candidate-shadow-only" }]);
+  assert.equal(db2.prepare("SELECT promoted FROM model_versions WHERE version = 'm1'").get().promoted, 0);
+  db2.prepare("UPDATE model_versions SET promoted = 1 WHERE version = 'm1'").run();
   for (let i = 0; i < 60; i++) put2("m2", i, 0.7, 0.6, "win", T0 + i * 60_000 + 1000); // beats the book, loses to m1
   for (let i = 60; i < 120; i++) put2("m2", i, 0.99, 0.6, "win");                    // m1 never predicted these
   ev = evaluateModels(db2, NOW).find((x) => x.version === "m2");
