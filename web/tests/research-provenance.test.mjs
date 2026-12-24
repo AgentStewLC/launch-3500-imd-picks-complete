@@ -19,6 +19,7 @@ const built = await build({ stdin: { contents: `
   export * as O from "./src/orders"; export * as R from "./src/engine/report";
   export * as S from "./src/swarm"; export * as P from "./src/predict";
   export { makeResearchCoupon, recheckResearchCoupon } from "./src/researchRequest";
+  export { choosesMarkets, sameResearchOrder, recheckSelection } from "./src/featuredSelection";
   export { featuredFight, fightListing, sameFight } from "./src/boxingCards";
   export { matches } from "./src/search"; export { closesAtMs } from "./src/engine/deadline";
   export { buildDoc } from "./src/reportdoc"; export { primarySample } from "./src/forecastReview";
@@ -28,7 +29,7 @@ const built = await build({ stdin: { contents: `
   loader: { ".woff2": "empty", ".webp": "empty", ".jpg": "empty", ".css": "empty" } });
 const modulePath = join(folder, "research.mjs");
 writeFileSync(modulePath, built.outputFiles[0].text);
-const { O, R, S, P, makeResearchCoupon, recheckResearchCoupon, featuredFight, fightListing, sameFight,
+const { O, R, S, P, choosesMarkets, sameResearchOrder, recheckSelection, makeResearchCoupon, recheckResearchCoupon, featuredFight, fightListing, sameFight,
   matches, closesAtMs, buildDoc, primarySample, snapshotsOf, checkReport } = await import(pathToFileURL(modulePath));
 
 const NOW = Math.floor(Date.now()/1000)*1000;
@@ -442,4 +443,30 @@ test("knowledge storage and source-only legacy verification enforce the same res
   const opts=options(job.body);
   assert.equal(checkReport([bytes],order,opts.purchased,opts.purchasedPaths,opts.researchRequests).ok,true);
   assert.equal(checkReport([bytes],order,opts.purchased,opts.purchasedPaths).ok,false);
+});
+
+test("Paul–Doumbé with NHL, NBA and NFL: automatic research ignores only display updates for identical paid requests", t => {
+  const now = Date.parse("2026-12-24T14:00:00Z");
+  t.mock.method(Date, "now", () => now);
+  const [fight] = makeResearchCoupon([featuredFight]).games;
+  const nba = { ...scheduledGames[1], odds: { provider: "Test", home: -115 } };
+  const before = [fight, nba, scheduledGames[2], scheduledGames[5]];
+  const job = O.jobBody(before);
+  assert.equal(choosesMarkets(before, "", false), true);
+  assert.equal(choosesMarkets(before, "", true), false);
+  assert.equal(choosesMarkets(before, "Review this line", false), false);
+  assert.equal(choosesMarkets([nba, ...coupon.games], "", false), false);
+  const check = update => recheckSelection(before, { events: [{ ...nba, ...update }, ...before.slice(2)], failed: [] }, null, now);
+  const changed = check({ odds: { provider: "Test", home: -132 } });
+  assert.equal(changed.changed, true, "retain full feed drift detection");
+  const fresh = O.jobBody(changed.eligible);
+  assert.equal(sameResearchOrder(before, changed, job, fresh), true);
+  for (const patch of [{ fits:false }, { slipId:"other" }, { body: "other" }])
+    assert.equal(sameResearchOrder(before, changed, job, { ...fresh, ...patch }), false);
+  for (const update of [{ start: iso(Date.parse(nba.start)+600000) }, { label:"Different matchup" }, { cardSource:"new" }]) {
+    const different = check(update);
+    assert.equal(sameResearchOrder(before, different, job, O.jobBody(different.eligible)), false);
+  }
+  for (const patch of [{ eligible: changed.eligible.slice(1) }, { status:"unavailable" }, { removed:[nba] }, { excluded:[{ event:nba }] }])
+    assert.equal(sameResearchOrder(before, { ...changed, ...patch }, job, fresh), false);
 });
