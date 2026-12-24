@@ -1,0 +1,29 @@
+name: Phase 2 release validation
+on:
+  push:
+    branches: [release/phase2-quality]
+permissions:
+  contents: read
+concurrency:
+  group: phase2-release
+  cancel-in-progress: true
+jobs:
+  web-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Confirm committed entry point matches independently built release
+        run: git diff --exit-code -- ../dist/index.html ../dist/imd-runtime.json ../dist/_worker.js
