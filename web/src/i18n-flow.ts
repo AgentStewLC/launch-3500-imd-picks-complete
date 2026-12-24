@@ -6,6 +6,12 @@
 export const FR_FLOW: Record<string, string> = {
   "Floorball": "Floorball",
   "Water polo": "Water-polo",
+  "Main card": "Début du gala principal",
+  "Cruiserweight · 8 rounds · Dubai": "Poids lourds-légers · 8 reprises · Dubaï",
+  "Separate order · Swarm chooses the market": "Commande distincte · Marché choisi par le Swarm",
+  "Review fight research": "Vérifier la demande",
+  "The deadline uses the promoter’s main card start. The exact fight time may vary.": "La date limite dépend du début du gala principal annoncé par le promoteur. L’heure exacte du combat peut varier.",
+  "This fight is missing from the schedule feed. The Swarm will verify it and may return insufficient evidence without a pick. This separate order is excluded from automatic grading and the verified record.": "Ce combat est absent du calendrier automatique. Le Swarm le vérifiera et pourra conclure que les données sont insuffisantes pour un pronostic. Cette commande distincte est exclue de l’évaluation automatique et de l’historique vérifié.",
   "Card starts": "Début du gala",
   "Official card schedule": "Horaire officiel du gala",
   "Individual bout time to be confirmed": "Heure du combat à confirmer",

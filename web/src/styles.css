@@ -959,3 +959,14 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
   .paid-report .btn { width:100%; min-height:44px }
   .paid-report .hist-main { width:100% }
 }
+
+/* A promoter-listed bout opens a separate research review above the schedule. */
+.fight-research { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--s4);
+  margin:0 0 var(--s5); padding:clamp(16px,3vw,26px); border:1px solid var(--line-2); border-radius:var(--r);
+  background:linear-gradient(110deg,var(--mint-soft),transparent 68%),var(--card); }
+.fight-research > div { display:grid; gap:var(--s2); min-width:0; }
+.fight-research h3 { font-size:clamp(1.4rem,2.6vw,1.9rem); letter-spacing:-.035em; line-height:1.15; }
+.fight-research :is(h3,p) { margin:0; }
+.fight-research a { color:var(--mint); text-decoration:underline; text-underline-offset:3px; }
+.fight-research .fight-action { text-align:center; }
+@media(max-width:680px) { .fight-research .fight-action { width:100%; } }
