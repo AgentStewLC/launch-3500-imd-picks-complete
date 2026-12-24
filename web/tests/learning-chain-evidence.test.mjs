@@ -301,3 +301,13 @@ test("binary original alternative can be scored without reviewed primary",async(
  const o=await evaluate(bundle,mock(()=>{},hash(b)).fetcher);
  assert.equal(o.primary.eligible,0);assert.equal(o.alternative.overall.correct,1);assert.equal(o.nfl.alternative,null);
 });
+test("NFL official versioned gamebook URLs are fixture-bound, with no generic CDN admission",async()=>{
+ const evaluate=await marketAudit(),{b,bundle,rec}=nflAuditFixture(),prefix="https://static.www.nfl.com/image/upload/",uuid="00000000-0000-0000-0000-000000000001";
+ rec.result.source=prefix+"v123/gamecenter/"+uuid+".pdf";
+ let o=await evaluate(bundle,mock(()=>{},hash(b)).fetcher);assert.equal(o.eligible,1);
+ for(const source of [prefix+"v123/other/"+uuid+".pdf",prefix+"v123/gamecenter/"+uuid+".pdf?redirect=x","https://static.www.nfl.com.invalid/image/upload/v123/gamecenter/"+uuid+".pdf"]){
+   rec.result.source=source;o=await evaluate(bundle,mock(()=>{},hash(b)).fetcher);assert.equal(o.eligible,0);
+ }
+ const {reviewedResultSourceKey}=await import("../research/learning-ledger.mjs");
+ assert.equal(reviewedResultSourceKey(prefix+"v123/gamecenter/"+uuid+".pdf","NFL"),reviewedResultSourceKey(prefix+"v456/gamecenter/"+uuid+".pdf#page=2","NFL"));
+});

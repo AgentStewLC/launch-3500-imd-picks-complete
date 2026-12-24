@@ -1,7 +1,7 @@
 // Isolated, authorized retrospective research only. No payments, app imports, wagers,
 // automatic probability changes, uploads, external report discovery or artifact downloads.
 import {readFinalDelivery,verifyOriginalArtifact,extractOriginalForecast,extractOriginalNFLForecast,reviewedEventId} from "./learning-chain-evidence.mjs";
-import {gradeReviewedForecast,gradeReviewedNFLForecast,aggregateForecastMetrics} from "./learning-ledger.mjs";
+import {gradeReviewedForecast,gradeReviewedNFLForecast,aggregateForecastMetrics,reviewedResultSourceKey} from "./learning-ledger.mjs";
 import {scoreNFLPrimary,ternaryMetrics} from "./learning-nfl-audit.mjs";
 import {reviewedSelection} from "./learning-original-selection.mjs";
 const leagues=["NHL","NBA","NFL","MLB"];
@@ -93,8 +93,7 @@ export async function evaluateAuthorizedMarketCohort(bundle,fetcher=fetch,now=Da
       must(e&&!seen.has(key)&&e.eventId===record.review.eventId&&e.start===record.review.start,"Unexpected, duplicate or mismatched fixture");
       seen.add(key);
       if(typeof record.result?.source==="string"){
-        const u=new URL(record.result.source);
-        const resultKey=record.review.league+":"+u.hostname.toLowerCase()+u.pathname.replace(/\/$/,"").toLowerCase();
+        const resultKey=reviewedResultSourceKey(record.result.source,record.review.league);
         must(!results.has(resultKey),"Duplicate result source fixture");
         results.add(resultKey);
       }

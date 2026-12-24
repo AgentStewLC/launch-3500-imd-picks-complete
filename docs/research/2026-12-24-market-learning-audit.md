@@ -17,6 +17,9 @@ This private, local, retrospective evaluator extends the chain evidence pilot wi
 ## Original best alternative
 An optional alternativeReview uses the same exact marketId/outcomeId/identityAndRulesReviewed shape as primaryReview. Only the original, uniquely lowest numerical rank in the alternatives array is eligible, and only if its market differs from the primary. No alternative is inferred from other market probabilities. Its scores and coverage are separate from Best Picks, including NFL ternary scores, and an invalid or absent alternative does not disqualify the primary or winner. The same strict evidence and supported settlement gates apply.
 
+## Official NFL gamebook evidence
+Versioned gamecenter PDF URLs on the NFL's official static host are admissible only on the fixture UUID PDF route (HTTPS, no query or credentials). Different publication versions and page fragments of a gamebook UUID count as one source. Record the exact source document bytes and SHA-256, observed kickoff, published elapsed duration and the precision of the derived finish; do not invent second-level precision. The actual start must be consistent with the independently reviewed schedule, and the original chain commitment must precede it. Indexed excerpts without downloaded source bytes are observations for review, not strict promotion evidence.
+
 ## Running
 ```sh
 node --test web/tests/learning-chain-evidence.test.mjs

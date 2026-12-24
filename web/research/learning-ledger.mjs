@@ -16,8 +16,19 @@ function canonical(v){
   if(v&&typeof v==="object")return "{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+canonical(v[k])).join(",")+"}";
   return JSON.stringify(v);
 }
+// Official NFL gamebooks use versioned CDN paths. Restrict the additional host
+// to the per-fixture PDF route; different versions of the same UUID are one source.
+const nflGamebookPath=/^\/image\/upload\/v[0-9]+\/gamecenter\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\.pdf$/i;
 function official(source,league){
-  try{const u=new URL(source);return u.protocol==="https:"&&!u.username&&!u.password&&!u.port&&officials[league].includes(u.hostname);}catch{return false;}
+  try{const u=new URL(source);if(u.protocol!=="https:"||u.username||u.password||u.port)return false;
+    if(league==="NFL"&&u.hostname==="static.www.nfl.com")return !u.search&&nflGamebookPath.test(u.pathname);
+    return officials[league].includes(u.hostname);
+  }catch{return false;}
+}
+export function reviewedResultSourceKey(source,league){
+  const u=new URL(source);
+  const gamebook=league==="NFL"&&u.hostname==="static.www.nfl.com"&&nflGamebookPath.exec(u.pathname);
+  return gamebook?league+":gamebook:"+gamebook[1].toLowerCase():league+":"+u.hostname.toLowerCase()+u.pathname.replace(/\/$/,"").toLowerCase();
 }
 function validateForecast(f){
   must(exact(f,["league","eventId","homeId","awayId","start","freezeAt","modelVersion","rules","homeProbability","originalEvidenceSha256"]),
