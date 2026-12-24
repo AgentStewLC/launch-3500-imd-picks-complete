@@ -1,9 +1,10 @@
 // Research only. No model fitting, live forecasts, payments, or deployment.
 import {createHash,createPublicKey,verify} from "node:crypto";
-import {verifyReceipt,receiptMessage,gradeReviewedForecast,gradeReviewedNFLForecast,reviewedResultSourceKey,ledgerEventId} from "./learning-ledger.mjs";
+import {verifyReceipt,receiptMessage,gradeReviewedForecast,gradeReviewedNFLForecast,gradeReviewedUEFAForecast,reviewedResultSourceKey,ledgerEventId} from "./learning-ledger.mjs";
 
 const BINARY="completed-full-game-winner-including-overtime-if-applicable";
 const NFL="completed-nfl-full-game-home-away-tie";
+const UEFA="completed-soccer-regulation-home-away-draw";
 const must=(condition,message)=>{if(!condition)throw Error(message);};
 const exact=(x,keys)=>x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).sort().join("|")===[...keys].sort().join("|");
 const id=x=>typeof x==="string"&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/.test(x)&&!/^0x[0-9a-f]{40,}$/i.test(x);
@@ -18,7 +19,7 @@ const MIN_FIXTURES=100,MIN_DAYS=20;
 // One league/contract per registered test. Models must be frozen before the holdout.
 export function holdoutCommitment(plan){
   must(exact(plan,["version","mode","league","rules","baselineVersion","candidateVersion","baselineModelSha256","candidateModelSha256","trainingEvidenceSha256","trainingCutoff","cohort"])&&plan.version==="imd-picks.holdout/1"&&["synthetic","shadow"].includes(plan.mode)&&
-    (plan.league==="NFL"?plan.rules===NFL:["NHL","NBA","MLB"].includes(plan.league)&&plan.rules===BINARY)&&
+    (plan.league==="NFL"?plan.rules===NFL:plan.league==="UEFA"?plan.rules===UEFA:["NHL","NBA","MLB"].includes(plan.league)&&plan.rules===BINARY)&&
     id(plan.baselineVersion)&&id(plan.candidateVersion)&&plan.baselineVersion!==plan.candidateVersion&&hash(plan.baselineModelSha256)&&hash(plan.candidateModelSha256)&&plan.baselineModelSha256!==plan.candidateModelSha256&&hash(plan.trainingEvidenceSha256)&&Number.isFinite(time(plan.trainingCutoff))&&
     Array.isArray(plan.cohort)&&plan.cohort.length>0&&plan.cohort.length<=5000,"Invalid holdout plan");
   for(const e of plan.cohort)must(exact(e,["eventId","homeId","awayId","start"])&&ledgerEventId(e.eventId,plan.league)&&id(e.homeId)&&id(e.awayId)&&e.homeId!==e.awayId&&time(e.start)>time(plan.trainingCutoff),"Invalid holdout fixture");
@@ -37,7 +38,7 @@ function verifyRegistration(plan,r,trust,asOf){
   must(registered>=time(plan.trainingCutoff)&&registered<=asOf&&plan.cohort.every(e=>registered<time(e.start)),"Registration must precede every scheduled fixture");
   return registered;
 }
-function vector(f){return f.rules===NFL?[f.homeProbability,f.awayProbability,f.tieProbability]:[f.homeProbability,1-f.homeProbability];}
+function vector(f){return (f.rules===NFL||f.rules===UEFA)?[f.homeProbability,f.awayProbability,f.tieProbability]:[f.homeProbability,1-f.homeProbability];}
 function loss(p,y){return {brier:p.reduce((s,v,i)=>s+(v-Number(i===y))**2,0)/2,log:-Math.log(Math.max(EPS,Math.min(1-EPS,p[y])))};}
 function metrics(rows,slot){
   const n=rows.length;
@@ -80,10 +81,10 @@ export function evaluateHoldout(bundle,trust,now=Date.now()){
     let y,source;
     try{
       must(time(r.result?.actualStart)>registered,"Registration after actual start");
-      const grade=plan.rules===NFL?gradeReviewedNFLForecast:gradeReviewedForecast;
+      const grade=plan.rules===NFL?gradeReviewedNFLForecast:plan.rules===UEFA?gradeReviewedUEFAForecast:gradeReviewedForecast;
       const a=grade(r.baseline.sealed,r.result,r.baseline.receipt,asOf),b=grade(r.candidate.sealed,r.result,r.candidate.receipt,asOf);
       must(a===b,"Outcome mismatch");
-      y=plan.rules===NFL?["home","away","tie"].indexOf(a):a===1?0:1;
+      y=(plan.rules===NFL||plan.rules===UEFA)?["home","away","tie"].indexOf(a):a===1?0:1;
       source=reviewedResultSourceKey(r.result.source,plan.league);
     }catch{count("missing-or-unverified-result");continue;}
     must(!sources.has(source),"Duplicate official result source");sources.add(source);
@@ -91,16 +92,18 @@ export function evaluateHoldout(bundle,trust,now=Date.now()){
   }
   excluded["missing-record"]=expected.size-seen.size;
   const baseline=metrics(rows,"baseline"),candidate=metrics(rows,"candidate"),uncertainty=pairedDays(rows);
+  const neutral=rows.length?{n:rows.length,brier:(1-1/rows[0].candidate.length)/2,logLoss:Math.log(rows[0].candidate.length)}:null;
   const blockers=[];
   if(plan.mode!=="shadow")blockers.push("synthetic-only");
   if(rows.length!==expected.size)blockers.push("incomplete-cohort");
   if(rows.length<MIN_FIXTURES)blockers.push("insufficient-fixtures");
   if((uncertainty?.days??0)<MIN_DAYS)blockers.push("insufficient-utc-days");
   if(!uncertainty||uncertainty.conditionalUpper95>=0||candidate.brier>=baseline.brier||candidate.logLoss>=baseline.logLoss)blockers.push("paired-improvement-not-demonstrated");
+  if(!neutral||candidate.brier>=neutral.brier||candidate.logLoss>=neutral.logLoss)blockers.push("uniform-comparator-not-beaten");
   // Even a mathematically favorable cohort must never auto-promote: signed plan
   // does not prove independent key custody, training cutoff, source bytes or no multiple testing.
   blockers.push("independent-model-data-source-and-witness-audit-required");
   return {mode:plan.mode,league:plan.league,rules:plan.rules,expected:expected.size,eligible:rows.length,coverage:rows.length/expected.size,excluded,
-    baseline,candidate,pairedBrierDelta:rows.length?candidate.brier-baseline.brier:null,pairedLogLossDelta:rows.length?candidate.logLoss-baseline.logLoss:null,uncertainty,
+    baseline,candidate,neutral,pairedBrierDelta:rows.length?candidate.brier-baseline.brier:null,pairedLogLossDelta:rows.length?candidate.logLoss-baseline.logLoss:null,uncertainty,
     registrationSignatureVerified:true,cohortIndependentlyRegistered:false,sourceAuthenticityVerified:false,realAccuracyValidated:false,productionEnabled:false,fitEnabled:false,applyEnabled:false,blockers};
 }

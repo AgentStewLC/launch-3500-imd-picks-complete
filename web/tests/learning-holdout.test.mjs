@@ -6,8 +6,8 @@ import {holdoutCommitment,evaluateHoldout} from "../research/learning-holdout.mj
 const {publicKey,privateKey}=generateKeyPairSync("ed25519");
 const trust={witnessId:"test-witness",publicKeyPem:publicKey.export({type:"spki",format:"pem"})};
 const date=(day,hour=0)=>new Date(Date.UTC(2025,0,day,hour)).toISOString();
-const BINARY="completed-full-game-winner-including-overtime-if-applicable",NFL="completed-nfl-full-game-home-away-tie";
-const rules=l=>l==="NFL"?NFL:BINARY;
+const BINARY="completed-full-game-winner-including-overtime-if-applicable",NFL="completed-nfl-full-game-home-away-tie",UEFA="completed-soccer-regulation-home-away-draw";
+const rules=l=>l==="NFL"?NFL:l==="UEFA"?UEFA:BINARY;
 function receipt(req,t){const r={...req,witnessId:trust.witnessId,witnessedAt:t};return {...r,signature:sign(null,receiptMessage(r),privateKey).toString("base64")};}
 function make(league="NHL",n=2,days=n){
   const plan={version:"imd-picks.holdout/1",mode:"synthetic",league,rules:rules(league),baselineVersion:"original",candidateVersion:"candidate",baselineModelSha256:"c".repeat(64),candidateModelSha256:"d".repeat(64),trainingEvidenceSha256:"e".repeat(64),trainingCutoff:date(1),
@@ -17,12 +17,13 @@ function make(league="NHL",n=2,days=n){
     function pair(modelVersion,homeProbability){
       const freezeAt=new Date(Date.parse(e.start)-3600000).toISOString();
       const f={league,...e,freezeAt,modelVersion,modelArtifactSha256:plan[modelVersion==="original"?"baselineModelSha256":"candidateModelSha256"],rules:plan.rules,homeProbability,originalEvidenceSha256:"a".repeat(64)};
-      if(league==="NFL")Object.assign(f,{awayProbability:1-homeProbability-.1,tieProbability:.1});
+      if(league==="NFL"||league==="UEFA")Object.assign(f,{awayProbability:1-homeProbability-.1,tieProbability:.1});
       const sealed=sealForecast(f,Date.parse(freezeAt));
       return {sealed,receipt:receipt(witnessRequest(sealed),freezeAt)};
     }
     const result={league,eventId:e.eventId,homeId:e.homeId,awayId:e.awayId,originalStart:e.start,actualStart:e.start,scheduleUnchanged:true,status:"completed",finalAt:new Date(Date.parse(e.start)+3600000).toISOString(),homeScore:4,awayScore:3,winnerId:e.homeId,
       source:"https://"+({NHL:"api-web.nhle.com",NBA:"www.nba.com",NFL:"www.nfl.com",MLB:"statsapi.mlb.com"}[league])+"/game/"+e.eventId,evidenceSha256:"b".repeat(64),reviewed:true};
+    if(league==="UEFA"){result.source="https://www.uefa.com/uefachampionsleague/match/"+(100000+Number(e.eventId.split("-")[1]));result.scoreScope="90-minutes-plus-stoppage-excluding-extra-time-and-penalties";}
     return {eventId:e.eventId,baseline:pair("original",.5),candidate:pair("candidate",.8),result};
   });
   return {plan,registration,asOf:date(5+days),records};
@@ -121,4 +122,21 @@ test("NHL official game summary minute bounds require an exact fixture route",()
   for(const source of ["https://www.nhl.com/news/GS020551.HTM","https://www.nhl.com/scores/htmlreports/20262027/GS020551.HTM?x=1","https://www.nhl.com.evil.invalid/scores/htmlreports/20262027/GS020551.HTM"]){
     r.result.source=source;assert.equal(evaluateHoldout(b,trust).eligible,0);
   }
+});
+test("UEFA regulation draws grade separately from overtime and penalties",()=>{
+ const b=make("UEFA",1),r=b.records[0];
+ r.result.homeScore=r.result.awayScore;r.result.winnerId=null;
+ const x=evaluateHoldout(b,trust);assert.equal(x.eligible,1);assert.ok(Math.abs(x.candidate.logLoss+Math.log(.1))<1e-10);
+ for(const bad of [{scoreScope:"including-extra-time"},{source:"https://www.uefa.com/news/not-a-match"},{source:"https://www.uefa.com.evil.invalid/uefachampionsleague/match/100000"}]){
+   const c=make("UEFA",1);Object.assign(c.records[0].result,bad);assert.equal(evaluateHoldout(c,trust).eligible,0);
+ }
+ const c=make("UEFA",1);delete c.records[0].result.scoreScope;assert.equal(evaluateHoldout(c,trust).eligible,0);
+ const f=r.candidate.sealed.forecast;
+ assert.throws(()=>sealForecast({...f,rules:NFL},Date.parse(f.freezeAt)));
+});
+test("a candidate cannot clear the sanity gate merely by beating a poor baseline",()=>{
+ const b=make("NHL",1),r=b.records[0];
+ r.result.homeScore=1;r.result.awayScore=2;r.result.winnerId=r.result.awayId;
+ const x=evaluateHoldout(b,trust);assert.equal(x.neutral.brier,.25);assert.equal(x.neutral.logLoss,Math.log(2));
+ assert.ok(x.blockers.includes("uniform-comparator-not-beaten"));assert.equal(x.productionEnabled,false);
 });

@@ -3,6 +3,7 @@
 import {readFinalDelivery,verifyOriginalArtifact,extractOriginalForecast,extractOriginalNFLForecast,reviewedEventId} from "./learning-chain-evidence.mjs";
 import {gradeReviewedForecast,gradeReviewedNFLForecast,aggregateForecastMetrics,reviewedResultSourceKey} from "./learning-ledger.mjs";
 import {scoreNFLPrimary,ternaryMetrics} from "./learning-nfl-audit.mjs";
+import {exploratoryCalibration} from "./learning-calibration.mjs";
 import {reviewedSelection} from "./learning-original-selection.mjs";
 const leagues=["NHL","NBA","NFL","MLB"];
 const kinds=["moneyline","puck-line","point-spread","total","team-total"];
@@ -73,7 +74,7 @@ function metrics(rows,primary=false){
  */
 export async function evaluateAuthorizedMarketCohort(bundle,fetcher=fetch,now=Date.now()){
   must(exact(bundle,["mode","asOf","cohort","deliveries"])&&["synthetic","shadow"].includes(bundle.mode)&&Number.isSafeInteger(now)&&utc(bundle.asOf)<=now&&Array.isArray(bundle.cohort)&&bundle.cohort.length<=140&&Array.isArray(bundle.deliveries)&&bundle.deliveries.length<=10,"Invalid bounded market cohort");
-  const asOf=utc(bundle.asOf),expected=new Map(),eventKeys=new Set(),seen=new Set(),requests=new Set(),transactions=new Set(),results=new Set(),winners=[],primaries=[],alternatives=[],nflWinners=[],nflPrimaries=[],nflAlternatives=[],excluded={},primaryExcluded={},alternativeExcluded={};
+  const asOf=utc(bundle.asOf),expected=new Map(),eventKeys=new Set(),seen=new Set(),requests=new Set(),transactions=new Set(),results=new Set(),winners=[],primaries=[],alternatives=[],nflWinners=[],nflPrimaries=[],nflAlternatives=[],calibrationRows=[],excluded={},primaryExcluded={},alternativeExcluded={};
   const count=(obj,k,n=1)=>{obj[k]=(obj[k]??0)+n;};
   for(const e of bundle.cohort){
     must(exact(e,["fixtureId","league","eventId","start"])&&id(e.fixtureId)&&leagues.includes(e.league)&&reviewedEventId(e.eventId,e.league)&&utc(e.start)<asOf,"Invalid expected fixture");
@@ -110,6 +111,7 @@ export async function evaluateAuthorizedMarketCohort(bundle,fetcher=fetch,now=Da
       catch{count(excluded,"winner-original-unverified");continue;}
       try{y=(f.league==="NFL"?gradeReviewedNFLForecast:gradeReviewedForecast)({forecast:f},record.result,{witnessedAt:anchor.deliveredAt},asOf);}
       catch{count(excluded,"official-result-unverified");continue;}
+      if(utc(record.result.finalAt)>utc(f.start))calibrationRows.push({league:f.league,eventId:f.eventId,start:f.start,freezeAt:f.freezeAt,finalAt:record.result.finalAt,p:f.league==="NFL"?[f.homeProbability,f.awayProbability,f.tieProbability]:[f.homeProbability,1-f.homeProbability],y:f.league==="NFL"?["home","away","tie"].indexOf(y):y===1?0:1});
       if(f.league==="NFL"){
         nflWinners.push({probabilities:{home:f.homeProbability,away:f.awayProbability,tie:f.tieProbability},actual:y});
         if(record.alternativeReview==null)count(alternativeExcluded,"not-reviewed");
@@ -136,6 +138,7 @@ export async function evaluateAuthorizedMarketCohort(bundle,fetcher=fetch,now=Da
     primary:{eligible:primaries.length+nflPrimaries.length,coverage:expected.size?(primaries.length+nflPrimaries.length)/expected.size:0,excluded:primaryExcluded,binaryEligible:primaries.length,overall:metrics(primaries,true),byLeague:by(primaries,leagues,"league",true),byMarket:by(primaries,kinds,"kind",true)},
     alternative:{eligible:alternatives.length+nflAlternatives.length,coverage:expected.size?(alternatives.length+nflAlternatives.length)/expected.size:0,binaryEligible:alternatives.length,excluded:alternativeExcluded,overall:metrics(alternatives,true),byLeague:by(alternatives,leagues,"league",true),byMarket:by(alternatives,kinds,"kind",true)},
     nfl:{winner:ternaryMetrics(nflWinners,["home","away","tie"]),primary:ternaryMetrics(nflPrimaries,["win","loss","push"]),primaryByMarket:Object.fromEntries(["moneyline","point-spread","total"].map(k=>[k,ternaryMetrics(nflPrimaries.filter(r=>r.kind===k),["win","loss","push"])])),alternative:ternaryMetrics(nflAlternatives,["win","loss","push"]),alternativeByMarket:Object.fromEntries(["moneyline","point-spread","total"].map(k=>[k,ternaryMetrics(nflAlternatives.filter(r=>r.kind===k),["win","loss","push"])])),separateFromBinary:true},
+    exploratoryCalibration:exploratoryCalibration(calibrationRows),
     calibration:{status:"descriptive-only",minimumStrictMatchesForPilot:100,stillNeededForPilot:Math.max(0,100-winners.length),nflStillNeededForPilot:Math.max(0,100-nflWinners.length),independentChronologicalHoldoutRequired:true,fitEnabled:false,applyEnabled:false},
     cohortIndependentlyRegistered:false,sourceAuthenticityVerified:false,realAccuracyValidated:false,productionEnabled:false,status:"independent-review-required"};
 }

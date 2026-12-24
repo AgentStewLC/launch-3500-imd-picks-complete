@@ -92,3 +92,42 @@ reported end plus one minute, resolving the arena's time zone and local date
 against the official schedule. Preserve the complete source bytes and hash.
 Exclude unresolved schedule/time-zone discrepancies rather than coercing the
 reported time to match the forecast.
+
+## Isolated retrospective temperature experiment and UEFA prospective contract
+The historical evaluator now computes an aggregate, descriptive temperature
+experiment on the exact rows that passed its original-byte and reviewed-result
+gates. Rows are grouped by league; any row without valid chronology for the
+experiment cannot be used for fitting. The pure experimental function accepts
+only coherent binary or three-outcome probability vectors, unique fixtures,
+and explicit start, freeze and final timestamps. It does not itself authenticate
+its inputs. A fixed chronological split uses the first 60% of distinct scheduled
+UTC days for potential training and the remaining days for evaluation.
+Only outcomes finalized strictly before the earliest evaluation forecast freeze
+are eligible for training. At least six training and four evaluation fixtures
+and two distinct days are required even for this descriptive exercise.
+A fixed grid of temperatures (1, 1.25, 1.5, 2, 3, 4) applies a power transform to
+the original probability vector followed by normalization; the temperature is
+selected only by training mean normalized Brier plus 0.005 times squared log
+temperature. Temperature 1 is identity; this experiment can soften but never
+sharpen forecasts or invent a positive probability for an originally impossible
+outcome. The later sample reports paired Brier/log loss against identity and
+uniform probabilities. No held-out scores affect model selection. No model
+artifact or event-level outputs are exported. The historical sample was already
+examined and is not a preregistered test; this experiment never authorizes a
+real candidate model, production fitting, or calibration activation.
+
+The prospective witness/holdout ledger also accepts league UEFA with the
+explicit "completed-soccer-regulation-home-away-draw" contract, three class
+probabilities, and a reviewed per-match official UEFA competition URL. The
+result must explicitly attest score scope "90-minutes-plus-stoppage-excluding-extra-time-and-penalties";
+a regulation draw remains a draw even if the match subsequently has a winner.
+Other scopes, missing scope, and non-match sources are refused. This support
+is tested synthetically, not a historical soccer result import or independent
+source authentication. Historical soccer extraction remains disabled until
+exact original three-way market mappings and official timing/result evidence
+are reviewed.
+
+The prospective evaluator additionally reports the fixed uniform comparator;
+both Brier and log loss must be strictly better than uniform before further
+review. Better-than-original alone is not sufficient. This is a conservative
+sanity gate, not evidence of economic value or a guarantee of accuracy.

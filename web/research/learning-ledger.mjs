@@ -3,7 +3,8 @@ import {createHash,randomBytes,createPublicKey,verify} from "node:crypto";
 const VERSION="imd-picks.learning/1";
 const RULE="completed-full-game-winner-including-overtime-if-applicable";
 const NFL_RULE="completed-nfl-full-game-home-away-tie";
-const leagues=new Set(["NHL","NBA","NFL","MLB"]);
+const UEFA_RULE="completed-soccer-regulation-home-away-draw";
+const leagues=new Set(["NHL","NBA","NFL","MLB","UEFA"]);
 const officials={NHL:["api-web.nhle.com","www.nhl.com","nhl.com"],NBA:["www.nba.com","nba.com"],NFL:["www.nfl.com","nfl.com","www.nflgsis.com"],MLB:["statsapi.mlb.com","www.mlb.com","mlb.com"]};
 const digest=s=>createHash("sha256").update(s).digest("hex");
 const hash=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
@@ -31,7 +32,8 @@ function minuteOfficialSummary(source,league){
 function official(source,league){
   try{const u=new URL(source);if(u.protocol!=="https:"||u.username||u.password||u.port)return false;
     if(league==="NFL"&&u.hostname==="static.www.nfl.com")return !u.search&&nflGamebookPath.test(u.pathname);
-    return officials[league].includes(u.hostname);
+    if(league==="UEFA")return u.hostname==="www.uefa.com"&&!u.search&&/^\/(uefachampionsleague|uefaeuropaleague|uefaconferenceleague)\/match\/[0-9]+(?:--[a-z0-9-]+)?\/?$/i.test(u.pathname);
+    return officials[league]?.includes(u.hostname)===true;
   }catch{return false;}
 }
 export function reviewedResultSourceKey(source,league){
@@ -40,15 +42,15 @@ export function reviewedResultSourceKey(source,league){
   return gamebook?league+":gamebook:"+gamebook[1].toLowerCase():league+":"+u.hostname.toLowerCase()+u.pathname.replace(/\/$/,"").toLowerCase();
 }
 function validateForecast(f){
-  const ternary=f?.rules===NFL_RULE;
+  const ternary=f?.rules===NFL_RULE||f?.rules===UEFA_RULE;
   const keys=["league","eventId","homeId","awayId","start","freezeAt","modelVersion","rules","homeProbability","originalEvidenceSha256"];
   if(ternary)keys.push("awayProbability","tieProbability");
   if(f?.modelArtifactSha256!==undefined){must(hash(f.modelArtifactSha256),"Invalid model artifact digest");keys.push("modelArtifactSha256");}
   must(exact(f,keys),
     "Invalid forecast fields: no customer, report or wallet identifiers");
   must(leagues.has(f.league)&&ledgerEventId(f.eventId,f.league)&&id(f.homeId)&&id(f.awayId)&&f.homeId!==f.awayId&&id(f.modelVersion),"Invalid event/model identity");
-  must((f.rules===RULE||ternary&&f.league==="NFL")&&p(f.homeProbability)&&hash(f.originalEvidenceSha256),"Only original numerical full-game winner forecasts");
-  if(ternary)must(p(f.awayProbability)&&p(f.tieProbability)&&Math.abs(f.homeProbability+f.awayProbability+f.tieProbability-1)<=1e-9,"Invalid NFL probability distribution");
+  must(((f.rules===RULE&&f.league!=="UEFA")||f.rules===NFL_RULE&&f.league==="NFL"||f.rules===UEFA_RULE&&f.league==="UEFA")&&p(f.homeProbability)&&hash(f.originalEvidenceSha256),"Only original numerical full-game winner forecasts");
+  if(ternary)must(p(f.awayProbability)&&p(f.tieProbability)&&Math.abs(f.homeProbability+f.awayProbability+f.tieProbability-1)<=1e-9,"Invalid three-outcome probability distribution");
   must(Number.isFinite(utc(f.start))&&Number.isFinite(utc(f.freezeAt))&&utc(f.freezeAt)<utc(f.start),"Invalid pregame cutoff");
 }
 export function sealForecast(f,now=Date.now()){
@@ -91,7 +93,8 @@ function validateReviewedResult(s,g,receipt,asOf){
   // earliest-start and latest-finish bound, not invented precise timestamps.
   const bounded=exact(g,[...keys,"timingPrecision"])&&g.timingPrecision==="minute-conservative-bounds"&&
     minuteOfficialSummary(g.source,g.league)&&utc(g.actualStart)%60000===0&&utc(g.finalAt)%60000===0;
-  must(exact(g,keys)||bounded,"Invalid result fields or timing precision");
+  const regulation=exact(g,[...keys,"scoreScope"])&&g.league==="UEFA"&&g.scoreScope==="90-minutes-plus-stoppage-excluding-extra-time-and-penalties";
+  must(g.league==="UEFA"?regulation:exact(g,keys)||bounded,"Invalid result fields, timing precision or score scope");
   const f=s.forecast;
   must(g.league===f.league&&g.eventId===f.eventId&&g.homeId===f.homeId&&g.awayId===f.awayId&&g.originalStart===f.start,"Official result identity mismatch");
   must(g.status==="completed"&&g.reviewed===true&&official(g.source,g.league)&&hash(g.evidenceSha256),"Official completed result evidence required");
@@ -107,6 +110,11 @@ export function gradeReviewedForecast(s,g,receipt,asOf){
 }
 export function gradeReviewedNFLForecast(s,g,receipt,asOf){
   must(s.forecast.league==="NFL"&&s.forecast.rules==="completed-nfl-full-game-home-away-tie","NFL tie contract required");
+  validateReviewedResult(s,g,receipt,asOf);
+  return g.winnerId===null?"tie":g.winnerId===s.forecast.homeId?"home":"away";
+}
+export function gradeReviewedUEFAForecast(s,g,receipt,asOf){
+  must(s.forecast.league==="UEFA"&&s.forecast.rules===UEFA_RULE,"UEFA regulation contract required");
   validateReviewedResult(s,g,receipt,asOf);
   return g.winnerId===null?"tie":g.winnerId===s.forecast.homeId?"home":"away";
 }
@@ -141,7 +149,7 @@ export function evaluateLedger(bundle,trust,now=Date.now()){
     try{verifySeal(r.sealed);must(f.start===e.start,"Schedule mismatch");}catch{reason="invalid-seal-or-schedule";}
     if(!reason)try{verifyReceipt(r.sealed,r.receipt,trust,asOf);}catch{reason="missing-or-invalid-independent-receipt";}
     let y;
-    if(!reason&&f.rules===NFL_RULE)reason="ternary-use-paired-holdout";
+    if(!reason&&(f.rules===NFL_RULE||f.rules===UEFA_RULE))reason="ternary-use-paired-holdout";
     if(!reason)try{y=gradeReviewedForecast(r.sealed,r.result,r.receipt,asOf);}catch{reason="missing-or-unverified-result";}
     if(reason){excluded[reason]=(excluded[reason]||0)+1;continue;}
     rows.push({league:f.league,modelVersion:f.modelVersion,p:f.homeProbability,y});
