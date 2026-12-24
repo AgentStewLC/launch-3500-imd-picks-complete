@@ -15,6 +15,40 @@ const out = await build({ stdin: { contents: `export { calibrationRecord, primar
 const f = join(dir, "b.mjs"); writeFileSync(f, out.outputFiles[0].text); const m = await import(pathToFileURL(f).href);
 const json = JSON.parse(readFileSync(join(here, "fixtures/job-0189caff/report.json"), "utf8"));
 
+test("a primary market's forecast-only verdict survives an omitted event-level decision", () => {
+  for (const marketVerdict of ["probability-only", "no-pick", "pick"]) {
+    const raw = structuredClone(json.reports[0]);
+    delete raw.eventVerdict;delete raw.primary.tier;
+    const market = raw.markets.find(x => x.id === raw.primary.marketId);
+    market.verdict = marketVerdict;
+    const outcome = market.outcomes.find(x => x.id === raw.primary.outcomeId);
+    const before = JSON.stringify(raw);
+    const canonical = m.canonicalGame(raw);
+    const flattened = m.reportOfJson({ schema: json.schema, reports: [raw] }).games[0];
+    for (const game of [canonical, flattened]) {
+      assert.equal(game.verdict, marketVerdict === "pick" ? "pick" : "no-pick");
+      assert.equal(game.pick.selection, outcome.label);
+      assert.equal(game.probability, outcome.p);
+      assert.equal(game.confidence, market.confidence);
+      assert.equal(game.pick.odds, outcome.price.decimal);
+      assert.equal(game.pick.quoteUrl, outcome.price.url);
+    }
+    assert.equal(JSON.stringify(raw), before, "projection preserves the original report");
+  }
+});
+
+test("an explicit final decision keeps precedence over a primary-market fallback", () => {
+  for (const [eventVerdict, tier, expected] of [
+    ["FORECAST ONLY", undefined, "no-pick"], [undefined, "forecast-only", "no-pick"],
+    ["BET", undefined, "pick"], [undefined, "high-probability", "pick"],
+  ]) {
+    const raw = structuredClone(json.reports[0]);
+    raw.eventVerdict = eventVerdict;raw.primary.tier = tier;
+    raw.markets.find(x => x.id === raw.primary.marketId).verdict = "probability-only";
+    assert.equal(m.canonicalGame(raw).verdict, expected);
+  }
+});
+
 test("F d623b713: Track Record lists current orders and projects the Swarm's original primary forecasts of job 0189caff", () => {
   const body = JSON.stringify({ objective: "IMD PICKS research request: 3 events, times UTC. Swarm researches/predicts only; IMD PICKS presents.\n...", shape: "chain", steps: [] });
   assert.equal(m.isPicksBody(body), true, "current order prefix");

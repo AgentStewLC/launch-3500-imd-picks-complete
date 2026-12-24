@@ -6,7 +6,7 @@ A customer supplied a screenshot and six-page PDF showing nine purchased events 
 
 The visual reader rejected those identities and then appended the corresponding Markdown sections as additional events. The page caller also discarded the original customer-research metadata and canonical event ID before validation. That would have kept boxing blocked after an identity repair. The parent prepared the report without its confirmed delivery timestamp, preventing the downstream view from applying that timing check.
 
-The supplied PDF and screenshot are private inputs and are not committed. The customer's original JSON and Markdown were not available in this session; the nine-event regression is a synthetic reproduction of the observed failure shape, not a replay of that private delivery.
+The supplied PDF and screenshot are private inputs and are not committed. At the time of this initial release, the customer's original JSON and Markdown were not available; the nine-event regression was a synthetic reproduction of the observed failure shape, not a replay of that private delivery. The subsequently supplied JSON and its follow-up corrections are documented in [Original report follow-up](2026-12-24-original-report-followup.md).
 
 ## Changes
 

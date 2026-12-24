@@ -10,6 +10,7 @@ import { readFixtureResult } from "./fixtureFeeds";
 import { leagueByName, LEAGUES } from "./games";
 import { loadFeedback, saveFeedback } from "./backtest";
 import { legacyFromV2, type MarketType, type ReportV2 } from "./predict";
+import { signedHandicapOutcomeLine } from "./reportOutcomeLine";
 
 /* ---------- Swarm report (report.json as the job brief asks for it; every field optional, nothing filled in) ---------- */
 export type Source = { url?: string; title?: string; accessedAt?: string };
@@ -243,11 +244,16 @@ export function canonicalGame(r: Bundle["reports"][number]): ReportGame | undefi
   const o = m?.outcomes.find((x) => x.id === d!.outcomeId);
   if (!m || !o) return undefined;
   const verdict = String((r as { eventVerdict?: string }).eventVerdict ?? "").toUpperCase();
+  const tier = String(d!.tier ?? "").trim();
+  // An omitted event-level decision does not promote a probability-only
+  // primary market into a wager. Retain the forecast and its original quote.
+  const marketOnly = !verdict.trim() && !tier
+    && (m.verdict === "probability-only" || m.verdict === "no-pick");
   const dec = o.price?.decimal;
   return { espnId: r.event.id.split(":").pop(), ...(isResearchEventId(r.event.id) ? { eventId: r.event.id, sourceKind: "research" as const } : {}), league: r.event.sport, label: r.event.name, start: r.event.start,
-    verdict: /^(no[ _-]bet|forecast[ _-]only|no[ _-]pick|probability[ _-]only)$/i.test(verdict.trim()) || /^(no[ _-]bet|forecast[ _-]only)$/i.test(d!.tier ?? "") ? "no-pick" : "pick", confidence: m.confidence, probability: o.p,
+    verdict: marketOnly || /^(no[ _-]bet|forecast[ _-]only|no[ _-]pick|probability[ _-]only)$/i.test(verdict.trim()) || /^(no[ _-]bet|forecast[ _-]only)$/i.test(tier) ? "no-pick" : "pick", confidence: m.confidence, probability: o.p,
     bookmakerProbability: o.breakEven ?? (dec && dec > 1 ? 1 / dec : undefined), risks: m.risks,
-    pick: { marketId: m.id, outcomeId: o.id, market: m.label, selection: o.label, side: null, type: typeOfKind(m.kind), line: m.line, unit: m.unit, period: m.period, rule: m.settlement,
+    pick: { marketId: m.id, outcomeId: o.id, market: m.label, selection: o.label, side: null, type: typeOfKind(m.kind), line: signedHandicapOutcomeLine(r.event, m, o) ?? m.line, unit: m.unit, period: m.period, rule: m.settlement,
       ...(dec ? { odds: dec, oddsFormat: "decimal", sportsbook: o.price?.book, observedAt: o.price?.observedAt, quoteUrl: o.price?.url } : {}) } };
 }
 /**

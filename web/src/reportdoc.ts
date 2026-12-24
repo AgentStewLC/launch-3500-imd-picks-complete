@@ -8,6 +8,8 @@
  */
 import type { ReportGame } from "./swarm";
 import type { ResearchRequestData } from "./feed";
+import { sportFor } from "./sports";
+import { signedHandicapOutcomeLine } from "./reportOutcomeLine";
 import { auditGaps, analysedMarkets, breakEven, bundledEvent, canPush, familyOf, isResearchEventId, outcomeEv, prefixFits, reportEventIdOf, researchRequestErrors, settleEv, validSettlement, validate, validateBundle, type Bundle, type Report, type RequestReview, type Settle } from "./engine/report";
 
 export type Price = { market: string; line?: number; /** V16.1.1 market specification, as stated */ unit?: string; period?: string; rule?: string; outcome: string; key?: string; probability?: number; range?: [number, number]; book?: string; decimal?: number; at?: string; implied?: number; ev?: number; prop: boolean; /** V16.1: the report's own words when it observed no price ("not observed"). */ unavailable?: string;
@@ -123,6 +125,9 @@ export function sameEvent(a: string, b: string) {
 }
 /** Identity inference requires complete participant names, never a shared nickname or surname. */
 function sameFullEvent(a: string, b: string) {
+  // Context annotations need their explicit research-section matching rules;
+  // punctuation normalisation alone must not erase an empty or malformed one.
+  if (a.split("|").length !== b.split("|").length) return false;
   // A heading may append `— League (kick-off YYYY-MM-DD...)`; that dated
   // annotation is metadata, not part of either participant's complete name.
   const name = (s: string) => s.replace(/^\[[^\]]+\]\s*/, "").replace(/\s+[—–]\s+[^—–]*\([^)]*\d{4}-\d{2}-\d{2}[^)]*\)\s*$/, "");
@@ -1028,6 +1033,24 @@ function withoutUnusableOdds(r: Report, errors: string[]) {
   return { report: { ...r, markets, sources }, withheld, excluded, removedSources: badSources.length };
 }
 
+/** A research section may append one context annotation to the complete matchup. */
+function researchNameWithContext(label: string, event: Report["event"]): boolean {
+  const parts = label.split("|");
+  if (parts.length !== 2) return false;
+  const [matchup, context] = parts.map(x => x.trim());
+  // Only one plain trailing annotation can be omitted. Another matchup, URL,
+  // list or multiline field is not an event-name formatting difference.
+  if (!matchup || !context || /[\r\n]/.test(label)
+      || !/^[\p{L}\p{N}][\p{L}\p{N}\s,.'’()&–—-]*$/u.test(context)
+      || splitSides(context).length !== 1 || norm(matchup) !== norm(event.name)) return false;
+  const reportSides = splitSides(event.name).map(norm), sectionSides = splitSides(matchup).map(norm);
+  if (reportSides.length !== 2 || sectionSides.length !== 2 || reportSides[0] === reportSides[1]
+      || !Array.isArray(event.participants) || event.participants.length !== 2) return false;
+  const names = event.participants.map(p => typeof p?.name === "string" ? norm(p.name) : "");
+  return names.every(Boolean) && names[0] !== names[1]
+    && names.every(name => reportSides.includes(name) && sectionSides.includes(name));
+}
+
 /**
  * Some delivered reports copied the complete purchased provider path into the
  * event-id namespace. Recover that serialization only when the immutable order
@@ -1092,13 +1115,27 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     const purchased = (opts.known ?? []).filter(k => k.espnId === espn && k.path && prefixFits(id, k.path, r.event?.sport));
     return purchased.length === 1 && prefixFits(e.eventId, purchased[0].path!, e.sport);
   };
+  const sectionNamesEvent = (e: DocEvent, r: Report) => {
+    if (!isResearchEventId(r?.event?.id)) return sameLabel(e.label, r?.event?.name ?? "");
+    if (!e.label.includes("|")) return sameFullEvent(e.label, r.event.name);
+    if (!researchNameWithContext(e.label, r.event)) return false;
+    const purchased = (opts.known ?? []).filter(k => k.path?.startsWith("research/")
+      && k.espnId === reportEventIdOf(r.event.id) && prefixFits(r.event.id, k.path));
+    if (purchased.length !== 1) return false;
+    const k = purchased[0], sport = typeof r.event.sport === "string" ? r.event.sport.trim().toLowerCase() : "";
+    const expectedSport = sportFor(k.path!.split("/")[1])?.id;
+    const statedSport = e.league && (!k.league || norm(e.league) !== norm(k.league)) ? sportFor(e.league)?.id : undefined;
+    if (expectedSport && statedSport && expectedSport !== statedSport) return false;
+    return norm(k.label) === norm(r.event.name) && !!k.start && Number.isFinite(Date.parse(k.start))
+      && Date.parse(k.start) === Date.parse(r.event.start) && (sport === k.path || sport === k.path!.split("/")[1]);
+  };
   const joinOf = (r: Report) => {
     const direct = mdDoc.events.filter(e => sameIdentity(e, r) && sameStart(e.start, r.event?.start));
     if (direct.length) return direct.length === 1 ? direct[0] : undefined;
     // An id-less section can join its own unambiguous event even if another
     // section has an id. Previously one identified section disabled all joins.
-    const lab = mdDoc.events.filter(e => !e.eventId && !e.espnId && sameLabel(e.label, r?.event?.name ?? "") && sameStart(e.start, r.event?.start));
-    const rivals = b.reports.filter(x => lab[0] && sameLabel(lab[0].label, x?.event?.name ?? "") && sameStart(lab[0].start, x?.event?.start));
+    const lab = mdDoc.events.filter(e => !e.eventId && !e.espnId && sectionNamesEvent(e, r) && sameStart(e.start, r.event?.start));
+    const rivals = b.reports.filter(x => lab[0] && sectionNamesEvent(lab[0], x) && sameStart(lab[0].start, x?.event?.start));
     return lab.length === 1 && rivals.length === 1 ? lab[0] : undefined;
   };
   const resolvedMdWarnings = new Set<string>();
@@ -1182,10 +1219,11 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     const o = designated?.outcomes.find((x) => x.id === oid);
     if (declared && !o) problems.push(`Event ${i + 1} (${label}): the declared primary ${String(decl!.marketId)}/${String(decl!.outcomeId)} is not among the delivered markets, so no primary is shown; check the original research.`);
     const spec = (m: (typeof markets)[number]) => { const x = m as { unit?: unknown; period?: unknown }; return { unit: str(x.unit), period: str(x.period), rule: m.settlement || undefined }; };
+    const outcomeLine = (m: (typeof markets)[number], x: (typeof markets)[number]["outcomes"][number]) => signedHandicapOutcomeLine(r.event, m, x) ?? lineOf(m.line);
     // V19.2: the Swarm's reason for one outcome: a structured outcome why first, else the Markdown table row's Why when
     // that row and this outcome match each other uniquely (market, line, period, unit, settlement and outcome).
     const mdRows = (md?.prices ?? []).filter((p) => !!p.why);
-    const matches = (p: Price, m: (typeof markets)[number], x: (typeof markets)[number]["outcomes"][number]) => { const sp = spec(m); return sameSpec(p, { market: m.label, line: lineOf(m.line), period: sp.period, unit: sp.unit, rule: sp.rule }) && norm(p.outcome) === norm(x.label); };
+    const matches = (p: Price, m: (typeof markets)[number], x: (typeof markets)[number]["outcomes"][number]) => { const sp = spec(m); return sameSpec(p, { market: m.label, line: outcomeLine(m, x), period: sp.period, unit: sp.unit, rule: sp.rule }) && norm(p.outcome) === norm(x.label); };
     const outcomeWhy = (m: (typeof markets)[number], x: (typeof markets)[number]["outcomes"][number]): string | undefined => {
       const own = typeof x.why === "string" && x.why.trim() ? x.why.trim() : undefined;
       if (own) return own;
@@ -1197,7 +1235,7 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     // A price is attached only when it is usable (finite decimal above 1, named book, parseable observation time).
     const prices: Price[] = markets.flatMap((m) => m.outcomes.flatMap((x) => {
       const obs = [x.price, ...(((x as { prices?: unknown }).prices as typeof x.price[] | undefined) ?? [])].filter((q, k, a) => q && usablePrice(q) && a.findIndex((y) => y && y.book === q.book && y.decimal === q.decimal && y.observedAt === q.observedAt) === k);
-      const row = (pr?: typeof x.price): Price => { const evx = pr ? outcomeEv(m, x, pr.decimal) : undefined; return { market: m.label, line: lineOf(m.line), ...spec(m), outcome: x.label, key: `${m.id}/${x.id}`, probability: x.p, range: x.interval, book: pr?.book, decimal: pr?.decimal, at: pr?.observedAt,
+      const row = (pr?: typeof x.price): Price => { const evx = pr ? outcomeEv(m, x, pr.decimal) : undefined; return { market: m.label, line: outcomeLine(m, x), ...spec(m), outcome: x.label, key: `${m.id}/${x.id}`, probability: x.p, range: x.interval, book: pr?.book, decimal: pr?.decimal, at: pr?.observedAt,
         implied: pr ? 1 / pr.decimal : undefined, ev: evx, prop: /player|prop/i.test(m.kind),
         // V18.1: each row keeps its own market's confidence, evidence, verdict, reasoning, settlement and quote source.
         url: pr?.url, confidence: m.confidence, evidence: m.evidenceQuality, mverdict: m.verdict, support: m.supporting?.[0], why: outcomeWhy(m, x), settle: x.settle, settleMissing: !!pr && evx === undefined }; };
@@ -1207,7 +1245,7 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     const winO = winM?.outcomes.find((x) => x.id === winM.mostLikely);
     const verdict: Verdict = insufficient ? "insufficient" : !designated || (declared && !o) ? "unknown" : designated.verdict === "probability-only" ? "no-pick" : designated.verdict;
     const others = markets.filter((m) => m !== designated && (m.supporting.length || m.opposing.length || m.risks.length));
-    const primary: Primary | undefined = designated && o ? { selection: o.label, market: designated.label, line: lineOf(designated.line), ...(({ unit, period, rule }) => ({ unit, period, settlement: rule }))(spec(designated)), key: `${designated.id}/${o.id}`, probability: o.p, range: o.interval, confidence: designated.confidence, kind: designated.kind, evidence: designated.evidenceQuality } : undefined;
+    const primary: Primary | undefined = designated && o ? { selection: o.label, market: designated.label, line: outcomeLine(designated, o), ...(({ unit, period, rule }) => ({ unit, period, settlement: rule }))(spec(designated)), key: `${designated.id}/${o.id}`, probability: o.p, range: o.interval, confidence: designated.confidence, kind: designated.kind, evidence: designated.evidenceQuality } : undefined;
     // V21: the Swarm's original declared forecasts, verbatim. The primary first, then alternatives[] in the Swarm's own
     // rank order; a declared pair that is not among the delivered markets is reported, never replaced by another outcome.
     const canonOf = (rank: number, d: { marketId?: unknown; outcomeId?: unknown; tier?: unknown; why?: unknown; confidence?: unknown } | undefined): CanonPick | undefined => {
@@ -1218,7 +1256,7 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
       // V21.1: a price the structured artifact lacks is recovered from the verified Markdown only when exactly one of its
       // declared forecasts names the same market, line, period and selection with a timestamped quote; JSON values stay.
       const mdHits = pr || recovery?.withheld.has(cm.id + "/" + cx.id) ? [] : (md?.canon?.picks ?? []).filter((q) => q.decimal !== undefined && isStamp(q.at)
-        && norm(q.market) === norm(cm.label) && forecastName(q.selection) === forecastName(cx.label) && q.line === lineOf(cm.line)
+        && norm(q.market) === norm(cm.label) && forecastName(q.selection) === forecastName(cx.label) && q.line === outcomeLine(cm, cx)
         && forecastPeriod(q.period ?? "") === forecastPeriod(spec(cm).period ?? "")
         && norm(q.unit ?? "") === norm(spec(cm).unit ?? "") && forecastSettlement(q.rule ?? "") === forecastSettlement(spec(cm).rule ?? ""));
       const rec = mdHits.length === 1 ? mdHits[0] : undefined;
@@ -1233,14 +1271,14 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
       // only when selection, market, line, period and probability all agree.
       const mdForecasts = rank === 1 && /^\s*(?:[-*]\s+)?\*\*Confidence\s*:?\*\*/im.test(md?.md ?? "")
         ? (md?.canon?.picks ?? []).filter(q => q.rank === 1 && forecastName(q.selection) === forecastName(cx.label)
-          && q.p === cx.p && samePick(q, { selection: cx.label, market: cm.label, line: lineOf(cm.line), period: spec(cm).period })) : [];
+          && q.p === cx.p && samePick(q, { selection: cx.label, market: cm.label, line: outcomeLine(cm, cx), period: spec(cm).period })) : [];
       const statedConfidence = (value: unknown) => typeof value === "string" && ["low", "medium", "high"].includes(confLevel(value) ?? "") ? value.trim() : undefined;
       const forecastConfidence = statedConfidence(d.confidence) ?? (mdForecasts.length === 1 ? statedConfidence(mdForecasts[0].confidence) : undefined);
       const marketConfidence = str(cm.confidence);
       const confidence = forecastConfidence ?? marketConfidence;
       const confidenceConflict = forecastConfidence && marketConfidence && confLevel(forecastConfidence) !== confLevel(marketConfidence)
         ? { forecast: forecastConfidence, market: marketConfidence } : undefined;
-      return { rank, key: `${cm.id}/${cx.id}`, kind: str(cm.kind), market: cm.label, selection: cx.label, line: lineOf(cm.line), ...(({ unit, period, rule }) => ({ unit, period, rule }))(spec(cm)),
+      return { rank, key: `${cm.id}/${cx.id}`, kind: str(cm.kind), market: cm.label, selection: cx.label, line: outcomeLine(cm, cx), ...(({ unit, period, rule }) => ({ unit, period, rule }))(spec(cm)),
         p: cx.p, range: cx.interval,
         quoteUnavailable: dec === undefined && recovery?.withheld.has(cm.id + "/" + cx.id) || undefined,
         undatedQuote: dec === undefined && recovery?.withheld.get(cm.id + "/" + cx.id)?.every(reason => reason === "time") || undefined,

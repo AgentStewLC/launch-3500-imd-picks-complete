@@ -182,3 +182,130 @@ test("a rejected structured event retains its stable identity instead of creatin
   assert.equal(doc.events.length, 1);assert.equal(doc.events[0].eventId, x.known.eventId);
   assert.equal(doc.events[0].missing, undefined);assert.equal(reportPicks(doc).events[0].picks.length, 0);
 });
+
+function contextualResearch(insufficient = true, context = "Synthetic Arena") {
+  const x = fixture("research/boxing");
+  x.report.event.participants = [{ id: "a", name: "Synthetic Away 1" }, { id: "b", name: "Synthetic Home 1" }];
+  x.markdown = `## 9. [Boxing] ${x.report.event.name} | ${context}\n\nOriginal contextual research section.\n`;
+  if (insufficient) {
+    const reason = "Synthetic research cannot support a reliable forecast for this event.";
+    x.report.primary = { decision: "insufficient-evidence", why: reason };
+    x.report.markets = [];x.report.alternatives = [];
+    x.report.coverage = [{ market: "Match winner", status: "unavailable", reason }];
+    x.report.requestReview = { ...x.report.requestReview, coverage: "unavailable", reason };
+    delete x.report.requestReview.marketId;delete x.report.requestReview.outcomeId;
+  }
+  return x;
+}
+
+test("an id-less research heading with context joins its exact purchase in mixed and all-idless reports", () => {
+  for (const insufficient of [false, true]) for (const mixed of [false, true]) {
+    const x = contextualResearch(insufficient), other = fixture("hockey/nhl", 1);
+    const b = bundle(mixed ? [other.report, x.report] : [x.report]), original = JSON.stringify(b);
+    const known = mixed ? [other.known, x.known] : [x.known], paid = JSON.stringify(known);
+    const md = mixed ? other.markdown + x.markdown : x.markdown;
+    const strictBefore = v3Checks(b, options(known));
+    const doc = buildDoc(md, [], { v3: b, ...options(known) });
+    assert.equal(doc.problems, undefined);
+    assert.deepEqual([doc.events.length, doc.purchased, doc.delivered], [b.reports.length, b.reports.length, b.reports.length]);
+    const event = doc.events.find(e => e.eventId === x.known.eventId);
+    assert.match(event.md, /Original contextual research section/);
+    assert.equal(event.label, `${x.report.event.name} | Synthetic Arena`, "the delivered Markdown context remains visible");
+    if (insufficient) {
+      assert.equal(event.canon.insufficient, true);
+      assert.equal(event.canon.decisionWhy, x.report.primary.why);
+      assert.deepEqual(event.canon.picks, []);
+      assert.equal(reportPicks(doc).events.find(e => e.e === event).status, "nobet");
+    } else {
+      assert.deepEqual(event.canon.picks.map(p => [p.key, p.p, p.decimal]), [["winner/a", .6, 1.8], ["winner/b", .4, 2.25]]);
+    }
+    assert.equal(JSON.stringify(b), original);assert.equal(JSON.stringify(known), paid);
+    assert.deepEqual(v3Checks(b, options(known)), strictBefore);
+  }
+});
+
+test("research Markdown context requires complete distinct participants and one unambiguous annotation", () => {
+  for (const change of [
+    x => { x.report.event.participants[0].name = "Different Away 1"; },
+    x => { x.report.event.participants[0].name = "Away 1"; },
+    x => { x.report.event.participants[1].name = x.report.event.participants[0].name; },
+    x => { x.report.event.participants.pop(); },
+    x => { x.report.event.participants.push({ id: "c", name: "Third Participant" }); },
+    x => { x.report.event.participants[0].name = ""; },
+    x => { x.markdown = x.markdown.replace("Synthetic Away 1", "Different Away 1"); },
+    ...["", "Arena | Second annotation", "Other Away vs Other Home", "Other Away at Other Home", "https://example.org/venue",
+      "Arena; another fixture", "Arena / Other venue"].map(context => x => { x.markdown = contextualResearch(true, context).markdown; }),
+  ]) {
+    const x = contextualResearch();change(x);
+    const doc = buildDoc(x.markdown, [], { v3: bundle([x.report]), ...options([x.known]) });
+    const event = doc.events.find(e => e.eventId === x.known.eventId);
+    assert.equal(event.md, "", change.toString());
+    assert.ok(doc.problems?.some(p => p.includes("no Markdown section matches")), x.markdown);
+    assert.equal(event.canon.insufficient, true, "unmatched prose does not erase the validated structured explanation");
+  }
+});
+
+test("research context never overrides an explicit Markdown identity or a conflicting start", () => {
+  const variants = [
+    x => { x.markdown = x.markdown.replace(" | Synthetic Arena", ` | Synthetic Arena: event boxing:research:r-${"b".repeat(64)}`); },
+    x => { x.markdown = x.markdown.replace(" | Synthetic Arena", " | Synthetic Arena: event hockey:espn:990000001"); },
+    x => { x.markdown += "\nScheduled 2026-12-26T19:00:00Z\n"; },
+  ];
+  for (const change of variants) {
+    const x = contextualResearch();change(x);
+    const doc = buildDoc(x.markdown, [], { v3: bundle([x.report]), ...options([x.known]) });
+    assert.equal(doc.events.find(e => e.eventId === x.known.eventId).md, "");
+    assert.ok(doc.problems?.some(p => p.includes("no Markdown section matches")));
+  }
+});
+
+test("research context respects recognized heading sports while preserving aliases, competition and body text", () => {
+  for (const heading of ["MMA", "UFC", "Kickboxing", "Muay Thai", "NHL", "NBA"]) {
+    const x = contextualResearch();x.markdown = x.markdown.replace("[Boxing]", `[${heading}]`);
+    const doc = buildDoc(x.markdown, [], { v3: bundle([x.report]), ...options([x.known]) });
+    assert.equal(doc.events.find(e => e.eventId === x.known.eventId).md, "", heading);
+    assert.ok(doc.problems?.some(p => p.includes("no Markdown section matches")), heading);
+  }
+  for (const heading of ["", "Boxing", "Boxe", "Boxeo", "Pugilato", "Synthetic Promotion"]) {
+    const x = contextualResearch();x.known.league = "Synthetic Promotion";
+    x.markdown = x.markdown.replace("[Boxing] ", heading ? `[${heading}] ` : "")
+      .replace("Original contextual research section.", "Original contextual research section.\nA second body line stays intact.");
+    const doc = buildDoc(x.markdown, [], { v3: bundle([x.report]), ...options([x.known]) });
+    assert.equal(doc.problems, undefined, heading);
+    assert.equal(doc.events.length, 1, heading);
+    assert.match(doc.events[0].md, /A second body line stays intact\./);
+    assert.equal(doc.events[0].canon.decisionWhy, x.report.primary.why);
+  }
+});
+
+test("research section context preserves all paid-identity and request-review checks", () => {
+  for (const change of [
+    x => { x.known.path = "research/mma"; },
+    x => { x.known.espnId = `r-${"b".repeat(64)}`; },
+    x => { x.known.start = "2026-12-26T19:00:00Z"; },
+    x => { x.report.event.sport = "mma"; },
+    x => { x.report.requestReview.sourceUrl = "https://example.org/different-source"; },
+    x => { x.report.requestReview.market = "Different requested market"; },
+    x => { delete x.report.requestReview; },
+    x => { delete x.known.research; },
+  ]) {
+    const x = contextualResearch();change(x);
+    const doc = buildDoc(x.markdown, [], { v3: bundle([x.report]), ...options([x.known]) });
+    assert.ok(doc.problems?.some(p => p.includes("failed validation")), change.toString());
+    assert.ok(doc.events.every(e => !e.canon?.insufficient), change.toString());
+  }
+  const x = contextualResearch();
+  const ambiguous = buildDoc(x.markdown, [], { v3: bundle([x.report]), ...options([x.known, { ...x.known }]) });
+  assert.ok(ambiguous.problems?.some(p => p.includes("failed validation")));
+  assert.ok(ambiguous.events.every(e => !e.canon?.insufficient));
+});
+
+test("purchased research and scheduled names still require an exact match", () => {
+  for (const path of ["hockey/nhl", "research/boxing"]) {
+    const x = fixture(path);x.known.label += " | Synthetic Arena";
+    x.report.event.participants = [{ id: "a", name: "Synthetic Away 1" }, { id: "b", name: "Synthetic Home 1" }];
+    const doc = buildDoc(x.markdown, [], { v3: bundle([x.report]), ...options([x.known]) });
+    assert.ok(doc.problems?.some(p => p.includes("failed validation")));
+    assert.ok(reportPicks(doc).events.every(e => e.picks.length === 0));
+  }
+});
