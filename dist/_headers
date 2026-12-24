@@ -5,3 +5,9 @@
   Cross-Origin-Opener-Policy: same-origin
   Content-Security-Policy: frame-ancestors 'none'
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+
+# Allow only the partner arcade to frame the live PEPE RUN page.
+https://play.imdpicks.com/play/
+  ! X-Frame-Options
+  ! Content-Security-Policy
+  Content-Security-Policy: frame-ancestors https://do-it-for-imd.swarmderby.workers.dev
