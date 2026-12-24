@@ -104,6 +104,45 @@ test("an empty successful calendar is not represented as an outage", async t => 
   await assert.rejects(m.loadKhlSchedule(new AbortController().signal, NOW), /KHL schedule unavailable/);
 });
 
+test("calendar reads are bounded to two concurrent requests", async t => {
+  currentClock(t);
+  let active = 0, peak = 0, calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++; active++; peak = Math.max(peak, active);
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+    return response(body());
+  });
+  const result = await m.loadKhlSchedule(new AbortController().signal, NOW);
+  assert.equal(calls, 14);
+  assert.equal(peak, 2, "the first calendar does not issue a fourteen-request provider burst");
+  assert.deepEqual(result.gaps, []);
+});
+
+test("a provider rate limit stops queued calendar requests while keeping verified days", async t => {
+  currentClock(t);
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async input => {
+    calls.push(String(input));
+    if (String(input) === "/api/khl/" + dateOf(0))
+      return response(body([row("3100022", { startUtc: dateOf(0) + "T16:30:00.000Z" })], { partial: true }));
+    return new Response("rate limited", { status: 429, headers: { "Retry-After": "76" } });
+  });
+  const result = await m.loadKhlSchedule(new AbortController().signal, NOW);
+  assert.ok(calls.length <= 3, "queued dates must not hit a rate-limited provider");
+  assert.deepEqual(result.games.map(g => g.espnId), ["3100022"]);
+  assert.deepEqual(result.limited, ["KHL"]);
+  assert.equal(result.gaps.length, 13, "unread days remain explicit coverage gaps");
+  assert.ok(result.gaps.every(g => g.status === "KhlRateLimitError"));
+});
+
+test("a rate limit with no verified day is unavailable and never an empty calendar", async t => {
+  currentClock(t);
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response("rate limited", { status: 429 }));
+  await assert.rejects(m.loadKhlSchedule(new AbortController().signal, NOW), /KHL schedule unavailable/);
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
 test("cancelling a calendar read never degrades into a misleading empty schedule", async t => {
   currentClock(t);
   const caller = new AbortController();

@@ -1,5 +1,5 @@
 import type { DayGap, Game, League } from "./feed";
-import { readSchedule } from "./scheduleRead.ts";
+import { readSchedule, SCHEDULE_READ_TIMEOUT_MS } from "./scheduleRead.ts";
 
 /** The provider namespace is retained in saved selections and paid research identities. */
 export const KHL_LEAGUE: League = { id: 36, sport: "KHL", name: "KHL", path: "tsdb/khl", teams: true, optional: true };
@@ -12,6 +12,9 @@ export type KhlRow = {
   country?: string; venue?: string; homeLogo?: string; awayLogo?: string;
 };
 type KhlPage = { data: KhlRow[]; partial: boolean; checkedAt: string; source: "TheSportsDB" };
+class KhlRateLimitError extends Error {
+  constructor() { super("KHL schedule rate limited"); this.name = "KhlRateLimitError"; }
+}
 const DAY = 86400000;
 const idValid = (id: unknown): id is string => typeof id === "string" && /^[1-9]\d{0,14}$/.test(id);
 const teamValid = (name: unknown): name is string => typeof name === "string" && !!name.trim()
@@ -29,6 +32,7 @@ function rowValid(row: KhlRow): boolean {
 async function page(path: string, exact: boolean, signal?: AbortSignal, now = () => Date.now()): Promise<KhlPage> {
   return readSchedule(async readSignal => {
     const res = await fetch("/api/khl/" + path, { signal: readSignal, cache: "no-store" });
+    if (res.status === 429) throw new KhlRateLimitError();
     if (!res.ok) throw Error("KHL schedule HTTP " + res.status);
     const value = await res.json() as KhlPage;
     const age = now() - Date.parse(value.checkedAt);
@@ -53,17 +57,37 @@ export function khlGames(rows: KhlRow[], now = Date.now()): Game[] {
 }
 
 export async function loadKhlSchedule(signal: AbortSignal, now = Date.now()): Promise<{ games: Game[]; gaps: DayGap[]; limited: string[] }> {
+  signal.throwIfAborted();
   const days = Array.from({ length: KHL_DAYS }, (_, index) => new Date(now + index * DAY).toISOString().slice(0, 10));
-  const reads = await Promise.all(days.map(async day => {
-    try {
-      const value = await page(day, false, signal);
-      if (value.data.some(row => row.startUtc.slice(0, 10) !== day)) throw Error("KHL fixture date mismatch");
-      return { day, value };
-    } catch (error) {
-      if (signal.aborted) throw error;
-      return { day, error: (error as Error)?.name || "network" };
+  const reads: { day: string; value?: KhlPage; error?: string }[] = new Array(days.length);
+  const controller = new AbortController();
+  const cancel = () => controller.abort(signal.reason);
+  signal.addEventListener("abort", cancel, { once: true });
+  const timer = setTimeout(() => controller.abort(new DOMException("KHL calendar timed out", "TimeoutError")), SCHEDULE_READ_TIMEOUT_MS);
+  let next = 0, stopped: string | undefined;
+  // Share the edge cache, avoid a fourteen-request burst, and stop queued reads when the provider asks us to wait.
+  // One overall deadline prevents slower sequential days from holding up the other sports' calendar.
+  const worker = async () => {
+    while (next < days.length) {
+      signal.throwIfAborted();
+      const index = next++, day = days[index];
+      if (stopped || controller.signal.aborted) {
+        reads[index] = { day, error: stopped || "TimeoutError" };
+        continue;
+      }
+      try {
+        const value = await page(day, false, controller.signal);
+        if (value.data.some(row => row.startUtc.slice(0, 10) !== day)) throw Error("KHL fixture date mismatch");
+        reads[index] = { day, value };
+      } catch (error) {
+        if (signal.aborted) throw error;
+        if (error instanceof KhlRateLimitError) stopped = error.name;
+        reads[index] = { day, error: (error as Error)?.name || "network" };
+      }
     }
-  }));
+  };
+  try { await Promise.all([worker(), worker()]); }
+  finally { clearTimeout(timer); signal.removeEventListener("abort", cancel); }
   if (reads.every(read => !read.value)) throw Error("KHL schedule unavailable");
   return {
     games: khlGames(reads.flatMap(read => read.value?.data ?? []), now),

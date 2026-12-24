@@ -1,6 +1,9 @@
-import test from "node:test";
+import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import handler from "../public/_worker.js";
+
+let moduleNumber = 0, handler;
+const freshWorker = async () => (await import("../public/_worker.js?khl-test=" + ++moduleNumber)).default;
+beforeEach(async () => { handler = await freshWorker(); });
 
 const at = "2026-12-24T14:00:00.000Z";
 const start = "2026-12-24T16:30:00.000Z";
@@ -11,6 +14,15 @@ const raw = (extra = {}) => ({ idEvent: "2506962", idLeague: "4920", strLeague: 
 const run = (path, init, ctx = {}) => handler.fetch(new Request("https://imdpicks.com/api/khl/" + path, init), {}, ctx);
 const clock = t => t.mock.method(Date, "now", () => Date.parse(at));
 const noStore = response => assert.match(response.headers.get("cache-control"), /no-store/);
+function cacheFor(t) {
+  const entries = new Map(), writes = [];
+  Object.defineProperty(globalThis, "caches", { configurable: true, value: { default: {
+    async match(key) { return entries.get(key.url)?.clone(); },
+    async put(key, response) { writes.push(key.url); entries.set(key.url, response); }
+  } } });
+  t.after(() => { delete globalThis.caches; });
+  return { entries, writes };
+}
 
 test("KHL calendar uses the fixed league, true UTC time and a shared five-minute cache", async t => {
   clock(t);
@@ -52,8 +64,9 @@ test("the free three-row daily cap is explicitly partial, while a valid null day
 
 test("exact event confirmation bypasses all calendar caches and keeps removal distinct from invalid data", async t => {
   clock(t);
+  const cacheReads = [];
   Object.defineProperty(globalThis, "caches", { configurable: true, value: { default: {
-    async match() { throw Error("Exact lookup must bypass cache"); }, async put() { throw Error("Exact lookup must not cache"); }
+    async match(key) { cacheReads.push(key.url); }, async put() { throw Error("Exact lookup must not cache"); }
   } } });
   t.after(() => { delete globalThis.caches; });
   const fetch = t.mock.method(globalThis, "fetch", async url => {
@@ -77,6 +90,106 @@ test("exact event confirmation bypasses all calendar caches and keeps removal di
     const response = await run("event/2506962");
     assert.equal(response.status, 502); noStore(response);
   }
+  assert.ok(cacheReads.every(url => url === "https://imdpicks.com/api/khl/_provider-cooldown"), "only rate-limit metadata may be read from cache during checkout");
+});
+
+test("simultaneous visitors share one daily source read while exact checkouts stay independent", async t => {
+  clock(t);
+  let release;
+  const ready = new Promise(resolve => { release = resolve; });
+  const fetch = t.mock.method(globalThis, "fetch", async () => { await ready; return Response.json({ events: [raw()] }); });
+  const pending = [run("2026-12-24"), run("2026-12-24"), run("2026-12-24")];
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fetch.mock.callCount(), 1);
+  release();
+  const replies = await Promise.all(pending);
+  for (const response of replies) {
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).data[0].id, "2506962");
+  }
+  const exact = await Promise.all([run("event/2506962"), run("event/2506962")]);
+  assert.equal(fetch.mock.callCount(), 3, "the two payment checks each read the provider afresh");
+  for (const response of exact) { assert.equal(response.status, 200); noStore(response); }
+});
+
+test("provider Retry-After blocks all uncached days and exact lookups until the original deadline, including in a fresh isolate", async t => {
+  let now = Date.parse(at);
+  t.mock.method(Date, "now", () => now);
+  const { entries, writes } = cacheFor(t);
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response("limited", { status: 429, headers: { "Retry-After": "76" } }));
+  const first = await run("2026-12-24");
+  assert.equal(first.status, 429); noStore(first);
+  assert.equal(first.headers.get("retry-after"), "76");
+  const key = "https://imdpicks.com/api/khl/_provider-cooldown";
+  const originalDeadline = (await entries.get(key).clone().json()).until;
+  assert.equal(originalDeadline, now + 76000);
+  now += 20000;
+  for (const path of ["2026-12-25", "event/2506962"]) {
+    const blocked = await run(path);
+    assert.equal(blocked.status, 429); noStore(blocked);
+    assert.equal(blocked.headers.get("retry-after"), "56");
+  }
+  const cold = await freshWorker();
+  const coldRead = () => cold.fetch(new Request("https://imdpicks.com/api/khl/event/2506962"), {}, {});
+  assert.equal((await coldRead()).headers.get("retry-after"), "56");
+  now = originalDeadline - 1;
+  assert.equal((await coldRead()).headers.get("retry-after"), "1");
+  assert.equal(fetch.mock.callCount(), 1, "no early retry reaches the provider");
+  assert.equal(writes.length, 1, "reading cooldown does not restart its lifetime");
+  assert.equal((await entries.get(key).clone().json()).until, originalDeadline);
+  now = originalDeadline;
+  fetch.mock.mockImplementation(async () => Response.json({ events: [raw()] }));
+  const recovered = await coldRead();
+  assert.equal(recovered.status, 200); noStore(recovered);
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal((await recovered.json()).checkedAt, new Date(now).toISOString());
+});
+
+test("missing or malformed Retry-After receives a conservative default and HTTP-date deadlines are respected", async t => {
+  clock(t);
+  let header;
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response("limited", {
+    status: 429, headers: header === undefined ? {} : { "Retry-After": header }
+  }));
+  for (const [value, expected] of [[undefined, "60"], ["invalid", "60"], ["0", "1"], [new Date(Date.parse(at) + 90000).toUTCString(), "90"]]) {
+    header = value;
+    const worker = await freshWorker();
+    const read = () => worker.fetch(new Request("https://imdpicks.com/api/khl/2026-12-24"), {}, {});
+    const before = fetch.mock.callCount();
+    for (let n = 0; n < 2; n++) {
+      const response = await read();
+      assert.equal(response.status, 429);
+      assert.equal(response.headers.get("retry-after"), expected);
+    }
+    assert.equal(fetch.mock.callCount(), before + 1);
+  }
+});
+
+test("a current calendar survives provider cooldown but an expired cached day cannot be refreshed without a new source read", async t => {
+  let now = Date.parse(at);
+  t.mock.method(Date, "now", () => now);
+  const { entries } = cacheFor(t);
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ events: [raw()] }));
+  assert.equal((await run("2026-12-24")).status, 200);
+  fetch.mock.mockImplementation(async () => new Response("limited", { status: 429, headers: { "Retry-After": "600" } }));
+  assert.equal((await run("2026-12-25")).status, 429);
+  now += 30000;
+  const valid = await run("2026-12-24");
+  assert.equal(valid.status, 200);
+  assert.equal((await valid.json()).checkedAt, at, "a cache hit retains the actual observation time");
+  assert.equal(fetch.mock.callCount(), 2);
+  now = Date.parse(at) + 300001;
+  const expired = await run("2026-12-24");
+  assert.equal(expired.status, 429); noStore(expired);
+  assert.equal(expired.headers.get("retry-after"), "300");
+  assert.equal(fetch.mock.callCount(), 2, "expired data is not permission to ignore active backoff");
+  assert.equal((await entries.get("https://imdpicks.com/api/khl/2026-12-24").clone().json()).checkedAt, at);
+  now = Date.parse(at) + 600000;
+  fetch.mock.mockImplementation(async () => Response.json({ events: [raw()] }));
+  const renewed = await run("2026-12-24");
+  assert.equal(renewed.status, 200);
+  assert.equal((await renewed.json()).checkedAt, new Date(now).toISOString());
+  assert.equal(fetch.mock.callCount(), 3, "only a successful fresh source read advances checkedAt");
 });
 
 test("started, finished, postponed, cancelled and ambiguous source statuses never normalize as scheduled", async t => {

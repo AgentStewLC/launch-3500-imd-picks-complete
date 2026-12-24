@@ -168,6 +168,49 @@ async function schedule(request, url) {
 const KHL_LEAGUE_ID = "4920";
 const KHL_FREE_DAY_LIMIT = 3;
 const KHL_BODY_LIMIT = 256 * 1024;
+const KHL_CACHE_SECONDS = 300;
+const khlCalendarReads = new Map();
+let khlRetryUntil = 0;
+
+// This is rate-limit state, not a schedule or an exact-event result. Its absolute deadline must never
+// be extended by reading it. Cache API shares it within the serving location; memory covers in-flight reads.
+const khlCooldownKey = url => new Request(url.origin + "/api/khl/_provider-cooldown");
+async function khlBackoff(cache, url) {
+  if (cache) {
+    try {
+      const cached = await cache.match(khlCooldownKey(url));
+      const value = cached && await cached.json();
+      if (record(value) && Number.isFinite(value.until)) khlRetryUntil = Math.max(khlRetryUntil, value.until);
+    } catch { /* A cache outage must not turn an unavailable provider into a successful schedule. */ }
+  }
+  return Math.max(0, Math.ceil((khlRetryUntil - Date.now()) / 1000));
+}
+async function khlStore(cache, key, response, ctx) {
+  if (!cache) return;
+  const storing = cache.put(key, response).catch(() => {});
+  if (ctx?.waitUntil) ctx.waitUntil(storing);
+  await storing;
+}
+async function khlLimited(upstream, cache, url, ctx) {
+  const now = Date.now(), raw = upstream.headers.get("retry-after");
+  const date = raw && Number.isFinite(Date.parse(raw)) && new Date(raw).toUTCString() === raw ? Date.parse(raw) : NaN;
+  const seconds = raw && /^\d{1,6}$/.test(raw) ? Number(raw) : Number.isFinite(date) ? Math.ceil((date - now) / 1000) : 60;
+  khlRetryUntil = Math.max(khlRetryUntil, now + Math.max(1, seconds) * 1000);
+  const remaining = Math.max(1, Math.ceil((khlRetryUntil - now) / 1000));
+  await khlStore(cache, khlCooldownKey(url), reply({ until: khlRetryUntil }, 200, remaining), ctx);
+  return serviceReply({ error: "KHL schedule temporarily rate limited" }, 429, { "Retry-After": String(remaining) });
+}
+async function khlCachedDay(cache, key) {
+  if (!cache) return;
+  try {
+    const cached = await cache.match(key);
+    if (!cached || cached.status !== 200) return;
+    const value = await cached.clone().json(), age = Date.now() - Date.parse(value.checkedAt);
+    // Retain the original source observation time. A stale response cannot acquire a fresh checkedAt.
+    if (value.source === "TheSportsDB" && Array.isArray(value.data) && typeof value.partial === "boolean"
+      && Number.isFinite(age) && age >= -60000 && age <= KHL_CACHE_SECONDS * 1000) return cached;
+  } catch { /* A damaged cache entry is not confirmation of any fixture. */ }
+}
 const khlId = value => typeof value === "string" && /^[1-9]\d{0,14}$/.test(value);
 const khlLabel = value => typeof value === "string" && value.trim() && value.length <= 200 && !/[\u0000-\u001f\u007f]/.test(value) ? value.trim() : undefined;
 const khlScore = value => value !== null && value !== "" && value !== undefined && /^\d{1,3}$/.test(String(value)) ? Number(value) : undefined;
@@ -226,10 +269,20 @@ async function khlSchedule(request, url, ctx) {
   }
   const key = day ? new Request(url.origin + url.pathname) : null;
   const cache = typeof caches !== "undefined" ? caches.default : null;
-  if (key && cache) {
-    const cached = await cache.match(key);
-    if (cached) return cached;
-  }
+  const cached = key && await khlCachedDay(cache, key);
+  if (cached) return cached;
+  const retry = await khlBackoff(cache, url);
+  if (retry) return serviceReply({ error: "KHL schedule temporarily rate limited" }, 429, { "Retry-After": String(retry) });
+
+  // Concurrent visitors share only a browse read. Every exact checkout still starts its own fresh lookup.
+  const read = () => khlReadSource(day, id, key, cache, url, ctx);
+  if (id) return read();
+  let pending = khlCalendarReads.get(key.url);
+  if (!pending) { pending = read(); khlCalendarReads.set(key.url, pending); }
+  try { return (await pending).clone(); }
+  finally { if (khlCalendarReads.get(key.url) === pending) khlCalendarReads.delete(key.url); }
+}
+async function khlReadSource(day, id, key, cache, url, ctx) {
   const signal = AbortSignal.timeout(8000);
   try {
     const upstream = await fetch("https://www.thesportsdb.com/api/v1/json/123/" + (id ? "lookupevent.php?id=" + id : "eventsday.php?d=" + day + "&l=" + KHL_LEAGUE_ID), {
@@ -240,9 +293,8 @@ async function khlSchedule(request, url, ctx) {
       || /(?:^|,\s*)11[01]\s/.test(upstream.headers.get("warning") ?? "")
       || Number(upstream.headers.get("content-length")) > KHL_BODY_LIMIT) {
       void upstream.body?.cancel().catch(() => {});
-      const retry = upstream.headers.get("retry-after");
-      return serviceReply({ error: "KHL schedule unavailable" }, upstream.status === 429 ? 429 : upstream.status === 504 ? 504 : 502,
-        upstream.status === 429 && retry && /^\d{1,6}$/.test(retry) ? { "Retry-After": retry } : {});
+      if (upstream.status === 429) return khlLimited(upstream, cache, url, ctx);
+      return serviceReply({ error: "KHL schedule unavailable" }, upstream.status === 504 ? 504 : 502);
     }
     const page = JSON.parse(await boundedText(upstream.body, KHL_BODY_LIMIT, signal));
     if (!record(page) || page.error || page.errors || !Object.hasOwn(page, "events") || !(page.events === null || Array.isArray(page.events)))
@@ -253,8 +305,8 @@ async function khlSchedule(request, url, ctx) {
       || (day && data.some(event => event.startUtc.slice(0, 10) !== day)))
       return serviceReply({ error: "Invalid KHL schedule" }, 502);
     const body = { data, partial: !id && rows.length >= KHL_FREE_DAY_LIMIT, checkedAt: new Date(Date.now()).toISOString(), source: "TheSportsDB" };
-    const response = id ? serviceReply(body) : reply(body, 200, 300);
-    if (key && cache && ctx?.waitUntil) ctx.waitUntil(cache.put(key, response.clone()));
+    const response = id ? serviceReply(body) : reply(body, 200, KHL_CACHE_SECONDS);
+    if (key) await khlStore(cache, key, response.clone(), ctx);
     return response;
   } catch (error) {
     const timedOut = signal.aborted || error?.name === "TimeoutError" || error?.name === "AbortError";
