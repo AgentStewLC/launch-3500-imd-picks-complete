@@ -198,3 +198,21 @@ test("market audit withholds all figures on tampering, late actual start, and mi
  d.rawResult=b;d.records[0].result.actualStart="2025-12-20T21:59:00.000Z";o=await evaluate(bundle,m());assert.equal(o.excluded["official-result-unverified"],1);assert.equal(o.primary.eligible,0);
  d.records[0].result=auditedResult();d.records[0].primaryReview=null;o=await evaluate(bundle,m());assert.equal(o.eligible,1);assert.equal(o.primary.excluded["not-reviewed"],1);
 });
+
+test("a documented fallback replaces only one explicit null receipt, never a contradictory proof",async()=>{
+ const {ARCHIVE_READ_ENDPOINT}=await import("../research/learning-chain-evidence.mjs");
+ const run=(mode)=>{const calls=[];return {calls,fetcher:async(url,opt)=>{
+   const q=JSON.parse(opt.body);calls.push([url,q.method]);assert.ok([...READ_ENDPOINTS,ARCHIVE_READ_ENDPOINT].includes(url));assert.equal(opt.credentials,"omit");assert.equal(opt.redirect,"error");
+   const f=fixture();
+   if(mode==="conflict"&&url===ARCHIVE_READ_ENDPOINT)f.block.timestamp="0x1";
+   if(mode==="invalid"&&url===READ_ENDPOINTS[0])f.receipt.status="0x0";
+   const absent=q.method==="eth_getTransactionReceipt"&&(url===READ_ENDPOINTS[0]&&mode!=="invalid"||mode==="both"&&url===READ_ENDPOINTS[1]);
+   const answer=absent?null:q.method==="eth_chainId"?"0x1":q.method==="eth_getTransactionReceipt"?f.receipt:q.method==="eth_getBlockByNumber"?(q.params[0]==="finalized"?f.final:f.block):assert.fail("Unexpected RPC method");
+   return new Response(JSON.stringify({jsonrpc:"2.0",id:1,result:answer}),{headers:{"content-type":"application/json"}});
+ }};};
+ const ok=run("ok"),a=await readFinalDelivery(input,ok.fetcher);
+ assert.equal(a.rpcQuorum,2);assert.equal(a.rpcFallbackUsed,true);assert.equal(a.deliveredAt,delivery);
+ assert.equal(ok.calls.filter(([u,m])=>u===ARCHIVE_READ_ENDPOINT&&m==="eth_getTransactionReceipt").length,1);
+ for(const mode of ["both","invalid"]){const x=run(mode);await assert.rejects(readFinalDelivery(input,x.fetcher));assert.equal(x.calls.filter(([u])=>u===ARCHIVE_READ_ENDPOINT).length,0);}
+ const c=run("conflict");await assert.rejects(readFinalDelivery(input,c.fetcher),/disagree/);
+});

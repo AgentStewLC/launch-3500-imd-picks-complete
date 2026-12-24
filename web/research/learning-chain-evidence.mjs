@@ -5,6 +5,9 @@ import {gradeReviewedForecast,aggregateForecastMetrics} from "./learning-ledger.
 const INTAKE="0xa43e6f75ee006411f79ac1c84120606c2330de82";
 const DEPLOY_BLOCK=26164897n;
 export const READ_ENDPOINTS=Object.freeze(["https://ethereum-rpc.publicnode.com","https://gateway.tenderly.co/public/mainnet"]);
+// A documented public read endpoint, used only when exactly one primary returns an explicit null receipt.
+export const ARCHIVE_READ_ENDPOINT="https://eth.drpc.org";
+class ReceiptUnavailable extends Error{}
 const RULE="completed-full-game-winner-including-overtime-if-applicable";
 const MAX=2*1024*1024;
 const nativeKeccak=getHashes().includes("keccak-256");
@@ -50,7 +53,9 @@ async function readJson(endpoint,method,params,fetcher){
   try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;must(size<=MAX,"RPC response too large");parts.push(Buffer.from(value));}}
   finally{void reader.cancel().catch(()=>{});reader.releaseLock();}
   const j=JSON.parse(decode(Buffer.concat(parts)));
-  must(j?.jsonrpc==="2.0"&&j.id===1&&!j.error&&j.result!==null&&j.result!==undefined,"RPC result missing or failed");
+  must(j?.jsonrpc==="2.0"&&j.id===1&&!j.error,"RPC result missing or failed");
+  if(method==="eth_getTransactionReceipt"&&j.result===null)throw new ReceiptUnavailable("Explicitly unavailable receipt");
+  must(j.result!==null&&j.result!==undefined,"RPC result missing or failed");
   return j.result;
 }
 async function providerAnchor(endpoint,input,fetcher,now){
@@ -76,10 +81,20 @@ async function providerAnchor(endpoint,input,fetcher,now){
  */
 export async function readFinalDelivery(input,fetcher=fetch,now=Date.now()){
   must(exact(input,["txHash","requestId"])&&goodHash(input.txHash)&&goodHash(input.requestId)&&Number.isSafeInteger(now),"One explicit transaction and request ID required");
-  const answers=await Promise.all(READ_ENDPOINTS.map(e=>providerAnchor(e,input,fetcher,now)));
+  const primary=await Promise.allSettled(READ_ENDPOINTS.map(e=>providerAnchor(e,input,fetcher,now)));
+  const answers=primary.filter(r=>r.status==="fulfilled").map(r=>r.value);
+  let rpcFallbackUsed=false;
+  if(answers.length!==2){
+    const failures=primary.filter(r=>r.status==="rejected");
+    // Never replace a disagreeing, failed, malformed or non-final proof. Null is an
+    // explicit absence, not evidence against a matching receipt; two fresh valid proofs still required.
+    must(answers.length===1&&failures.length===1&&failures[0].reason instanceof ReceiptUnavailable,"Two valid receipts not available");
+    answers.push(await providerAnchor(ARCHIVE_READ_ENDPOINT,input,fetcher,now));
+    rpcFallbackUsed=true;
+  }
   must(canon(answers[0])===canon(answers[1]),"RPC providers disagree about delivery");
   const {uri:_,...anchor}=answers[0];
-  return {...anchor,chainId:1,requestId:input.requestId.toLowerCase(),txHash:input.txHash.toLowerCase(),rpcQuorum:2,proofType:"finalized-intake-completion-rpc-quorum"};
+  return {...anchor,chainId:1,requestId:input.requestId.toLowerCase(),txHash:input.txHash.toLowerCase(),rpcQuorum:2,rpcFallbackUsed,proofType:"finalized-intake-completion-rpc-quorum"};
 }
 
 /** Byte-chain check; direct JSON or unique hashed report.json from verified manifest.
