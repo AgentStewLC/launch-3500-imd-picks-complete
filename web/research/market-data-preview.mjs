@@ -112,6 +112,11 @@ function observationReason(x, provider, row, cutoff) {
   if (!obj(x)) return "missing";
   if (x.provider !== provider || !validId(x.marketId) || !sourceUrl(x.source, provider)
       || !sourceUrl(x.rulesSource, provider) || !isHash(x.evidenceSha256)) return "provenance";
+  // Quarantine known history endpoints pending independent evidence of pre-event availability.
+  if (provider === "polymarket") {
+    try { if (decodeURIComponent(new URL(x.source).pathname).toLowerCase().includes("prices-history")) return "quarantined-price-history"; }
+    catch { return "provenance"; }
+  }
   // Manual audited link to the canonical game, with exact participants and selected side.
   if (!completeIdentity(x.event, row.event) || x.outcomeId !== row.outcomeId
       || x.rules !== canonicalRules || x.identityAndRulesReviewed !== true) return "identity-or-rules";

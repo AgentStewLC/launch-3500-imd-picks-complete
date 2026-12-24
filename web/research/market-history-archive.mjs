@@ -7,12 +7,14 @@ const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const utc = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(v)
   && Number.isFinite(Date.parse(v)) && new Date(v).toISOString() === v.replace("Z",".000Z") ? Date.parse(v)/1000 : NaN;
 const ticker = v => typeof v === "string" && /^[A-Z0-9][A-Z0-9-]{0,119}$/.test(v);
-const token = v => typeof v === "string" && /^[0-9]{1,80}$/.test(v);
 const decimal = v => typeof v === "number" ? v :
   typeof v === "string" && /^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(v) ? Number(v) : NaN;
 const iso = t => new Date(t*1000).toISOString();
 function requestSpec(input) {
-  const { provider, marketId, series, route, assetId, freezeAt, eventStart } = input ?? {};
+  const { provider, marketId, series, route, freezeAt, eventStart } = input ?? {};
+  // The 2026-12-24 Swarm study reports possible resolved-price leakage in this history endpoint.
+  // Until independently reproduced and cleared, no capture or legacy audit is eligible.
+  if (provider === "polymarket") throw Error("Polymarket price history quarantined: independent pre-event provenance required");
   const freeze = utc(freezeAt), start = utc(eventStart);
   if (!Number.isSafeInteger(freeze) || !Number.isSafeInteger(start) || freeze >= start || start > Date.now()/1000)
     throw Error("Historical completed-start window required (UTC seconds, freeze before start)");
@@ -26,11 +28,6 @@ function requestSpec(input) {
     url = new URL("https://external-api.kalshi.com/trade-api/v2/"+path+"/candlesticks");
     url.search = new URLSearchParams({start_ts:String(lower),end_ts:String(end),period_interval:"1"});
     request = {provider,marketId,route,...(series ? {series} : {}),freezeAt,eventStart};
-  } else if (provider === "polymarket" && typeof marketId === "string" &&
-      /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,159}$/.test(marketId) && token(assetId) && route === undefined && series === undefined) {
-    url = new URL("https://data-api.polymarket.com/v2/prices-history");
-    url.search = new URLSearchParams({token_id:assetId,start:String(lower),end:String(freeze),bucket_seconds:"60"});
-    request = {provider,marketId,assetId,freezeAt,eventStart};
   } else throw Error("Invalid provider or explicitly reviewed market/asset identifiers");
   return {request,url:url.href,lower,end,freeze};
 }
@@ -47,19 +44,7 @@ function select(spec, payload) {
       t:c?.end_period_ts, p:decimal(historical ? c?.price?.close : c?.price?.close_dollars),
       eligible:decimal(historical ? c?.volume : c?.volume_fp)>0, resolution:60
     })).map(c=>({...c,eligible:c.eligible && c.t-60>=lower && c.t<=end}));
-  } else {
-    // A 30-minute request contains at most ~30 minute buckets. Incomplete pages are
-    // never silently accepted; a reviewed capture must include the entire window.
-    if (!Array.isArray(payload?.data) || payload.pagination?.has_more !== false)
-      throw Error("Malformed or incomplete Polymarket history");
-    points = payload.data.map(c => ({
-      t:c?.timestamp,p:decimal(c?.price),resolution:c?.resolution_seconds,
-      // Conservative on bucket alignment: require the entire possible interval
-      // around a stamped point to fit inside the original pre-event window.
-      eligible:Number.isInteger(c?.resolution_seconds) && c.resolution_seconds>=0 &&
-        c.resolution_seconds<=60 && c.timestamp-c.resolution_seconds>=lower &&
-        c.timestamp+c.resolution_seconds<=end
-    }));
+
   }
   if (points.length>200) throw Error("Unexpected archive point count");
   const times=new Set();
@@ -72,7 +57,7 @@ function select(spec, payload) {
     .sort((a,b)=>b.t-a.t);
   const c=candidates[0];
   return c ? { observedAt:iso(c.t), price:c.p, resolutionSeconds:c.resolution,
-    semantics: request.provider==="kalshi" ? "yes-trade-candle-close" : "explicit-asset-history-point" } : null;
+    semantics: "yes-trade-candle-close" } : null;
 }
 
 export async function captureArchive(input, fetcher=fetch) {

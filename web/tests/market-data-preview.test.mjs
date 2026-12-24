@@ -133,3 +133,11 @@ test("a mechanically favorable candidate still needs independent review",()=>{
   assert.equal(x.preliminaryStatus,"insufficient-evidence");
   assert.equal(x.productionEnabled,false);
 });
+
+test("Polymarket price-history references cannot enter historical scoring",()=>{
+  const d=syntheticDataset(3);d.plan.mode="historical";
+  d.rows[0].polymarket.source="https://data-api.polymarket.com/v2/prices-history?token_id=1";
+  d.rows[1].polymarket.source="https://clob.polymarket.com/prices-history?market=1";
+  d.rows[2].polymarket.source="https://data-api.polymarket.com/v2/prices%2Dhistory?token_id=1";
+  const r=compareHistorical(d);assert.equal(r.paired,0);assert.equal(r.excluded["polymarket:quarantined-price-history"],3);
+});

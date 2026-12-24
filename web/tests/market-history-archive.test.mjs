@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { archiveUrl,captureArchive,auditArchive } from "../research/market-history-archive.mjs";
 const freezeAt="2025-12-20T23:30:00Z",eventStart="2025-12-21T00:00:00Z";
 const freeze=Date.parse(freezeAt)/1000;
@@ -43,26 +44,21 @@ test("refuse wrong ticker, duplicated timestamps and outside-window points",asyn
   for(const body of [{...recent(candle(freeze-120)),ticker:"WRONG"},recent(candle(freeze-120),candle(freeze-120)),recent(candle(freeze)),recent(candle(freeze-1801))])
     await assert.rejects(capture(kalshi,body));
 });
-test("Polymarket v2 public history preserves long asset identifiers",async()=>{
-  const cap=await captureArchive(poly,async(url,opt)=>{
-    const u=new URL(url);
-    assert.equal(u.origin,"https://data-api.polymarket.com");
-    assert.equal(u.pathname,"/v2/prices-history");
-    assert.equal(u.searchParams.get("token_id"),poly.assetId);
-    assert.equal(u.searchParams.get("bucket_seconds"),"60");
-    assert.equal(opt.method,"GET");
-    return response(history(point(freeze-120),point(freeze-30,.9)));
-  });
-  assert.equal(cap.candidate.price,.62);
-  assert.equal(auditArchive(cap).identityReviewed,false);
+test("Polymarket archive capture is quarantined before any network call",async()=>{
+  let calls=0;
+  assert.throws(()=>archiveUrl(poly),/quarantined/);
+  await assert.rejects(captureArchive(poly,async()=>{calls++;return response(history(point(freeze-120)));}),/quarantined/);
+  assert.equal(calls,0);
 });
-test("coarse historical buckets and boundary-crossing points excluded",async()=>{
-  const cap=await capture(poly,history(point(freeze-120,.8,300),point(freeze-30,.9,60),point(freeze-1790,.6,60)));
-  assert.equal(cap.candidate,null);
+test("even a pre-freeze settled-looking history point is quarantined",async()=>{
+  await assert.rejects(capture(poly,history(point(freeze-120,1,0))),/quarantined/);
 });
-test("Polymarket incomplete pagination and malformed payload rejected",async()=>{
-  for(const body of [{data:[point(freeze-120)],pagination:{has_more:true}},{history:[{t:freeze-120,p:.5}]},history(point(freeze-120),point(freeze-120))])
-    await assert.rejects(capture(poly,body));
+test("previously saved Polymarket envelopes cannot bypass the quarantine",()=>{
+  const body=Buffer.from(JSON.stringify(history(point(freeze-120,1,0))));
+  const source="https://data-api.polymarket.com/v2/prices-history?token_id="+poly.assetId+"&start="+(freeze-1800)+"&end="+freeze+"&bucket_seconds=60";
+  const old={schema:"imd-picks.market-archive/1",request:poly,source,rawBase64:body.toString("base64"),rawSha256:createHash("sha256").update(body).digest("hex"),
+    candidate:{observedAt:new Date((freeze-120)*1000).toISOString(),price:1,resolutionSeconds:0,semantics:"explicit-asset-history-point"}};
+  assert.throws(()=>auditArchive(old),/quarantined/);
 });
 test("reject route injection and numeric or unreviewable token IDs",()=>{
   for(const req of [{...kalshi,marketId:"../secret"},{...kalshi,series:"OTHER"},{...poly,assetId:123},{...poly,assetId:"123&other=1"},{...poly,route:"recent"},{...kalshi,freezeAt:eventStart},{...kalshi,freezeAt:"2025-02-30T23:30:00Z"}])
