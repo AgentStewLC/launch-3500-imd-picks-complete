@@ -11,9 +11,10 @@ import { formatEther, type Address, type Hash } from "viem";
 import { ARCHIVE_URL, CHAIN_ID, PAID_RESEARCH_OPEN, errText, etherscan, publicClient, short } from "./config";
 import { capacityOpen, refreshCapacity, useCapacity } from "./capacity";
 import * as co from "./engine/checkout";
-import { getLatency, liveSlip, recheckForPayment, refreshLatency, riskyOf, useLatency, useSlip } from "./games";
+import { timeFmt, getLatency, liveSlip, recheckForPayment, refreshLatency, riskyOf, useLatency, useSlip } from "./games";
 import { deliverByFor, leadFor, REPORT_TARGET_MIN } from "./engine/deadline";
 import type { Coupon } from "./stakeSlip";
+import { featuredFight, isFeaturedRequest } from "./boxingCards";
 import { isResearchGame, recheckResearchCoupon, validateResearchCoupon } from "./researchRequest";
 import { useQuestion } from "./prefs";
 import { getFeedback } from "./swarm";
@@ -135,6 +136,7 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
   const savedSlip = useSlip();
   const rawSlip = coupon?.games ?? savedSlip;
   const researchMode = coupon?.mode === "research";
+  const fight = researchMode && rawSlip.length === 1 && isFeaturedRequest(rawSlip[0]);
   const requestErrors = researchMode ? validateResearchCoupon(coupon, Date.now(), getLatency())
     : rawSlip.some(isResearchGame) ? ["Customer-supplied events need a separate unlisted-event research request."] : [];
   const slip = requestErrors.length ? [] : liveSlip(rawSlip);
@@ -538,7 +540,11 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
         <section aria-labelledby="ac-sel"><h3 id="ac-sel">{t("Selected events")}</h3>
           <ul className="sel-list">{slip.map((g) => <li key={g.key}>{g.label}{coupon && <strong className="block">{coupon.picks[g.key]}</strong>}</li>)}</ul>
           {!fullCoupon && <p role="alert" className="note warn">{t("This event is past its research deadline for a selection of this size.")}</p>}</section>
-        {researchMode && <section className="note" aria-labelledby="ac-research"><h3 id="ac-research">{t("Unlisted-event research")}</h3>
+        {fight ? <section className="note" aria-labelledby="ac-fight">
+          <h3 id="ac-fight">{t("Main card")} · <time dateTime={featuredFight.start}>{timeFmt(featuredFight.start)}</time></h3>
+          <p>{t("The deadline uses the promoter’s main card start. The exact fight time may vary.")} <a href={featuredFight.sourceUrl} target="_blank" rel="noreferrer">{t("Official card schedule")}</a></p>
+          <p className="fine">{t("This fight is missing from the schedule feed. The Swarm will verify it and may return insufficient evidence without a pick. This separate order is excluded from automatic grading and the verified record.")}</p>
+        </section> : researchMode && <section className="note" aria-labelledby="ac-research"><h3 id="ac-research">{t("Unlisted-event research")}</h3>
           <p>{t("You supplied these event details, start times, sources and selections. They have not been verified by a schedule feed. You are paying for the Swarm to verify and research them; it may return insufficient evidence without a prediction.")}</p>
           <p className="fine">{t("The research deadline uses your stated start time. Copied odds are customer observations, not live prices. These events are not automatically graded or included in the verified performance record.")}</p>
         </section>}

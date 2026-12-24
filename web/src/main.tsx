@@ -313,7 +313,7 @@ function App() {
       <main id="main" className={page === "#/" ? "wrap editorial-home" : "wrap"} tabIndex={-1}>
         {page === "#/" && <Home onCheckout={() => checkout()} />}
         {page === "#/live" && <Scoreboard query={hash.split("?")[1] ?? ""} />}
-        {page === "#/sports" && <div className="layout sports-layout"><GamesList renderBanner={sport => <SportBanner sport={sport} />} /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={() => checkout()} /></aside></div>}
+        {page === "#/sports" && <div className="layout sports-layout"><GamesList onResearch={checkout} renderBanner={sport => <SportBanner sport={sport} />} /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={() => checkout()} /></aside></div>}
         {page === "#/stake" && <StakePage key={hash} checkout={checkout} />}
         {page === "#/request" && <ResearchRequestPage key={hash} checkout={checkout} />}
         {page === "#/picks" && <Picks onCheckout={() => checkout()} />}

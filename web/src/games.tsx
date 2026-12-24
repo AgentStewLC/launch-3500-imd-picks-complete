@@ -8,11 +8,13 @@ import { LOCALES, getLang, useT } from "./i18n";
 import { formScore, lineLabels, summaryOf, type Summary } from "./insight";
 import { QUESTION_MAX, setQuestion, toggleFavorite, useFavorites, useQuestion } from "./prefs";
 import { TierTable, priceText } from "./tiers";
-import { compareScheduleDates, dedupe, eventDay, inScheduleWindow, search, suggest } from "./search";
+import { compareScheduleDates, dedupe, eventDay, inScheduleWindow, matches, search, suggest } from "./search";
 import { loadWorker, type WorkerRead } from "./coveragepanel";
 import { fixtureLeagues, fixturePage, fixtureGames, recheckFixtures } from "./fixtureFeeds";
 import { readSchedule } from "./scheduleRead.ts";
-import { officialBoxingCard } from "./boxingCards";
+import { featuredFight, fightListing, officialBoxingCard, sameFight } from "./boxingCards";
+import { makeResearchCoupon } from "./researchRequest";
+import type { Coupon } from "./stakeSlip";
 import { SPORTS20 } from "./sports";
 import { findCategory, gameInCategory, SPORTS_CATALOG } from "./sportsCatalog";
 import { countdownBand } from "./conditions";
@@ -522,7 +524,40 @@ export function GameCard({ g, on, onPick }: { g: Game; on: boolean; onPick: (g: 
   );
 }
 
-export function GamesList({ limit, compact, renderBanner }: { limit?: number; compact?: boolean; renderBanner?: (sport: string) => ReactNode }) {
+function FightResearch({ review }: { review: (coupon: Coupon) => void }) {
+  const t = useT();
+  useLatency();
+  const [, update] = useState(0);
+  const deadline = closesAt(featuredFight, 1);
+  const closed = Date.now() >= Date.parse(deadline);
+  useEffect(() => {
+    if (closed) return;
+    const timer = setTimeout(() => update(n => n + 1), Math.max(0, Date.parse(deadline) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [deadline, closed]);
+  const open = () => {
+    const coupon = makeResearchCoupon([featuredFight], Date.now(), getLatency());
+    if (coupon) review(coupon);
+    else update(n => n + 1);
+  };
+  return <article className="fight-research" aria-labelledby="fight-title">
+    <div>
+      <span className="league">{t("Boxing")} · {t("Cruiserweight · 8 rounds · Dubai")}</span>
+      <h3 id="fight-title">{featuredFight.event}</h3>
+      <p>{t("Main card")} · <time dateTime={featuredFight.start}>{timeFmt(featuredFight.start)}</time></p>
+      <p className="fine">{t("Individual bout time to be confirmed")} · <a target="_blank" rel="noreferrer" href={featuredFight.sourceUrl}>{t("Official card schedule")}</a></p>
+    </div>
+    <div className="fight-action">
+      <span className="fine">{t("Separate order · Swarm chooses the market")}</span>
+      <button type="button" className="btn primary" disabled={closed} onClick={open}>
+        {closed ? t("Research locked") : t("Review fight research") + " · " + priceText(1) + " IMD"}
+      </button>
+      <span className="fine">{t("Research closes")} · <time dateTime={deadline}>{timeFmt(deadline)}</time></span>
+    </div>
+  </article>;
+}
+
+export function GamesList({ limit, compact, renderBanner, onResearch }: { onResearch?: (coupon: Coupon) => void; limit?: number; compact?: boolean; renderBanner?: (sport: string) => ReactNode }) {
   const t = useT();
   const { data, err, retry } = useSchedule();
   const all = data?.events ?? null;
@@ -553,25 +588,37 @@ export function GamesList({ limit, compact, renderBanner }: { limit?: number; co
   const picked = useMemo(() => new Set(s.map((g) => g.key)), [s]);
   // V16.3: filters adapt to the actual inventory: leagues and countries come from the loaded events of this sport.
   const inSport = (all ?? []).filter((g) => matchesSport(g));
-  const leagues = [...new Map(inSport.map((g) => [g.league.name, g.league])).values()].sort((a, b) => a.name.localeCompare(b.name));
-  const countries = [...new Set(inSport.map((g) => g.country).filter((x): x is string => !!x))].sort();
+  // Offer the promoter's listing independently of the schedule feed. A timed feed row takes precedence.
+  const [upcoming, setUpcoming] = useState(() => Date.now() < Date.parse(featuredFight.start));
+  useEffect(() => {
+    if (!upcoming || compact) return;
+    const timer = setTimeout(() => setUpcoming(false), Math.max(0, Date.parse(featuredFight.start) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [upcoming, compact]);
+  const fallback = !!onResearch && !compact && upcoming && (sport === "All" || category?.id === "boxing")
+    && !inSport.some(g => !g.unconfirmed && sameFight(g));
+  const inventory = fallback ? [...inSport.filter(g => !sameFight(g)), fightListing] : inSport;
+  const leagues = [...new Set(inventory.map(g => g.league.name))].sort((a, b) => a.localeCompare(b));
+  const countries = [...new Set(inventory.map((g) => g.country).filter((x): x is string => !!x))].sort();
+  const showFight = fallback && (league === "all" || league === fightListing.league.name)
+    && (country === "all" || country === fightListing.country) && inScheduleWindow(fightListing, day) && matches(fightListing, q);
   const filtered = league !== "all" || country !== "all" || day !== "any" || q !== "";
   const reset = () => { setLeague("all"); setCountry("all"); setDay("any"); setQ(""); };
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   useEffect(() => { setVisibleCount(PAGE_SIZE); }, [sport, league, country, day, q]);
   const matchingGames = useMemo(() => {
-    const base = (all ?? []).filter((g) => matchesSport(g) && (sport !== "Favorites" || g.competitors.some((c) => favs.includes(c.name)))
+    const base = (all ?? []).filter((g) => matchesSport(g) && (!fallback || !sameFight(g)) && (sport !== "Favorites" || g.competitors.some((c) => favs.includes(c.name)))
       && (league === "all" || g.league.name === league) && (country === "all" || g.country === country) && inScheduleWindow(g, day));
     return search(base, q).sort(compareScheduleDates);
-  }, [all, sport, league, country, q, day, favs]);
+  }, [all, sport, league, country, q, day, favs, fallback]);
   const shown = matchingGames.slice(0, limit ?? visibleCount);
-  const sugg = useMemo(() => suggest(all ?? [], q), [all, q]);
+  const sugg = useMemo(() => suggest(fallback ? [...(all ?? []), fightListing] : all ?? [], q), [all, q, fallback]);
   // V16.3: a sport tab shows only when it has at least one selectable upcoming event (not closed, not unconfirmed);
   // it returns by itself when fixtures do. The count is the selectable events.
   const sportKeys = useMemo(() => [...new Set([...SPORTS, ...(all ?? []).map((g) => g.league.sport), ...(sport !== "All" && sport !== "Favorites" ? [sport] : [])])], [all, sport]);
   const counts = useMemo(() => Object.fromEntries(sportKeys.map((x) => [x, (all ?? []).filter((g) => matchesSport(g, x) && !g.unconfirmed && !tooSoon(g)).length])), [all, sportKeys]);
   // Show published fixtures with pending times in their sport even when none can be selected.
-  const tabs = sportKeys.filter((x) => (counts[x] ?? 0) > 0 || x === sport || (all ?? []).some((g) => matchesSport(g, x) && g.unconfirmed));
+  const tabs = sportKeys.filter((x) => x === "Boxing" || (counts[x] ?? 0) > 0 || x === sport || (all ?? []).some((g) => matchesSport(g, x) && g.unconfirmed));
   const favCount = (all ?? []).filter((g) => g.competitors.some((c) => favs.includes(c.name))).length;
   // A league that did not answer is unknown, not empty: no zero count and no "no events" sentence is shown for it.
   // V16.1.2: an optional league whose every request failed is unreadable too (not "no events"); a sport or league view
@@ -594,6 +641,7 @@ export function GamesList({ limit, compact, renderBanner }: { limit?: number; co
     {renderBanner?.(sport)}
     <section aria-labelledby="games-h" className="games">
       <h2 id="games-h" className={compact ? "" : "sr"}>{t("Upcoming events")}</h2>
+      {showFight && onResearch && <FightResearch review={onResearch} />}
       {!compact && (
         <div className="filters">
           <div className="sport-directory">
@@ -611,7 +659,7 @@ export function GamesList({ limit, compact, renderBanner }: { limit?: number; co
           </div>
           <div className="filter-row">
             {sport !== "Favorites" && leagues.length > 1 && <label className="field-inline"><span>{t("League")}</span>
-              <select value={league} onChange={(e) => setLeague(e.target.value)}><option value="all">{t("All leagues")}</option>{leagues.map((l) => <option key={l.id} value={l.name}>{l.name}</option>)}</select></label>}
+              <select value={league} onChange={(e) => setLeague(e.target.value)}><option value="all">{t("All leagues")}</option>{leagues.map((l) => <option key={l} value={l}>{l}</option>)}</select></label>}
             {countries.length > 1 && <label className="field-inline"><span>{t("Country")}</span>
               <select value={country} onChange={(e) => setCountry(e.target.value)}><option value="all">{t("All countries")}</option>{countries.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>}
             <label className="field-inline"><span>{t("Date")}</span>
@@ -623,7 +671,7 @@ export function GamesList({ limit, compact, renderBanner }: { limit?: number; co
         </div>
       )}
       <p className="hint" role="status">{hint ?? t("Select 1–14 events across your favorite sports.")}</p>
-      {!compact && filtered && <p className="reset-row"><button className="btn small ghost" onClick={reset}>{t("Reset filters")}</button> <span className="fine">{t("{n} events shown", { n: shown.length })}</span></p>}
+      {!compact && filtered && <p className="reset-row"><button className="btn small ghost" onClick={reset}>{t("Reset filters")}</button> <span className="fine">{t("{n} events shown", { n: shown.length + Number(showFight) })}</span></p>}
       {!compact && <DeadlineBasis />}
       {!compact && sport === "MLB" && data && MLB_ENABLED && <MlbBoard listed={inSport.length} pending={data.pending.length > 0} />}
       {(err || (data && viewDown)) && (
@@ -637,7 +685,7 @@ export function GamesList({ limit, compact, renderBanner }: { limit?: number; co
       {!all && !err && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}
       {all && sport === "Favorites" && favs.length === 0 && <p className="muted pad">{t("No favorites yet. Tap the star beside a team or athlete in a matchup.")}</p>}
       {all && sport === "MLB" && !!data?.pending.length && shown.length === 0 && <p className="muted pad" role="status">{t("Loading the MLB schedule…")}</p>}
-      {all && shown.length === 0 && !viewDown && !(sport === "Favorites" && favs.length === 0) && !(sport === "MLB" && data?.pending.length) && <div className="muted pad"><p>{category && !filtered ? t("No verified fixtures are listed here for {s} right now.", { s: category.name }) : t(q ? "No upcoming {s}events match that search." : "No upcoming {s}events in this window.", { s: sport === "All" ? "" : `${t(sport)} ` })}</p>{!compact && <a className="btn ghost" href={requestHref}>{t("Bring an event for research")}</a>}</div>}
+      {all && !showFight && shown.length === 0 && !viewDown && !(sport === "Favorites" && favs.length === 0) && !(sport === "MLB" && data?.pending.length) && <div className="muted pad"><p>{category && !filtered ? t("No verified fixtures are listed here for {s} right now.", { s: category.name }) : t(q ? "No upcoming {s}events match that search." : "No upcoming {s}events in this window.", { s: sport === "All" ? "" : `${t(sport)} ` })}</p>{!compact && <a className="btn ghost" href={requestHref}>{t("Bring an event for research")}</a>}</div>}
       <ul className="grid">
         {shown.flatMap((g, i) => {
           const dayKey = eventDay(g);

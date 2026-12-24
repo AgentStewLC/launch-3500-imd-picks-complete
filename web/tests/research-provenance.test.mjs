@@ -1,4 +1,4 @@
-// Synthetic fixtures only: no paid jobs, admission calls, schedules or sportsbook reads.
+// Offline fixtures only: no paid jobs, admission calls, schedules or sportsbook reads.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
@@ -18,7 +18,9 @@ const web = fileURLToPath(new URL("../", import.meta.url));
 const built = await build({ stdin: { contents: `
   export * as O from "./src/orders"; export * as R from "./src/engine/report";
   export * as S from "./src/swarm"; export * as P from "./src/predict";
-  export { makeResearchCoupon } from "./src/researchRequest";
+  export { makeResearchCoupon, recheckResearchCoupon } from "./src/researchRequest";
+  export { featuredFight, fightListing, sameFight } from "./src/boxingCards";
+  export { matches } from "./src/search"; export { closesAtMs } from "./src/engine/deadline";
   export { buildDoc } from "./src/reportdoc"; export { primarySample } from "./src/forecastReview";
   export { snapshotsOf } from "./src/pages"; export { checkReport } from "./worker/src/keeper";
 `, resolveDir: web, loader: "ts" }, bundle: true, platform: "node", format: "esm", write: false,
@@ -26,7 +28,8 @@ const built = await build({ stdin: { contents: `
   loader: { ".woff2": "empty", ".webp": "empty", ".jpg": "empty", ".css": "empty" } });
 const modulePath = join(folder, "research.mjs");
 writeFileSync(modulePath, built.outputFiles[0].text);
-const { O, R, S, P, makeResearchCoupon, buildDoc, primarySample, snapshotsOf, checkReport } = await import(pathToFileURL(modulePath));
+const { O, R, S, P, makeResearchCoupon, recheckResearchCoupon, featuredFight, fightListing, sameFight,
+  matches, closesAtMs, buildDoc, primarySample, snapshotsOf, checkReport } = await import(pathToFileURL(modulePath));
 
 const NOW = Math.floor(Date.now()/1000)*1000;
 const iso = ms => new Date(ms).toISOString();
@@ -56,6 +59,54 @@ const report = () => ({ schema: R.REPORT_SCHEMA, reportId: "synthetic-r1", model
 });
 const bundle = r => ({schema:R.REPORT_SCHEMA,reports:[r]});
 const errors = r => R.validateBundle(bundle(r), NOW, options(job.body)).errors;
+
+test("Paul vs Doumbé is searchable in English and French and matches only the same boxing bout", () => {
+  assert.equal(fightListing.label, "Jake Paul vs Cédric Doumbé");
+  assert.equal(fightListing.start, "2026-12-24T19:00:00.000Z");
+  for (const q of ["boxing", "boxe", "Jake Paul", "Cédric Doumbé", "cedric doumbe", "paul doumbe"]) {
+    assert.ok(matches(fightListing, q), q);
+  }
+  const feed = { ...fightListing, competitors: [{ name: "Cedric Doumbe" }, { name: "Jake Paul" }] };
+  assert.ok(sameFight(feed));
+  assert.equal(sameFight({ ...feed, league: { ...feed.league, sport: "MMA" } }), false);
+  assert.equal(sameFight({ ...feed, start: "2026-12-25T19:00:00.000Z" }), false);
+  assert.equal(sameFight({ ...feed, competitors: [{ name: "Jake Paul" }, { name: "Other fighter" }] }), false);
+});
+
+test("Paul vs Doumbé research closes at the main-card cutoff, including for an existing coupon", () => {
+  const cutoff = closesAtMs(featuredFight.start, 1);
+  const c = makeResearchCoupon([featuredFight], cutoff - 1);
+  assert.ok(c);
+  assert.equal(recheckResearchCoupon(c, cutoff - 1).status, "ok");
+  assert.equal(makeResearchCoupon([featuredFight], cutoff), null);
+  assert.equal(recheckResearchCoupon(c, cutoff).status, "unavailable");
+});
+
+test("Paul vs Doumbé reaches Swarm as unpriced boxing research with the promoter's schedule", t => {
+  t.mock.method(Date, "now", () => Date.parse("2026-12-24T12:00:00Z"));
+  const c = makeResearchCoupon([featuredFight]);
+  assert.ok(c);
+  assert.equal(new URL(featuredFight.sourceUrl).hostname, "www.mostvaluablepromotions.com");
+  for (const lang of ["en", "fr"]) {
+    const j = O.jobBody(c.games, c.question, "", lang, 1, true);
+    assert.equal(j.fits, true, O.validatePayload(j.body, 1));
+    const events = O.eventsOfBody(j.body);
+    assert.equal(events.length, 1);
+    const [event] = events;
+    assert.equal(event.path, "research/boxing");
+    assert.match(event.eventId, /^boxing:research:r-[a-f0-9]{64}$/);
+    assert.equal(event.label, fightListing.label);
+    assert.equal(event.start, fightListing.start);
+    assert.equal(event.research.sourceUrl, featuredFight.sourceUrl);
+    assert.equal(event.research.selection, "");
+    assert.equal(event.research.decimalOdds, undefined);
+    const { objective, steps } = JSON.parse(j.body);
+    // Exclude the listing itself, which already mentions the main card.
+    const instructions = [objective.split("\nEvents:")[0], ...steps.map(step => step.objective)].join("\n");
+    assert.match(instructions, /main card/i);
+    assert.match(instructions, /kickboxing/i);
+  }
+});
 
 test("custom rows, metadata and selection identity round-trip without an ESPN claim", () => {
   assert.equal(job.fits, true, O.validatePayload(job.body,1));
