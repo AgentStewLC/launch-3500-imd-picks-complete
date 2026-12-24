@@ -60,7 +60,7 @@ export function verifyReceipt(s,r,trust,now=Date.now()){
   must(utc(r.witnessedAt)>=utc(s.sealedAt)&&utc(r.witnessedAt)<utc(s.forecast.start)&&utc(r.witnessedAt)<=now,"Witness time must be before start");
   return true;
 }
-function grade(s,g,receipt,asOf){
+export function gradeReviewedForecast(s,g,receipt,asOf){
   must(exact(g,["league","eventId","homeId","awayId","originalStart","actualStart","scheduleUnchanged","status","finalAt","homeScore","awayScore","winnerId","source","evidenceSha256","reviewed"]),
     "Invalid result fields");
   const f=s.forecast;
@@ -71,7 +71,7 @@ function grade(s,g,receipt,asOf){
   must(g.winnerId===(g.homeScore>g.awayScore?f.homeId:f.awayId),"Winner contradicts score");
   return Number(g.winnerId===f.homeId);
 }
-function metrics(rows){
+export function aggregateForecastMetrics(rows){
   if(!rows.length)return null;
   const brier=rows.reduce((a,r)=>a+(r.p-r.y)**2,0)/rows.length;
   const logLoss=-rows.reduce((a,r)=>{const q=Math.max(1e-6,Math.min(1-1e-6,r.p));return a+Math.log(r.y?q:1-q);},0)/rows.length;
@@ -102,15 +102,15 @@ export function evaluateLedger(bundle,trust,now=Date.now()){
     try{verifySeal(r.sealed);must(f.start===e.start,"Schedule mismatch");}catch{reason="invalid-seal-or-schedule";}
     if(!reason)try{verifyReceipt(r.sealed,r.receipt,trust,asOf);}catch{reason="missing-or-invalid-independent-receipt";}
     let y;
-    if(!reason)try{y=grade(r.sealed,r.result,r.receipt,asOf);}catch{reason="missing-or-unverified-result";}
+    if(!reason)try{y=gradeReviewedForecast(r.sealed,r.result,r.receipt,asOf);}catch{reason="missing-or-unverified-result";}
     if(reason){excluded[reason]=(excluded[reason]||0)+1;continue;}
     rows.push({league:f.league,modelVersion:f.modelVersion,p:f.homeProbability,y});
   }
   excluded["missing-record"]=expected.size-seen.size;
   // No claim of release eligibility: cohort completeness and source review need independent audit.
   return {version:VERSION,mode:bundle.mode,expected:expected.size,eligible:rows.length,coverage:expected.size?rows.length/expected.size:0,
-    excluded,overall:metrics(rows),
-    byLeague:Object.fromEntries([...leagues].map(l=>[l,{expected:[...expected.values()].filter(e=>e.league===l).length,metrics:metrics(rows.filter(r=>r.league===l))}])),
-    byModelVersion:Object.fromEntries([...new Set(rows.map(r=>r.modelVersion))].sort().map(v=>[v,metrics(rows.filter(r=>r.modelVersion===v))])),
+    excluded,overall:aggregateForecastMetrics(rows),
+    byLeague:Object.fromEntries([...leagues].map(l=>[l,{expected:[...expected.values()].filter(e=>e.league===l).length,metrics:aggregateForecastMetrics(rows.filter(r=>r.league===l))}])),
+    byModelVersion:Object.fromEntries([...new Set(rows.map(r=>r.modelVersion))].sort().map(v=>[v,aggregateForecastMetrics(rows.filter(r=>r.modelVersion===v))])),
     cohortIndependentlyRegistered:false,sourceAuthenticityVerified:false,productionEnabled:false,realAccuracyValidated:false,status:"independent-review-required"};
 }
