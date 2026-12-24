@@ -110,6 +110,8 @@ test("Paul vs Doumbé reaches Swarm as unpriced boxing research with the promote
     const instructions = [objective.split("\nEvents:")[0], ...steps.map(step => step.objective)].join("\n");
     assert.match(instructions, /main card/i);
     assert.match(instructions, /kickboxing/i);
+    assert.match(steps[2].objective, /alternatives:\[\{rank,marketId,outcomeId,tier,why\}\]/);
+    assert.match(steps[2].objective, /distinct alternative or explicit gap/);
   }
 });
 
