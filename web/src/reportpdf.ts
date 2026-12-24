@@ -7,6 +7,7 @@
 import { getLang, tr } from "./i18n";
 import { rankingLabels, winRanking } from "./forecastRanking";
 import { forecastCards } from "./forecastCards";
+import { originalResearchText, reportReadiness, REPORT_READINESS_KEYS } from "./reportReadiness";
 import { pct, timeFmt } from "./games";
 import { alternatives, american, customerNote, decText, marketLabel, methodText, analysisBlocks, type DocEvent, type Link, type ReportDoc } from "./reportdoc";
 import { condText, jointBounds, winningCondition } from "./conditions";
@@ -404,14 +405,14 @@ export const sharePdf = (f: PdfFile) => navigator.share({ files: [new File([f.bl
 /** Builds the PDF of exactly the report the page shows; returns the file (the caller saves, opens or shares it). */
 export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; requestId: string; title: string; verify: string; leagues: (string | undefined)[]; starts: (string | undefined)[]; langNote?: string;
   /** V20.1: the follow-up answer the page shows under Verification and downloads. */ followUp?: string;
-  /** V20.1: recovered research whose verification stage did not run. */ preliminary?: boolean; compact?: boolean; dashboardId?: string }) {
+  /** V20.1: recovered research whose verification stage did not run. */ preliminary?: boolean; compact?: boolean; dashboardId?: string; originalText?: string }) {
   if (o.dashboardId) {
     const root = document.getElementById(o.dashboardId);
     if (!root) throw new Error("The report is no longer open.");
     const { dashboardPdf } = await import("./dashboardPdf");
     return dashboardPdf(root, o);
   }
-  await loadPdfFonts([JSON.stringify(doc), o.title, o.verify, o.langNote ?? "", o.followUp ?? "", ...o.starts.map((s) => (s && !Number.isNaN(Date.parse(s)) ? timeFmt(s) : "")),
+  await loadPdfFonts([JSON.stringify(doc), o.originalText ?? "", o.title, o.verify, o.langNote ?? "", o.followUp ?? "", ...REPORT_READINESS_KEYS.map(k => tr(k, { n: 1, m: 2 })), ...o.starts.map((s) => (s && !Number.isNaN(Date.parse(s)) ? timeFmt(s) : "")),
     ...["Research, not advice. No result is guaranteed. 18+ only.", "In English", "In English: the report has no translation of this text", "Wager supported", "Lean only", "No wager", "Primary Swarm prediction", "Market", "Selection", "Line", "Period", "Rule", "How it wins", "Alternative predictions", "Game markets", "Sources", "Page {n} of {m}", "not stated", "No line", "Outcome", "Swarm", "Verdict", "Event", "Bookmaker", "Implied", "Value", "Confidence", "Why the Swarm chose this", "Risks and uncertainty", "Bookmaker odds unavailable", "Uncalibrated estimate", "Download PDF", "Best bets ranked", "Best bet", "Odds", "Expected value", "Risk", "HIGH PROBABILITY", "BEST VALUE", "Forecast only", "Low risk", "Moderate risk", "High risk", "Important warnings", "Risk mix", "{n} markets analysed", "Most probable winner", "Answer to the follow-up question", "Probability not stated", ...V32_KEYS, ...V33_KEYS, ...V36_KEYS, ...V37_KEYS].map((k) => tr(k, { n: 1, m: 2 }))].join(" "));
   const title = doc.title ?? o.title;
   const pg = new Pager(title, `${tr("Research, not advice. No result is guaranteed. 18+ only.")} · ${o.requestId.slice(0, 14)}…`);
@@ -429,15 +430,27 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   pg.y = band + 30;
   // V19: the same picks as the web report (toppicks.ts).
   const pk = reportPicks(doc), picksOf = (e: DocEvent) => pk.events.find((x) => x.e.n === e.n);
+  const readiness = drawReadiness(pg, pk, doc.problems);
+  if (readiness.state === "unavailable") {
+    const source = originalResearchText(doc, o.originalText);
+    pg.text(o.verify, { size: 17, color: MUTED });
+    if (o.langNote) pg.text(o.langNote, { size: 17, color: MUTED });
+    if (source) { pg.heading(tr("Original report (verified text)"), CYAN); markdownBlocks(pg, source); }
+    else pg.text(tr("Original research is unavailable in this view. Use the original file downloads."), { size: 18, color: MUTED });
+    followUp(pg, o.followUp);
+    if (doc.disclaimer) pg.text(doc.disclaimer, { size: 16, color: MUTED });
+    return finishPdf(pg, title, o.fileName);
+  }
   if (o.compact) {
     pg.text(o.verify, { size: 17, color: MUTED });
     if (o.langNote) pg.text(o.langNote, { size: 17, color: MUTED });
     if (doc.purchased !== undefined && doc.delivered !== undefined && doc.delivered < doc.purchased)
       pg.text(tr("Analysis delivered for {d} of {p} purchased events.", { d: doc.delivered, p: doc.purchased }), { size: 18, color: AMBER });
-    for (const issue of doc.problems ?? []) pg.text(issue, { size: 16, color: AMBER });
+    if (!readiness.hasIssues) for (const issue of doc.problems ?? []) pg.text(issue, { size: 16, color: AMBER });
     const cards = forecastCards(tr, pk, doc.cutoff);
     if (!o.preliminary) winTable(pg, pk);
     for (const leg of cards.legs) {
+      if (!readiness.available.some(event => event.e.n === leg.id)) continue;
       pg.need(340);
       pg.heading([leg.league, leg.event].filter(Boolean).join(" · "), MINT);
       const p = leg.primary;
@@ -465,11 +478,15 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
       } else if (p) pg.text(tr("The Swarm named no supported alternative for this event."), { size: 17, color: MUTED });
       pg.y += 16;
     }
-    if (cards.legs.length > 1) {
+    if (readiness.showCombined) {
       pg.need(110);
       pg.heading(tr("Approximate combined odds"), MINT);
       pg.text([cards.total, cards.breakEven && tr("Break-even") + " " + cards.breakEven, cards.note, cards.partial].filter(Boolean).join(" · "), { size: 19 });
       if (cards.missingEvents.length) pg.text(tr("Selections without verified odds") + ": " + cards.missingEvents.join("; "), { size: 16, color: MUTED });
+    }
+    if (readiness.hasIssues) {
+      const source = originalResearchText(doc, o.originalText);
+      if (source) { pg.heading(tr("Original report (verified text)"), CYAN); markdownBlocks(pg, source); }
     }
     followUp(pg, o.followUp);
     if (doc.disclaimer) pg.text(doc.disclaimer, { size: 16, color: MUTED });
@@ -489,10 +506,10 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   // Overview of every match on the cover.
   pg.heading(tr("Swarm picks"), INK);
   pg.text(`${tr("{b} of {n} events have a BEST PICK #1.", { b: pk.withPick, n: pk.events.length })} ${tr("{n} markets analysed", { n: pk.marketsAnalysed })} · ${tr("Average BEST PICK #1 probability")}: ${pk.averageP !== null ? pctText(pk.averageP) : "–"}`, { size: 17, color: MUTED });
-  forecastTable(pg, pk);
+  forecastTable(pg, { ...pk, events: readiness.available });
   probabilityChart(pg, pk, o.preliminary);
   // V16: combined odds and supported bounds, same rules as the web overview.
-  if (doc.events.length > 1) {
+  if (readiness.showCombined) {
     const cards = forecastCards(tr, pk, doc.cutoff), c = cards.combined;
     const j = jointBounds(cards.legs.map(l => l.primary?.probability));
     pg.text(`${tr("Approximate combined odds")}: ${c.decimal !== null ? `${c.decimal.toFixed(2)} (${c.american})` : "–"} · ${tr("Chance all forecasts win")}: ${j ? `${pct(j.lower, 1)}–${pct(j.upper, 1)}` : "–"}`, { size: 18, weight: 600, color: INK });
@@ -500,7 +517,11 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   }
   // V18: best bets ranked strongest first, HIGH PROBABILITY / BEST VALUE / NO BET, with the warnings (same rules as the page).
   warnings(pg, pk);
-  doc.events.forEach((e, i) => { if (i === 0) pg.y += 10; eventBlock(pg, e, e.league ?? o.leagues[i], e.start ?? o.starts[i], doc.uncalibrated, doc.gaps, doc.sources, picksOf(e), doc.cutoff, o.preliminary); });
+  doc.events.forEach((e, i) => { if (!readiness.available.some(event => event.e.n === e.n)) return; if (i === 0) pg.y += 10; eventBlock(pg, e, e.league ?? o.leagues[i], e.start ?? o.starts[i], doc.uncalibrated, doc.gaps, doc.sources, picksOf(e), doc.cutoff, o.preliminary); });
+  if (readiness.hasIssues) {
+    const source = originalResearchText(doc, o.originalText);
+    if (source) { pg.heading(tr("Original report (verified text)"), CYAN); markdownBlocks(pg, source); }
+  }
   // V19.1: the report-wide research method and closing analysis, the same text as the web panel (methodText).
   const method = methodText(doc), concise = pk.events.some((x) => !!x.e.canon);
   if (method && !concise) { pg.need(160); pg.heading(tr("How the Swarm researched this report"), INK); markdownBlocks(pg, method); }
@@ -519,7 +540,7 @@ function followUp(pg: Pager, text?: string) {
  */
 export async function downloadTextPdf(md: string, o: { fileName: string; requestId: string; title: string; verify: string; langNote?: string; followUp?: string;
   /** V21.1: the canonical forecasts (the same reportPicks result as the web report and Premium PDF), printed before the research. */ summary?: PicksSummary; preliminary?: boolean }) {
-  await loadPdfFonts([md, o.title, o.verify, o.langNote ?? "", o.followUp ?? "", JSON.stringify(o.summary?.events.map((x) => [x.e.label, x.noBet, x.picks.map((p) => [p.market, p.selection, p.why])]) ?? ""), ...V38_KEYS.map((k) => tr(k, { n: 1, m: 2, a: 1, p: 1 })), ...["Research, not advice. No result is guaranteed. 18+ only.", "Page {n}", "Original report (verified text)", "Answer to the follow-up question", "Swarm report"].map((k) => tr(k, { n: 1 }))].join(" "));
+  await loadPdfFonts([md, o.title, o.verify, o.langNote ?? "", o.followUp ?? "", JSON.stringify(o.summary?.events.map((x) => [x.e.label, x.noBet, x.picks.map((p) => [p.market, p.selection, p.why])]) ?? ""), ...REPORT_READINESS_KEYS.map(k => tr(k, { n: 1, m: 2 })), ...V38_KEYS.map((k) => tr(k, { n: 1, m: 2, a: 1, p: 1 })), ...["Research, not advice. No result is guaranteed. 18+ only.", "Page {n}", "Original report (verified text)", "Answer to the follow-up question", "Swarm report"].map((k) => tr(k, { n: 1 }))].join(" "));
   const pg = new Pager(o.title, `${tr("Research, not advice. No result is guaranteed. 18+ only.")} · ${o.requestId.slice(0, 14)}…`), x = pg.x;
   x.font = font(700, 40); const tls = wrap(x, o.title, W - 2 * M);
   const band = 168 + (tls.length - 1) * 50 + 30 + 28 + 22;
@@ -533,11 +554,14 @@ export async function downloadTextPdf(md: string, o: { fileName: string; request
   if (o.langNote) pg.text(o.langNote, { size: 17, weight: 600, color: INK, gap: 18 });
   followUp(pg, o.followUp);
   if (o.summary?.events.length) {
-    if (!o.preliminary) winTable(pg, o.summary);
-    pg.heading(tr("Your forecasts at a glance"), INK);
-    forecastTable(pg, o.summary);
-    for (const x of o.summary.events) { const v = verdictOf(tr, x); if (v) { pg.text(`${x.e.label}: ${v.pick}`, { size: 17, weight: 700, gap: 0 }); pg.text(v.figures, { size: 16, color: MUTED, gap: 8 }); for (const n of v.notes.slice(0, -1)) pg.text(n, { size: 15, color: AMBER, gap: 4 }); } }
-    pg.text(tr(CANON_RULE), { size: 15, color: MUTED, gap: 14 });
+    const readiness = drawReadiness(pg, o.summary);
+    if (readiness.readable) {
+      if (!o.preliminary) winTable(pg, o.summary);
+      pg.heading(tr("Your forecasts at a glance"), INK);
+      forecastTable(pg, { ...o.summary, events: readiness.available });
+      for (const x of readiness.available) { const v = verdictOf(tr, x); if (v) { pg.text(`${x.e.label}: ${v.pick}`, { size: 17, weight: 700, gap: 0 }); pg.text(v.figures, { size: 16, color: MUTED, gap: 8 }); for (const n of v.notes.slice(0, -1)) pg.text(n, { size: 15, color: AMBER, gap: 4 }); } }
+      pg.text(tr(CANON_RULE), { size: 15, color: MUTED, gap: 14 });
+    }
     pg.heading(tr("Full Research PDF"), INK);
   }
   markdownBlocks(pg, md);
@@ -558,16 +582,33 @@ function finishPdf(pg: Pager, title: string, name: string): PdfFile {
 const verdictWord = (x: EventPicks) => { const v = x.e.canon?.eventVerdict ?? (x.e.tier === "no-bet" ? "NO BET" : undefined); return !v ? "–" : /no[ -_]?bet|no[ -_]?pick|forecast[ _-]only/i.test(v) ? tr("Forecast only") : /^bet$/i.test(v.trim()) ? tr("BET") : v; };
 /** A probability index ahead of the original analysis. No odds or value scores in the sort. */
 function winTable(pg: Pager, summary: PicksSummary) {
-  if (summary.events.length < 2) return;
+  const ranked = winRanking(summary).filter(row => row.rank !== undefined);
+  if (ranked.length < 2) return;
   const text = rankingLabels(getLang());
   pg.need(185);
   pg.heading(text.title, MINT);
   pg.text(text.note, { size: 16, color: MUTED });
-  pg.table(["#", tr("Event"), tr("Selection"), tr("Winning probability")], winRanking(summary).map(({ index, rank, probability }) => {
+  pg.table(["#", tr("Event"), tr("Selection"), tr("Winning probability")], ranked.map(({ index, rank, probability }) => {
     const event = summary.events[index], pick = event.picks.find(p => p.rank === 1);
     return [rank ? String(rank) : "–", event.e.label, rank && pick ? pickText(pick) : "–",
       probability === undefined ? text.unranked : pctText(probability)];
   }), [.5, 4, 4.5, 2], MINT);
+}
+
+/** A file can pass its integrity checks while its forecast content needs repair. */
+function drawReadiness(pg: Pager, summary: PicksSummary, problems: string[] = []) {
+  const readiness = reportReadiness(summary);
+  if (!readiness.hasIssues) return readiness;
+  pg.heading(tr(readiness.state === "unavailable" ? "Report needs attention" : "Partial report"), AMBER);
+  pg.text(tr("Research is readable for {n} of {m} events.", { n: readiness.readable, m: readiness.total }), { size: 19, weight: 700 });
+  pg.text(tr(readiness.state === "unavailable" ? "No forecast cards could be displayed. Read the original research below." : "Some forecasts could not be displayed. Read the available forecasts and the original research below."), { size: 18 });
+  pg.text(tr("Affected events"), { size: 17, weight: 700, gap: 2 });
+  pg.bullets(readiness.affected.map(event => event.e.label), AMBER);
+  if (problems.length) {
+    pg.text(tr("Report reading details"), { size: 17, weight: 700, gap: 2 });
+    for (const problem of problems) pg.text(problem, { size: 15, color: MUTED });
+  }
+  return readiness;
 }
 
 /** The canonical forecast summary retains the original rows and words. */

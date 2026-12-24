@@ -23,14 +23,14 @@ const built = await build({ stdin: { contents: `
   export { featuredFight, fightListing, sameFight } from "./src/boxingCards";
   export { matches } from "./src/search"; export { closesAtMs } from "./src/engine/deadline";
   export { buildDoc } from "./src/reportdoc"; export { primarySample } from "./src/forecastReview";
-  export { snapshotsOf } from "./src/pages"; export { checkReport } from "./worker/src/keeper";
+  export { snapshotsOf, reportDocOf, verifyNote } from "./src/pages"; export { checkReport } from "./worker/src/keeper";
 `, resolveDir: web, loader: "ts" }, bundle: true, platform: "node", format: "esm", write: false,
   logLevel: "error", define: { "import.meta.env": "{}" }, jsx: "automatic",
   loader: { ".woff2": "empty", ".webp": "empty", ".jpg": "empty", ".css": "empty" } });
 const modulePath = join(folder, "research.mjs");
 writeFileSync(modulePath, built.outputFiles[0].text);
 const { O, R, S, P, choosesMarkets, sameResearchOrder, recheckSelection, makeResearchCoupon, recheckResearchCoupon, featuredFight, fightListing, sameFight,
-  matches, closesAtMs, buildDoc, primarySample, snapshotsOf, checkReport } = await import(pathToFileURL(modulePath));
+  matches, closesAtMs, buildDoc, primarySample, snapshotsOf, reportDocOf, verifyNote, checkReport } = await import(pathToFileURL(modulePath));
 
 const NOW = Math.floor(Date.now()/1000)*1000;
 const iso = ms => new Date(ms).toISOString();
@@ -129,7 +129,7 @@ test("normal slips keep one promoter research row and 1–13 scheduled fixtures 
   t.mock.method(Date, "now", () => Date.parse("2026-12-24T12:00:00Z"));
   const [fight] = makeResearchCoupon([featuredFight]).games;
   const question = "Which picks have the strongest evidence? ".repeat(7).slice(0, 280).trim();
-  for (const n of [2, 7, 14]) for (const lang of ["en", "fr"]) {
+  for (const n of [2, 7, 14]) for (const lang of Object.keys(O.REPORT_LANGS)) {
     const games = [fight, ...scheduledGames.slice(0, n - 1)];
     const j = O.jobBody(games, question, "", lang, 2);
     t.diagnostic(`${n} events, ${lang}: ${j.limits.chars} characters, ${j.bytes} bytes`);
@@ -159,6 +159,9 @@ test("normal slips keep one promoter research row and 1–13 scheduled fixtures 
       if (g === fight) assert.equal(event.eventId, `boxing:research:${fight.espnId}`);
     });
     const { objective, steps } = JSON.parse(j.body);
+    assert.match(objective, /research\/boxing r-X → boxing:research:r-X/);
+    assert.match(objective, /hockey\/nhl 7 → hockey:espn:7/);
+    assert.match(objective, /no '\/'/);
     if (lang === "fr") assert.match(objective, /Report language: French/);
     assert.match(objective, /main card/i);
     assert.match(objective, /kickboxing/i);
@@ -234,7 +237,7 @@ test("a full slip mixes scheduled games, the featured fight and multiple custome
   const scheduled = scheduledGames.slice(0, 10);
   const games = [...scheduled, ...custom];
   const q = "Compare the golf and hockey selections. ".repeat(8).slice(0, 280).trim();
-  for (const lang of ["en", "fr"]) {
+  for (const lang of Object.keys(O.REPORT_LANGS)) {
     const j = O.jobBody(games, q, "", lang, 2);
     t.diagnostic(`14 events including 4 customer rows, ${lang}: ${j.limits.chars} characters`);
     assert.equal(j.fits, true, O.validatePayload(j.body, 14));
@@ -394,6 +397,43 @@ test("report recovery preserves provenance and withholds invalid research number
     assert.equal(rejected.events[0].prices.length,0);
     assert.equal(rejected.events[0].canon.picks.length,0);
   }
+});
+
+test("the paid report page retains customer provenance and validates against confirmed delivery time", () => {
+  const r = report(), raw = JSON.stringify(r);
+  const fetched = { json: { v3: bundle(r) }, jsonOk: true, hashOk: true, url: "https://example.org/verified-report.json" };
+  const { doc } = reportDocOf(fetched, known, "en", "en", NOW);
+  assert.equal(doc.problems, undefined);
+  assert.equal(doc.events.length, 1);
+  assert.equal(doc.events[0].eventId, claim.eventId);
+  assert.deepEqual(doc.events[0].research, game.research);
+  assert.equal(doc.events[0].primary.probability, .6);
+  assert.equal(doc.cutoff, iso(NOW));
+
+  const missingClaim = known.map(({ research, ...e }) => e);
+  const rejected = reportDocOf(fetched, missingClaim, "en", "en", NOW).doc;
+  assert.equal(rejected.events[0].primary, undefined);
+  assert.ok(rejected.problems.some(p => p.includes("original request data is unavailable")));
+  const changedClaim = known.map(e => ({ ...e, research: { ...e.research, period: "Different period" } }));
+  assert.equal(reportDocOf(fetched, changedClaim, "en", "en", NOW).doc.events[0].primary, undefined);
+
+  const late = reportDocOf(fetched, known, "en", "en", Date.parse(START) + 1000).doc;
+  assert.equal(late.events[0].primary, undefined);
+  assert.ok(late.problems.some(p => p.includes("not labelled late")));
+  assert.equal(JSON.stringify(r), raw, "rendering leaves the delivered report unchanged");
+});
+
+test("file integrity checks do not certify forecast completeness", () => {
+  const validHash = { jsonOk: true, hashOk: true, url: "https://example.org/verified-report.json" };
+  for (const f of [validHash, { ...validHash, artifacts: [] }, { ...validHash, jsonOk: false, textOk: true, artifacts: [] }]) {
+    assert.match(verifyNote(f), /File integrity verified/);
+    assert.match(verifyNote(f), /Forecast availability is shown separately/);
+    assert.doesNotMatch(verifyNote(f), /predictions below|complete report/i);
+  }
+  assert.match(verifyNote({ ...validHash, hashOk: false }), /does not match/);
+  assert.match(verifyNote({ ...validHash, hashOk: null }), /could not be verified/);
+  assert.match(verifyNote({ ...validHash, jsonOk: false, jsonSource: "sibling" }), /not covered by that hash/);
+  assert.match(verifyNote({ ...validHash, jsonOk: false, artifacts: [] }), /none of the files/);
 });
 
 test("internal projections and converters keep research identity and disable automatic grading", async () => {
