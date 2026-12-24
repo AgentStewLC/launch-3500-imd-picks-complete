@@ -131,3 +131,32 @@ The prospective evaluator additionally reports the fixed uniform comparator;
 both Brier and log loss must be strictly better than uniform before further
 review. Better-than-original alone is not sufficient. This is a conservative
 sanity gate, not evidence of economic value or a guarantee of accuracy.
+
+## Original score-only selections
+
+Some historical reports contain an original primary score market without any
+winner forecast. An explicitly reviewed record can now include `scoreOnly: true`
+and a fixture review pointing to its original primary market, with no outcome
+mapping for an invented winner. In a single delivery all records still share the
+fresh finalized RPC quorum and exact original artifact verification. Official
+result identity, timing, completed score, and score scope are required before
+grading. For recognized narrow full-game settlement phrases the evaluator admits
+half-point/half-goal game totals, team totals, NHL puck lines and NBA/NFL point
+spreads. It requires opposing coherent probabilities, an exact original primary
+or uniquely highest-ranked alternative, exact opposing team/line labels (or
+unambiguous leading participant-name prefixes), and a non-push half line.
+Uncertain terms, regulation-only or half-win settlements are not admitted.
+Named full-game winner settlement phrases from older reports are recognized
+only through an exact league-specific period/terms allowlist; all original-byte,
+identity, chronology and probability checks remain in force.
+
+Score-only rows never enter the winner or temperature-fitting ledger. The
+separate score-only result gives the number of explicitly submitted score-only
+records, exclusions, and descriptive Brier/log loss and reliability summaries
+for original primary and alternative selections by league and market. It is not
+a completeness assertion for all possible score-only records in the archive.
+Primary and alternative are separate, not independent fixtures. Do not combine
+a report's outcome with another report for the same fixture in a model test.
+A historical audit of the same fixture from a different delivery is a separate
+sensitivity review, not another independent match. No prices, ROI, live
+calibration, checkout, payment, scheduling or production path is changed.

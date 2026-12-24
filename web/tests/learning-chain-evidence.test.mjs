@@ -113,7 +113,10 @@ test("legacy NHL/NBA full-game terms and UTC minute precision preserve original 
   ["NHL","hockey/nhl","Full game including overtime and shootout","Higher final score wins. A shootout adds one goal to the winner."],
   ["NBA","basketball","full game incl. OT","win/lose; outright winner incl. OT"],
   ["NBA","nba","full game","OT included, no push"],
-  ["NBA","basketball/nba","Full game including overtime","Higher final score wins."]
+  ["NBA","basketball/nba","Full game including overtime","Higher final score wins."],
+  ["NHL","NHL","full-game-including-ot-shootout","Full game incl. OT/SO; one shootout goal added to winner; no score-based push on half-goal lines; administrative voids governed by applicable book rules."],
+  ["NHL","nhl","full-game","Full game including OT. A shootout adds one goal to the winning team's score and game total."],
+  ["NBA","nba","full-game","Full game including all OT periods."]
  ]){
   const b=altered(j=>{const r=j.reports[0];r.event.sport=sport;r.event.start="2025-12-20T23:00Z";Object.assign(r.markets[0],{period,settlement});});
   const a={...anchor,resultHash:hash(b)};
@@ -310,4 +313,53 @@ test("NFL official versioned gamebook URLs are fixture-bound, with no generic CD
  }
  const {reviewedResultSourceKey}=await import("../research/learning-ledger.mjs");
  assert.equal(reviewedResultSourceKey(prefix+"v123/gamecenter/"+uuid+".pdf","NFL"),reviewedResultSourceKey(prefix+"v456/gamecenter/"+uuid+".pdf#page=2","NFL"));
+});
+
+test("score-only cohort grades original half-goal selections without a moneyline",async()=>{
+ const {evaluateAuthorizedMarketCohort}=await import("../research/learning-market-audit.mjs");
+ const {scoreOriginalHalfLine}=await import("../research/learning-score-only.mjs");
+ const j=structuredClone(result),r=j.reports[0];
+ r.event.participants=[{id:"home1",name:"Home Bears"},{id:"away1",name:"Away Cats"}];
+ const settle=(win)=>({win,loss:1-win,push:0,halfWin:0,halfLoss:0});
+ const m={id:"team-total",kind:"team-total",label:"Home team total",period:"Full game",unit:"goals",line:3.5,settlement:"Full game including OT and shootout. Credit the shootout winner one goal. Win/loss on completion.",outcomes:[{id:"under",label:"Home under 3.5",p:.65,settle:settle(.65)},{id:"over",label:"Home over 3.5",p:.35,settle:settle(.35)}]};
+ r.markets=[m];r.primary={marketId:m.id,outcomeId:"under"};r.alternatives=[];
+ const rb=Buffer.from(JSON.stringify(j)),a={...anchor,resultHash:hash(rb)},o=verifyOriginalArtifact(a,rb);
+ const rv={...review,marketId:m.id},sel={marketId:m.id,outcomeId:"under",identityAndRulesReviewed:true},end="2025-12-21T03:00:00.000Z",asOf=Date.parse(end);
+ const g={league:"NHL",eventId:review.eventId,homeId:review.homeId,awayId:review.awayId,originalStart:start,actualStart:start,finalAt:"2025-12-21T02:30:00.000Z",status:"completed",scheduleUnchanged:true,homeScore:2,awayScore:3,winnerId:review.awayId,reviewed:true,source:"https://www.nhl.com/game/game1",evidenceSha256:"a".repeat(64)};
+ const scored=scoreOriginalHalfLine(a,o,rv,g,sel,asOf);assert.equal(scored.y,1);assert.equal(scored.p,.65);
+ const b={mode:"synthetic",asOf:end,cohort:[{fixtureId:"nhl-fixture1",league:"NHL",eventId:rv.eventId,start}],deliveries:[{input,rawResult:rb,rawReport:undefined,records:[{fixtureId:"nhl-fixture1",review:rv,result:g,primaryReview:sel,alternativeReview:null,scoreOnly:true}]}]};
+ const x=await evaluateAuthorizedMarketCohort(b,mock(()=>{},hash(rb)).fetcher,asOf);assert.equal(x.eligible,0);assert.equal(x.scoreOnly.primary.eligible,1);assert.equal(x.scoreOnly.primary.overall.correct,1);assert.equal(x.excluded["score-only-not-a-winner-forecast"],1);assert.equal(x.productionEnabled,false);
+ for(const bad of [{...g,winnerId:rv.homeId},{...g,actualStart:delivery},{...g,scheduleUnchanged:false}])assert.throws(()=>scoreOriginalHalfLine(a,o,rv,bad,sel,asOf));
+ for(const mutate of [m=>m.label="Away team total",m=>m.line=3,m=>m.outcomes[0].label="Home under 4.5",m=>m.outcomes[0].settle.push=.1,m=>m.settlement="regulation only",m=>m.outcomes[1].p=.5]){
+  const bad=structuredClone(j);mutate(bad.reports[0].markets[0]);const bytes=Buffer.from(JSON.stringify(bad)),an={...a,resultHash:hash(bytes)};
+  assert.throws(()=>scoreOriginalHalfLine(an,verifyOriginalArtifact(an,bytes),rv,g,sel,asOf));
+ }
+});
+test("score-only signed handicap accepts exact opposing city prefixes and typographic minus",async()=>{
+ const {scoreOriginalHalfLine}=await import("../research/learning-score-only.mjs");
+ const j=structuredClone(result),r=j.reports[0];r.event.participants=[{id:"home1",name:"Home Bears"},{id:"away1",name:"Away Cats"}];
+ r.markets=[{id:"spread",kind:"puck-line",label:"Puck line",period:"Full game",unit:"goals",line:1.5,settlement:"Full game including OT and shootout. Credit the shootout winner one goal. Win/loss on completion.",outcomes:[{id:"a",label:"Away +1.5",p:.7},{id:"h",label:"Home −1.5",p:.3}]}];r.primary={marketId:"spread",outcomeId:"a"};
+ const b=Buffer.from(JSON.stringify(j)),a={...anchor,resultHash:hash(b)},o=verifyOriginalArtifact(a,b),rv={...review,marketId:"spread"},sel={marketId:"spread",outcomeId:"a",identityAndRulesReviewed:true};
+ const g={league:"NHL",eventId:review.eventId,homeId:review.homeId,awayId:review.awayId,originalStart:start,actualStart:start,finalAt:"2025-12-21T02:30:00.000Z",status:"completed",scheduleUnchanged:true,homeScore:4,awayScore:3,winnerId:review.homeId,reviewed:true,source:"https://www.nhl.com/game/game1",evidenceSha256:"a".repeat(64)};
+ assert.equal(scoreOriginalHalfLine(a,o,rv,g,sel,Date.parse("2025-12-21T03:00:00.000Z")).y,1);
+ assert.throws(()=>scoreOriginalHalfLine(a,o,rv,g,{...sel,outcomeId:"h"},Date.parse("2025-12-21T03:00:00.000Z")));
+});
+test("NBA and tied NFL score-only totals use completed full-game scores, not winner inference",async()=>{
+ const {scoreOriginalHalfLine}=await import("../research/learning-score-only.mjs");
+ for(const [league,homeScore,awayScore,settlement,source] of [
+  ["NBA",105,104,"Full game including OT. Win/loss on completion.","https://www.nba.com/game/synthetic"],
+  ["NFL",21,21,"Full game including OT. Win/loss on completion.","https://www.nfl.com/games/synthetic"]
+ ]){
+  const j=structuredClone(result),r=j.reports[0],line=homeScore+awayScore-.5;
+  r.event.id=league.toLowerCase()+":espn:game1";r.event.sport=league.toLowerCase();
+  r.markets=[{id:"total",kind:"total",label:"Game total",period:"Full game",unit:"points",line,settlement,outcomes:[{id:"over",label:"Over",p:.6},{id:"under",label:"Under",p:.4}]},
+   {id:"spread",kind:"point-spread",label:"Point spread",period:"Full game",unit:"points",line:1.5,settlement,outcomes:[{id:"home",label:"Home +1.5",p:.6},{id:"away",label:"Away -1.5",p:.4}]}];
+  r.primary={marketId:"total",outcomeId:"over"};r.alternatives=[{rank:1,marketId:"spread",outcomeId:"home"}];
+  const b=Buffer.from(JSON.stringify(j)),a={...anchor,resultHash:hash(b)},o=verifyOriginalArtifact(a,b),rv={...review,league,eventId:r.event.id,marketId:"total"};
+  const g={league,eventId:rv.eventId,homeId:rv.homeId,awayId:rv.awayId,originalStart:start,actualStart:start,finalAt:"2025-12-21T02:30:00.000Z",status:"completed",scheduleUnchanged:true,homeScore,awayScore,winnerId:homeScore===awayScore?null:rv.homeId,reviewed:true,source,evidenceSha256:"a".repeat(64)};
+  const asOf=Date.parse("2025-12-21T03:00:00.000Z");
+  assert.equal(scoreOriginalHalfLine(a,o,rv,g,{...r.primary,identityAndRulesReviewed:true},asOf).y,1);
+  assert.equal(scoreOriginalHalfLine(a,o,rv,g,{marketId:"spread",outcomeId:"home",identityAndRulesReviewed:true},asOf,"alternative").y,1);
+  assert.throws(()=>scoreOriginalHalfLine(a,o,rv,g,{marketId:"spread",outcomeId:"away",identityAndRulesReviewed:true},asOf,"alternative"));
+ }
 });

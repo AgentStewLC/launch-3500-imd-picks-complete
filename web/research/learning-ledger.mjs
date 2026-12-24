@@ -102,6 +102,13 @@ function validateReviewedResult(s,g,receipt,asOf){
   must(Number.isSafeInteger(g.homeScore)&&Number.isSafeInteger(g.awayScore)&&g.homeScore>=0&&g.awayScore>=0,"Invalid score");
   must(g.winnerId===(g.homeScore===g.awayScore?null:g.homeScore>g.awayScore?f.homeId:f.awayId),"Winner contradicts score");
 }
+// Score markets can use a completed tied NFL game without fabricating a winner forecast.
+export function validateReviewedScoreIdentity(identity,g,deliveredAt,asOf){
+  must(["NHL","NBA","NFL","MLB"].includes(identity?.league)&&utc(deliveredAt)<utc(identity.start),"Invalid score market chronology");
+  validateReviewedResult({forecast:identity},g,{witnessedAt:deliveredAt},asOf);
+  if(identity.league!=="NFL")must(g.homeScore!==g.awayScore,"Unresolved final score");
+  return true;
+}
 export function gradeReviewedForecast(s,g,receipt,asOf){
   validateReviewedResult(s,g,receipt,asOf);
   must(s.forecast.rules===RULE,"Binary winner contract required");

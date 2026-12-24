@@ -128,11 +128,14 @@ const legacyTerms={
   NHL:new Map([
     ["full game",new Set(["OT included, SO +1, no push","Full game including OT and shootout. Credit the shootout winner one goal. Win/loss on completion."])],
     ["full game incl. ot/so",new Set(["win/lose; outright winner incl. OT/SO"])],
+    ["full-game-including-ot-shootout",new Set(["Full game incl. OT/SO; one shootout goal added to winner; no score-based push on half-goal lines; administrative voids governed by applicable book rules."])],
+    ["full-game",new Set(["Full game including OT. A shootout adds one goal to the winning team's score and game total."])],
     ["full game including overtime and shootout",new Set(["Higher final score wins. A shootout adds one goal to the winner."])]
   ]),
   NBA:new Map([
     ["full game",new Set(["OT included, no push"])],
     ["full game incl. ot",new Set(["win/lose; outright winner incl. OT"])],
+    ["full-game",new Set(["Full game including all OT periods."])],
     ["full game including overtime",new Set(["Higher final score wins."])]
   ])
 };
@@ -189,6 +192,11 @@ function forecastIdentity(anchor,original,review,r,start){
     evidenceKind:original.artifactKind,actualStartVerified:false,sourceAuthenticityVerified:false,productionEnabled:false,status:"private-chain-anchored-candidate-review-required"};
 }
 
+/** Separate original score-market identity. No fabricated winner probability. */
+export function extractReviewedScoreMarket(anchor,original,review){
+  const {r,home,away,m,start}=reviewedMarket(anchor,original,review);
+  return {report:r,market:m,homeName:home.name,awayName:away.name,identity:forecastIdentity(anchor,original,review,r,start)};
+}
 /** Strict original full-game winner extraction, not the Best Pick if that is a different market. */
 export function extractOriginalForecast(anchor,original,review){
   const {r,home,away,m,explicit,start}=reviewedMarket(anchor,original,review);
