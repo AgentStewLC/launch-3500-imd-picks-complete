@@ -1,0 +1,10 @@
+{
+  "plan": {
+    "mode": "historical",
+    "swarmVersion": "unregistered-baseline",
+    "registeredAt": "2026-12-24T00:00:00Z",
+    "holdoutFrom": "2026-12-01T00:00:00Z",
+    "asOf": "2026-12-24T00:00:00Z"
+  },
+  "rows": []
+}
