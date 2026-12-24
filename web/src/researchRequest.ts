@@ -146,8 +146,15 @@ export function researchEventIdentity(input: Pick<ResearchRequestInput, "categor
 export function makeResearchCoupon(inputs: ResearchRequestInput[], now = Date.now(), stats?: LatencyStats | null): Coupon | null {
   if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 14 || inputs.some(x => validateResearchRequest(x, now, stats).length)) return null;
   if (new Set(inputs.map(researchEventIdentity)).size !== inputs.length) return null;
-  const games = inputs.map(requestGame).sort((a, b) => a.key.localeCompare(b.key));
+  const coupon = researchTemplate(inputs);
+  const { games } = coupon;
   if (new Set(games.map(g => g.key)).size !== games.length || recheck(games, stats, now).eligible.length !== games.length) return null;
+  return coupon;
+}
+
+/** Stable metadata for a known listing. A template alone never establishes order eligibility. */
+export function researchTemplate(inputs: ResearchRequestInput[]): Coupon {
+  const games = inputs.map(requestGame).sort((a, b) => a.key.localeCompare(b.key));
   return { mode: "research", games, question: QUESTION, picks: Object.fromEntries(games.map(g => [g.key, pickText(g.research!)])) };
 }
 
@@ -156,6 +163,8 @@ export const isResearchGame = (game: Pick<Game, "league" | "espnId" | "research"
 
 const stableJson = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) => v && typeof v === "object" && !Array.isArray(v)
   ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v);
+
+export const sameResearchDetails = (a: Game, b: Game) => stableJson(a) === stableJson(b);
 
 /** Reconstruct the entire coupon from its attributed fields; mutated IDs, prices, sources, or mixed modes fail closed. */
 export function validateResearchCoupon(coupon: Coupon, now = Date.now(), stats?: LatencyStats | null): string[] {

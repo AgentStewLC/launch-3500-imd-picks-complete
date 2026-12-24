@@ -3,7 +3,7 @@ import { hasLiveScores, scoreWindow } from "./scoreboard";
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ARCHIVE_URL, MAX_GAMES } from "./config";
 import { usePaidGate } from "./gate";
-import { MIN_SAMPLES, TIERS, countdownParts, deadlineState, leadFor, recheck, recheckAgainstFeed, type LatencyStats } from "./engine/deadline";
+import { MIN_SAMPLES, TIERS, countdownParts, deadlineState, leadFor, recheck, type LatencyStats } from "./engine/deadline";
 import { LOCALES, getLang, useT } from "./i18n";
 import { formScore, lineLabels, summaryOf, type Summary } from "./insight";
 import { QUESTION_MAX, setQuestion, toggleFavorite, useFavorites, useQuestion } from "./prefs";
@@ -13,7 +13,8 @@ import { loadWorker, type WorkerRead } from "./coveragepanel";
 import { fixtureLeagues, fixturePage, fixtureGames, recheckFixtures } from "./fixtureFeeds";
 import { readSchedule } from "./scheduleRead.ts";
 import { featuredFight, fightListing, officialBoxingCard, sameFight } from "./boxingCards";
-import { makeResearchCoupon } from "./researchRequest";
+import { isResearchGame, makeResearchCoupon } from "./researchRequest";
+import { canonicalFightCoupon, isCanonicalFight, recheckSelection } from "./featuredSelection";
 import type { Coupon } from "./stakeSlip";
 import { SPORTS20 } from "./sports";
 import { findCategory, gameInCategory, SPORTS_CATALOG } from "./sportsCatalog";
@@ -278,8 +279,9 @@ export const excludedOf = (s: Game[]) => recheck(s, latency).excluded.map((x) =>
 export const tooSoon = (g: Game, n = slip.some((x) => x.key === g.key) ? slip.length : slip.length + 1) => deadlineState(g.start, n, latency).locked;
 /** Selected events whose remaining slack is within one estimated delivery: they need the customer's acknowledgement. */
 export const riskyOf = (s: Game[]) => s.filter((g) => deadlineState(g.start, s.length, latency).deliveryRisk);
-export function toggle(g: Game): "added" | "removed" | "full" | "too-soon" | "unconfirmed" {
+export function toggle(g: Game): "added" | "removed" | "full" | "too-soon" | "unconfirmed" | "duplicate" {
   if (slip.some((x) => x.key === g.key)) { setSlip(slip.filter((x) => x.key !== g.key)); return "removed"; }
+  if ((isCanonicalFight(g) && slip.some(sameFight)) || (sameFight(g) && slip.some(isCanonicalFight))) return "duplicate";
   if (slip.length >= MAX_GAMES) return "full";
   if (tooSoon(g)) return "too-soon";
   if (g.unconfirmed) return "unconfirmed";
@@ -295,18 +297,19 @@ export function toggle(g: Game): "added" | "removed" | "full" | "too-soon" | "un
  */
 export async function recheckForPayment(s: Game[], now = () => Date.now(), updateSavedSlip = true) {
   const t0 = Date.now();
-  await Promise.all([refreshLatency(), refreshSchedule(true)]);
+  const scheduled = s.filter(g => !isResearchGame(g));
+  await Promise.all([refreshLatency(), scheduled.length ? refreshSchedule(true) : null]);
   const d = state.data;
-  const fresh = d && d.at >= t0 ? await recheckFixtures(s, d) : null;
+  const fresh = scheduled.length && d && d.at >= t0 ? await recheckFixtures(scheduled, d) : null;
   // V16.1.2: a selected fixture whose league (or whose own UTC day) could not be read is unverifiable, not removed.
   // V16.3 revision: a selected Worker fixture is charged for only when this fresh read verified it now (its provider
   // slice answered successfully and recently). Present but unverified = unavailable (kept, retry); absent from a good
   // Worker read = removed (the Worker deletes a row only when a successful refresh no longer lists it).
   const wx = fresh as (typeof fresh & { workerOk?: boolean; workerVerified?: Set<string> }) | null;
-  const unverified = wx ? s.filter((g) => isWorkerPath(g.league.path) && (!wx.workerOk || (wx.events.some((x) => x.key === g.key) && !wx.workerVerified?.has(g.key)))).map((g) => g.league.name) : [];
-  const dateOnly = fresh ? s.filter((g) => fresh.events.find((x) => x.key === g.key)?.unconfirmed).map((g) => g.league.name) : [];
-  const feed = fresh ? { ...fresh, failed: [...new Set([...fresh.failed, ...feedGapsFor(s, fresh.gaps ?? [], fresh.unavailable), ...unverified, ...dateOnly])] } : null;
-  const r = recheckAgainstFeed(s, feed, latency, now());
+  const unverified = wx ? scheduled.filter((g) => isWorkerPath(g.league.path) && (!wx.workerOk || (wx.events.some((x) => x.key === g.key) && !wx.workerVerified?.has(g.key)))).map((g) => g.league.name) : [];
+  const dateOnly = fresh ? scheduled.filter((g) => fresh.events.find((x) => x.key === g.key)?.unconfirmed).map((g) => g.league.name) : [];
+  const feed = fresh ? { ...fresh, failed: [...new Set([...fresh.failed, ...feedGapsFor(scheduled, fresh.gaps ?? [], fresh.unavailable), ...unverified, ...dateOnly])] } : null;
+  const r = recheckSelection(s, feed, latency, now());
   // The fresh read (with its observation time) replaces the saved copy; only a material change asks to confirm again.
   if (updateSavedSlip && r.status === "ok" && (r.changed || r.eligible.length)) setSlip(r.eligible);
   return r;
@@ -387,6 +390,11 @@ export function FavButton({ name }: { name: string }) {
 /** Side-by-side matchup: records, the bookmaker's no-vig split, the line, venue, local time and the research deadline. */
 export function Matchup({ g }: { g: Game }) {
   const t = useT();
+  if (isCanonicalFight(g)) return <div className="matchup">
+    <p>{t("Main card")} · <time dateTime={g.start}>{timeFmt(g.start)}</time></p>
+    <p className="fine"><a href={featuredFight.sourceUrl} target="_blank" rel="noreferrer">{t("Official card schedule")}</a> · {t("Individual bout time to be confirmed")}</p>
+    <p className="fine">{t("Research closes")} · {timeFmt(closesAt(g))}</p>
+  </div>;
   const nv = noVig(g.odds);
   const [a, b] = g.competitors;
   const labels = lineLabels(g);
@@ -524,11 +532,15 @@ export function GameCard({ g, on, onPick }: { g: Game; on: boolean; onPick: (g: 
   );
 }
 
-function FightResearch({ review }: { review: (coupon: Coupon) => void }) {
+function FightResearch({ review, onPick }: { review: (coupon: Coupon) => void; onPick: (g: Game) => void }) {
   const t = useT();
   useLatency();
   const [, update] = useState(0);
-  const deadline = closesAt(featuredFight, 1);
+  const picks = useSlip();
+  const game = canonicalFightCoupon.games[0];
+  const selected = picks.some(g => g.key === game.key);
+  const full = !selected && picks.length >= MAX_GAMES;
+  const deadline = closesAt(featuredFight, Math.min(MAX_GAMES, selected ? picks.length : picks.length + 1));
   const closed = Date.now() >= Date.parse(deadline);
   useEffect(() => {
     if (closed) return;
@@ -548,10 +560,12 @@ function FightResearch({ review }: { review: (coupon: Coupon) => void }) {
       <p className="fine">{t("Individual bout time to be confirmed")} · <a target="_blank" rel="noreferrer" href={featuredFight.sourceUrl}>{t("Official card schedule")}</a></p>
     </div>
     <div className="fight-action">
-      <span className="fine">{t("Separate order · Swarm chooses the market")}</span>
-      <button type="button" className="btn primary" disabled={closed} onClick={open}>
-        {closed ? t("Research locked") : t("Review fight research") + " · " + priceText(1) + " IMD"}
+      <button type="button" className={selected ? "btn ghost" : "btn primary"} aria-pressed={selected}
+        disabled={!selected && (closed || full)} onClick={() => onPick(game)}>
+        {t(selected ? "Remove from my picks" : closed ? "Research locked" : full ? "Selection full" : "Add to my picks")}
       </button>
+      {selected ? <a className="linkish" href="#/picks">{t("My Picks")} · {picks.length}/{MAX_GAMES}</a>
+        : !closed && <button type="button" className="linkish" onClick={open}>{t("Research this fight only")} · {priceText(1)} IMD</button>}
       <span className="fine">{t("Research closes")} · <time dateTime={deadline}>{timeFmt(deadline)}</time></span>
     </div>
   </article>;
@@ -633,7 +647,7 @@ export function GamesList({ limit, compact, renderBanner, onResearch }: { onRese
   const unavailable = <span className="count num" title={t("Schedule unavailable")}>–<span className="sr">{t("Schedule unavailable")}</span></span>;
   const onPick = (g: Game) => {
     const r = toggle(g);
-    setHint(r === "full" ? t("You can select at most {n} events. Remove one to add this.", { n: MAX_GAMES }) : r === "too-soon" ? t("This event is past its research deadline for a selection of this size.") : r === "unconfirmed" ? t(g.mlbOnly ? "Listed by the MLB Stats API. Research opens when ESPN lists this game." : g.mlbHold ? "ESPN's start time does not match the MLB Stats API yet. Research opens when both sources agree." : g.dateOnly ? "Start time not published yet. Selection opens when the source confirms it." : "Field and tee times not published yet. Selection opens when ESPN publishes them.") : r === "added" ? t("Added {x}.", { x: g.label }) : t("Removed {x}.", { x: g.label }));
+    setHint(r === "duplicate" ? t("This fight is already in your selection.") : r === "full" ? t("You can select at most {n} events. Remove one to add this.", { n: MAX_GAMES }) : r === "too-soon" ? t("This event is past its research deadline for a selection of this size.") : r === "unconfirmed" ? t(g.mlbOnly ? "Listed by the MLB Stats API. Research opens when ESPN lists this game." : g.mlbHold ? "ESPN's start time does not match the MLB Stats API yet. Research opens when both sources agree." : g.dateOnly ? "Start time not published yet. Selection opens when the source confirms it." : "Field and tee times not published yet. Selection opens when ESPN publishes them.") : r === "added" ? t("Added {x}.", { x: g.label }) : t("Removed {x}.", { x: g.label }));
   };
   return (
     <>
@@ -641,7 +655,7 @@ export function GamesList({ limit, compact, renderBanner, onResearch }: { onRese
     {renderBanner?.(sport)}
     <section aria-labelledby="games-h" className="games">
       <h2 id="games-h" className={compact ? "" : "sr"}>{t("Upcoming events")}</h2>
-      {showFight && onResearch && <FightResearch review={onResearch} />}
+      {showFight && onResearch && <FightResearch review={onResearch} onPick={onPick} />}
       {!compact && (
         <div className="filters">
           <div className="sport-directory">

@@ -14,7 +14,7 @@ export function officialBoxingCard(id: string, participants: string[], sourceDay
   return cards.find(card => card.id === id && card.start.slice(0, 10) === sourceDay && namesKey(card.names) === namesKey(participants));
 }
 
-// Promoter listing without a feed ID. Keep this on the separate research path.
+// Promoter listing without a feed ID. Keep its research identity even in a multi-event selection.
 // The advertised main card is the conservative cutoff anchor, never a ring-walk estimate.
 const fighters = ["Jake Paul", "Cédric Doumbé"];
 export const featuredFight: ResearchRequestInput = {
@@ -29,7 +29,7 @@ export const fightListing: Searchable = {
   competitors: fighters.map(name => ({ name })),
 };
 export function sameFight(g: Searchable) {
-  return fold(g.league.sport) === "boxing" && (g.startDate || g.start.slice(0, 10)) === featuredFight.start.slice(0, 10)
+  return g.league?.sport?.toLowerCase() === "boxing" && Array.isArray(g.competitors) && (g.startDate || g.start.slice(0, 10)) === featuredFight.start.slice(0, 10)
     && namesKey(g.competitors.map(c => fold(c.name))) === namesKey(fighters.map(fold));
 }
 export function isFeaturedRequest(g: { label: string; start: string; research?: { sourceUrl: string; categoryId: string; selection: string } }) {

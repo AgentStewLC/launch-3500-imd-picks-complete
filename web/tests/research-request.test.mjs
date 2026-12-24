@@ -8,11 +8,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const folder = mkdtempSync(join(tmpdir(), "imd-research-request-"));
 after(() => rmSync(folder, { recursive: true, force: true }));
-const out = await build({ entryPoints: [fileURLToPath(new URL("../src/researchRequest.ts", import.meta.url))], bundle: true,
+const out = await build({ stdin: { contents: 'export * from "./researchRequest"; export * from "./featuredSelection";',
+  resolveDir: fileURLToPath(new URL("../src/", import.meta.url)), loader: "ts" }, bundle: true,
   platform: "node", format: "esm", write: false, logLevel: "silent" });
 const modulePath = join(folder, "research.mjs");
 writeFileSync(modulePath, out.outputFiles[0].text);
-const { validateResearchRequest, makeResearchCoupon, validateResearchCoupon, recheckResearchCoupon, isResearchGame, researchEventIdentity } = await import(pathToFileURL(modulePath));
+const { canonicalFightCoupon, isCanonicalFight, selectionErrors, recheckSelection, validateResearchRequest, makeResearchCoupon, validateResearchCoupon, recheckResearchCoupon, isResearchGame, researchEventIdentity } = await import(pathToFileURL(modulePath));
 
 const now = Date.parse("2027-01-12T12:00:00Z");
 const base = (overrides = {}) => ({ categoryId: "KHL", competition: "KHL", event: "Динамо vs Спартак",
@@ -187,4 +188,61 @@ test("one event cannot be charged twice through a different category alias, mark
   assert.match(validateResearchCoupon(duplicate, now).join(" "), /Edit the existing event/);
   assert.equal(recheckResearchCoupon(duplicate, now).status, "unavailable");
   assert.notEqual(researchEventIdentity(first), researchEventIdentity({ ...first, start: "2027-01-16T12:00:00Z" }));
+});
+
+const preFight = Date.parse("2026-12-24T13:00:00Z");
+const bout = copy(canonicalFightCoupon.games[0]);
+const fixture = (i) => ({
+  key: "hockey/nhl:" + i, espnId: String(i), competitors: [], label: "Club A vs Club " + i,
+  league: { sport: "NHL", path: "hockey/nhl", name: "NHL" }, start: "2026-12-24T20:00:00.000Z"
+});
+
+test("one featured fight can join up to 13 scheduled events in either order, with a single deadline tier", () => {
+  for (const n of [1, 2, 4, 5, 8, 9, 10, 14]) {
+    const fixtures = Array.from({ length: n - 1 }, (_, i) => fixture(i));
+    const feed = n === 1 ? null : { events: copy(fixtures), failed: [] };
+    for (const picks of [[bout, ...fixtures], [...fixtures, bout]]) {
+      const result = recheckSelection(copy(picks), feed, null, preFight);
+      assert.equal(result.status, "ok");
+      assert.equal(result.changed, false);
+      assert.equal(result.lead.events, n);
+      assert.deepEqual(result.eligible, picks);
+    }
+  }
+  assert.ok(selectionErrors([bout, ...Array.from({length:14}, (_,i) => fixture(i))], preFight).length);
+  assert.equal(recheckSelection([bout, fixture(1)], null, null, preFight).status, "unavailable");
+});
+
+test("scheduled changes require review and unavailable leagues block the whole selection", () => {
+  const row = fixture(1), picks = [row, bout];
+  const check = (events, failed = []) => recheckSelection(picks, {events, failed}, null, preFight);
+  assert.equal(check([row], ["NHL"]).status, "unavailable");
+  const removed = check([]);
+  assert.equal(removed.changed, true);
+  assert.deepEqual(removed.eligible, [bout]);
+  for (const next of [{...row, odds:{provider:"Book", home:110}}, {...row, start:"2026-12-24T21:00:00Z"}]) {
+    const result = check([next]);
+    assert.equal(result.changed, true);
+    assert.deepEqual(result.eligible, [next, bout]);
+  }
+  const deadline = Date.parse(bout.start) - 3600000;
+  assert.equal(recheckSelection(picks, {events:[row],failed:[]}, null, deadline).status,"unavailable");
+  const slow = (events) => ({measuredAt:preFight,samples:[{events,seconds:6*3600,at:preFight}]});
+  const four = [bout, row, fixture(2), fixture(3)];
+  const feed = { events: four.slice(1), failed: [] };
+  assert.equal(recheckSelection(four,feed,slow(4),preFight).status,"unavailable");
+  assert.equal(recheckSelection(four,feed,slow(3),preFight).eligible.length,4);
+});
+
+test("mutated listings, custom requests and duplicate bouts cannot enter a mixed order", () => {
+  assert.ok(isCanonicalFight(bout));
+  const other = makeResearchCoupon([base({start:"2026-12-25T20:00:00Z"})],preFight).games[0];
+  for (const invalid of [other, {...bout, research:undefined}, {...bout, start:fixture(1).start},
+    {...bout, odds:{provider:"Fake"}}, {...bout, research:{...bout.research,sourceUrl:"https://example.org"}}]) {
+    assert.equal(isCanonicalFight(invalid),false);
+    assert.equal(recheckSelection([fixture(1),invalid],{events:[fixture(1)],failed:[]},null,preFight).status,"unavailable");
+  }
+  const feedBout = {...fixture(2),league:{sport:"Boxing",name:"Boxing",path:"openboxing/boxing"},
+    competitors:[{name:"Cedric Doumbe"},{name:"Jake Paul"}]};
+  for (const duplicate of [feedBout, copy(bout)]) assert.ok(selectionErrors([bout,duplicate],preFight).length);
 });
