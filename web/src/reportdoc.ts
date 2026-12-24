@@ -1291,7 +1291,14 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     const altDecl = Array.isArray((r as { alternatives?: unknown }).alternatives) ? ((r as unknown as { alternatives: { rank?: unknown; marketId?: unknown; outcomeId?: unknown; tier?: unknown; why?: unknown }[] }).alternatives) : [];
     const altSorted = altDecl.map((a, k) => ({ a, k })).sort((x, y) => (Number(x.a?.rank) || 99 + x.k) - (Number(y.a?.rank) || 99 + y.k)).map((x) => x.a);
     // V21.1: an explicit insufficient-evidence decision keeps any declared alternatives in their own ranks, never as a primary.
-    const canonPicks = [...(insufficient ? [] : [canonOf(1, decl)]), ...altSorted.slice(0, 2).map((a, k) => canonOf(k + 2, a))].filter((x): x is CanonPick => !!x);
+    const declaredPicks = [...(insufficient ? [] : [canonOf(1, decl)]), ...altSorted.slice(0, 2).map((a, k) => canonOf(k + 2, a))].filter((x): x is CanonPick => !!x);
+    // Never display the very same original outcome twice or promote a lower-ranked
+    // market when an alternative is duplicated. Original artifacts remain untouched.
+    const seenPicks = new Set<string>();
+    const canonPicks = declaredPicks.filter(p => {
+      if (seenPicks.has(p.key)) return false;
+      seenPicks.add(p.key); return true;
+    });
     if (primary && canonPicks[0]?.rank === 1) primary.confidence = canonPicks[0].confidence;
     const rx = r as unknown as Record<string, unknown>;
     const canonMeta = { eventVerdict: str(rx.eventVerdict), overallRisk: str(rx.overallRisk), createdAt: str(rx.createdAt), researchCutoff: str(rx.researchCutoff), modelVersion: str(rx.modelVersion), source: "json" as const, mdVerdict: md?.canon?.eventVerdict };
@@ -1306,6 +1313,7 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     const EXTRA: [string, string][] = [["facts", "Statistics and form"], ["goaltending", "Goaltending"], ["availability", "Injuries and availability"], ["lineups", "Lineups"], ["matchups", "Matchups"], ["rest", "Rest and schedule"], ["weather", "Weather"], ["news", "News"], ["counterEvidence", "Counter-evidence"], ["priceMovement", "Price movement"], ["disagreements", "Reviewer challenges"]];
     const extraNotes = EXTRA.flatMap(([k, lab]) => { const v = rx[k]; const t = typeof v === "string" ? v.trim() : Array.isArray(v) ? v.filter((y) => typeof y === "string" && y.trim()).join(" ") : ""; return t ? [{ label: lab, text: t }] : []; });
     if (originals[i]?.event?.id !== r.event.id) extraNotes.push({ label: "Event identity format", text: `The delivered identifier ${originals[i].event.id} matches the purchased path, fixture, matchup and start. Its display namespace is ${r.event.id}; the original artifact is unchanged and every forecast check was repeated.` });
+    if (declaredPicks.length !== canonPicks.length) extraNotes.push({ label: "Alternative forecast", text: "The original report repeats a declared selection. The duplicate is not shown as a distinct alternative; no replacement was invented." });
     if (recovery) {
       const reasons = [...new Set(recovery.excluded.flatMap(q => q.reasons))].map(reason => ({ decimal: "missing or invalid decimal odds", bookmaker: "missing or invalid bookmaker", time: "unverified observation time", source: "invalid source URL" })[reason]);
       extraNotes.push({ label: "Unavailable price observations", text: `${recovery.excluded.length} price observation(s) excluded${reasons.length ? `: ${reasons.join(", ")}` : ""}.${recovery.removedSources ? ` ${recovery.removedSources} undated odds-source reference(s) excluded.` : ""} Declared forecasts and valid independent observations are preserved; unavailable canonical prices are not replaced. The original artifact is unchanged.` });

@@ -167,3 +167,16 @@ test("display recovers declared NHL forecasts when only price arithmetic fails",
   assert.ok(wrongPurchase.problems.some(p => p.includes("failed validation")));
   assert.ok(wrongPurchase.events.every(e => !e.primary));
 });
+
+test("a repeated primary is not presented as another alternative and original data stays unchanged", () => {
+  const bundle = m.bundlesFromText(json)[0];
+  const report = bundle.reports.find(r => r.event.id === "nhl:espn:401892841");
+  const second = report.alternatives[0];
+  report.alternatives = [{ ...report.primary, rank: 1 }, { ...second, rank: 2 }];
+  const original = JSON.stringify(bundle);
+  const d = m.buildDoc(md, [], { v3: bundle, deliveredAtMs: Date.parse("2026-12-02T22:40:00Z") });
+  const e = d.events.find(x => x.eventId === report.event.id);
+  assert.deepEqual(e.canon.picks.map(p => [p.rank,p.key]), [[1,report.primary.marketId + "/" + report.primary.outcomeId], [3,second.marketId + "/" + second.outcomeId]]);
+  assert.ok(e.notes.some(n => n.label === "Alternative forecast"));
+  assert.equal(JSON.stringify(bundle), original);
+});

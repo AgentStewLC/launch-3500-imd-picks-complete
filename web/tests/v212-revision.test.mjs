@@ -188,3 +188,9 @@ test("14-event NHL, NFL and NBA brief preserves sport checks, scenarios, non-win
     assert.doesNotMatch(j.body,/football 42 55|NO BET/);
   }
 });
+
+test("historical feedback ignores small, impossible or conflicting group summaries", () => {
+  assert.equal(m.relevantRecord("hockey 29 70/60; hockey/totals 30 110/60; hockey/props 40 50/101", ["hockey"], 200), "");
+  assert.equal(m.relevantRecord("hockey 40 65/60;hockey 41 70/60;hockey/totals 35 60/55; basketball 50 60/60", ["hockey"], 200),
+    "Primary n predicted/actual %: hockey/totals 35 60/55");
+});

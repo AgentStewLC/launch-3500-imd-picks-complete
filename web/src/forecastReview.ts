@@ -53,7 +53,13 @@ export function calibrationRecord(xs: Point[]) {
 }
 
 export function relevantRecord(record: string, ids: string[], max: number) {
-  const rows = record.split(";").filter(x => /^[a-z-]+(?:\/(?:winner|spread|totals|props))? \d+ \d+\/\d+$/.test(x) && ids.includes(x.split(/[ /]/)[0]));
+  const entries = record.split(";").map(x => x.trim()).flatMap(x => {
+    const match = /^([a-z-]+)(?:\/(winner|spread|totals|props))? (\d{1,7}) (\d{1,3})\/(\d{1,3})$/.exec(x);
+    if (!match || !ids.includes(match[1]) || Number(match[3]) < 30 || Number(match[4]) > 100 || Number(match[5]) > 100) return [];
+    return [{ key: match[1] + (match[2] ? "/" + match[2] : ""), row: x }];
+  });
+  // Conflicting aggregate rows are ambiguous, not evidence for a correction.
+  const rows = entries.filter(e => entries.filter(other => other.key === e.key).length === 1).map(e => e.row);
   const header = "Primary n predicted/actual %: ";
   let result = "";
   // Use sport-wide samples before narrower market groups when space is tight.

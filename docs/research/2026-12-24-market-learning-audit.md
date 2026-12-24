@@ -160,3 +160,22 @@ a report's outcome with another report for the same fixture in a model test.
 A historical audit of the same fixture from a different delivery is a separate
 sensitivity review, not another independent match. No prices, ROI, live
 calibration, checkout, payment, scheduling or production path is changed.
+
+## Customer-facing prompt and report-fidelity candidate
+
+This follow-up uses the existing three-stage chain, its exact two named
+artifacts, and existing quote/identity gates. It adds the omitted alternatives
+array to standalone customer-request JSON and clarifies that an alternative
+must be distinct and supported or left as a gap. The richer mixed request
+includes the selected sports' compact checks, official status/lineup evidence
+and independent corroboration; if the payload is too long the bounded compact
+fallback still preserves exact customer fields, sources and forecast-only
+rules. Scheduled reviews explicitly ask for a distinct runner-up or gap.
+Historical aggregate feedback is descriptive only: small samples, percentages
+outside 0–100 and ambiguous duplicate group summaries are omitted. No
+historical model or probability adjustment is enabled. The report projection
+suppresses exact duplicate market/outcome references without substituting an
+alternative, and discloses this in a note; the original report remains intact.
+These are structural and evidence-handling improvements, not evidence that
+the forecasting model has become more accurate. No paid Swarm run was used.
+The changes are candidates on the research branch, not a production release.
