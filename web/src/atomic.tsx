@@ -14,7 +14,8 @@ import * as co from "./engine/checkout";
 import { timeFmt, getLatency, liveSlip, recheckForPayment, refreshLatency, riskyOf, useLatency, useSlip } from "./games";
 import { deliverByFor, leadFor, REPORT_TARGET_MIN } from "./engine/deadline";
 import type { Coupon } from "./stakeSlip";
-import { featuredFight, isFeaturedRequest } from "./boxingCards";
+import { featuredFight } from "./boxingCards";
+import { isCanonicalFight, selectionErrors } from "./featuredSelection";
 import { isResearchGame, recheckResearchCoupon, validateResearchCoupon } from "./researchRequest";
 import { useQuestion } from "./prefs";
 import { getFeedback } from "./swarm";
@@ -136,9 +137,10 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
   const savedSlip = useSlip();
   const rawSlip = coupon?.games ?? savedSlip;
   const researchMode = coupon?.mode === "research";
-  const fight = researchMode && rawSlip.length === 1 && isFeaturedRequest(rawSlip[0]);
+  const fight = rawSlip.some(isCanonicalFight);
   const requestErrors = researchMode ? validateResearchCoupon(coupon, Date.now(), getLatency())
-    : rawSlip.some(isResearchGame) ? ["Customer-supplied events need a separate unlisted-event research request."] : [];
+    : coupon && rawSlip.some(isResearchGame) ? ["Customer-supplied events need a separate unlisted-event research request."]
+    : selectionErrors(rawSlip, Date.now(), getLatency());
   const slip = requestErrors.length ? [] : liveSlip(rawSlip);
   const live = useCheckoutLive();
   const { address, chainId, balance, client, openSheet, switchChain, refresh, sheet } = useWallet();
@@ -316,9 +318,8 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     const c = await refreshCapacity();
     if (!capacityOpen(c)) throw new Error(t("New paid orders are paused by the operator right now. Nothing was charged. Your selection stays saved in this browser.") + (c?.reasons.length ? ` (${c.reasons.map((x) => reasonText(t, x)).join(", ")})` : ""));
     if ((await refreshLive(true)) !== "verified") throw new Error(t("The checkout contract is not on Ethereum yet, so nothing can be charged. Your selection stays saved in this browser."));
-    // Research is a deliberate separate product: validate the attributed inputs again, never mark them feed verified.
-    // A research marker without its explicit mode cannot fall through to the scheduled payment path.
-    if (!researchMode && rawSlip.some(isResearchGame)) throw new Error(t("Customer-supplied events need a separate unlisted-event research request."));
+    // Only the exact promoter listing is allowed in ordinary picks. Custom and scheduled coupons stay separate.
+    if (!researchMode && coupon && rawSlip.some(isResearchGame)) throw new Error(t("Customer-supplied events need a separate unlisted-event research request."));
     if (researchMode) await refreshLatency();
     const chk = researchMode ? recheckResearchCoupon(coupon, Date.now(), getLatency()) : await recheckForPayment(rawSlip, Date.now, !coupon);
     if (chk.status === "unavailable") throw new Error(researchMode
@@ -542,15 +543,15 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
           {!fullCoupon && <p role="alert" className="note warn">{t("This event is past its research deadline for a selection of this size.")}</p>}</section>
         {fight ? <section className="note" aria-labelledby="ac-fight">
           <h3 id="ac-fight">{t("Main card")} · <time dateTime={featuredFight.start}>{timeFmt(featuredFight.start)}</time></h3>
-          <p>{t("The deadline uses the promoter’s main card start. The exact fight time may vary.")} <a href={featuredFight.sourceUrl} target="_blank" rel="noreferrer">{t("Official card schedule")}</a></p>
-          <p className="fine">{t("This fight is missing from the schedule feed. The Swarm will verify it and may return insufficient evidence without a pick. This separate order is excluded from automatic grading and the verified record.")}</p>
+          <p>{t("The boxing deadline uses the promoter’s main card start. The exact fight time may vary.")} <a href={featuredFight.sourceUrl} target="_blank" rel="noreferrer">{t("Official card schedule")}</a></p>
+          <p className="fine">{t("The Swarm checks this fight independently and may withhold a pick if evidence is insufficient. The fight is excluded from automatic grading and the verified record.")}</p>
         </section> : researchMode && <section className="note" aria-labelledby="ac-research"><h3 id="ac-research">{t("Unlisted-event research")}</h3>
           <p>{t("You supplied these event details, start times, sources and selections. They have not been verified by a schedule feed. You are paying for the Swarm to verify and research them; it may return insufficient evidence without a prediction.")}</p>
           <p className="fine">{t("The research deadline uses your stated start time. Copied odds are customer observations, not live prices. These events are not automatically graded or included in the verified performance record.")}</p>
         </section>}
         {!!requestErrors.length && <p className="note err" role="alert">{requestErrors.map(error => t(error)).join(" ")}</p>}
         {q?.existing && <p className="note" role="status">{t("You already ordered research for this exact selection. That order and its report are unchanged.")} <button className="btn small ghost" onClick={() => { setQ(null); setPaid(null); setAdult(false); setAck(""); setMsg(null); setAdm(null); setAttempt(previous => Math.max(previous + 1, Date.now())); }}>{t("Request fresh research as a new order")}</button> <span className="fine block">{t("A fresh request is a new paid order with its own request id. It is never sent automatically.")}</span></p>}
-        {!job.fits && <p className="note err" role="alert">{t("This selection is too long for one Swarm job. Remove an event and try again.")}</p>}
+        {!requestErrors.length && !job.fits && <p className="note err" role="alert">{t("This selection is too long for one Swarm job. Remove an event and try again.")}</p>}
         <dl className="facts">
           <div><dt>{t(n === 1 ? "Complete analysis of 1 event" : "Complete analysis of {n} events", { n })}</dt><dd className="num">{priceText(n)} IMD</dd></div>
           {address && <div><dt>{t("Your IMD balance")}</dt><dd className="num">{fmt(q?.balance ?? balance, 18, 3)} IMD</dd></div>}

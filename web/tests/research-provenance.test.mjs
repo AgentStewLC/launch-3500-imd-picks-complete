@@ -90,6 +90,10 @@ test("Paul vs Doumbé reaches Swarm as unpriced boxing research with the promote
   for (const lang of ["en", "fr"]) {
     const j = O.jobBody(c.games, c.question, "", lang, 1, true);
     assert.equal(j.fits, true, O.validatePayload(j.body, 1));
+    const regular = O.jobBody(c.games, "", "", lang);
+    assert.equal(regular.fits, true);
+    assert.equal(regular.body, j.body);
+    assert.equal(regular.slipId, j.slipId);
     const events = O.eventsOfBody(j.body);
     assert.equal(events.length, 1);
     const [event] = events;
@@ -106,6 +110,82 @@ test("Paul vs Doumbé reaches Swarm as unpriced boxing research with the promote
     assert.match(instructions, /main card/i);
     assert.match(instructions, /kickboxing/i);
   }
+});
+
+const scheduledGames = Array.from({ length: 13 }, (_, i) => {
+  const [name, path, sport] = [
+    ["Premier League", "soccer/eng.1", "Football"], ["NBA", "basketball/nba", "Basketball"],
+    ["NHL", "hockey/nhl", "Hockey"], ["ATP", "tennis/atp", "Tennis"],
+    ["Big Bash League", "cricket/8044", "Cricket"], ["NFL", "football/nfl", "American Football"],
+    ["UFC", "mma/ufc", "MMA"],
+  ][i % 7];
+  return { key: `${path}:${401892800 + i}`, espnId: String(401892800 + i), league: { name, path, sport },
+    label: `Wolverhampton Wanderers Football Club ${i} at Brighton and Hove Albion Football Club ${i}`,
+    start: iso(Date.parse("2026-12-25T15:00:00Z") + i * 3600000) };
+});
+
+test("normal slips keep one promoter research row and 1–13 scheduled fixtures in the paid request", t => {
+  t.mock.method(Date, "now", () => Date.parse("2026-12-24T12:00:00Z"));
+  const [fight] = makeResearchCoupon([featuredFight]).games;
+  const question = "Which picks have the strongest evidence? ".repeat(7).slice(0, 280).trim();
+  for (const n of [2, 7, 14]) for (const lang of ["en", "fr"]) {
+    const games = [fight, ...scheduledGames.slice(0, n - 1)];
+    const j = O.jobBody(games, question, "", lang, 2);
+    t.diagnostic(`${n} events, ${lang}: ${j.limits.chars} characters, ${j.bytes} bytes`);
+    assert.equal(j.fits, true, O.validatePayload(j.body, n));
+    assert.equal(O.validatePayload(j.body, n), null);
+    assert.ok(j.limits.chars <= O.PAYLOAD_MAX && j.bytes <= O.MAX_BODY_BYTES);
+    assert.equal(S.isPicksBody(j.body), true);
+    assert.equal(O.questionOf(j.body), question);
+    assert.deepEqual(O.selectionIdsOfBody(j.body), [j.slipId, ...j.legacySlipIds]);
+    assert.equal(O.jobBody([...games].reverse(), question, "", lang, 2).body, j.body);
+    assert.notEqual(O.jobBody(games, question, "", lang).slipId, j.slipId);
+    assert.notEqual(O.jobBody(games, "", "", lang, 2).slipId, j.slipId);
+    const events = O.eventsOfBody(j.body);
+    assert.equal(events.length, n);
+    assert.equal(R.purchasedResearchEvents(j.body).length, 1);
+    const ordered = [...games].sort((a, b) => a.key < b.key ? -1 : 1);
+    assert.deepEqual(R.purchasedEventIds(j.body), ordered.map(g => g.espnId));
+    assert.deepEqual(R.purchasedEventPaths(j.body), ordered.map(g => g.league.path));
+    events.forEach((event, i) => {
+      const g = ordered[i];
+      assert.equal(event.league, g.league.name);
+      assert.equal(event.path, g.league.path);
+      assert.equal(event.espnId, g.espnId);
+      assert.equal(event.label, g.label);
+      assert.equal(Date.parse(event.start), Date.parse(g.start));
+      assert.deepEqual(event.research, g.research);
+      if (g === fight) assert.equal(event.eventId, `boxing:research:${fight.espnId}`);
+    });
+    const { objective, steps } = JSON.parse(j.body);
+    if (lang === "fr") assert.match(objective, /Report language: French/);
+    assert.match(objective, /main card/i);
+    assert.match(objective, /kickboxing/i);
+    assert.match(steps[2].objective, /Only the fight requires requestReview/);
+    const reviewer = steps[2].objective;
+    assert.match(reviewer, /No quote: omit price/);
+    assert.ok(reviewer.includes("verdict:'pick'|'lean'|'no-pick'|'probability-only'"));
+    assert.ok(reviewer.includes("status:'analysed'|'unavailable'|'excluded'"));
+    assert.match(reviewer, /Unpriced markets must use no-pick or probability-only/);
+  }
+});
+
+test("mixed jobs reject altered, duplicate, unrelated or expired research and preserve the scheduled card notice", t => {
+  const now = t.mock.method(Date, "now", () => Date.parse("2026-12-24T12:00:00Z"));
+  const [fight] = makeResearchCoupon([featuredFight]).games;
+  const scheduled = { ...scheduledGames[0], cardSource: "https://example.org/card" };
+  const j = O.jobBody([fight, scheduled]);
+  assert.ok(j.fits);
+  assert.match(j.body, /card opening, bout time pending/);
+  assert.equal(j.slipId, O.selectionId([fight, scheduled].map(g => g.league.path + "/" + g.espnId)));
+  assert.equal(O.jobBody([fight, scheduled], "", "", "en", 1, true).fits, false);
+  assert.equal(O.jobBody([fight, scheduled, fight]).fits, false);
+  assert.equal(O.jobBody([game, scheduled]).fits, false);
+  assert.equal(O.jobBody([{ ...fight, research: { ...fight.research, selection: "Jake Paul" } }, scheduled]).fits, false);
+  assert.ok(O.validatePayload(j.body.replace(featuredFight.sourceUrl, "https://example.org/fight"), 2));
+  now.mock.mockImplementation(() => Date.parse(featuredFight.start));
+  assert.ok(O.validatePayload(j.body, 2));
+  assert.equal(O.jobBody([fight, scheduled]).fits, false);
 });
 
 test("custom rows, metadata and selection identity round-trip without an ESPN claim", () => {
