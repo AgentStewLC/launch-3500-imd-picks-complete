@@ -991,11 +991,13 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 .forecast-card .forecast-meta[data-risk="high"] span:nth-child(2) { color: #ffe0a3; background: #46321f; }
 /* Compact paper layout only: retain all text, risk badges and expanded settlement rules. */
 .pdf-card-layout .forecast-cards { max-width: none; }
-.pdf-card-layout .forecast-cards > ol { gap: 8px; }
+.pdf-card-layout .forecast-cards > ol { gap: 8px; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: stretch; }
 .pdf-card-layout .forecast-card { padding: 11px 13px; border-radius: 10px; font-size: 13px; }
 .pdf-card-layout .forecast-card header { padding-bottom: 5px; gap: 7px; }
 .pdf-card-layout .forecast-card h2 { font-size: 14px; }
-.pdf-card-layout .forecast-primary { gap: 10px; padding-block: 7px 5px; grid-template-columns: minmax(0,1fr) 120px; }
+.pdf-card-layout .forecast-card header { flex-wrap: wrap; }
+.pdf-card-layout .forecast-card:only-child { grid-column: 1 / -1; }
+.pdf-card-layout .forecast-primary { gap: 10px; padding-block: 7px 5px; grid-template-columns: minmax(0,1fr) 100px; }
 .pdf-card-layout .forecast-choice { font-size: 20px; line-height: 1.15; margin: 3px 0; }
 .pdf-card-layout .forecast-card .forecast-prob { padding: 4px 7px; gap: 1px; }
 .pdf-card-layout .forecast-prob strong { font-size: 23px; }
