@@ -18,7 +18,7 @@ export function participantDisplayName(names: string[], value: string): string |
     if (words.length < 2) return false;
     const initials = words.map(w => w[0]).join("").toUpperCase();
     const city = words.slice(0, -1).map(w => w[0]).join("").toUpperCase();
-    return [initials, city.length >= 2 ? city : "", words[0].slice(0, 3).toUpperCase(), STANDARD_ABBREVIATIONS[nameKey(n)]].includes(value.trim());
+    return [initials, city.length >= 2 ? city : "", words[0]!.slice(0, 3).toUpperCase(), STANDARD_ABBREVIATIONS[nameKey(n)]].includes(value.trim());
   });
   return matches.length === 1 ? matches[0] : undefined;
 }
