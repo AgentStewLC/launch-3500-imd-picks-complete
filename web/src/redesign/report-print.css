@@ -1,0 +1,337 @@
+/* Keep the printer's selected sheet size. Match the site's existing page margins. */
+@page {
+  size: auto;
+  margin: 14mm;
+}
+
+@media print {
+  /* Shared chrome uses screen foregrounds even when its surfaces turn white. */
+  #root .top :is(.brand, .lang-sel, .lang-code, .slip-btn),
+  #root :is(.nav, .mnav) a,
+  #root :is(.nav, .mnav) a[aria-current="page"],
+  #root .foot > div:not(.foot-brand) .btn {
+    color: #060b14;
+  }
+
+  #root .foot .fine { color: #43536a; }
+  #main, #root .tiers { --bd-soft: #43536a; }
+  #main[data-page="record"] .note.err { color: #982c2c; }
+  .recovered-details .note.warn { color: #814900; }
+  .recovered-details { break-inside: avoid; }
+
+  /* Paper has no horizontal scroll and no need for sticky navigation gutters. */
+  #root .top { min-height: 0; padding-block: 1mm; }
+  #root .top :is(.brand, .btn, .lang-sel) { min-height: 8mm; }
+  #root .top .acct.btn.primary, #root .top .slip-btn .pill-n {
+    color: #060b14;
+    background: #f3f6fa;
+  }
+  #root .mnav { flex-wrap: wrap; overflow: visible; min-height: 0; }
+  #root .mnav a { min-height: 0; padding: 2mm 1.5mm; }
+  #root .foot { padding-block: 3mm; gap: 2mm; }
+  #main[data-page="mine"] { padding-block: 2mm; gap: 3mm; }
+
+  /* Screen gutters can push a final disclaimer or even empty padding onto a sheet. */
+  main.wrap:has(> .rdash) { padding-block: 0; gap: 3mm; }
+  .rdash .forecast-details > summary { padding-block: 2mm; }
+  .rdash .rmethod { padding-block: 1mm; }
+  .rdash .rstats { break-inside: avoid; }
+
+  /* Paper palette shared by the dashboard, standalone boards and text fallback.
+     Keep the fixed-size PDF capture viewport out of the browser print layout. */
+  :is(.rdash:not(.pdf-card-layout), .report-text.rprint, .pboard, .bboard) {
+    --text: #060b14;
+    --muted: #43536a;
+    --mint: #00664f;
+    --warn: #814900;
+    --bad: #982c2c;
+    --book: #43536a;
+    --line: #c3cdd8;
+    --line-2: #8797aa;
+    --paper-data: #164e84;
+    --bg: white;
+    --card: white;
+    --card-2: white;
+    color-scheme: light;
+    color: var(--text);
+    background: white;
+    box-shadow: none;
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: 10pt;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    orphans: 3;
+    widows: 3;
+  }
+
+  .rdash:not(.pdf-card-layout), .report-text.rprint {
+    max-width: 188mm;
+    margin-inline: auto;
+  }
+
+  :is(.rdash, .rprint, .pboard, .bboard) .no-print,
+  .rdash .forecast-result button,
+  .rdash .mcard::before,
+  .rdash .rpanel > summary::after {
+    display: none;
+  }
+
+  :is(.rdash, .rprint, .pboard, .bboard) :is(h1, h2, h3, h4, summary, header, .print-head, .mcard-top, .pk-ev-head) {
+    break-after: avoid;
+  }
+
+  .rdash .print-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 1mm 4mm;
+    border-bottom: 1.5pt solid var(--text);
+    margin-bottom: 2mm;
+  }
+
+  .rdash .print-head .logo-word {
+    font: 800 14pt/1.2 var(--rd-display, var(--font-display));
+    letter-spacing: .04em;
+  }
+
+  .rdash .print-head .logo-accent { color: var(--mint); }
+  .rdash .rhead .page-h { font-size: 18pt; }
+  .rdash .rhead { gap: 1mm; margin-bottom: 2mm; }
+  .rdash .report-readiness { margin-bottom: 4mm; background: white; color: var(--text); }
+  .rdash .report-readiness h2 { color: var(--warn); }
+
+  /* Put the event picks ahead of the complete ranking, preserving order within each list. */
+  .rdash .forecast-cards {
+    display: flex;
+    flex-direction: column;
+    color: var(--text);
+    max-width: none;
+  }
+
+  .rdash .forecast-cards > ol { order: -1; display: block; }
+  .rdash .win-ranking { overflow: visible; margin: 0 0 4mm; }
+  .rdash .win-ranking header { padding: 3mm; break-inside: avoid; }
+  .rdash .win-ranking:not(:has(.win-row:nth-child(5))) { break-inside: avoid; }
+  .rdash .win-row { padding: 1.5mm 3mm; }
+  .rdash .win-rate { color: var(--paper-data); }
+
+  /* Let long lists paginate at event boundaries, not as one unbreakable board. */
+  .rdash .mcards, .pboard .pk-list, .bboard .bb-list,
+  .rdash .xsum-list { display: block; }
+
+  :is(section.pboard, section.bboard, .rdash .xsum) { break-inside: auto; }
+
+  :is(.rdash, .pboard, .bboard) :is(.forecast-card, .forecast-total, .pk-ev, .bb-row, .mcard) {
+    break-inside: avoid;
+    margin: 0 0 4mm;
+    padding: 3.5mm;
+    background: white;
+    color: var(--text);
+    border: .75pt solid var(--line-2);
+    border-radius: 2mm;
+    box-shadow: none;
+    overflow: visible;
+    animation: none;
+  }
+
+  /* Expanded event research can legitimately run for several sheets. Keeping that outer
+     event shell intact strands a mostly empty page before it; the primary pick, verdict,
+     alternatives, table rows and source rows below retain their own break protection. */
+  :is(.rdash .mcard, .bboard .bb-row) {
+    break-inside: auto;
+  }
+
+  :is(.rdash .mcard, .pboard .pk-ev, .bboard .bb-row) > :is(header, .mcard-top, .mcard-title, .pk-ev-head, .bb-head) {
+    break-inside: avoid;
+  }
+
+  :is(.rdash, .pboard, .bboard) :is(.forecast-card, .pk-ev, .bb-row, .mcard) {
+    border-top: 2pt solid var(--c, var(--rd-sport, #40e5ac));
+  }
+
+  /* Leave room for a second complete forecast on shorter sheets. */
+  .rdash .forecast-card {
+    padding: 2.5mm;
+    margin-bottom: 2.5mm;
+    line-height: 1.3;
+  }
+  .rdash .forecast-card .forecast-answer p { line-height: 1.35; }
+  .rdash .forecast-card :is(.forecast-risk, .forecast-alt-empty) { margin-top: 1.5mm; }
+
+  .rdash .forecast-card header {
+    flex-wrap: wrap;
+    gap: 1mm 2mm;
+    padding: 0;
+    border: 0;
+  }
+
+  .rdash .forecast-card .forecast-league {
+    flex: 0 1 auto;
+    border-color: var(--line);
+    color: var(--muted);
+  }
+
+  .rdash :is(.forecast-card, .forecast-total) h2 { color: var(--text); font-size: 11pt; }
+
+  /* A solid outline stays legible when print backgrounds are disabled. */
+  .rdash .forecast-card .forecast-primary, .pboard .pk-ev .pk-hero,
+  .rdash .pk-card li.is-best, .bboard .bb-row .bb-pick {
+    padding: 2.5mm 3mm;
+    border: 1.4pt solid var(--text);
+    border-radius: 1mm;
+    background: white;
+    break-inside: avoid;
+  }
+
+  .rdash .forecast-card .forecast-primary {
+    margin: 1.5mm 0;
+    padding-block: 1.5mm;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 30%);
+    gap: 3mm;
+  }
+
+  .rdash .forecast-card .forecast-kicker, .pboard .pk-hero .pk-rank,
+  .rdash .pk-card li.is-best > .fine:first-child {
+    color: var(--mint);
+    font-size: 8.5pt;
+    font-weight: 750;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+
+  .rdash .forecast-selection .forecast-choice { color: var(--text); font-size: 16pt; }
+  .rdash .forecast-card :is(.forecast-market, .forecast-prob, .forecast-rule, .forecast-alt-empty, .forecast-missing) {
+    color: var(--muted);
+    font-size: 9pt;
+  }
+
+  .rdash .forecast-prob {
+    gap: 0;
+    border-inline-start: .75pt solid var(--line);
+    padding-inline-start: 3mm;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rdash .forecast-prob strong, .rdash .forecast-total > strong {
+    color: var(--paper-data);
+    font-size: 17pt;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rdash .forecast-prob progress { height: 3pt; background: var(--line); }
+  .rdash .forecast-prob progress::-webkit-progress-bar { background: var(--line); }
+  .rdash .forecast-prob progress::-webkit-progress-value { background: var(--paper-data); }
+  .rdash .forecast-prob progress::-moz-progress-bar { background: var(--paper-data); }
+
+  .rdash .forecast-card .forecast-meta span,
+  .rdash .forecast-card .forecast-meta span:first-child {
+    background: white;
+    color: var(--text);
+    border: .75pt solid var(--line);
+    font-size: 9pt;
+    font-weight: 600;
+  }
+
+  .rdash .forecast-card .forecast-quote { margin-top: 2mm; color: var(--text); }
+  .rdash .forecast-quote b, .rdash .forecast-total p { color: var(--muted); }
+  .rdash .forecast-card :is(.forecast-answer, .forecast-alt) {
+    margin-top: 1.5mm;
+    padding: 1.5mm 0 0;
+    border: 0;
+    border-top: .75pt solid var(--line);
+    border-radius: 0;
+    background: white;
+    color: var(--text);
+    break-inside: avoid;
+  }
+
+  .rdash .forecast-card :is(.forecast-answer p, .forecast-alt-choice strong) { color: var(--text); }
+  .rdash .forecast-card h4, .rdash .forecast-alt-choice b { color: var(--paper-data); }
+  .rdash .forecast-card :is(.forecast-risk, .forecast-risk strong) { color: var(--warn); }
+
+  /* Expanded analysis can exceed a page. Keep each pick, verdict and row intact. */
+  .rdash .xsum, .rdash .xsum-list li, .rdash .fverdict,
+  .rdash .rprimary, .rdash .bb-card, .rdash .rmethod {
+    background: white;
+    box-shadow: none;
+  }
+
+  :is(.rdash, .pboard, .bboard) :is(.pk-alt, .pk-card li, .alts li, .dots li, .xsum-list li, .rprimary, .fverdict, .odds-row, .why-box, .bb-fig, .bb-why, .rcombo-row, .srcs li, .said li) {
+    break-inside: avoid;
+  }
+
+  /* Keep the final summary row with its peers before a full event card. */
+  .rdash .xsum { padding-block: 2mm; }
+  .rdash .xsum-list li { padding-block: 1.5mm; row-gap: 1mm; }
+  .rdash .xsum-f { gap: 1.5mm; }
+  .rdash .xsum .fine { font-size: 8.5pt; }
+  .rdash .forecast-total ul { margin-block: 1mm; }
+
+  /* A grid spanning sheets can paint the next probability bar over its label. */
+  .rdash .alts { display: block; }
+  .rdash .alts li + li { margin-top: 2mm; }
+
+  .rdash .mcard, .pboard .pk-ev, .bboard .bb-row { display: block; }
+  .rdash .mcard > * + *, .pboard .pk-ev > * + *, .bboard .bb-row > * + * { margin-top: 2.5mm; }
+
+  .pboard .pk-ev { font-size: 9pt; line-height: 1.3; padding: 2.5mm; }
+  .pboard .pk-ev .pk-why { gap: .5mm; }
+  .pboard .pk-ev .pk-why h4 { font-size: 9pt; }
+  .pboard .pk-ev .cbadge { min-height: 0; padding-block: .25mm; }
+  .pboard .pk-ev .pk-hero { gap: 1mm 3mm; box-shadow: none; padding: 2mm; }
+  .pboard .pk-ev :is(.fine, .pk-alt-why, .pk-alt-h) { font-size: 8.5pt; line-height: 1.3; }
+  .pboard .pk-hero > .fine { grid-column: 1 / -1; }
+  .pboard .pk-hero .cmp { margin-top: 1mm; }
+  .pboard .pk-alts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 74mm), 1fr));
+    align-items: start;
+    gap: 2mm;
+  }
+  .pboard .pk-ev .pk-alt { gap: 1mm; }
+  .pboard .pk-alt .pbar { height: 3pt; }
+  .pboard .pk-fig > div { padding: 1mm 0; }
+  .pboard .pk-label { font-size: 13pt; }
+  .pboard .pk-hero .pk-ring, .pboard .pk-ring > span {
+    width: auto;
+    height: auto;
+    background: white;
+    color: var(--paper-data);
+    font-size: 15pt;
+  }
+
+  .pboard .pk-alt { border-color: var(--line-2); padding: 1mm 2mm; }
+  .pboard .pk-alt :is(.pk-alt-p, .pk-alt-n), .rdash :is(.pk-card-p, .primary-p) { color: var(--paper-data); }
+  .rdash .mcard :is(.sport-chip, .mcard-n, .crest), :is(.pboard, .bboard) .bb-rank {
+    background: white;
+    color: var(--text);
+    border: .75pt solid var(--line);
+  }
+
+  :is(.rdash, .pboard) :is(.pbar-fill, .cmp-swarm span) { background: var(--paper-data); }
+  :is(.rdash, .pboard) :is(.pbar-fill, .cmp-bar span, .rpanel-body) { animation: none; }
+
+  :is(.rdash, .rprint) :is(.panels, .rpanel-body, .md, .srcs, .said) { display: block; }
+  :is(.rdash, .rprint) :is(.rpanel-body, .md, .srcs, .said) > * + * { margin-top: 2mm; }
+  :is(.rdash, .rprint) .rpanel-body { padding: 0 0 2mm; }
+  .rdash .ptable, .rdash .ptable .fine { font-size: 8.5pt; line-height: 1.3; }
+  :is(.rdash, .rprint) .rpanel > summary { min-height: 0; padding-block: 2mm; }
+  :is(.rdash, .rprint) :is(.md-table, .table-scroll, .pre, .md-code) {
+    max-height: none;
+    overflow: visible;
+    color: var(--text);
+  }
+
+  :is(.rdash, .rprint) :is(.md-code, .pre) { white-space: pre-wrap; overflow-wrap: anywhere; }
+  :is(.rdash, .rprint) :is(.md table, .ptable) { width: 100%; table-layout: auto; }
+  :is(.rdash, .rprint) :is(.md table, .ptable) thead { display: table-header-group; }
+  :is(.rdash, .rprint) :is(.md, .ptable) tr { break-inside: avoid; }
+  :is(.rdash, .rprint) :is(.md, .ptable) :is(th, td) {
+    padding: 1mm .65mm;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

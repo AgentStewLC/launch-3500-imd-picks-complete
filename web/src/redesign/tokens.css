@@ -1,0 +1,101 @@
+/* IMD PICKS redesign · design tokens. See docs/redesign/DESIGN-SYSTEM.md.
+   Loaded after every existing stylesheet; the tokens of styles.css stay valid. */
+
+/* Archivo (variable weight, Latin), SIL OFL 1.1: licence in ./fonts/OFL.txt. Other scripts fall through to the stack. */
+@font-face{
+  font-family:"Archivo";
+  src:url("./fonts/archivo-latin-wght-normal.woff2") format("woff2");
+  font-weight:100 900;font-style:normal;font-display:swap;
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+:root{
+  /* surfaces, darkest to lightest */
+  --rd-ink:#060B14;        /* page */
+  --rd-surface:#0F1A2B;    /* cards, fields, sheets */
+  --rd-raised:#182740;     /* a surface on a surface, buttons, menus */
+  --rd-hair:#26364F;       /* hairlines and dividers (decorative) */
+
+  /* BEST PICK, and nothing else */
+  --rd-gold:#F5B83D;
+  --rd-gold-ink:#1A1203;   /* text on gold */
+
+  /* figures and charts */
+  --rd-data:#6CB4FF;
+
+  /* confidence and risk */
+  --rd-high:#40E5AC;
+  --rd-mid:#F2C14E;
+  --rd-low:#FF8A80;
+
+  /* the current sport's accent; mint unless a [data-sport] ancestor says otherwise */
+  --rd-sport:#40E5AC;
+
+  /* type */
+  --rd-display:"Archivo","Space Grotesk","Inter","Noto Sans Devanagari","Noto Sans Thai","Noto Sans JP","Noto Sans SC",system-ui,sans-serif;
+
+  /* shape, depth, motion */
+  --rd-r:14px;
+  --rd-shadow:0 1px 2px #00000066,0 18px 44px -20px #000000CC;
+  --rd-fast:.15s;
+  --rd-slow:.4s;
+
+  /* helpers of base.css (not part of the shared contract; partials may use them, with the fallbacks shown in the doc) */
+  --rd-ease:cubic-bezier(.2,.7,.2,1);
+  --rd-r-s:10px;
+  --rd-field:#6A80A3;      /* field outline, 3:1 against --rd-surface and --rd-ink */
+  --rd-focus:#40E5AC;
+}
+
+/* Default atmosphere per sport: zero specificity, so any partial may replace a value with a plain attribute selector. */
+:where([data-sport="nhl"]){--rd-sport:#8FD3FF}
+:where([data-sport="nba"]){--rd-sport:#FF8F4D}
+:where([data-sport="nfl"]){--rd-sport:#9AD66B}
+:where([data-sport="mlb"]){--rd-sport:#E8B17A}
+:where([data-sport="ufc"]){--rd-sport:#FF6257}
+:where([data-sport="boxing"]){--rd-sport:#FF86B0}
+:where([data-sport="tennis"]){--rd-sport:#D7F250}
+:where([data-sport="football"]){--rd-sport:#5FE08A}
+:where([data-sport="cricket"]){--rd-sport:#D9C48A}
+:where([data-sport="golf"]){--rd-sport:#A8E6B0}
+:where([data-sport="motorsports"]){--rd-sport:#FF5A6E}
+:where([data-sport="rugby"]){--rd-sport:#B5D86A}
+:where([data-sport="volleyball"]){--rd-sport:#FFB199}
+:where([data-sport="floorball"]){--rd-sport:#B9A3FF}
+:where([data-sport="water-polo"]){--rd-sport:#4FD8E8}
+
+/* The existing tokens, retuned to the new surfaces. They are set where sports-experience.css and sports-surfaces.css
+   set them (body:has(#root) and the website report), so these values are the ones in effect. Screen only, and only
+   in the app: print keeps the paper values of styles.css, and the report PDF frame (no #root) keeps its own. */
+@media screen{
+  /* Many Han characters occur in both bundled subsets. Prefer the local glyph forms. */
+  body:has(#root):lang(zh){
+    --rd-display:"Archivo","Space Grotesk","Inter","Noto Sans SC","Noto Sans JP","Noto Sans Devanagari","Noto Sans Thai",system-ui,sans-serif;
+  }
+  body:has(#root),
+  :where(#root) main .rdash:not(.pdf-card-layout){
+    --bg:var(--rd-ink);
+    --card:var(--rd-surface);
+    --card-2:var(--rd-raised);
+    --line:var(--rd-hair);
+    --line-2:#3B5172;
+    --muted:#A8B5CA;
+    /* mint stays the brand accent: the values of styles.css, back in effect */
+    --mint:#40E5AC;--mint-ink:#03140D;--mint-soft:#40E5AC1F;
+    --font-display:var(--rd-display);
+  }
+  /* the report's own accents follow the data and confidence colours */
+  :where(#root) main .rdash:not(.pdf-card-layout){--blue:var(--rd-data);--cyan:#5FD6EE;--green:var(--rd-high);--link:#8CC4FF}
+}
+
+/* Paper surfaces. --rd-ink is the page background here too. Use a dark foreground for print text. */
+@media print{
+  :root{
+    --rd-ink:#FFFFFF;--rd-surface:#FFFFFF;--rd-raised:#F3F6FA;--rd-hair:#D9E0EA;
+    --rd-data:#1F5FA8;
+    --rd-high:#0B7A57;--rd-mid:#8A5A00;--rd-low:#B3261E;
+    --rd-sport:#0B7A57;
+    --rd-shadow:none;--rd-field:#6B7A90;--rd-focus:#0B7A57;
+  }
+  :where([data-sport]){--rd-sport:#0B7A57}
+}

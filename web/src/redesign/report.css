@@ -1,0 +1,571 @@
+/* The dashboard also renders into a detached PDF layout. Keep these rules on screen. */
+@media screen {
+  #main :is(.rdash:not(.pdf-card-layout), .pboard, .bboard, .pick-list, .report-text, .report-alt) {
+    --bg: var(--rd-ink);
+    --card: var(--rd-surface);
+    --card-2: var(--rd-raised);
+    --line: var(--rd-hair);
+    --line-2: #506681;
+    --text: #f5f8ff;
+    --muted: #b6c6dc;
+    --link: var(--rd-data);
+    --cyan: var(--rd-data);
+    --mint: var(--rd-high);
+    --warn: var(--rd-mid);
+    --bad: var(--rd-low);
+    color: var(--text);
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #main .rdash:not(.pdf-card-layout) {
+    gap: clamp(1rem, 2vw, 1.5rem);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #main .rdash .rhead {
+    padding: .25rem 0 1rem;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid var(--rd-hair);
+    border-radius: 0;
+    overflow: visible;
+  }
+
+  #main .rdash .rhead::after { content: none; }
+  /* The title may wrap, but it keeps Download PDF beside it on a phone. */
+  #main .rhead-top { flex-wrap: wrap; }
+  #main .rhead-top .page-h {
+    flex: 1 1 11rem;
+    /* Smaller than the selection of a pick at every width. */
+    font: 720 clamp(1.3rem, 2.2vw, 1.9rem)/1.15 var(--rd-display);
+    letter-spacing: -.03em;
+    text-wrap: balance;
+  }
+
+  #main :is(.forecast-details, .pboard, .bboard, .pk-ev, .bb-row, .pk-alt, .mcard, .pick-list > .pick) {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #main :is(.forecast-details, .rmore, .rdash .rpanel, .report-text .rpanel, .bboard .rpanel, .checks, .forecast-rule) > summary {
+    min-height: 2.75rem;
+    align-content: center;
+    color: var(--rd-data);
+    font-weight: 650;
+    cursor: pointer;
+  }
+
+  #main :is(.forecast-details, .rmore)[open] > summary {
+    border-bottom: 1px solid var(--rd-hair);
+    margin-bottom: 1rem;
+  }
+
+  /* The ranking keeps its existing preview, keyboard destinations and DOM order. */
+  #main .forecast-cards .win-ranking {
+    background: var(--rd-surface);
+    border: 1px solid var(--rd-hair);
+    border-radius: var(--rd-r);
+  }
+
+  #main .win-ranking header { background: var(--rd-raised); }
+  #main .win-ranking h2 { font-family: var(--rd-display); }
+  #main .win-ranking .win-place { font-weight: 700; }
+  #main .win-ranking .win-rate { color: var(--rd-data); font-size: 1.12rem; }
+  #main .win-ranking .win-row:is(:hover, :focus-within) { background: var(--rd-raised); }
+
+  /* Use the event accent on the edge and keep text contrast independent of the sport. */
+  #main :is(.forecast-card, .pk-ev, .bb-row, .mcard, .pick-list > .pick) {
+    --event-color: var(--c, var(--rd-sport));
+    --event-text: color-mix(in srgb, var(--event-color) 55%, white);
+    container: report-event / inline-size;
+    padding: clamp(1rem, 2vw, 1.5rem);
+    border: 1px solid var(--rd-hair);
+    border-top: 4px solid var(--event-color);
+    border-radius: var(--rd-r);
+    background: var(--rd-surface);
+    box-shadow: var(--rd-shadow);
+    animation: none;
+  }
+
+  /* Raw report league values only: unmapped or absent values retain the neutral sport fallback above. */
+  /* Competition names, as sportOf() in reportdash.tsx reads them, so a summary card and its detail
+     cards share one colour. Its first match wins; here the last rule wins, so the order is reversed. */
+  #main :is(.forecast-card, .pick-list > .pick):is([data-league*="volleyball" i], [data-league*="vnl" i]) { --c: #FDE047; }
+  #main :is(.forecast-card, .pick-list > .pick):is([data-league*="rugby" i], [data-league*="six nations" i], [data-league*="nrl" i]) { --c: #10B981; }
+  #main :is(.forecast-card, .pick-list > .pick):is([data-league*="formula" i], [data-league*="motogp" i], [data-league*="nascar" i], [data-league*="indycar" i], [data-league*="grand prix" i], [data-league~="F1" i]) { --c: #F43F5E; }
+  #main :is(.forecast-card, .pick-list > .pick):is([data-league*="golf" i], [data-league*="pga" i], [data-league*="dp world" i]) { --c: #4ADE80; }
+  #main :is(.forecast-card, .pick-list > .pick):is([data-league*="ipl" i], [data-league*="t20" i], [data-league*="odi" i], [data-league*="test" i], [data-league*="cricket" i], [data-league*="bbl" i]) { --c: #2DD4BF; }
+  #main :is(.forecast-card, .pick-list > .pick):is([data-league*="atp" i], [data-league*="wta" i], [data-league*="tennis" i]) { --c: #E879F9; }
+  #main :is(.forecast-card, .pick-list > .pick):is([data-league*="soccer" i], [data-league*="premier" i], [data-league*="liga" i], [data-league*="serie a" i], [data-league*="bundesliga" i], [data-league*="ligue" i], [data-league*="mls" i], [data-league*="uefa" i], [data-league*="champions" i]) { --c: #84CC16; }
+  /* Exact names of the app's leagues and sports, ahead of the patterns above. */
+  #main :is(.forecast-card, .pick-list > .pick):is([data-league="Europa League" i], [data-league="FIFA World Cup" i], [data-league="Belgian Pro League" i]) { --c: #84CC16; }
+  #main :is(.forecast-card, .pick-list > .pick):is([data-league="Big Bash League" i], [data-league="Indian Premier League" i]) { --c: #2DD4BF; }
+  #main :is(.forecast-card, .pick-list > .pick):is([data-league="PGA Tour Champions" i], [data-league="Korn Ferry Tour" i]) { --c: #4ADE80; }
+  #main :is(.forecast-card, .pick-list > .pick):is([data-league="NCAA Men's Basketball" i], [data-league="NCAA Women's Basketball" i]) { --c: #FB923C; }
+  #main :is(.forecast-card, .pick-list > .pick):is([data-league="NCAA College Football" i]) { --c: #A78BFA; }
+  #main :is(.forecast-card, .pick-list > .pick):is([data-league="Esports" i]) { --c: #22D3EE; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="NHL" i],
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Hockey" i] { --c: #38BDF8; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="NBA" i],
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Basketball" i] { --c: #FB923C; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="NFL" i],
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="American football" i] { --c: #A78BFA; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="MLB" i],
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Baseball" i] { --c: #F87171; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="UFC" i],
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="MMA" i] { --c: #FACC15; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Boxing" i] { --c: #EF4444; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Football" i],
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Soccer" i] { --c: #84CC16; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Tennis" i],
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="ATP" i],
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="WTA" i] { --c: #E879F9; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Cricket" i] { --c: #2DD4BF; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Motorsports" i] { --c: #F43F5E; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Rugby" i] { --c: #10B981; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Volleyball" i] { --c: #FDE047; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Golf" i] { --c: #4ADE80; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Handball" i] { --c: #FB7185; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Horse racing" i] { --c: #D97706; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Table tennis" i] { --c: #F472B6; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Badminton" i] { --c: #A3E635; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Darts" i] { --c: #C084FC; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Snooker" i] { --c: #16A34A; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Floorball" i] { --c: #55D9A3; }
+  #main :is(.forecast-card, .pick-list > .pick)[data-league="Water polo" i] { --c: #52CEDF; }
+
+  #main .mcard::before { content: none; }
+  #main .mcard.is-active { box-shadow: 0 0 0 2px var(--event-color); }
+  #main :is(.forecast-card > header, .pk-ev-head, .bb-head, .pick-head) {
+    gap: .7rem;
+    border-bottom: 1px solid var(--rd-hair);
+    padding-bottom: .85rem;
+  }
+
+  #main :is(.forecast-card h2, .bb-title, .pick-head .block, .mcard-title) {
+    font: 680 1.12rem/1.3 var(--rd-display);
+    letter-spacing: -.015em;
+    color: var(--text);
+  }
+
+  #main :is(.forecast-league, .mcard .sport-chip, .pick-head .league, .pk-ev .bb-rank, .bb-row .bb-rank) {
+    padding: .28rem .55rem;
+    color: var(--event-text);
+    background: var(--rd-ink);
+    border: 1px solid var(--rd-hair);
+    border-radius: 6px;
+    font: 720 .77rem/1.3 var(--rd-display);
+    letter-spacing: .05em;
+  }
+
+  /* Preserve every delivered rank label, including preliminary and canonical wording. */
+  #main .forecast-card .forecast-primary {
+    grid-template-columns: minmax(0, 1fr) minmax(7rem, 30%);
+    gap: 1rem;
+    padding-block: 1.25rem;
+  }
+
+  #main :is(.forecast-kicker, .pk-hero .pk-rank, .pk-card li.is-best > .fine:first-child) {
+    width: fit-content;
+    max-width: 100%;
+    margin: 0;
+    padding: .32rem .62rem;
+    color: var(--rd-gold-ink);
+    background: var(--rd-gold);
+    border-radius: 4px;
+    font: 800 .78rem/1.3 var(--rd-display);
+    letter-spacing: .05em;
+    text-transform: uppercase;
+  }
+
+  #main :is(.forecast-selection h3, .pk-hero .pk-label) {
+    margin: .5rem 0 .25rem;
+    color: var(--text);
+    font: 760 clamp(1.55rem, 6cqi, 2.5rem)/1.1 var(--rd-display);
+    letter-spacing: -.03em;
+    text-wrap: balance;
+  }
+
+  #main .forecast-card .forecast-prob {
+    padding: .85rem;
+    background: var(--rd-ink);
+    border: 1px solid var(--rd-hair);
+    border-radius: 10px;
+    color: var(--muted);
+    container-type: inline-size;
+  }
+
+  #main .forecast-prob strong {
+    color: var(--rd-data);
+    font: 750 clamp(1.15rem, 25cqi, 2.6rem)/1.12 var(--rd-display);
+    letter-spacing: -.035em;
+  }
+
+  #main .forecast-prob:not(:has(progress)) strong { font-size: 1rem; }
+  #main .forecast-prob span { font-size: .8rem; }
+  #main .forecast-prob progress { background: var(--rd-hair); }
+  #main .forecast-prob progress::-webkit-progress-bar { background: var(--rd-hair); }
+  #main .forecast-prob progress::-webkit-progress-value { background: var(--rd-data); }
+  #main .forecast-prob progress::-moz-progress-bar { background: var(--rd-data); }
+
+  /* Compact cards have localized strings only. Never infer a risk level from position. */
+  #main .forecast-meta { gap: .5rem; }
+  #main .forecast-meta span {
+    background: var(--rd-raised);
+    color: var(--text);
+    border: 1px solid var(--rd-hair);
+    padding: .45rem .65rem;
+    border-radius: 6px;
+    font-size: .84rem;
+    line-height: 1.4;
+  }
+
+  /* The first two chips retain their DOM order; their tones come only from the raw pick fields. */
+  #main .forecast-meta[data-confidence="HIGH"] span:first-child,
+  #main .forecast-meta[data-risk="low"] span:nth-child(2) {
+    color: var(--rd-high);
+    border-color: color-mix(in srgb, var(--rd-high) 45%, var(--rd-hair));
+    background: color-mix(in srgb, var(--rd-high) 10%, var(--rd-raised));
+  }
+
+  #main .forecast-meta[data-confidence="MODERATE"] span:first-child,
+  #main .forecast-meta[data-risk="moderate"] span:nth-child(2) {
+    color: var(--rd-mid);
+    border-color: color-mix(in srgb, var(--rd-mid) 45%, var(--rd-hair));
+    background: color-mix(in srgb, var(--rd-mid) 10%, var(--rd-raised));
+  }
+
+  #main .forecast-meta[data-confidence="LOW"] span:first-child,
+  #main .forecast-meta[data-risk="high"] span:nth-child(2) {
+    color: var(--rd-low);
+    border-color: color-mix(in srgb, var(--rd-low) 45%, var(--rd-hair));
+    background: color-mix(in srgb, var(--rd-low) 10%, var(--rd-raised));
+  }
+
+  #main .forecast-quote {
+    color: var(--text);
+    margin: .75rem 0 .25rem;
+    padding: .7rem .85rem;
+    background: var(--rd-ink);
+    border: 1px solid var(--rd-hair);
+    border-radius: 10px;
+    font-size: .95rem;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  #main .forecast-quote b {
+    display: block;
+    margin: 0 0 .15rem;
+    color: var(--muted);
+    font-size: .8rem;
+    font-weight: 500;
+  }
+
+  #main :is(.forecast-rule, .forecast-market, .forecast-alt-empty, .forecast-missing) { color: var(--muted); }
+  #main .forecast-card .forecast-answer {
+    padding: 1rem 0 0;
+    margin-top: .8rem;
+    border: 0;
+    border-top: 1px solid var(--rd-hair);
+    background: none;
+    border-radius: 0;
+  }
+
+  #main :is(.forecast-answer h4, .pk-why h4, .bb-why h4, .why-box h4, .pk-alt-h) {
+    color: var(--text);
+    font: 700 1rem/1.4 var(--rd-display);
+    letter-spacing: 0;
+  }
+
+  #main :is(.forecast-answer p, .forecast-alt p, .pk-why ul, .pk-alt-why, .bb-why p, .why-box p) {
+    max-width: 72ch;
+    color: #d5e1f1;
+    font-size: .94rem;
+    line-height: 1.62;
+  }
+
+  #main .forecast-answer .forecast-risk {
+    margin-top: .8rem;
+    color: var(--muted);
+    font-size: .9rem;
+  }
+
+  /* A heading, not a level: amber here reads as a second gold on every card. */
+  #main .forecast-risk strong { color: var(--text); }
+  #main :is(.forecast-alt, .pk-alt) {
+    margin-top: 1rem;
+    padding: 1rem;
+    background: var(--rd-raised);
+    border: 0;
+    border-inline-start: 3px solid var(--event-color);
+    border-radius: 8px;
+  }
+
+  #main :is(.forecast-alt h4, .pk-alt-t > .fine, .pk-alt-n) {
+    color: var(--event-text);
+    font: 700 .82rem/1.35 var(--rd-display);
+    letter-spacing: .04em;
+  }
+
+  #main :is(.forecast-alt-choice strong, .pk-alt-t .strong, .bb-pick) {
+    font: 700 1.18rem/1.35 var(--rd-display);
+    color: var(--text);
+  }
+
+  #main :is(.forecast-alt-choice b, .pk-alt-p, .xsum-p, .primary-p, .pk-card-p, .forecast-total > strong) {
+    color: var(--rd-data);
+    font-family: var(--rd-display);
+    font-weight: 750;
+  }
+
+  #main .forecast-alt-choice b { font-size: 1.2rem; }
+  #main .forecast-alt-choice + p { color: var(--muted); font-size: .86rem; }
+  #main :is(.forecast-total, .rcombo-row, .report-readiness, .xsum) {
+    background: var(--rd-surface);
+    border: 1px solid var(--rd-hair);
+    border-radius: var(--rd-r);
+    padding: 1rem;
+  }
+
+  #main .report-readiness { border-inline-start: 4px solid var(--rd-mid); }
+  #main .forecast-total p { color: var(--muted); line-height: 1.55; }
+
+  /* Detailed boards. Preserve the existing probability ring and its inline --p. */
+  #main :is(.pboard, .bboard) {
+    background: none;
+    padding: 0;
+    border: 0;
+    gap: 1.25rem;
+  }
+
+  #main .pboard :is(.xsum, .fbar) { margin: 0; }
+  #main .pboard .fsel { grid-template-columns: minmax(0, 1fr); }
+  #main .pboard .fsel select { min-width: 0; max-width: 100%; }
+  #main :is(.pk-list, .mcards, .forecast-cards > ol) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 29rem), 1fr));
+    align-items: start;
+    gap: 1.25rem;
+  }
+
+  #main .pk-ev .pk-hero {
+    padding: clamp(.85rem, 4cqi, 1.4rem);
+    gap: 1rem;
+    background: var(--rd-ink);
+    border: 1px solid var(--rd-hair);
+    border-inline-start: 4px solid var(--rd-gold);
+    border-radius: 10px;
+    box-shadow: none;
+  }
+
+  #main .pk-hero .pk-ring {
+    --c: var(--rd-data);
+    width: 5.5rem;
+    height: 5.5rem;
+    animation: none;
+  }
+
+  #main .pk-ring > span {
+    width: 4.5rem;
+    height: 4.5rem;
+    background: var(--rd-ink);
+    color: var(--rd-data);
+    font: 720 1.05rem/1 var(--rd-display);
+  }
+
+  #main .pk-hero > .fine { grid-column: 1 / -1; margin: 0; }
+  #main .pk-main .cmp { margin-top: .6rem; }
+  #main .cmp .cmp-row { grid-template-columns: minmax(0, 1.5fr) minmax(2rem, 1fr) auto; }
+  #main :is(.pk-ev, .mcard) :is(.pbar-fill, .cmp-swarm span) { background: var(--rd-data); }
+  #main .cmp .cmp-book span { background: var(--muted); }
+  #main :is(.pk-ev, .mcard) :is(.pbar-fill, .cmp-bar span) { animation: none; }
+
+  #main :is(.pk-fig, .bb-fig, .pk-sum, .rdash .odds, .bboard .rstats, .pick-list .facts) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    gap: .55rem;
+    margin: 0;
+  }
+
+  #main :is(.pk-fig, .bb-fig, .pk-sum, .rdash .odds, .pick-list .facts) > div {
+    min-width: 0;
+    padding: .75rem;
+    background: var(--rd-raised);
+    border: 0;
+    border-radius: 8px;
+    align-content: start;
+  }
+
+  #main :is(.pk-fig, .bb-fig, .pk-sum, .rdash .odds, .pick-list .facts) dt {
+    color: var(--muted);
+    font-size: .81rem;
+    line-height: 1.4;
+    margin-bottom: .25rem;
+  }
+
+  #main :is(.pk-fig, .bb-fig, .pk-sum, .rdash .odds, .pick-list .facts) dd {
+    margin: 0;
+    line-height: 1.4;
+    font-weight: 650;
+    white-space: normal;
+  }
+
+  #main :is(.pk-fig, .bb-fig, .pk-sum, .rdash .odds, .pick-list .facts) dd.num:not(.good-t, .bad-t) {
+    color: var(--rd-data);
+  }
+
+  #main :is(.pboard, .bboard, .pk-card, .bb-card, .mcard) :is(.risk-low, .good-t, .conf-high) {
+    --cc: var(--rd-high);
+    color: var(--rd-high);
+  }
+
+  #main :is(.pboard, .bboard, .pk-card, .bb-card, .mcard) :is(.risk-moderate, .warn-t, .conf-moderate) {
+    --cc: var(--rd-mid);
+    color: var(--rd-mid);
+  }
+
+  #main :is(.pboard, .bboard, .pk-card, .bb-card, .mcard) :is(.risk-high, .bad-t, .conf-low) {
+    --cc: var(--rd-low);
+    color: var(--rd-low);
+  }
+
+  #main :is(.pboard, .pk-card, .mcard) :is(.cbadge, .vchip) {
+    background: var(--rd-ink);
+    line-height: 1.4;
+    padding-block: .22rem;
+    white-space: normal;
+  }
+
+  #main .pk-badges .risk { font-size: .88rem; }
+  #main :is(.pk-why, .bb-why) {
+    border-top: 1px solid var(--rd-hair);
+    padding-top: 1rem;
+    gap: .55rem;
+  }
+
+  #main :is(.pk-why, .pk-alt) .pk-calc { color: var(--muted); font-size: .88rem; }
+  #main .pk-why h4:not(:first-child) { margin-top: .5rem; }
+  #main .pk-alts { gap: 1rem; }
+  #main .pk-alts .pk-alt { margin: 0; }
+  #main .pk-card li.is-best { background: var(--rd-ink); border-color: var(--rd-gold); }
+  #main .pk-nobet { padding: 1rem; border-inline-start: 3px solid var(--rd-mid); }
+  #main .bb-card { background: var(--rd-raised); }
+  #main .bb-row .bb-pick { margin: .5rem 0; }
+
+  /* Match detail and original research */
+  #main .rdash .mnavr { background: var(--rd-ink); border-color: var(--rd-hair); }
+  #main .mnavr ol { padding: 4px; }
+  #main .rdash .mchip { border-radius: 8px; transition: none; }
+  #main .mcard :is(.rprimary, .fverdict) {
+    padding: 1rem;
+    background: var(--rd-ink);
+    border: 1px solid var(--rd-hair);
+    border-radius: 10px;
+  }
+
+  #main .mcard .fverdict { margin-block: .75rem; border-inline-start: 3px solid var(--event-color); }
+  #main .mcard :is(.crest, .sport-chip) { background: var(--rd-ink); color: var(--event-text); }
+  #main .mcard .primary-meta { justify-content: start; gap: .75rem; }
+  #main .mcard .conf { flex-wrap: wrap; }
+  #main .mcard .why-box { margin: 0; }
+  #main .rdash .rpanel { border-radius: 0; border-top: 1px solid var(--rd-hair); }
+  #main .rdash .rpanel[open] > summary { color: var(--text); }
+  #main .rdash .rpanel-body { grid-template-columns: minmax(0, 1fr); animation: none; }
+  #main .rdash .rpanel > summary::after { transition: none; }
+  #main .pick-list .pick-head .league { display: inline-block; margin-bottom: .45rem; }
+  #main .pick-list .facts > div { display: block; }
+  #main .pick-list .facts dd { text-align: start; }
+  #main .pick-list .pick .two { gap: 1rem; }
+  #main .pick-list .pick .dots { line-height: 1.6; }
+  #main .legs { min-inline-size: 0; overflow-wrap: anywhere; }
+  #main .legs + .facts { gap: 1rem; }
+  #main .report-text .md {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    font-size: 1rem;
+    line-height: 1.7;
+    color: #d5e1f1;
+  }
+
+  #main .report-text .md :is(h2, h3, h4) {
+    font-family: var(--rd-display);
+    line-height: 1.25;
+    color: var(--text);
+    text-wrap: balance;
+  }
+
+  #main .report-text .md blockquote {
+    padding: .75rem 1rem;
+    border-inline-start: 3px solid var(--rd-data);
+    background: var(--rd-ink);
+  }
+
+  #main .report-text :is(.md-code, .pre, code) { background: var(--rd-ink); color: var(--text); }
+  #main :is(.report-text, .report-alt, .pick-list, .rdash) a:not(.btn) {
+    color: var(--rd-data);
+    text-decoration: underline;
+    text-underline-offset: .2em;
+  }
+
+  #main :is(.pick-list .mkt-wrap, .report-text .md-table, .report-alt .table-scroll, .mcard .table-scroll) {
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    border: 1px solid var(--rd-hair);
+    border-radius: 8px;
+  }
+
+  #main .pick-list .mkt { min-width: 44rem; font-size: .86rem; }
+  #main .pick-list .mkt-wrap > :not(table) { padding-inline: .75rem; }
+  #main .pick-list .mkt-wrap > :last-child:not(table) { padding-bottom: .65rem; }
+  #main .pick-list .mkt td.num { color: var(--rd-data); }
+  #main .pick-list .mkt tr:is(.best-p, .best-v) td:first-of-type {
+    box-shadow: inset 3px 0 var(--rd-data);
+    background: var(--rd-raised);
+  }
+
+  #main :is(.pick-list .mkt, .report-text .md-table, .mcard .ptable) thead th {
+    color: var(--text);
+    background: var(--rd-raised);
+    border-color: var(--rd-hair);
+  }
+
+  #main :is(.rdash, .pboard, .bboard, .pick-list, .report-text, .report-alt, .rmore, .checks, .legs)
+    :is(summary, a, button, select, input, [tabindex]):focus-visible {
+    outline: 3px solid var(--rd-data);
+    outline-offset: 2px;
+  }
+
+  #main .forecast-cards .win-ranking .win-expand:focus-visible { outline-offset: -4px; }
+
+  /* Respond to available card width, including nested reports on wide screens. */
+  @container report-event (max-width: 26rem) {
+    #main .forecast-card .forecast-primary { grid-template-columns: minmax(0, 1fr); }
+    #main .forecast-card .forecast-prob {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      padding: .7rem .85rem;
+    }
+
+    #main .forecast-prob :is(progress, small) { grid-column: 1 / -1; }
+    #main .forecast-prob:not(:has(progress)) { grid-template-columns: minmax(0, 1fr); }
+    #main .forecast-prob:has(progress) strong { font-size: 1.6rem; }
+    #main .pk-ev .pk-hero { grid-template-columns: minmax(0, 1fr); }
+    #main .pk-hero .pk-main { grid-row: 1; }
+    #main .pk-hero .pk-ring { justify-self: center; }
+    #main :is(.pk-fig, .bb-fig) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #main .mcard .vs .side { flex-direction: column; text-align: center; }
+    #main .mcard .odds { grid-template-columns: minmax(0, 1fr); }
+    #main .mcard .rpanel-body { padding-inline: .25rem; }
+    #main .pick-list .pick .two { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    #main .win-ranking .win-row { transition: background-color var(--rd-fast); }
+    #main .rdash .mchip { transition: border-color var(--rd-fast); }
+    #main .rdash .rpanel > summary::after { transition: transform var(--rd-fast); }
+  }
+}

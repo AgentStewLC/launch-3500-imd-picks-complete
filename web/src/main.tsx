@@ -32,6 +32,7 @@ import { sportFor } from "./sports";
 import { HeaderBell } from "./notify";
 import { RecoveredResearch } from "./recoveredpage";
 import { AccountControl, WalletProvider } from "./wallet";
+import "./redesign/index";
 
 const NAV = [
   { hash: "#/", label: "Home" }, { hash: "#/sports", label: "Sports" }, { hash: "#/picks", label: "My Picks" }, { hash: "#/stake", label: "Stake slip" }, { hash: "#/mine", label: "My Research" },
@@ -321,7 +322,7 @@ function App() {
         <AccountControl />
       </header>
       <nav aria-label={t("Sections")} className="mnav">{NAV.map((n) => <a key={n.hash} href={n.hash} aria-current={page === n.hash || (n.hash === "#/mine" && page === "#/research") ? "page" : undefined}>{t(n.label)}</a>)}</nav>
-      <main id="main" className={page === "#/" ? "wrap editorial-home" : "wrap"} tabIndex={-1}>
+      <main id="main" data-page={page.slice(2).split(/[/?]/)[0] || "home"} className={page === "#/" ? "wrap editorial-home" : "wrap"} tabIndex={-1}>
         {page === "#/" && <Home onCheckout={() => checkout()} />}
         {page === "#/live" && <Scoreboard query={hash.split("?")[1] ?? ""} />}
         {page === "#/sports" && <div className="layout sports-layout"><GamesList onAddEvent={setAddEvent} onResearch={checkout} renderBanner={sport => <SportBanner sport={sport} />} /><aside className="aside" aria-label={t("Selection panel")}><Slip onCheckout={() => checkout()} /></aside></div>}

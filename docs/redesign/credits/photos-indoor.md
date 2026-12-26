@@ -1,0 +1,11 @@
+# Indoor sport photography
+
+Crop boxes use source-image pixels in left, top, right, bottom order, with the right and bottom edges excluded. Focus percentages follow the existing sport banner settings.
+
+| File | Photograph page | Author | License | Crop and treatment | Pixel size | Bytes |
+| --- | --- | --- | --- | --- | --- | ---: |
+| `volleyball.webp` | [Brazil vs. Italy, Rio 2016 men's final](https://commons.wikimedia.org/wiki/File:Final_do_v%C3%B4lei_masculino_no_Maracan%C3%A3zinho_1039338-21082016-_mg_002.jpg) | Fernando Frazão/Agência Brasil | [CC BY 3.0 Brazil](https://creativecommons.org/licenses/by/3.0/br/) | `(60, 0, 3580, 2200)` from the 3800 × 2533 original. The blockers sit at the 65% / 45% focus. | 1280 × 800 | 102,540 |
+| `handball.webp` | [Poland vs. Croatia, Rio 2016 quarterfinal](https://commons.wikimedia.org/wiki/File:Quartas_de_final%2C_Pol%C3%B4nia_x_Cro%C3%A1cia.jpg) | Cristiana Giustino | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | `(290, 190, 4898, 3070)` from the 5769 × 3846 original. The challenge sits at the 50% / 40% focus. Brightness reduced 8%. The crop is licensed CC BY-SA 4.0. | 1280 × 800 | 87,844 |
+| `floorball.webp` | [Canada vs. Thailand, 2022 World Floorball Championship](https://commons.wikimedia.org/wiki/File:WFC2022_Canada_vs_Thailand_50.jpg) | Albinfo | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | **Kept.** The current goalmouth action is clearer than the available warm-up and sideline views. | 640 × 400 | 69,200 |
+| `water-polo.webp` | [Bernardo Gomes, Brazil vs. Serbia at Rio 2016](https://commons.wikimedia.org/wiki/File:Bernardo_Gomes_Rio_2016.jpg) | Fernando Frazão/Agência Brasil | [CC BY 3.0 Brazil](https://creativecommons.org/licenses/by/3.0/br/) | `(0, 0, 1280, 800)` from the 1280 × 854 Commons rendition. The raised throwing arm sits at the 45% / 35% focus. Brightness reduced 10%. | 1280 × 800 | 109,838 |
+| `esports.webp` | [LVL UP EXPO 2019 Esports](https://commons.wikimedia.org/wiki/File:LVLUPEXPO_2019_Esports_.jpg) | ShanelLVLUP | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | **Kept.** Player input and live gameplay are clearer in the current photo than in the available arena, audience and celebration views. | 640 × 400 | 33,130 |

@@ -26,8 +26,8 @@ const W = 1190, H = 1684, M = 64, PW = 595.28, PH = 841.89, FOOT = 70;
  * V20: the PDF uses the online report's premium dark navy palette (blue, cyan and green accents) so the file matches
  * the page. Text colours are light on navy; every pair keeps the contrast the web tokens use (see DESIGN.md).
  */
-const PAGE = "#0B1528", INK = "#EEF3FA", MUTED = "#A9B8CE", LINE = "#26395A", NAVY = "#060C18", MINT = "#40E5AC";
-const BLUE = "#4C9BFF", CYAN = "#38D6F0", CARD = "#111F38", STRIPE = "#0F1C33", TRACK = "#1E2E4A", LINK = "#7DB8FF", NEG = "#FF8A8A", AMBER = "#F2C14E";
+const PAGE = "#060B14", INK = "#F6FAFF", MUTED = "#B8C8DC", LINE = "#344761", NAVY = "#0F1A2B", MINT = "#40E5AC";
+const BLUE = "#6CB4FF", CYAN = "#8FD3FF", CARD = "#0F1A2B", STRIPE = "#182740", TRACK = "#344761", LINK = "#8FD3FF", NEG = "#FF8A8A", AMBER = "#F2C14E", BEST_GOLD = "#F5B83D";
 /** V19: confidence and risk colours (the web badges use the same hues). */
 const CC: Record<Conf, string> = { HIGH: "#12B886", MODERATE: "#F59F00", LOW: "#E8590C" };
 const RC: Record<Risk, string> = { low: "#0B8A5E", moderate: "#B26A00", high: "#C92A2A" };
@@ -455,14 +455,14 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
       pg.heading([leg.league, leg.event].filter(Boolean).join(" · "), MINT);
       const p = leg.primary;
       if (p) {
-        pg.text(tr("BEST PICK #1"), { size: 17, weight: 700, color: MINT });
+        pg.text(tr("BEST PICK #1"), { size: 17, weight: 700, color: BEST_GOLD });
         pg.text(p.choice, { size: 32, weight: 700, color: INK });
         pg.text([p.market, p.rules].filter(Boolean).join(" · "), { size: 17, color: MUTED });
-        pg.text(tr("Swarm probability") + " · " + p.percent, { size: 21, weight: 700, color: MINT });
+        pg.text(tr("Swarm probability") + " · " + p.percent, { size: 21, weight: 700, color: BLUE });
         if (p.probability !== undefined) {
           pg.need(18);
           x.fillStyle = LINE; x.fillRect(M, pg.y, W - 2 * M, 7);
-          x.fillStyle = MINT; x.fillRect(M, pg.y, (W - 2 * M) * p.probability, 7);
+          x.fillStyle = BLUE; x.fillRect(M, pg.y, (W - 2 * M) * p.probability, 7);
           pg.y += 17;
         }
         pg.text([p.confidence, p.risk, p.price, p.range, p.status].filter(Boolean).join(" · "), { size: 17, color: AMBER });
@@ -678,7 +678,7 @@ function drawPick(pg: Pager, p: TopPick, ev: EventPicks, color: string) {
   const usable = bottom - (56 + 36);
   if (pg.y + Math.min(h, usable) > bottom) pg.next();
   const top = pg.y, page0 = pg.page;
-  const tint = (y: number, hh: number) => { x.fillStyle = CARD; x.fillRect(M, y, W - 2 * M, hh); if (best) { x.fillStyle = color + "1F"; x.fillRect(M, y, W - 2 * M, hh); } x.fillStyle = best ? color : cc; x.fillRect(M, y, best ? 8 : 5, hh); };
+  const tint = (y: number, hh: number) => { x.fillStyle = CARD; x.fillRect(M, y, W - 2 * M, hh); if (best) { x.fillStyle = color + "1F"; x.fillRect(M, y, W - 2 * M, hh); } x.fillStyle = best ? BEST_GOLD : cc; x.fillRect(M, y, best ? 8 : 5, hh); };
   let left = h - (bottom - top);
   tint(top, Math.min(h, bottom - top));
   // Continuation: tint for the rest of the card and the event and rank labels repeated.
@@ -694,7 +694,7 @@ function drawPick(pg: Pager, p: TopPick, ev: EventPicks, color: string) {
     x.fillStyle = INK; x.font = font(700, 24); x.textAlign = "center"; x.fillText(p.noP ? "–" : pctText(p.p), cxr, cyr + 9); x.textAlign = "left";
   }
   pg.y = top + pad;
-  x.font = font(700, 17); x.fillStyle = INK; x.fillText(title, tx, pg.y + 16);
+  x.font = font(700, 17); x.fillStyle = best ? BEST_GOLD : INK; x.fillText(title, tx, pg.y + 16);
   if (!best) { x.font = font(700, 22); x.fillStyle = INK; x.textAlign = "right"; x.fillText(pctText(p.p), W - M - pad, pg.y + 20); x.textAlign = "left"; }
   pg.y += 24;
   pg.text(pickText(p), { size: best ? 28 : 22, weight: 700, x: tx, w: labelW, gap: 6 });
