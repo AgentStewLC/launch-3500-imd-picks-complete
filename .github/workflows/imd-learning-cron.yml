@@ -1,0 +1,29 @@
+name: IMD Learning - hourly Cron configuration
+on:
+  push:
+    branches: [learning/cloudflare-free-pilot]
+    paths: ['.github/workflows/imd-learning-cron.yml']
+permissions: {}
+concurrency:
+  group: imd-learning-cron
+  cancel-in-progress: false
+jobs:
+  configure-cron:
+    if: github.ref == 'refs/heads/learning/cloudflare-free-pilot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: imd-picks-learning
+    steps:
+      - name: Set and verify only the private Learning Worker Cron
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          url='https://api.cloudflare.com/client/v4/accounts/731437719c6d37986512918c5dbcf274/workers/scripts/imd-picks-learning/schedules'
+          curl --fail --silent --show-error --max-time 30 -X PUT "$url" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data '[{"cron":"0 * * * *"}]' -o "$RUNNER_TEMP/learning-cron-put.json"
+          jq -e '.success == true and ([.result.schedules[].cron] == ["0 * * * *"])' "$RUNNER_TEMP/learning-cron-put.json" >/dev/null
+          curl --fail --silent --show-error --max-time 30 "$url" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -o "$RUNNER_TEMP/learning-cron-get.json"
+          jq -e '.success == true and ([.result.schedules[].cron] == ["0 * * * *"])' "$RUNNER_TEMP/learning-cron-get.json" >/dev/null
+          echo 'Verified: imd-picks-learning Cron 0 * * * * (UTC); no Worker code, route or D1 changes.'
