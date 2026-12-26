@@ -1,0 +1,21 @@
+name: Checkout repeat and RPC validation
+on:
+  push:
+    branches: [fix/checkout-repeat-rpc]
+permissions:
+  contents: read
+jobs:
+  checkout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run test:checkout
+      - run: npm run build
