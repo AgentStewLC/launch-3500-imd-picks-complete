@@ -607,3 +607,34 @@ test("MLB checkout keeps the official join for a selected doubleheader game and 
   secondDate = "2026-12-27T21:00:00Z";
   assert.deepEqual((await read()).failed, ["MLB"]);
 });
+
+test("missing UK football odds do not discard verified matches or entire leagues", async t => {
+  const paths = ["soccer/eng.1", "soccer/eng.2", "soccer/sco.1"];
+  const quote = { provider: { displayName: "Test bookmaker" }, homeTeamOdds: { moneyLine: -120 },
+    awayTeamOdds: { moneyLine: 260 }, drawOdds: { moneyLine: 230 } };
+  t.mock.method(globalThis, "fetch", async input => {
+    if (String(input).startsWith("/api/fixtures/")) return fixtureResponse();
+    const { path, day } = scoreboardRequest(input);
+    if (!paths.includes(path) || ![keyAt(1), keyAt(5)].includes(day)) return response({ events: [] });
+    const hasQuote = day === keyAt(1);
+    const row = event(path + (hasQuote ? "-priced" : "-unpriced"), dayAt(hasQuote ? 1 : 5) + "T15:00:00Z");
+    row.competitions[0].timeValid = true;
+    row.competitions[0].odds = hasQuote ? [null, quote, null] : [null];
+    return response({ events: [row] });
+  });
+  const result = await schedule.loadGames(new AbortController().signal);
+  assert.deepEqual(result.failed, []);
+  assert.deepEqual(result.unavailable, []);
+  assert.deepEqual(result.gaps, []);
+  assert.equal(result.events.length, 6);
+  for (const path of paths) {
+    const priced = result.events.find(g => g.espnId === path + "-priced");
+    const unpriced = result.events.find(g => g.espnId === path + "-unpriced");
+    assert.equal(priced.odds.provider, "Test bookmaker");
+    assert.deepEqual([priced.odds.home, priced.odds.away, priced.odds.draw], [-120, 260, 230]);
+    assert.equal(priced.odds.quotes.length, 1);
+    assert.equal(unpriced.odds, undefined);
+    assert.equal(unpriced.unconfirmed, undefined);
+    assert.equal(unpriced.start, dayAt(5) + "T15:00:00Z");
+  }
+});
