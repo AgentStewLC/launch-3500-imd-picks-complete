@@ -1,34 +1,58 @@
 # Photo credits
 
-Sport photographs in `web/public/img/` (copied to `dist/img/` by the build) are used under the licences below. Gallery photographs are 640×400 WebP files; the stadium hero is 1600×900. Team or sponsor marks visible in a photo belong to their owners and do not imply endorsement. Images illustrate sports and are not presented as photographs of a particular upcoming matchup.
+Both hockey covers are crops of Vadim Braydov’s photograph “Men Playing Ice Hockey” on Pexels.
 
-## Original IMD PICKS hockey artwork
+Gallery photos were cropped, resized where needed and encoded as WebP. Each CC BY-SA adaptation is distributed under the same licence and version as its source, linked below. Photos illustrate sports, not specific upcoming matchups. Team and sponsor marks belong to their owners. No endorsement is implied.
 
-`swarm-ice.webp` (1800×750) and `swarm-ice-mobile.webp` (850×572) are the existing original AI-generated hockey cover artwork created for IMD PICKS, as identified in the public `web/public/photo-credits.html`. The sports-experience redesign reuses these files without editing their pixels.
+Files in `web/public/img/` appear on the [public credits page](../web/public/photo-credits.html). The original Unsplash credits for the stadium, MLB and tennis give no individual photo URLs or photographer names.
 
-## Original seven sports and hero
+## Covers & arena sports
 
-`hero.webp`, `nba.webp`, `nhl.webp`, `nfl.webp`, `mlb.webp`, `tennis.webp`, `football.webp`, `ufc.webp`: Unsplash, under the [Unsplash License](https://unsplash.com/license) (carried over from V14/V15; see README).
+| File | Source | Author | Licence or status | Treatment | Pixels | Bytes |
+|---|---|---|---|---|---|---:|
+| `swarm-ice.webp` | [Men Playing Ice Hockey](<https://www.pexels.com/photo/men-playing-ice-hockey-19909823/>) | Vadim Braydov | [Pexels](https://www.pexels.com/license/) | Cropped to WebP | 1800×750 | 101276 |
+| `swarm-ice-mobile.webp` | [Men Playing Ice Hockey](<https://www.pexels.com/photo/men-playing-ice-hockey-19909823/>) | Vadim Braydov | [Pexels](https://www.pexels.com/license/) | Cropped to WebP | 850×572 | 77930 |
+| `nhl.webp` | [OvechkinKuba2010WinterOlympics.jpg](<https://commons.wikimedia.org/wiki/File:OvechkinKuba2010WinterOlympics.jpg>) | [s.yume](https://www.flickr.com/photos/syume/4378117793/) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | Cropped to WebP · brightness −18% | 1280×800 | 99148 |
+| `nba.webp` | [Exciting Basketball Game Dunk in Action](<https://www.pexels.com/photo/exciting-basketball-game-dunk-in-action-30555529/>) | Rodolphe Asensi | [Pexels](https://www.pexels.com/license/) | Cropped to WebP · brightness −6% | 1280×800 | 97336 |
+| `nfl.webp` | [American Football Game Under Stadium Lights](<https://www.pexels.com/photo/american-football-game-under-stadium-lights-41026902/>) | Caleb Lamb | [Pexels](https://www.pexels.com/license/) | Cropped to WebP · brightness −6% | 1280×800 | 73990 |
+| `hero.webp` | Unsplash | Photographer and original page unrecorded | [Unsplash License](https://unsplash.com/license) | Existing WebP | 1600×900 | 263888 |
 
-## Sports gallery photographs from Wikimedia Commons
+## Field & court
 
-| File | Sport | Original | Author | Licence |
-|---|---|---|---|---|
-| `golf.webp` | golf | [Golf Swing - Sun Rivers.jpg](https://commons.wikimedia.org/wiki/File:Golf_Swing_-_Sun_Rivers.jpg) | David Wise | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) |
-| `motorsports.webp` | motorsports | [2015 Malaysian GP opening lap.jpg](https://commons.wikimedia.org/wiki/File:2015_Malaysian_GP_opening_lap.jpg) | Morio | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| `rugby.webp` | rugby | [ST vs Gloucester - Match - 23.JPG](https://commons.wikimedia.org/wiki/File:ST_vs_Gloucester_-_Match_-_23.JPG) | PierreSelim | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |
-| `volleyball.webp` | volleyball | [NCAA beach volleyball match at Stanford in 2016 (26517288255).jpg](https://commons.wikimedia.org/wiki/File:NCAA_beach_volleyball_match_at_Stanford_in_2016_(26517288255).jpg) | John Loo from Sunnyvale, USA | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) |
-| `cricket.webp` | cricket | [Cricketer bowled.jpg](https://commons.wikimedia.org/wiki/File:Cricketer_bowled.jpg) | Lemonlolly | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |
-| `boxing.webp` | boxing | [US Air Force boxer Bobby DeLeon (Right) and US Army boxer Torrence Daniels square off in the ring at this year's Armed Forces Boxing Competition in Fort Huachuca, Arizona. DeLeon an - DPLA - b81a1430a701a2654225d79bf3d5a66d.jpeg](https://commons.wikimedia.org/wiki/File:US_Air_Force_boxer_Bobby_DeLeon_(Right)_and_US_Army_boxer_Torrence_Daniels_square_off_in_the_ring_at_this_year%27s_Armed_Forces_Boxing_Competition_in_Fort_Huachuca,_Arizona._DeLeon_an_-_DPLA_-_b81a1430a701a2654225d79bf3d5a66d.jpeg) | Department of Defense. American Forces Information Service. Defense Visual Information Center. 1994 | Public domain |
-| `esports.webp` | esports | [LVLUPEXPO 2019 Esports .jpg](https://commons.wikimedia.org/wiki/File:LVLUPEXPO_2019_Esports_.jpg) | ShanelLVLUP | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| `handball.webp` | handball | [CZE vs FRA (01) - 2010 European Men's Handball Championship.jpg](https://commons.wikimedia.org/wiki/File:CZE_vs_FRA_(01)_-_2010_European_Men%27s_Handball_Championship.jpg) | Steindy (talk) 00:03, 21 January 2010 (UTC) | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |
-| `horse-racing.webp` | horse-racing | [Horse Racing at Keeneland Race Track in Lexington, Kentucky (40924704923).jpg](https://commons.wikimedia.org/wiki/File:Horse_Racing_at_Keeneland_Race_Track_in_Lexington,_Kentucky_(40924704923).jpg) | PEO ACWA | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) |
-| `table-tennis.webp` | table-tennis | [Aleksa Dimitrijevic table tennis action vs Borac 2024.jpg](https://commons.wikimedia.org/wiki/File:Aleksa_Dimitrijevic_table_tennis_action_vs_Borac_2024.jpg) | Tradicije | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| `badminton.webp` | badminton | [Badminton at the 2018 Summer Youth Olympics – Boys Quarterfinals Nguyen-Shifeng 19.jpg](https://commons.wikimedia.org/wiki/File:Badminton_at_the_2018_Summer_Youth_Olympics_%E2%80%93_Boys_Quarterfinals_Nguyen-Shifeng_19.jpg) | Marcus Cyron | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |
-| `darts.webp` | darts | [LADBROKES WORLD DARTS CHAMPIONSHIP -LONDON 2007.jpg](https://commons.wikimedia.org/wiki/File:LADBROKES_WORLD_DARTS_CHAMPIONSHIP_-LONDON_2007.jpg) | Ashsay2002 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| `snooker.webp` | snooker | [German Masters 2015-Day 2-Session 2-29 (LezFraniak).jpg](https://commons.wikimedia.org/wiki/File:German_Masters_2015-Day_2-Session_2-29_(LezFraniak).jpg) | LezFraniak | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| `floorball.webp` | Floorball | [WFC2022 Canada vs Thailand 50.jpg](https://commons.wikimedia.org/wiki/File:WFC2022_Canada_vs_Thailand_50.jpg) | Albinfo | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
-| `water-polo.webp` | Water polo | [Water Polo (17036173771).jpg](https://commons.wikimedia.org/wiki/File:Water_Polo_(17036173771).jpg) | Jared Gray | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
-| `ufc-octagon.webp` | UFC | [UFC holds Fight Night at Fort Bragg DVIDS137231.jpg](https://commons.wikimedia.org/wiki/File:UFC_holds_Fight_Night_at_Fort_Bragg_DVIDS137231.jpg) | Spc. Christopher Grammer, U.S. Army | Public domain in the United States |
+| File | Source | Author | Licence or status | Treatment | Pixels | Bytes |
+|---|---|---|---|---|---|---:|
+| `football.webp` | [Germany and Argentina face off in the final of the World Cup 2014 -2014-07-13 (5).jpg](<https://commons.wikimedia.org/wiki/File:Germany_and_Argentina_face_off_in_the_final_of_the_World_Cup_2014_-2014-07-13_(5).jpg>) | Danilo Borges / copa2014.gov.br | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0) | Cropped to WebP | 1280×800 | 106956 |
+| `rugby.webp` | [2017.08.19.20.42.05-NZL lineout-0001 (35901653713).jpg](<https://commons.wikimedia.org/wiki/File:2017.08.19.20.42.05-NZL_lineout-0001_(35901653713).jpg>) | www.davidmolloyphotography.com from Sydney, Australia | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) | Cropped to WebP | 1280×800 | 108214 |
+| `mlb.webp` | Unsplash | Photographer and original page unrecorded | [Unsplash License](https://unsplash.com/license) | Cropped to WebP | 640×400 | 42564 |
+| `tennis.webp` | Unsplash | Photographer and original page unrecorded | [Unsplash License](https://unsplash.com/license) | Cropped to WebP | 640×400 | 20986 |
+| `cricket.webp` | [Cricketer bowled.jpg](<https://commons.wikimedia.org/wiki/File:Cricketer_bowled.jpg>) | Lemonlolly | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) | Cropped to WebP · same licence | 640×400 | 22988 |
 
-CC BY and CC BY-SA require attribution: it is given here, and the site footer links to this file. CC BY-SA applies to the adapted photo files themselves; they are redistributed under the same licence.
+## Combat & racing
+
+| File | Source | Author | Licence or status | Treatment | Pixels | Bytes |
+|---|---|---|---|---|---|---:|
+| `ufc.webp` | [USMC-111210-M-GL246-016.jpg](<https://commons.wikimedia.org/wiki/File:USMC-111210-M-GL246-016.jpg>) | United States Marine Corps; individual photographer not named on the page | [Public domain (U.S. government work)](https://commons.wikimedia.org/wiki/Template:PD-USGov) | Cropped to WebP | 1280×800 | 70550 |
+| `ufc-octagon.webp` | [UFC holds Fight Night at Fort Bragg DVIDS137231.jpg](<https://commons.wikimedia.org/wiki/File:UFC_holds_Fight_Night_at_Fort_Bragg_DVIDS137231.jpg>) | Spc. Christopher Grammer, U.S. Army | [Public domain (U.S. government work)](https://commons.wikimedia.org/wiki/Template:PD-USGov) | Cropped to WebP | 640×400 | 27164 |
+| `boxing.webp` | [US Air Force boxer Bobby DeLeon and US Army boxer Torrence Daniels](<https://commons.wikimedia.org/wiki/File:US_Air_Force_boxer_Bobby_DeLeon_(Right)_and_US_Army_boxer_Torrence_Daniels_square_off_in_the_ring_at_this_year%27s_Armed_Forces_Boxing_Competition_in_Fort_Huachuca,_Arizona._DeLeon_an_-_DPLA_-_b81a1430a701a2654225d79bf3d5a66d.jpeg>) | Department of Defense, American Forces Information Service, Defense Visual Information Center, 1994 | [Public domain (U.S. government work)](https://commons.wikimedia.org/wiki/Template:PD-USGov-Military) | Cropped to WebP | 640×400 | 29528 |
+| `motorsports.webp` | [Nicholas Latifi drives the Williams FW44 during the 2022 British Grand Prix.jpg](<https://commons.wikimedia.org/wiki/File:Nicholas_Latifi_drives_the_Williams_FW44_during_the_2022_British_Grand_Prix.jpg>) | Timfilbert (page credit; camera metadata names T. Nutt) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Cropped to WebP · same licence | 1280×800 | 90754 |
+| `horse-racing.webp` | [Horse Racing at Keeneland Race Track in Lexington, Kentucky (40924704923).jpg](<https://commons.wikimedia.org/wiki/File:Horse_Racing_at_Keeneland_Race_Track_in_Lexington,_Kentucky_(40924704923).jpg>) | PEO ACWA | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | Cropped to WebP | 640×400 | 37650 |
+
+## Indoor sports
+
+| File | Source | Author | Licence or status | Treatment | Pixels | Bytes |
+|---|---|---|---|---|---|---:|
+| `volleyball.webp` | [Brazil vs. Italy, Rio 2016 men's final](<https://commons.wikimedia.org/wiki/File:Final_do_v%C3%B4lei_masculino_no_Maracan%C3%A3zinho_1039338-21082016-_mg_002.jpg>) | Fernando Frazão/Agência Brasil | [CC BY 3.0 Brazil](https://creativecommons.org/licenses/by/3.0/br/) | Cropped to WebP | 1280×800 | 102540 |
+| `handball.webp` | [Poland vs. Croatia, Rio 2016 quarterfinal](<https://commons.wikimedia.org/wiki/File:Quartas_de_final%2C_Pol%C3%B4nia_x_Cro%C3%A1cia.jpg>) | Cristiana Giustino | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Cropped to WebP · brightness −8% · same licence | 1280×800 | 87844 |
+| `floorball.webp` | [Canada vs. Thailand, 2022 World Floorball Championship](<https://commons.wikimedia.org/wiki/File:WFC2022_Canada_vs_Thailand_50.jpg>) | Albinfo | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Cropped to WebP · same licence | 640×400 | 69200 |
+| `water-polo.webp` | [Bernardo Gomes, Brazil vs. Serbia at Rio 2016](<https://commons.wikimedia.org/wiki/File:Bernardo_Gomes_Rio_2016.jpg>) | Fernando Frazão/Agência Brasil | [CC BY 3.0 Brazil](https://creativecommons.org/licenses/by/3.0/br/) | Cropped to WebP · brightness −10% | 1280×800 | 109838 |
+| `esports.webp` | [LVL UP EXPO 2019 Esports](<https://commons.wikimedia.org/wiki/File:LVLUPEXPO_2019_Esports_.jpg>) | ShanelLVLUP | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Cropped to WebP · same licence | 640×400 | 33130 |
+
+## Precision sports
+
+| File | Source | Author | Licence or status | Treatment | Pixels | Bytes |
+|---|---|---|---|---|---|---:|
+| `golf.webp` | [Women’s golf tournament, 2019 Military World Games](<https://commons.wikimedia.org/wiki/File:Women%E2%80%99s_golf_tournament_2019_Military_World_Games.jpg>) | EJ Hersom, DOD | [Public domain (U.S. government work)](https://commons.wikimedia.org/wiki/Template:PD-USGov-Military) | Cropped to WebP | 1280×800 | 34522 |
+| `darts.webp` | [Ian White, 2017 German Darts Grand Prix](<https://commons.wikimedia.org/wiki/File:Ian_White_-_2017253190625_2017-09-10_PDC_German_Darts_Grand_Prix_(GDGP)_-_Sven_-_1D_X_MK_II_-_0020_-_B70I6496.jpg>) | Sven Mandel | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) | Cropped to WebP · same licence | 1280×800 | 106378 |
+| `snooker.webp` | [Shaun Murphy, 2013 German Masters](<https://commons.wikimedia.org/wiki/File:Shaun_Murphy_at_Snooker_German_Masters_(DerHexer)_2013-01-31_03.jpg>) | DerHexer, Wikimedia Commons | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) | Cropped to WebP · same licence | 1280×800 | 86670 |
+| `table-tennis.webp` | [Mondial Ping, men’s doubles semifinals](<https://commons.wikimedia.org/wiki/File:Mondial_Ping_-_Men%27s_Doubles_-_Semifinals_-_35.jpg>) | Pierre-Yves Beaudouin | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) | Cropped to WebP · same licence | 1280×800 | 64556 |
+| `badminton.webp` | [Misha Zilberman, 2018 European Team Championships](<https://commons.wikimedia.org/wiki/File:Misha_Zilberman_-_2018_European_Men%27s_and_Women%27s_Team_Badminton_Championships.jpg>) | Министерство спорта Республики Татарстан (Ministry of Sport of Tatarstan) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | Cropped to WebP · brightness −20% | 1280×800 | 94816 |

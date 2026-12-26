@@ -703,7 +703,7 @@ function PickCard({ g, e, sent }: { g: ReturnType<typeof normGame>; e?: EventV2;
   const insufficient = g.verdict === "insufficient-evidence";
   const nopick = insufficient || g.verdict === "no-pick" || !g.pick;
   return (
-    <li className="card pick">
+    <li className="card pick" data-league={g.league}>
       <div className="pick-head"><span><span className="league">{g.league}</span><span className="block strong">{g.label}</span></span>
         <span className={`badge ${nopick ? "s4" : "s1"}`}>{insufficient ? t("Insufficient evidence") : nopick ? t("No pick") : `${g.pick?.selection ?? ""}${g.pick?.market ? ` · ${g.pick.market}` : ""}`}</span></div>
       <InlineScore path={sent?.path} id={g.espnId} start={sent?.start} />

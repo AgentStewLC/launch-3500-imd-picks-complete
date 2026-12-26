@@ -23,7 +23,7 @@ function SportBannerView({ sport }: { sport: string }) {
   const onImageError = () => setImageState(file === "hero" ? "unavailable" : "fallback");
 
   return <section className={`sport-banner${imageState === "unavailable" ? " sport-banner--no-art" : ""}`}
-    aria-labelledby={headingId} style={{ "--banner-focus": focus, "--banner-mobile-focus": hockey ? "50% 35%" : focus } as CSSProperties}>
+    data-sport={sport.toLowerCase().replace(/\s+/g, "-")} aria-labelledby={headingId} style={{ "--banner-focus": focus, "--banner-mobile-focus": hockey ? "50% 35%" : focus } as CSSProperties}>
     <div className="sport-banner-grid" aria-hidden="true" />
     {imageState !== "unavailable" && <picture className="sport-banner-art" key={file}>
       {hockey && <source media="(max-width: 650px)" srcSet="./img/swarm-ice-mobile.webp" width={850} height={572} />}

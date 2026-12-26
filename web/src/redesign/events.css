@@ -1,0 +1,455 @@
+/* Event surfaces only. #main scopes the overrides and outranks legacy styles
+   regardless of import order. Shared control skins belong to redesign/base.css. */
+@media screen {
+  #main :is(.games, .game, .matchup, .scoreboard, .inline-score, .mlb-board) {
+    --ev-text: #F3F7FC;
+    --ev-muted: #B6C5DA;
+    /* Lift darker banner colors for small text, retaining the original rail. */
+    --ev-accent: var(--sport-light, color-mix(in srgb, var(--rd-sport, #40E5AC) 65%, white));
+    min-inline-size: 0;
+    color: var(--ev-text);
+  }
+
+  /* Calendar rhythm and control layout; native select and chip skins stay shared. */
+  #main .games { gap: 20px; }
+  #main .games .filters {
+    gap: 16px;
+    padding: clamp(14px, 2vw, 22px);
+    border: 1px solid var(--rd-hair, #26364F);
+    border-radius: var(--rd-r, 14px);
+    background: var(--rd-surface, #0F1A2B);
+  }
+  #main .games .filter-row {
+    gap: 12px 20px;
+    align-items: end;
+    padding-block-start: 16px;
+    border-block-start: 1px solid var(--rd-hair);
+  }
+  #main .games .filter-row .field-inline > span {
+    font: 600 .8125rem/1.5 var(--rd-display);
+    letter-spacing: .025em;
+  }
+  #main .games .filter-row .field-inline {
+    flex: 1 1 160px;
+    min-inline-size: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    color: var(--ev-muted);
+  }
+  #main .games .filter-row .field-inline select { inline-size: 100%; }
+  #main .games > .grid { gap: 16px; align-items: start; }
+  #main .games > :is(.hint, .dbasis) { color: var(--ev-muted); line-height: 1.65; }
+  #main .games > .reset-row { gap: 12px; }
+  #main .games > .grid > .day {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding-block: 18px 4px;
+  }
+  #main .games > .grid > .day::before {
+    content: "";
+    inline-size: 6px;
+    block-size: 1.25rem;
+    border-radius: 2px;
+    background: var(--rd-sport);
+  }
+  #main .games > .grid > .day::after {
+    content: "";
+    flex: 1;
+    min-inline-size: 20px;
+    block-size: 1px;
+    background: var(--rd-hair, #26364F);
+  }
+  #main .games > .grid > .day h3 {
+    color: var(--ev-text);
+    font: 650 1.0625rem/1.5 var(--rd-display, var(--font-display));
+    letter-spacing: .01em;
+  }
+
+  /* The whole fixture remains its original selection button, with a separate
+     disclosure. No extra hit targets, generated labels, or hidden data. */
+  #main .game:not(.skeleton) {
+    container: fixture / inline-size;
+    border: 1px solid var(--rd-hair, #26364F);
+    border-radius: var(--rd-r, 14px);
+    background: var(--rd-surface, #0F1A2B);
+    box-shadow: none;
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  #main .game .game-hit {
+    gap: 16px;
+    min-block-size: 44px;
+    padding: 20px 20px 16px;
+    border-radius: var(--rd-r, 14px) var(--rd-r, 14px) 0 0;
+    color: var(--ev-text);
+    opacity: 1;
+  }
+  #main .game .game-meta {
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px 12px;
+    color: var(--ev-muted);
+    font-size: .75rem;
+    line-height: 1.6;
+    font-variant-numeric: tabular-nums;
+  }
+  #main .game .game-meta .league {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--ev-accent);
+    font: 650 .75rem/1.6 var(--font-body);
+    letter-spacing: .025em;
+  }
+  #main .game .game-meta time {
+    margin-inline-start: 0;
+    font-size: inherit;
+    color: var(--ev-muted);
+  }
+  #main .game .teams { gap: 0; }
+  #main .game .team {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+    gap: 12px;
+    min-block-size: 62px;
+    padding-block: 12px;
+  }
+  #main .game .team + .team { border-block-start: 1px solid var(--rd-hair, #26364F); }
+  #main .game .team > :is(img, .mono-badge) { inline-size: 36px; block-size: 36px; object-fit: contain; }
+  #main .game .mono-badge {
+    border: 1px solid var(--rd-hair, #26364F);
+    border-radius: 50%;
+    background: var(--rd-raised, #182740);
+    color: var(--ev-muted);
+  }
+  #main .game .tname {
+    font: 600 1rem/1.4 var(--rd-display, var(--font-display));
+    color: var(--ev-text);
+    overflow-wrap: anywhere;
+  }
+  #main .game .tside {
+    display: grid;
+    justify-items: end;
+    gap: 3px;
+    max-inline-size: 9ch;
+    color: var(--ev-muted);
+    font-size: .75rem;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  #main .game .prob { color: var(--rd-data, #6CB4FF); font-size: 1rem; font-weight: 650; }
+  #main .game .fav-dot { color: var(--ev-accent); }
+  #main .game .tournament-label { overflow-wrap: anywhere; font-size: 1.125rem; line-height: 1.45; }
+  #main .game .game-foot {
+    align-items: center;
+    gap: 16px;
+    padding-block-start: 16px;
+    border-color: var(--rd-hair, #26364F);
+  }
+  #main .game .game-foot .fine {
+    min-inline-size: 0;
+    color: var(--ev-muted);
+    font-size: .75rem;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+  }
+  #main .game .game-foot .add {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 52px;
+    min-block-size: 36px;
+    max-inline-size: 13ch;
+    padding: 7px 12px;
+    border: 1px solid var(--rd-sport, #40E5AC);
+    border-radius: 8px;
+    background: var(--rd-ink, #060B14);
+    color: var(--ev-accent);
+    font-size: .75rem;
+    font-weight: 650;
+    line-height: 1.4;
+    white-space: normal;
+    text-align: center;
+  }
+  #main .game .game-more {
+    display: inline-flex;
+    align-items: center;
+    overflow-wrap: anywhere;
+    justify-self: start;
+    min-block-size: 44px;
+    margin: 0 20px 16px;
+    padding-inline: 14px;
+    border: 1px solid #647C9C;
+    border-radius: 8px;
+    background: none;
+    color: var(--ev-text);
+    font-size: .8125rem;
+    line-height: 1.4;
+    transition: none;
+  }
+  #main .game .game-more[aria-expanded="true"] { border-color: var(--rd-sport, #40E5AC); color: var(--ev-accent); }
+  #main .game.on:not(.skeleton) {
+    border-color: var(--rd-sport, #40E5AC);
+    background: var(--rd-surface, #0F1A2B);
+    box-shadow: inset 3px 0 0 var(--rd-sport, #40E5AC);
+  }
+  #main .game.on .game-foot .add { background: var(--rd-raised, #182740); }
+  #main .game.off:not(.on) .game-hit { opacity: 1; }
+  #main .game.off:not(.on) .game-foot .add {
+    border-color: #647C9C;
+    background: none;
+    color: var(--ev-muted);
+    font-weight: 500;
+  }
+  #main .game.skeleton {
+    min-block-size: 250px;
+    border: 1px solid var(--rd-hair, #26364F);
+    border-radius: var(--rd-r, 14px);
+    background: var(--rd-surface, #0F1A2B);
+    animation: none;
+    transition: none;
+  }
+
+  /* Reserve the height of a two-team card without changing home placeholders. */
+  #main[data-page="sports"] .games .game.skeleton { min-block-size: 316px; }
+
+  /* Expanded comparison, attributed odds, and the baseball statistics inset. */
+  #main .matchup {
+    gap: 16px;
+    padding: 16px 20px 20px;
+    animation: none;
+  }
+  #main .game .matchup { padding: 8px 20px 20px; }
+  #main .matchup :is(.fine, dt) { color: var(--ev-muted); }
+  #main .matchup .mu-sides { gap: 12px; }
+  #main .matchup .mu-side {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 44px 1fr auto 44px;
+    align-content: start;
+    gap: 8px;
+    padding: 16px 10px;
+    border: 1px solid var(--rd-hair, #26364F);
+    border-radius: 10px;
+    background: var(--rd-raised, #182740);
+  }
+  #main .matchup .mu-side .mono-badge { inline-size: 44px; block-size: 44px; }
+  #main .matchup .mu-side img { object-fit: contain; }
+  #main .matchup .mu-name { align-self: center; font: 600 .9375rem/1.4 var(--rd-display, var(--font-display)); }
+  #main .matchup .mu-side .icon-btn {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    border-color: #647C9C;
+    background: var(--rd-surface, #0F1A2B);
+    color: var(--ev-muted);
+    transition: none;
+  }
+  #main .matchup .mu-side .icon-btn.on { color: var(--ev-accent); border-color: var(--rd-sport, #40E5AC); }
+  #main .matchup .mu-bar { block-size: 32px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+  #main .matchup .mu-a { background: var(--rd-high, #40E5AC); color: var(--rd-ink, #060B14); }
+  #main .matchup .mu-b { background: var(--rd-data, #6CB4FF); color: var(--rd-ink, #060B14); }
+  #main .matchup .mu-d { background: var(--rd-hair, #26364F); color: var(--ev-text); }
+  #main .matchup .mu-facts { margin: 0; }
+  #main .matchup .mu-facts > div { gap: 8px 16px; padding-block: 12px; border-color: var(--rd-hair, #26364F); }
+  #main .matchup :is(.mu-facts, .bookmaker-quote, .mlb-stats) dd { margin: 0; font-variant-numeric: tabular-nums; line-height: 1.65; }
+  #main .matchup .mu-facts dd { color: var(--ev-text); }
+  #main .matchup .bookmaker-quotes { gap: 12px; }
+  #main .matchup .bookmaker-quotes > p { line-height: 1.65; }
+  #main .matchup .bookmaker-quote {
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid var(--rd-hair, #26364F);
+    border-radius: 10px;
+    background: var(--rd-raised, #182740);
+  }
+  #main .matchup .bookmaker-quote .center-h { color: var(--ev-text); line-height: 1.5; }
+  #main .matchup .bookmaker-quote dd { color: var(--rd-data, #6CB4FF); }
+  #main .mlb-board {
+    padding: clamp(14px, 2vw, 20px);
+    overflow-wrap: anywhere;
+    border: 1px solid var(--rd-hair, #26364F);
+    border-inline-start: 3px solid var(--rd-sport, #40E5AC);
+    border-radius: var(--rd-r, 14px);
+    background: var(--rd-surface, #0F1A2B);
+    line-height: 1.65;
+  }
+  #main .mlb-board .fine { color: var(--ev-muted); }
+  #main .mlb-board .mlb-scores { margin-block: 16px; }
+  #main .mlb-board .mlb-scores summary { min-block-size: 44px; padding-block: 10px; cursor: pointer; }
+  #main .mlb-board .mlb-scores ul { padding-inline-start: 20px; }
+  #main .mlb-board .mlb-scores li { padding-block: 8px; font-variant-numeric: tabular-nums; }
+  #main .mlb-board .mlb-scores li + li { border-block-start: 1px solid var(--rd-hair, #26364F); }
+  #main .matchup .mlb-stats { padding-block-start: 20px; border-color: var(--rd-hair, #26364F); }
+  #main .matchup .mlb-stats .center-grid { gap: 16px; }
+  #main .matchup .mlb-stats .center-col {
+    padding: 16px;
+    border: 1px solid var(--rd-hair, #26364F);
+    border-radius: 10px;
+    background: var(--rd-raised, #182740);
+  }
+  #main .matchup .mlb-stats .center-col > h4.center-h { margin-block: 0; }
+  #main .matchup .mlb-stats .center-h { color: var(--ev-text); font-size: .9375rem; }
+  #main .matchup .mlb-stats dl.facts > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  #main .matchup .mlb-stats dd { text-align: start; color: var(--rd-data, #6CB4FF); }
+
+  /* Deadline semantics stay intact; color accompanies the existing wording. */
+  #main .countdown { color: var(--rd-high, #40E5AC); font-variant-numeric: tabular-nums; }
+  #main .countdown.cd-green { color: var(--rd-high, #40E5AC); }
+  #main .countdown.cd-yellow { color: var(--rd-mid, #F2C14E); }
+  #main .countdown.cd-red { color: var(--rd-low, #FF8A80); font-weight: 650; }
+  #main .countdown.closed { color: #B6C5DA; }
+
+  /* Live results use a steady signal, strong scores, and quiet source metadata. */
+  #main .scoreboard { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-content: start; }
+  #main .scoreboard > .page-h { font-family: var(--rd-display, var(--font-display)); font-size: clamp(1.75rem, 3vw, 2.5rem); }
+  #main .scoreboard .score-controls {
+    gap: 16px 24px;
+    margin: 0;
+    padding: 20px;
+    border: 1px solid var(--rd-hair, #26364F);
+    border-radius: var(--rd-r, 14px);
+    background: var(--rd-surface, #0F1A2B);
+  }
+  #main .scoreboard .score-controls label { gap: 12px; min-inline-size: 0; }
+  #main .scoreboard .score-controls .fine { color: var(--ev-muted); font-variant-numeric: tabular-nums; }
+  #main .scoreboard > [role="status"] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 20px;
+    background: var(--rd-surface);
+    border-inline-start: 3px solid var(--rd-data);
+    border-radius: var(--rd-r);
+    color: var(--ev-muted);
+  }
+  #main .scoreboard > [role="status"] > .btn { min-block-size: 44px; }
+  #main .scoreboard .score-grid { gap: 20px; align-items: start; }
+  #main .scoreboard .score-card {
+    padding: 24px;
+    border: 1px solid var(--rd-hair, #26364F);
+    border-radius: var(--rd-r, 14px);
+    background: var(--rd-surface, #0F1A2B);
+    box-shadow: none;
+  }
+  #main :is(.scoreboard, .inline-score) .score-status {
+    gap: 8px 12px;
+    min-block-size: 32px;
+    margin-block-end: 4px;
+    padding-block-end: 12px;
+    border-block-end: 1px solid var(--rd-hair, #26364F);
+    color: #B6C5DA;
+    font: 500 .75rem/1.6 var(--font-body);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  #main :is(.scoreboard, .inline-score) .score-status > strong { color: var(--ev-text); }
+  #main :is(.scoreboard, .inline-score) .score-status > .score-live {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--rd-high, #40E5AC);
+  }
+  #main :is(.scoreboard, .inline-score) .score-live::before {
+    content: "";
+    flex: none;
+    inline-size: 7px;
+    block-size: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: none;
+  }
+  #main :is(.scoreboard, .inline-score) .score-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    overflow-wrap: anywhere;
+    align-content: center;
+    min-block-size: 72px;
+    padding-block: 16px;
+    border-color: var(--rd-hair, #26364F);
+  }
+  #main :is(.scoreboard, .inline-score) .score-side > strong {
+    min-inline-size: 0;
+    font: 600 1rem/1.45 var(--rd-display, var(--font-display));
+    color: var(--ev-text);
+  }
+  #main :is(.scoreboard, .inline-score) .score-side > b {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    max-inline-size: 6ch;
+    margin-inline-start: auto;
+    color: var(--rd-data, #6CB4FF);
+    font: 650 2rem/1 var(--rd-display, var(--font-display));
+    font-variant-numeric: tabular-nums;
+  }
+  #main :is(.scoreboard, .inline-score) .score-side small { color: var(--rd-high, #40E5AC); font-size: .75rem; }
+  #main :is(.scoreboard, .inline-score) .score-side .score-sets { grid-column: 1 / -1; color: #B6C5DA; font-variant-numeric: tabular-nums; }
+  #main .inline-score {
+    margin-block: 12px;
+    padding: 14px 16px;
+    border-inline-start: 3px solid var(--rd-data, #6CB4FF);
+    border-radius: 8px;
+    background: var(--rd-ink, #060B14);
+    text-align: start;
+  }
+  #main .game > .inline-score { margin-inline: 20px; }
+  #main .inline-score .score-status { min-block-size: 0; padding-block-end: 8px; }
+  #main .inline-score .score-side { min-block-size: 44px; padding-block: 8px; }
+  #main .inline-score .score-side > strong { font-size: .875rem; }
+  #main .inline-score .score-side > b { font-size: 1.25rem; }
+  #main .inline-score > .fine, #main .inline-score-note { color: #B6C5DA; font-size: .75rem; line-height: 1.65; }
+
+  /* Focus is inset on the fixture hit area so rounded panels never clip it. */
+  #main .game .game-hit:focus-visible { outline: 3px solid var(--rd-data, #6CB4FF); outline-offset: -5px; }
+  #main :is(.game .game-more, .matchup .icon-btn, .mlb-scores summary):focus-visible {
+    outline: 3px solid var(--rd-data, #6CB4FF);
+    outline-offset: 3px;
+  }
+  @media (hover: hover) {
+    #main .game:hover:not(.off) { border-color: #647C9C; transform: none; }
+    #main .game.on:hover:not(.off) { border-color: var(--rd-sport, #40E5AC); }
+    #main .game .game-more:hover { border-color: var(--rd-sport, #40E5AC); background: var(--rd-raised, #182740); color: var(--ev-text); }
+    #main .game.on .game-hit:hover .add { border-color: var(--rd-sport, #40E5AC); background: var(--rd-raised, #182740); color: var(--ev-accent); }
+    #main .matchup .mu-side .icon-btn:hover { border-color: var(--rd-sport, #40E5AC); color: var(--ev-text); }
+  }
+  /* A two-column fixture next to the builder can be narrower than a phone. */
+  @container fixture (max-width: 380px) {
+    #main .game .game-hit { gap: 12px; padding: 16px; }
+    #main .game .team { gap: 8px; }
+    #main .game .game-more { margin-inline: 16px; }
+    #main .game .matchup { padding-inline: 16px; }
+    #main .game .matchup dl.facts > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    #main .game .matchup dl.facts dd { text-align: start; }
+  }
+  @container fixture (max-width: 270px) {
+    #main .game .team { grid-template-columns: 36px minmax(0, 1fr); }
+    #main .game .tside { grid-column: 2; justify-items: start; }
+    #main .game .game-foot { flex-wrap: wrap; }
+    #main .game .mu-sides { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 600px) {
+    #main .games .filter-row .field-inline { flex-basis: 100%; }
+    #main .game .game-hit { padding: 16px; }
+    #main .game .game-more { margin-inline: 16px; }
+    #main .game .matchup { padding-inline: 16px; }
+    #main .game > .inline-score { margin-inline: 16px; }
+    #main .scoreboard .score-controls { padding: 16px; }
+    #main .scoreboard .score-controls label { inline-size: 100%; }
+    #main .scoreboard .score-card { padding: 20px; }
+    #main .matchup .mu-facts > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    #main .matchup .mu-facts dd { text-align: start; }
+    #main .matchup .mlb-stats .center-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    #main .game:not(.skeleton) { transition: border-color var(--rd-fast, .15s) ease; }
+    #main .game .game-more, #main .matchup .mu-side .icon-btn { transition: border-color var(--rd-fast, .15s) ease, background-color var(--rd-fast, .15s) ease; }
+  }
+}

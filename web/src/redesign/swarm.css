@@ -1,0 +1,341 @@
+/* Research desk. Keep report print styles in charge of paper output. */
+@media screen {
+  .research-request-page,
+  dialog.add-event-dialog,
+  dl.facts.swarm-job,
+  .card.live-swarm,
+  .card.recovered-details {
+    color: #eff5ff;
+    overflow-wrap: anywhere;
+  }
+
+  .research-request-page .request-heading {
+    max-width: 62rem;
+    gap: 12px;
+    padding-block: 10px clamp(24px, 3vw, 42px);
+  }
+
+  .research-request-page .request-heading h1 {
+    font-family: var(--rd-display);
+    font-size: clamp(2.25rem, 5vw, 4rem);
+    font-weight: 800;
+    line-height: 1.08;
+    text-wrap: balance;
+  }
+
+  #root :is(.research-request-page, .add-event-dialog) .arena-eyebrow {
+    color: var(--rd-high);
+    font-size: .75rem;
+    letter-spacing: .11em;
+    line-height: 1.5;
+    margin: 0;
+  }
+
+  #root .request-heading .experience-link,
+  .research-request-page details summary,
+  dl.swarm-job.facts a:not(.btn) {
+    color: var(--rd-data);
+  }
+
+  .research-request-page .request-heading p,
+  .research-request-page :is(.fine, .request-empty, .request-info),
+  .live-swarm .fine,
+  .swarm-job.facts :is(dt, .fine),
+  .research > .callout[role="alert"] :is(dt, .fine),
+  .recovered-details .facts dt {
+    color: #bdcce1;
+    line-height: 1.55;
+  }
+
+  .research-request-page :is(.request-form, .request-summary),
+  dialog.add-event-dialog[open],
+  section.card.live-swarm,
+  details.card.recovered-details {
+    background: var(--rd-surface);
+    border-color: var(--rd-hair);
+    border-radius: var(--rd-r);
+    box-shadow: var(--rd-shadow);
+  }
+
+  .research-request-page .request-summary {
+    background: var(--rd-raised);
+    border-top: 3px solid var(--rd-data);
+    gap: 16px;
+  }
+
+  .request-summary h2 .num,
+  .request-summary .request-total strong,
+  .swarm-job.facts .num {
+    color: var(--rd-data);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .request-summary .request-empty {
+    padding: 18px;
+    border: 1px dashed #536782;
+    border-radius: 9px;
+    background: var(--rd-surface);
+    text-align: center;
+  }
+
+  .request-summary .request-total,
+  .research-request-page .request-summary h2 {
+    flex-wrap: wrap;
+  }
+
+  .request-summary .request-items li,
+  .request-form .request-market {
+    border-color: #3b506c;
+  }
+
+  .research-request-page :is(.tee-summary, .request-info) {
+    border-inline-start: 2px solid var(--rd-data);
+  }
+
+  .research-request-page .request-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .research-request-page .request-form label {
+    font-weight: 600;
+    line-height: 1.45;
+  }
+
+  .request-form label .fine { font-weight: 400; }
+
+  /* Replace the legacy request-specific field palette. */
+  .research-request-page .request-form :is(input:not([type="radio"]), select) {
+    color: #eff5ff;
+    background-color: var(--rd-ink);
+    border-color: #637a98;
+    font-weight: 400;
+  }
+
+  .research-request-page .request-form input::placeholder { color: #a4b7ce; }
+  /* The legacy 44px field minimum stretched the radio below its label; the row keeps the target size. */
+  .research-request-page .request-form .request-radio { align-items: center; min-height: 44px; }
+  .request-form .request-radio input { accent-color: var(--rd-high); min-height: 0; margin: 0; padding: 0; }
+  .request-form .request-radio:has(:checked) { color: var(--rd-high); }
+
+  /* Keep a ring while the keyboard is on the native picker button inside a date or time field. */
+  .research-request-page .request-form input:is([type="date"], [type="time"], [type="datetime-local"]):focus-within {
+    outline: 3px solid var(--rd-data);
+    outline-offset: 3px;
+  }
+
+  dialog.add-event-dialog .request-form .request-actions {
+    background: var(--rd-surface);
+    border-top: 1px solid var(--rd-hair);
+  }
+
+  .add-event-dialog .request-form :is(input, select, summary) {
+    scroll-margin-block: 16px 96px;
+  }
+
+  .add-event-dialog .pick-dialog-heading {
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--rd-hair);
+  }
+
+  .research .stages.progress {
+    gap: 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    border: 1px solid var(--rd-hair);
+    border-radius: var(--rd-r);
+    background: var(--rd-surface);
+  }
+
+  .research .progress .stage {
+    padding: 14px;
+    color: #bdcce1;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+  }
+
+  .research .progress .stage + .stage { box-shadow: inset 1px 0 var(--rd-hair); }
+  .research .progress .stage .pip { border-color: #91a7c3; }
+  .research .progress .stage.done { color: #eff5ff; }
+  .research .progress .stage.done .pip {
+    border-color: var(--rd-high);
+    background: var(--rd-high);
+  }
+
+  /* info.css colours every note through #root; these carry the same ID so research states stay distinct. */
+  #root .research > .note[role="status"]:has(+ .live-swarm),
+  #root .stack[role="status"] > .wizard + .note {
+    background: var(--rd-raised);
+    color: #dce8f8;
+    border-inline-start: 3px solid var(--rd-data);
+    font-size: .95rem;
+    line-height: 1.6;
+  }
+
+  #root .research > .note[role="status"]:has(+ .live-swarm) p:first-child {
+    margin-top: 0;
+    font-weight: 700;
+  }
+
+  .research > .note[role="status"]:has(+ .live-swarm) p:last-child { margin-bottom: 0; }
+
+  section.card.live-swarm {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(26%, 8rem);
+    gap: 12px 16px;
+    align-items: center;
+  }
+
+  .live-swarm.card .swarm-net {
+    grid-area: 1 / 2 / 3;
+    margin: 0;
+    width: 100%;
+  }
+
+  .live-swarm.card > :is(h2, h3, p) { margin: 0; }
+  .live-swarm.card > :is(dl, h3, ul) { grid-column: 1 / -1; }
+  .live-swarm.card .swarm-net line { stroke: #476789; }
+  .live-swarm.card .swarm-net circle { animation: none; fill: var(--rd-data); opacity: .8; }
+  .live-swarm.card .swarm-net .hub { fill: var(--rd-high); }
+
+  dl.facts.swarm-job,
+  .recovered-details dl.facts,
+  .research > .callout[role="alert"] dl.facts {
+    gap: 1px;
+    background: var(--rd-hair);
+    padding: 1px;
+    border-radius: 10px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :is(.recovered-details, .research > .callout[role="alert"]) dl.facts > div,
+  dl.facts.swarm-job > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
+    padding: 14px;
+    background: var(--rd-surface);
+    border: 0;
+    gap: 6px 16px;
+  }
+
+  :is(.recovered-details, .research > .callout[role="alert"]) dl.facts dd,
+  dl.facts.swarm-job dd {
+    text-align: start;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+
+  /* Fact values reuse the class name `wrap`, which is also the page container: drop its gutter here. */
+  #root .recovered-details .facts .wrap,
+  #root .swarm-job.facts .wrap { max-width: none; margin-inline: 0; padding-inline: 0; }
+
+  .swarm-job.facts dd > .block { margin-block: 6px; }
+  .swarm-job.facts .dots { list-style: square; gap: 8px; padding-inline-start: 18px; }
+  .swarm-job.facts .dots li::marker { color: var(--rd-data); }
+
+  #root .research > .card.stack:has(> .sec-head > button[aria-expanded]) {
+    background: var(--rd-surface);
+    border-inline-start: 3px solid var(--rd-data);
+    line-height: 1.6;
+  }
+
+  .research > .card.stack:has(> .sec-head > button[aria-expanded]) .sec-head {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .research > .card.stack:has(> .q-field) :is(.fine, .muted) { color: #c6d6eb; }
+
+  /* `#root .card` elsewhere repaints every card edge, hence the ID on the two accented cards. */
+  #root .research > .card.callout[role="alert"],
+  #root .research > .note.err[role="status"]:has(+ .live-swarm),
+  #root .swarm-job.facts .note.err,
+  #root .stack[role="status"] > .wizard ~ .note.err,
+  #root main[data-page="recovered"] > section.card > .note.err {
+    background: #291a24;
+    border-inline-start: 3px solid var(--rd-low);
+    --state: var(--rd-low);
+    color: #ffe4e0;
+    overflow-wrap: anywhere;
+    line-height: 1.6;
+  }
+
+  .research > .card.callout[role="alert"] h2,
+  .research-request-page .err-text { color: var(--rd-low); }
+
+  main[data-page="recovered"] > section.card:has(> h1, > p:only-child) {
+    max-width: 48rem;
+    margin-inline: auto;
+    background: var(--rd-surface);
+    overflow-wrap: anywhere;
+  }
+
+  .recovered-status.warn-t,
+  #root .recovered-details .note.recovered-status {
+    color: var(--rd-mid);
+    background: #251f16;
+    font-weight: 700;
+    line-height: 1.55;
+    border-radius: 6px;
+  }
+
+  /* Header badge only: the note keeps the icon gutter it gets from the shared note styles. */
+  .recovered-status.warn-t { padding: 6px 10px; }
+
+  :is(.research-request-page, dialog.add-event-dialog, .live-swarm, .swarm-job,
+      .recovered-details, .research > .callout[role="alert"],
+      .research > .card:has(> .sec-head > button[aria-expanded]),
+      .stack:has(> .wizard)) :focus-visible,
+  details.recovered-details > summary:focus-visible {
+    outline: 3px solid var(--rd-data);
+    outline-offset: 3px;
+  }
+}
+
+figure.wizard {
+  margin: 0;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  gap: 10px;
+}
+
+figure.wizard > svg { width: 42px; height: auto; }
+figure.wizard:is(.wz-researching, .wz-waiting, .wz-refused, .wz-delivered) svg * { animation: none; }
+figure.wizard.wz-researching svg .wz-hand { animation: none; }
+figure.wizard figcaption { color: #dce8f8; font-size: 1rem; font-weight: 700; }
+figure.wizard.wz-refused figcaption { color: var(--rd-low); }
+figure.wizard.wz-delivered figcaption { color: var(--rd-high); }
+
+figure.wizard.wz-researching figcaption::before {
+  content: "";
+  display: inline-block;
+  width: .55em;
+  height: .55em;
+  border-radius: 50%;
+  margin-inline-end: .6em;
+  background: var(--rd-high);
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  @keyframes rd-swarm-signal {
+    50% { opacity: .45; }
+  }
+
+  figure.wizard.wz-researching figcaption::before {
+    animation: rd-swarm-signal 2.8s ease-in-out infinite;
+  }
+}
+
+@media screen and (max-width: 600px) {
+  dialog.add-event-dialog .request-form .request-fields,
+  .research-request-page .request-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .research .progress .stage + .stage { box-shadow: inset 0 1px var(--rd-hair); }
+}
+
+@media screen and (min-width: 601px) {
+  :is(.recovered-details, .research > .callout[role="alert"]) dl.facts > div,
+  dl.facts.swarm-job > div { grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); }
+}

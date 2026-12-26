@@ -1,0 +1,120 @@
+/* IMD PICKS redesign · base. Elements and the shared primitives of styles.css, restated with the new tokens.
+   Screen primitives only. Match #root specificity where legacy rules use it. Surface partials own layout.
+   The PDF frame has no #root and paper typography belongs to the print sheet. */
+
+/* ---------- screen ---------- */
+@media screen{
+
+  /* page */
+  html:where(:has(#root)){scrollbar-color:var(--rd-field) var(--rd-ink)}
+  body:has(#root){
+    background-color:var(--rd-ink);
+    /* one soft wash of the accent behind the header: the only page-level gradient */
+    background-image:radial-gradient(120% 420px at 50% -180px,color-mix(in srgb,var(--rd-sport) 9%,transparent),transparent 70%);
+    background-size:100% 420px;
+    background-repeat:no-repeat;
+    color:var(--text);
+  }
+  :where(#root) ::selection{background:color-mix(in srgb,var(--mint) 32%,var(--rd-ink));color:#FFFFFF}
+
+  /* links */
+  :where(#root) a{text-decoration-color:color-mix(in srgb,currentColor 45%,transparent);transition:color var(--rd-fast) var(--rd-ease),text-decoration-color var(--rd-fast) var(--rd-ease)}
+  :where(#root) a:hover{text-decoration-color:currentColor}
+
+  /* buttons */
+  #root .btn{border-radius:var(--rd-r-s)}
+  :where(#root) .btn{
+    background-color:var(--rd-raised);border-color:var(--rd-hair);letter-spacing:.005em;
+    transition:background-color var(--rd-fast) var(--rd-ease),color var(--rd-fast) var(--rd-ease),border-color var(--rd-fast) var(--rd-ease),box-shadow var(--rd-fast) var(--rd-ease),transform .1s var(--rd-ease);
+  }
+  :where(#root) .btn.primary{background-color:var(--mint);color:var(--mint-ink);border-color:transparent;box-shadow:inset 0 1px 0 #FFFFFF59,0 8px 20px -10px color-mix(in srgb,var(--mint) 80%,transparent)}
+  :where(#root) .btn.ghost{background-color:transparent;border-color:var(--line-2)}
+  :where(#root) .btn:disabled{box-shadow:none}
+  /* Match the legacy lime hover, including the sticky hover state on touch screens. */
+  #root .btn.primary:hover:not(:disabled){background-color:#6BEDC0}
+  @media (hover:hover){
+    :where(#root) .btn:where(:not(.primary,.ghost)):hover:where(:not(:disabled)){background-color:#203454;border-color:var(--line-2)}
+    :where(#root) .btn.primary:hover:where(:not(:disabled)){box-shadow:inset 0 1px 0 #FFFFFF73,0 10px 24px -10px color-mix(in srgb,var(--mint) 90%,transparent)}
+    :where(#root) .btn.ghost:hover:where(:not(:disabled)){background-color:color-mix(in srgb,var(--mint) 9%,transparent)}
+  }
+  :where(#root) .x{border-radius:var(--rd-r-s);transition:background-color var(--rd-fast) var(--rd-ease),color var(--rd-fast) var(--rd-ease)}
+
+  /* fields */
+  :where(#root) :is(select,input,textarea){
+    background-color:var(--rd-surface);border-color:var(--rd-field);border-radius:var(--rd-r-s);accent-color:var(--mint);
+    transition:border-color var(--rd-fast) var(--rd-ease),box-shadow var(--rd-fast) var(--rd-ease),background-color var(--rd-fast) var(--rd-ease);
+  }
+  :where(#root) textarea{color:var(--text)}
+  @media (hover:hover){:where(#root) :where(select,input,textarea):hover:where(:not(:disabled)){border-color:#8A9DBD}}
+  :where(#root) :where(select,input,textarea):focus-visible{border-color:var(--rd-focus);box-shadow:0 0 0 4px color-mix(in srgb,var(--rd-focus) 18%,transparent)}
+  :where(#root) :where(select,input,textarea):disabled{opacity:.55;cursor:not-allowed}
+  :where(#root) ::placeholder{color:#8E9DB6;opacity:1}
+  :where(#root) progress{accent-color:var(--rd-data)}
+
+  /* cards and notes: a hairline drawn inside the box, so no size changes */
+  :where(#root) .card{background-color:var(--card);border-radius:var(--rd-r);box-shadow:inset 0 0 0 1px var(--rd-hair)}
+  :where(#root) .card .card{box-shadow:inset 0 0 0 1px #FFFFFF0A}
+  :where(#root) .note{background-color:var(--rd-raised);border-radius:var(--rd-r-s)}
+  :where(#root) .note.err{color:var(--rd-low)}
+  :where(#root) .note.ok{color:var(--rd-high)}
+
+  /* chips, badges, tags */
+  :where(#root) .chip{border-color:var(--line-2);border-radius:999px;transition:background-color var(--rd-fast) var(--rd-ease),color var(--rd-fast) var(--rd-ease),border-color var(--rd-fast) var(--rd-ease)}
+  @media (hover:hover){:where(#root) .chip:hover:where(:not([aria-pressed=true])){border-color:var(--rd-field);background-color:#FFFFFF08}}
+  :where(#root) .chip[aria-pressed=true]{background-color:var(--mint);border-color:var(--mint);color:var(--mint-ink)}
+  :where(#root) :is(.badge,.tag){letter-spacing:.01em}
+  :where(#root) .badge.s1{color:var(--rd-high);background-color:color-mix(in srgb,var(--rd-high) 13%,transparent)}
+  :where(#root) .badge.s2{color:var(--rd-mid);background-color:color-mix(in srgb,var(--rd-mid) 13%,transparent)}
+  :where(#root) .badge.s3{color:var(--rd-low);background-color:color-mix(in srgb,var(--rd-low) 13%,transparent)}
+
+  /* tables */
+  :where(#root) thead th{font-size:var(--t-xs);font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+  :where(#root) :where(th,td){border-bottom-color:var(--rd-hair)}
+
+  /* dialogs, sheets, menus */
+  :where(#root) dialog{background-color:var(--rd-surface);color:var(--text);border:1px solid var(--rd-hair);border-radius:var(--rd-r);box-shadow:var(--rd-shadow)}
+  :where(#root) dialog::backdrop{background:#03060CD9;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+  :where(#root) .sheet-bg{background-color:#03060CD9;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+  :where(#root) .sheet{background-color:var(--rd-surface);box-shadow:inset 0 0 0 1px var(--rd-hair),var(--rd-shadow);animation:rd-rise var(--rd-slow) var(--rd-ease)}
+  :where(#root) .acct-menu{background-color:var(--rd-raised);border-radius:var(--rd-r);box-shadow:inset 0 0 0 1px var(--line-2),var(--rd-shadow)}
+
+  /* scrollbars (WebKit that does not read scrollbar-color) */
+  @supports not (scrollbar-color:auto){
+    html:where(:has(#root)) ::-webkit-scrollbar{width:10px;height:10px}
+    html:where(:has(#root)) ::-webkit-scrollbar-track{background:transparent}
+    html:where(:has(#root)) ::-webkit-scrollbar-thumb{background:var(--rd-field);border-radius:999px;border:2px solid var(--rd-ink)}
+    html:where(:has(#root)) ::-webkit-scrollbar-thumb:hover{background:#8A9DBD}
+  }
+
+  /* Archivo has narrow word spaces. Match the legacy .page-h rule on small page titles too. */
+  :where(#root) :is(h1,h2,h3){font-family:var(--rd-display);font-weight:700;letter-spacing:-.01em;line-height:1.12;word-spacing:.08em}
+  :where(#root) h1,#root .page-h{letter-spacing:-.018em}
+  :where(#root) :is(.logo-word,.hero-line){word-spacing:.08em}
+  :where(#root) .logo-word{font-family:var(--rd-display);font-weight:800;letter-spacing:.01em}
+
+  /* Let fallback faces space their own glyphs and leave room for stacked marks. */
+  #root :is(h1,h2,h3):is(:lang(hi),:lang(th),:lang(ja),:lang(zh),:lang(ru)){
+    letter-spacing:normal;word-spacing:normal;line-height:1.3;
+  }
+  :where(#root) :is(.btn,.badge,.tag,th):is(:lang(hi),:lang(th),:lang(ja),:lang(zh)){
+    letter-spacing:normal;
+  }
+
+  :where(#root) table{font-variant-numeric:tabular-nums}
+
+  /* Keep the outline independent of shadows so it survives forced colours. */
+  :where(#root) :focus-visible,
+  #root :is(.btn,a,button):focus-visible{outline:2px solid var(--rd-focus);outline-offset:2px}
+  #root :is(.btn.primary,.chip[aria-pressed=true]):focus-visible{outline-color:#FFF}
+}
+
+/* styles.css disables animation and transitions under prefers-reduced-motion. */
+@keyframes rd-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* A non-colour selected-state cue for system high-contrast mode. */
+@media (forced-colors: active) {
+  #root .chip[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -3px; border-color: Highlight; text-decoration: underline; }
+}
+@media screen {
+  #root main .games :is(.field-inline select, .search input, .field-inline input) { border-color: var(--rd-field, #6A80A3); }
+}

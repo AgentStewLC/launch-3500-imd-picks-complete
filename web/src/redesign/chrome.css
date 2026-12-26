@@ -1,0 +1,575 @@
+/*
+ * Redesign / chrome
+ *
+ * The application shell only: navigation, account controls, selection dock and
+ * footer. Every declaration is rooted at #root so this remains an overlay over
+ * both the legacy stylesheet and the page-level surfaces.
+ *
+ * Heights are a contract. styles.css and the report surface pin other sticky
+ * elements at 60px (under the header) and 112px (under header + section strip),
+ * so the header is exactly 60px and the strip exactly 52px; their hairlines are
+ * inset shadows, which take no space.
+ */
+
+#root {
+  /* the page gutter of .wrap, for bars whose background runs edge to edge */
+  --chrome-gutter: max(16px, calc((100% - var(--wrap, 1440px)) / 2 + 16px));
+  /* height kept clear for the fixed selection dock; 0 while there is none */
+  --chrome-dock: 0px;
+}
+
+#root .top {
+  min-height: 60px;
+  gap: clamp(8px, 1.1vw, 18px);
+  padding: 8px var(--chrome-gutter);
+  background-color: var(--rd-surface, #0F1A2B);
+  border-bottom: 0;
+  box-shadow: inset 0 -1px var(--rd-hair, #26364F), 0 8px 22px rgb(3 8 18 / .2);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+#root .top .brand {
+  min-width: max-content;
+  color: #F7FAFF;
+}
+
+#root .top .logo {
+  gap: 9px;
+}
+
+#root :is(.top, .foot) .logo-mark rect {
+  fill: var(--rd-raised, #182740);
+  stroke: var(--rd-sport, #40E5AC);
+}
+
+#root :is(.top, .foot) .logo-mark path,
+#root :is(.top, .foot) .logo-mark circle {
+  stroke: var(--rd-sport, #40E5AC);
+}
+
+#root :is(.top, .foot) .logo-mark circle {
+  fill: #F7FAFF;
+}
+
+#root .top .logo-word {
+  font-family: var(--rd-display, var(--font-display));
+  font-size: clamp(.95rem, 1.2vw, 1.08rem);
+  font-weight: 700;
+  letter-spacing: .075em;
+}
+
+#root .top .logo-accent {
+  color: var(--rd-sport, #40E5AC);
+}
+
+#root .nav {
+  align-items: stretch;
+  gap: 2px;
+  align-self: stretch;
+}
+
+#root .nav a,
+#root .mnav a {
+  position: relative;
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+  padding-inline: clamp(9px, .75vw, 13px);
+  border-radius: 0;
+  color: #B5C2D5;
+  font-size: .79rem;
+  font-weight: 650;
+  letter-spacing: .015em;
+  background: transparent;
+}
+
+#root .nav a::after,
+#root .mnav a::after {
+  position: absolute;
+  right: 12px;
+  bottom: 4px;
+  left: 12px;
+  height: 2px;
+  content: "";
+  background: transparent;
+}
+
+#root .nav a[aria-current="page"],
+#root .mnav a[aria-current="page"] {
+  color: #FFFFFF;
+  background: rgb(255 255 255 / .04);
+  box-shadow: none;
+}
+
+#root .nav a[aria-current="page"]::after,
+#root .mnav a[aria-current="page"]::after {
+  background: var(--rd-sport, #40E5AC);
+}
+
+#root .mnav {
+  top: 60px;
+  gap: 4px;
+  min-height: 52px;
+  padding: 0 calc(var(--chrome-gutter) - 12px);
+  background-color: var(--rd-surface, #0F1A2B);
+  border-bottom: 0;
+  box-shadow: inset 0 -1px var(--rd-hair, #26364F), 0 7px 16px rgb(3 8 18 / .12);
+  mask-image: none;
+  scroll-padding-inline: 16px;
+}
+
+#root .mnav a {
+  flex: 0 0 auto;
+  min-height: 52px;
+  padding-inline: 12px;
+}
+
+#root .mnav a::after {
+  bottom: 0;
+  height: 3px;
+}
+
+#root .lang-sel,
+#root .lang-code {
+  border-color: var(--rd-field, #6A80A3);
+  border-radius: 8px;
+  background-color: var(--rd-raised, #182740);
+  color: #EAF1FB;
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+
+#root .top .slip-btn {
+  min-height: 44px;
+  padding-inline: 12px;
+  border-color: var(--rd-hair, #26364F);
+  border-radius: 8px;
+  color: #F6F9FE;
+  background: var(--rd-raised, #182740);
+  font-size: .78rem;
+}
+
+#root .top .slip-btn .pill-n {
+  min-width: 19px;
+  height: 19px;
+  padding-inline: 5px;
+  border-radius: 10px;
+  background: var(--rd-sport, #40E5AC);
+  color: #06140F;
+  font-size: .69rem;
+}
+
+#root .top .acct {
+  min-height: 44px;
+  padding-inline: 12px;
+  border-color: var(--rd-hair, #26364F);
+  border-radius: 8px;
+  color: #F6F9FE;
+  background: var(--rd-raised, #182740);
+  font-size: .78rem;
+}
+
+#root .top .acct.btn.primary {
+  border-color: var(--rd-sport, #40E5AC);
+  background: var(--rd-sport, #40E5AC);
+  color: #06140F;
+}
+
+#root .top .acct .muted {
+  color: #B5C2D5;
+}
+
+#root .acct-menu {
+  min-width: min(264px, calc(100vw - 24px));
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--rd-hair, #26364F);
+  border-radius: var(--rd-r, 14px);
+  background: var(--rd-raised, #182740);
+  box-shadow: var(--rd-shadow, 0 18px 48px rgb(0 0 0 / .34));
+}
+
+/* Both header panels hang from a sticky bar, so anything past the bottom edge
+   could never be scrolled to: they scroll inside the space above the dock. */
+#root :is(.acct-menu, .bell-pop) {
+  max-height: calc(100vh - 76px - var(--chrome-dock));
+  max-height: calc(100dvh - 76px - var(--chrome-dock));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+#root .acct-menu .fine {
+  color: #B5C2D5;
+}
+
+#root .acct-menu a {
+  color: var(--rd-data, #6CB4FF);
+  font-size: .84rem;
+  font-weight: 650;
+}
+
+#root .acct-menu .btn {
+  min-height: 44px;
+  max-width: none;
+  justify-content: flex-start;
+  text-align: start;
+  border-color: var(--rd-hair, #26364F);
+  background: rgb(6 11 20 / .34);
+}
+
+#root .bell {
+  min-width: 44px;
+  min-height: 44px;
+  border-color: var(--rd-hair, #26364F);
+  border-radius: 8px;
+  color: #DCE7F5;
+  background: var(--rd-raised, #182740);
+}
+
+#root .bell-n {
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  border: 2px solid var(--rd-surface, #0F1A2B);
+  background: var(--rd-low, #FF8A80);
+  color: #2A0B08;
+  font-size: .65rem;
+  line-height: 14px;
+}
+
+#root .bell-pop {
+  width: min(344px, calc(100vw - 24px));
+  gap: 12px;
+  padding: 15px;
+  border: 1px solid var(--rd-hair, #26364F);
+  border-radius: var(--rd-r, 14px);
+  background: var(--rd-raised, #182740);
+  box-shadow: var(--rd-shadow, 0 18px 48px rgb(0 0 0 / .34));
+}
+
+#root .bell-pop .ledger li {
+  min-height: 44px;
+  align-items: center;
+  padding-block: 0;
+  border-bottom: 1px solid var(--rd-hair, #26364F);
+}
+
+#root .bell-pop .ledger {
+  gap: 0;
+}
+
+#root .bell-pop .ledger li:last-child {
+  border-bottom: 0;
+}
+
+#root .bell-pop .ledger li > :first-child {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+#root .bell-pop .ledger li > .fine {
+  text-align: end;
+}
+
+#root .bell-pop .ledger a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  color: var(--rd-data, #6CB4FF);
+  font-weight: 650;
+}
+
+#root .bell-pop .check {
+  min-height: 44px;
+  align-items: center;
+}
+
+#root .bell-pop .fine,
+#root .bell-pop .check {
+  color: #B5C2D5;
+}
+
+#root .dock {
+  gap: 10px;
+  min-height: 64px;
+  padding: 9px 10px 9px 14px;
+  border: 1px solid var(--rd-hair, #26364F);
+  border-radius: var(--rd-r, 14px);
+  background: var(--rd-raised, #182740);
+  box-shadow: var(--rd-shadow, 0 18px 48px rgb(0 0 0 / .34));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* The app hides the dock while checkout is open; the id above outranks the legacy rule. */
+#root .dock[hidden] {
+  display: none;
+}
+
+#root .dock-l,
+#root .dock-edit summary {
+  color: #F5F8FD;
+  font-size: .84rem;
+  font-weight: 700;
+}
+
+#root .dock-edit summary .num {
+  display: inline-grid;
+  min-width: 20px;
+  min-height: 20px;
+  margin-inline-start: 4px;
+  padding-inline: 5px;
+  place-items: center;
+  border-radius: 10px;
+  background: rgb(108 180 255 / .16);
+  color: var(--rd-data, #6CB4FF);
+  font-size: .7rem;
+}
+
+#root .dock > .btn {
+  flex: 0 1 auto;
+  min-height: 44px;
+  max-width: 55%;
+  padding-inline: 11px;
+  border-radius: 8px;
+  border-color: var(--rd-sport, #40E5AC);
+  background: var(--rd-sport, #40E5AC);
+  color: #06140F;
+  font-size: .75rem;
+}
+
+#root .dock-selection {
+  max-height: calc(100dvh - 160px);
+  overflow-y: auto;
+  gap: 12px;
+  padding: 14px;
+  border-color: var(--rd-hair, #26364F);
+  border-radius: var(--rd-r, 14px);
+  background: var(--rd-raised, #182740);
+  box-shadow: var(--rd-shadow, 0 18px 48px rgb(0 0 0 / .34));
+}
+
+#root .dock-selection h2 {
+  color: #FFFFFF;
+}
+
+#root .dock-selection > a {
+  color: var(--rd-data, #6CB4FF);
+  font-weight: 700;
+}
+
+#root .foot {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+  max-width: none;
+  padding: 34px var(--chrome-gutter) calc(max(34px, env(safe-area-inset-bottom)) + var(--chrome-dock));
+  background: var(--rd-surface, #0F1A2B);
+  border-top: 1px solid var(--rd-hair, #26364F);
+}
+
+#root .foot::before {
+  left: var(--chrome-gutter);
+  background: var(--rd-sport, #40E5AC);
+}
+
+#root .foot .foot-brand {
+  gap: 8px;
+  max-width: 46rem;
+}
+
+#root .foot .logo-word {
+  font-family: var(--rd-display, var(--font-display));
+  font-weight: 700;
+  letter-spacing: .07em;
+}
+
+#root .foot .logo-accent {
+  color: var(--rd-sport, #40E5AC);
+}
+
+#root .foot .fine {
+  color: #B5C2D5;
+  font-size: .8125rem;
+  line-height: 1.65;
+}
+
+#root .foot > div:not(.foot-brand) {
+  align-self: start;
+}
+
+#root .foot > div:not(.foot-brand) .btn {
+  border-color: var(--rd-hair, #26364F);
+  border-radius: 8px;
+  color: #F6F9FE;
+  background: var(--rd-raised, #182740);
+}
+
+#root .foot a:not(.btn) {
+  color: var(--rd-data, #6CB4FF);
+}
+
+#root .top :is(.brand, .nav a, .lang-sel, .slip-btn, .acct, .bell),
+#root .mnav a,
+#root .dock :is(.dock-l, summary, .btn),
+#root .foot a {
+  outline-color: var(--rd-sport, #40E5AC);
+}
+
+/* The section strip clips whatever is drawn outside a link, so its ring sits inside. */
+#root :is(.nav, .mnav) a:focus-visible {
+  outline-offset: -3px;
+}
+
+/* Below 1100px the selection dock floats over the page: the footer keeps its last
+   line above it, and focus never lands underneath it. */
+@media (max-width: 1099.98px) {
+  #root:has(.dock:not([hidden])) {
+    --chrome-dock: 88px;
+  }
+
+  html:has(#root .dock:not([hidden])) {
+    scroll-padding-bottom: 88px;
+  }
+}
+
+/* Next to the bell the panel would leave the left edge of a tablet, so below the
+   desktop header it hangs from the header itself, aligned with the page gutter. */
+@media (min-width: 640px) and (max-width: 1279.98px) {
+  #root .bell-wrap {
+    position: static;
+  }
+
+  #root .bell-pop {
+    right: var(--chrome-gutter);
+  }
+}
+
+@media (hover: hover) {
+  #root .nav a:hover,
+  #root .mnav a:hover {
+    color: #FFFFFF;
+    background: rgb(255 255 255 / .05);
+  }
+
+  #root .top .slip-btn:hover,
+  #root .top .acct:hover,
+  #root .bell:hover {
+    border-color: var(--rd-sport, #40E5AC);
+    color: #FFFFFF;
+  }
+
+  #root .acct-menu .btn:hover,
+  #root .foot > div:not(.foot-brand) .btn:hover {
+    border-color: var(--rd-data, #6CB4FF);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #root .nav a,
+  #root .mnav a,
+  #root .top .slip-btn,
+  #root .top .acct,
+  #root .bell,
+  #root .dock > .btn {
+    transition: color var(--rd-fast, .15s) ease, background-color var(--rd-fast, .15s) ease, border-color var(--rd-fast, .15s) ease;
+  }
+
+  #root :is(.bell-pop, .acct-menu) {
+    animation: rd-chrome-pop var(--rd-fast, .15s) ease-out;
+  }
+
+  @keyframes rd-chrome-pop {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+/* Windows high contrast drops background colours; the current page keeps its line. */
+@media (forced-colors: active) {
+  #root :is(.nav, .mnav) a[aria-current="page"]::after {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
+@media (max-width: 639px) {
+  #root .top .logo-mark {
+    width: 27px;
+    height: 27px;
+  }
+
+  #root .dock {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    inset-inline: 12px;
+    max-width: none;
+  }
+
+  #root .dock-l,
+  #root .dock-edit {
+    min-width: 0;
+    flex: 1 1 0;
+  }
+
+  #root .dock-edit summary {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Signed out there is no bell: drop its column, so Connect meets the page gutter. */
+  #root .top:not(:has(.bell-wrap)) {
+    grid-template-columns: minmax(max-content, 1fr) max-content minmax(44px, max-content);
+  }
+
+  #root .bell-pop {
+    top: calc(100% + 6px);
+    width: auto;
+  }
+}
+
+@media (min-width: 640px) {
+  #root .foot {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+
+  #root .foot > p {
+    grid-column: 1 / -1;
+    padding-top: 18px;
+    padding-inline-end: max(0px, calc(100% - 74rem));
+    border-top: 1px solid var(--rd-hair, #26364F);
+  }
+}
+
+/* Laptop widths: seven links, longer still in Russian and Thai, share one row with
+   the bell, language, picks and account controls. */
+@media (min-width: 1280px) and (max-width: 1439.98px) {
+  #root .top {
+    gap: 8px;
+  }
+
+  #root .nav {
+    gap: 0;
+  }
+
+  #root .nav a {
+    padding-inline: 6px;
+    font-size: .76rem;
+    letter-spacing: 0;
+  }
+
+  #root .nav a::after {
+    right: 6px;
+    left: 6px;
+  }
+
+  #root .lang-sel {
+    width: 6.5rem;
+    text-overflow: ellipsis;
+  }
+}

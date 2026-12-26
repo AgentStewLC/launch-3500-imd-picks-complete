@@ -1,0 +1,29 @@
+/* The HTML-to-PDF export creates a standalone main.pdf-card-layout inside an iframe.
+   Match the new on-site identity without changing content, geometry, page cuts, or export logic.
+   Opaque hex colours are intentional for canvas renderer compatibility. */
+body:has(> main.pdf-card-layout) { background: #060B14; color: #F6FAFF; }
+main.pdf-card-layout { background: #060B14; color: #F6FAFF; --text: #F6FAFF; --muted: #B8C8DC; --card: #0F1A2B; --card-2: #182740; --line: #344761; --mint: #40E5AC; --warn: #F2C14E; }
+main.pdf-card-layout .rhead { background: #0F1A2B; border-color: #344761; color: #F6FAFF; }
+main.pdf-card-layout .forecast-card { background: #0F1A2B; border-color: #344761; color: #F6FAFF; }
+main.pdf-card-layout .forecast-card > header { border-color: #344761; }
+main.pdf-card-layout .forecast-league { color: #8FD3FF; border-color: #6A80A3; }
+main.pdf-card-layout .forecast-card[data-league*="NBA" i] .forecast-league { color: #FF9C62; }
+main.pdf-card-layout .forecast-card[data-league*="NHL" i] .forecast-league { color: #8FD3FF; }
+main.pdf-card-layout .forecast-card[data-league*="NFL" i] .forecast-league { color: #A8E6B0; }
+main.pdf-card-layout .forecast-card[data-league*="UFC" i] .forecast-league { color: #FF8A80; }
+main.pdf-card-layout .forecast-card[data-league*="ATP" i] .forecast-league,
+main.pdf-card-layout .forecast-card[data-league*="WTA" i] .forecast-league { color: #E879F9; }
+main.pdf-card-layout .forecast-kicker { color: #F5B83D; }
+main.pdf-card-layout .forecast-selection h3 { color: #F6FAFF; }
+main.pdf-card-layout .forecast-prob { color: #B8C8DC; }
+main.pdf-card-layout .forecast-prob strong { color: #8FD3FF; }
+main.pdf-card-layout .pdf-prob-track { background: #344761; }
+main.pdf-card-layout .pdf-prob-track > div { background: #6CB4FF; }
+main.pdf-card-layout .forecast-answer { background: #182740; border-color: #6CB4FF; }
+main.pdf-card-layout .forecast-answer h4 { color: #8FD3FF; }
+main.pdf-card-layout .forecast-alt { background: #20263E; border-color: #B9A3FF; color: #E1DDF4; }
+main.pdf-card-layout .forecast-alt h4, main.pdf-card-layout .forecast-alt-choice b { color: #CEC0FF; }
+main.pdf-card-layout .forecast-meta span { background: #182740; color: #E0EAF7; }
+main.pdf-card-layout .forecast-meta span:first-child { background: #393324; color: #FFDC91; }
+main.pdf-card-layout .forecast-total { background: #142C2B; border-color: #34544D; }
+main.pdf-card-layout .forecast-total > strong { color: #87EDBC; }

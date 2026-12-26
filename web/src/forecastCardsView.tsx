@@ -79,7 +79,7 @@ export function ForecastCards({ picks, cutoff, sent = [], preliminary }: { picks
       const game = fixtures.length === 1 ? fixtures[0] : undefined;
       const scorePath = game?.path ?? leagueByName(game?.league ?? row.e.league ?? "")?.path;
       return (
-      <li className="forecast-card" key={id} id={cardId + i} tabIndex={-1}>
+      <li className="forecast-card" key={id} id={cardId + i} tabIndex={-1} data-league={row.e.league}>
         <header>{league && <span className="forecast-league">{league}</span>}<h2>{event}</h2></header>
         {primary ? <>
           <div className="forecast-primary">
@@ -95,7 +95,7 @@ export function ForecastCards({ picks, cutoff, sent = [], preliminary }: { picks
             </div>
           </div>
           <InlineScore path={scorePath} id={game?.espnId ?? row.e.espnId} start={game?.start ?? row.e.start} />
-          <div className="forecast-meta">
+          <div className="forecast-meta" data-confidence={pick?.confidence} data-risk={pick?.risk}>
             <span title={primary.confidenceNote}>{primary.confidence}</span>
             <span>{primary.risk}</span>{primary.status && <span>{primary.status}</span>}
           </div>
