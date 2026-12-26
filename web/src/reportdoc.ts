@@ -9,7 +9,7 @@
 import type { ReportGame } from "./swarm";
 import type { ResearchRequestData } from "./feed";
 import { sportFor } from "./sports";
-import { signedHandicapOutcomeLine } from "./reportOutcomeLine";
+import { signedHandicapOutcomeLine, handicapDisplayMarket } from "./reportOutcomeLine";
 import { auditGaps, analysedMarkets, breakEven, bundledEvent, canPush, familyOf, isResearchEventId, outcomeEv, prefixFits, reportEventIdOf, researchRequestErrors, settleEv, validSettlement, validate, validateBundle, type Bundle, type Report, type RequestReview, type Settle } from "./engine/report";
 
 export type Price = { market: string; line?: number; /** V16.1.1 market specification, as stated */ unit?: string; period?: string; rule?: string; outcome: string; key?: string; probability?: number; range?: [number, number]; book?: string; decimal?: number; at?: string; implied?: number; ev?: number; prop: boolean; /** V16.1: the report's own words when it observed no price ("not observed"). */ unavailable?: string;
@@ -1323,6 +1323,10 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     for (const pick of canonPicks) if (pick.confidenceConflict) extraNotes.push({ label: "Confidence in source report", text: `${pick.selection}: the forecast states ${pick.confidenceConflict.forecast} confidence; its market table states ${pick.confidenceConflict.market}. The forecast-specific confidence is shown.` });
     if (md && (canon?.picks.some(p => p.rank === 1) || canon?.insufficient || primary))
       resolvedMdWarnings.add(`Event ${md.n} (${md.label}): no primary prediction is stated.`);
+    // A verified, matching structured primary supplies the probability missing in the prose.
+    // Other warnings, especially conflicting selections or invalid structured reports, remain.
+    if (md && primary && Number.isFinite(primary.probability) && primary.probability! >= 0 && primary.probability! <= 1)
+      resolvedMdWarnings.add(`Event ${md.n} (${md.label}): the primary prediction states no readable probability.`);
     if (md?.canon?.gap && canon?.source === "json" && canon.picks[0]?.rank === 1) {
       const warning = `Event ${md.n} (${md.label}): ${md.canon.gap}`;
       const name = md.canon.unmatched;
@@ -1491,7 +1495,7 @@ function buildDoc0(md: string | undefined, games: ReportGame[] = [], opts: { v3?
 /** American odds from a decimal price (a conversion of the stated price, not a new quote). */
 export const american = (d?: number) => (d === undefined || d <= 1 ? undefined : d >= 2 ? `+${Math.round((d - 1) * 100)}` : `${Math.round(-100 / (d - 1))}`);
 /** A decimal price at the precision it was delivered (1.336 stays 1.336), with at least two places. */
-export const decText = (d?: number) => (d === undefined ? undefined : (String(d).split(".")[1] ?? "").length >= 2 ? String(d) : d.toFixed(2));
+export const decText = (d?: number) => (d === undefined || !Number.isFinite(d) ? undefined : d.toFixed(2));
 /** Market and selection compared as written: case, accents, spacing and punctuation aside ("Puck line" = "puck-line"). */
 const mkey = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}.+-]+/gu, "");
 /** Lines match only when both are stated and equal, or both absent; a missing line never matches a stated one. */
@@ -1579,7 +1583,7 @@ export function specOf(p: { market?: string; line?: number; lineText?: string; u
 /** "Total sets 2.5", "Puck line +1.5", "Moneyline": the market with its threshold, as one label. */
 export function marketLabel(p: Parameters<typeof specOf>[0], name: (m?: string) => string | undefined = (m) => m) {
   const s = specOf(p);
-  const m = name(s.market) ?? "";
+  const m = name(s.market ? handicapDisplayMarket(s.market, p.selection ?? p.outcome ?? "") : undefined) ?? "";
   return s.line !== undefined && !m.includes(s.line) && !(p.selection ?? p.outcome ?? "").includes(s.line) ? `${m} ${s.line}${s.unit ? ` ${s.unit}` : ""}`.trim() : m;
 }
 

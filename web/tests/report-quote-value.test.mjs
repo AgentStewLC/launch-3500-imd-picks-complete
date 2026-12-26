@@ -131,7 +131,8 @@ test("a canonical quote older than the report's 72-hour window stays recorded wi
   assert.match(row, /Outside the price window\. Value not computed\./);
   assert.doesNotMatch(row, /\+4\.4%|class="num good-t"/);
   const pdfDetail = m.priceRows(event.e, false, doc.cutoff).find(row => /Two-way moneyline/.test(row[0]) && row[1] === "St. Louis Blues");
-  assert.equal(pdfDetail[4], String(outcome.price.decimal));
+  assert.equal(pdfDetail[4], outcome.price.decimal.toFixed(2), "PDF formatting is two decimals only");
+  assert.equal(raw.decimal, outcome.price.decimal, "raw quote retains full precision");
   assert.equal(pdfDetail[7], "Outside the price window. Value not computed.");
   assert.equal(JSON.stringify(raw), rawBefore);
 });

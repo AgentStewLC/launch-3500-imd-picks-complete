@@ -1,13 +1,18 @@
 import { currentQuotes, hasQuoteSource, outcomeKeyOf } from "./bestbet";
 import { combine } from "./conditions";
 import { customerText, decText, isStamp, sentences } from "./reportdoc";
-import { isBinaryPick, marketGroup, pctText, confText, forecastStatus, label, oddsText, pickPct, riskWord, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
+import { participantDisplayName, handicapDisplayMarket } from "./reportOutcomeLine";
+import { distinctReasons, isBinaryPick, marketGroup, pctText, confText, forecastStatus, label, oddsText, pickPct, riskWord, type EventPicks, type PicksSummary, type TopPick } from "./toppicks";
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 
 function cardPick(t: Translate, event: EventPicks, pick: TopPick) {
-  const outcomeWhy = event.e.canon?.picks.find(p => p.rank === pick.rank && p.key === pick.key)?.outcomeWhy;
-  const reasons = [...new Set((outcomeWhy && pick.why.includes(customerText(outcomeWhy)) ? [customerText(outcomeWhy), ...pick.why] : pick.why).flatMap(sentences))].slice(0, 2);
+  const reasons = distinctReasons(...pick.why).slice(0, 2);
+  const group = marketGroup(pick);
+  const suffix = /^(.*?)(\s+(?:[+\-\u2212]\d+(?:\.\d+)?|(?:Over|Under)\s+\d+(?:\.\d+)?))?$/i.exec(pick.selection);
+  const team = ["winner", "handicap", "team-totals"].includes(group) && suffix ? participantDisplayName(event.e.sides, suffix[1]) : undefined;
+  const selection = team && suffix ? team + (suffix[2] ?? "") : pick.selection;
+  const market = handicapDisplayMarket(pick.market, pick.selection);
   const status = forecastStatus(t, event, pick);
   const hasLine = pick.line !== undefined && !new RegExp("(^|[^0-9.,])" + String(Math.abs(pick.line)).replace(".", "[.,]") + "($|[^0-9.,])").test(pick.selection);
   const line = hasLine ? (pick.line! > 0 && marketGroup(pick) === "handicap" ? "+" : "") + pick.line : "";
@@ -17,8 +22,8 @@ function cardPick(t: Translate, event: EventPicks, pick: TopPick) {
   if (price && !isStamp(price.at)) priceText += " · " + t("Recorded odds; observation time not stated");
   else if (price?.book) priceText = price.book + " · " + decText(price.decimal);
   return {
-    market: pick.market, choice: [pick.selection, line].filter(Boolean).join(" "),
-    label: label(pick), period: pick.period, settlement: pick.rule, rules: [pick.period, pick.rule].filter(Boolean).join(" · "),
+    market, choice: [selection, line].filter(Boolean).join(" "),
+    label: label({ ...pick, selection, market }), period: pick.period, settlement: pick.rule, rules: [pick.period, pick.rule].filter(Boolean).join(" · "),
     probability: pick.noP ? undefined : pick.p, percent: pickPct(t, pick), range: !pick.noP && pick.range ? t("Range {a}–{b}", { a: pctText(pick.range[0]), b: pctText(pick.range[1]) }) : undefined,
     confidence: confText(t, pick.confidence), confidenceNote: pick.confidenceConflict
       ? t("Forecast confidence: {forecast}; market table confidence: {market}.", pick.confidenceConflict)

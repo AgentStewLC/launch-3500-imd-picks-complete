@@ -1,0 +1,39 @@
+name: Report fidelity validation
+on:
+  push:
+    branches: [fix/report-fidelity-dec26]
+permissions:
+  contents: write
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Browser and actual PDF regression (public fixture, no live requests)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+          npm install --prefix /tmp/imd-report-tools --no-audit --no-fund playwright
+          npm run dev -- --host 127.0.0.1 --port 4175 > /tmp/imd-report-vite.log 2>&1 &
+          for i in {1..30}; do curl -fsS http://127.0.0.1:4175/tests/report-browser.html > /dev/null && break; sleep 1; done
+          REPORT_TEST_REQUIRE=/tmp/imd-report-tools/package.json node tests/report-browser.mjs
+      - name: Commit only validated frontend assets
+        if: github.ref == 'refs/heads/fix/report-fidelity-dec26'
+        working-directory: .
+        run: |
+          git ls-files -d -z -- dist | xargs -0 -r git restore --
+          git add -- dist/index.html dist/assets
+          git diff --cached --stat
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Build tested report fidelity preview assets'
+          git push origin HEAD:refs/heads/fix/report-fidelity-dec26
