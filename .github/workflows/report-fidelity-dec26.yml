@@ -1,0 +1,32 @@
+name: Report fidelity validation
+on:
+  push:
+    branches: [fix/report-fidelity-dec26]
+permissions:
+  contents: write
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Commit only validated frontend assets
+        if: github.ref == 'refs/heads/fix/report-fidelity-dec26'
+        working-directory: .
+        run: |
+          git ls-files -d -z -- dist | xargs -0 -r git restore --
+          git add -- dist/index.html dist/assets
+          git diff --cached --stat
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Build tested report fidelity preview assets'
+          git push origin HEAD:refs/heads/fix/report-fidelity-dec26
