@@ -76,6 +76,7 @@ export async function quote(pc: PublicClient, customer: Address, events: number,
     ...ids.map((id) => pc.readContract({ address: CHECKOUT, abi: checkoutAbi, functionName: "requestOf", args: [customer, clientOrderIdOf(id)] }) as Promise<Hash>),
   ]);
   if (price !== priceFor(n)) throw new Error("The checkout contract's price does not match this site; nothing can be charged.");
+  opts.directChecked?.();
   let existing = (found as Hash[]).find((x) => !/^0x0{64}$/.test(x)) ?? null;
   // V16.4 revision: a legacy order keyed by its old start time is invisible to requestOf once the provider moves the
   // fixture. Recover it from the wallet's own on-chain orders: read each earlier order's committed body and map it to
@@ -272,7 +273,7 @@ export async function ordersOf(pc: PublicClient, customer: Address, count?: numb
 
 /** Maps a job body to its stable selection id (orders.selectionIdOfBody), kept out of this module to avoid a cycle. */
 export type RecoverOpts = { idOfBody?: (body: string) => string | null; cache?: Map<string, string | null>; history?: PublicClient;
-  progress?: (checked: number, total: number) => void; signal?: AbortSignal };
+  progress?: (checked: number, total: number) => void; directChecked?: () => void; signal?: AbortSignal };
 const REQUESTED = parseAbiItem("event Requested(bytes32 indexed requestId, address indexed payer, bytes32 indexed action, bytes body, address callbackTarget, bytes4 callbackSelector, address asset, uint256 amount)");
 /** requestId + committed bodyHash → stable selection id of its body (null = body unreadable as a selection). Bodies are immutable on chain. */
 const RECOVERED = new Map<string, string | null>();
@@ -298,7 +299,7 @@ const estimatedBlock = (head: ChainHead, paidAt: number) =>
  * a search hint. Missing or malformed logs fall back to the full Purchased → Requested path.
  * No log, cache entry or RPC batch can clear an order without its own committed body hash.
  */
-async function readGroup(pc: PublicClient, orders: CheckoutOrder[], head: ChainHead, signal?: AbortSignal) {
+async function readGroup(pc: PublicClient, orders: CheckoutOrder[], head: ChainHead, signal?: AbortSignal, onBody?: (order: CheckoutOrder, body: string | null) => void) {
   const from = estimatedBlock(head, orders[orders.length - 1].paidAt) - 64n;
   const newest = estimatedBlock(head, orders[0].paidAt);
   const to = newest + (head.number - newest) / 50n + 96n;
@@ -315,6 +316,7 @@ async function readGroup(pc: PublicClient, orders: CheckoutOrder[], head: ChainH
     if (body && keccak256(body).toLowerCase() === order.bodyHash.toLowerCase()) {
       result.push(hexToString(body));
     } else result.push(await orderBody(pc, order, head));
+    onBody?.(order, result[result.length - 1]);
   }
   return result;
 }
@@ -344,10 +346,11 @@ export async function recoverExisting(pc: PublicClient, customer: Address, selec
   for (let i = 0; i < groups.length; i += 4) {
     opts.signal?.throwIfAborted();
     await Promise.all(groups.slice(i, i + 4).map(async group => {
-      const bodies = await readGroup(history, group, head, opts.signal);
-      bodies.forEach((body, j) => cache.set(historyKey(group[j]), body === null ? null : (idOfBody(body)?.toLowerCase() ?? null)));
-      checked += group.length;
-      opts.progress?.(checked, orders.length);
+      await readGroup(history, group, head, opts.signal, (order, body) => {
+        cache.set(historyKey(order), body === null ? null : (idOfBody(body)?.toLowerCase() ?? null));
+        checked++;
+        opts.progress?.(checked, orders.length);
+      });
     }));
     const existing = match();
     if (existing) return existing;
