@@ -26,8 +26,8 @@ function SportBannerView({ sport }: { sport: string }) {
     data-sport={sport.toLowerCase().replace(/\s+/g, "-")} aria-labelledby={headingId} style={{ "--banner-focus": focus, "--banner-mobile-focus": hockey ? "50% 35%" : focus } as CSSProperties}>
     <div className="sport-banner-grid" aria-hidden="true" />
     {imageState !== "unavailable" && <picture className="sport-banner-art" key={file}>
-      {hockey && <source media="(max-width: 650px)" srcSet="./img/swarm-ice-mobile.webp" width={850} height={572} />}
-      <img src={`./img/${file}.webp`} alt="" {...dimensions} loading="eager" fetchPriority="high" decoding="async" onError={onImageError} />
+      {hockey && <source media="(max-width: 650px)" srcSet="./img/swarm-ice-mobile.webp?v=fc0fe2f8" width={850} height={572} />}
+      <img src={`./img/${file}.webp?v=fc0fe2f8`} alt="" {...dimensions} loading="eager" fetchPriority="high" decoding="async" onError={onImageError} />
     </picture>}
     <span className="sport-banner-brand" aria-hidden="true">IMD <b>PICKS</b><svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1"><path d="M9 2v14M2 9h14" /></svg></span>
     <div className="sport-banner-copy">
