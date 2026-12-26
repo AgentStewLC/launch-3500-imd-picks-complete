@@ -16,6 +16,24 @@
 import { candidatesOf, currentQuotes, outcomeKeyOf, usableQuote, hasQuoteSource, quoteTimeStatus, riskOf, PENALTY, RULES, pickLabel, isWinnerMarket, type Candidate, type Risk } from "./bestbet";
 import { customerText, american, decText, isPrimaryPrice, isPrimaryQuote, isStamp, primaryPrice, nestedReasons, norm, pushCapable, sentences, type CanonPick, type DocEvent, type Price, type ReportDoc } from "./reportdoc";
 export { isStamp };
+
+// Presentation only: retain complete, distinct source statements and drop repeated clauses.
+export function distinctReasons(...values: (string | undefined)[]): string[] {
+  const out: string[] = [];
+  const key = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}.+−%-]+/gu, " ").trim().replace(/[.!?]+$/, "");
+  const contains = (a: string, b: string) => a === b || (b.length >= 18 && (" " + a + " ").includes(" " + b + " "));
+  for (const raw of values) {
+    if (!raw) continue;
+    for (const part of customerText(raw).split(/\s+·\s+/).flatMap(sentences)) {
+      const k = key(part);
+      if (!k || out.some(v => contains(key(v), k))) continue;
+      const prior = out.findIndex(v => contains(k, key(v)));
+      if (prior >= 0) out[prior] = part;
+      else out.push(part);
+    }
+  }
+  return out;
+}
 import { canPush, familyOf, matchesDerived, outcomeEv, validSettlement } from "./engine/report";
 
 export type Conf = "HIGH" | "MODERATE" | "LOW";
@@ -264,7 +282,7 @@ export function canonPicks(e: DocEvent, cutoff?: string): TopPick[] {
       ...price,
       confidence: conf.c, confidenceDerived: conf.derived, confidenceConflict: x.confidenceConflict, risk, riskWhy: stated ? [] : r0.why, qualifying: price.ev !== undefined && price.ev > 0,
       primary: x.rank === 1, winnerMarket: isWinnerMarket(x.market), prop: /player|prop/i.test(x.market),
-      why: [...new Set([x.why, x.outcomeWhy].filter((w): w is string => !!w).map(customerText))], cautions, score: 0,
+      why: distinctReasons(x.why, x.outcomeWhy), cautions, score: 0,
       canonical: true, undatedQuote: x.undatedQuote, quoteUnavailable: x.quoteUnavailable, tierStated: x.tier, riskStated: c.overallRisk, kind: x.kind,
     };
   });
