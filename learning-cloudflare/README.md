@@ -14,3 +14,6 @@ Adaptation of PR #61 at `666de944da25f45f2e98c41ea9ea241efeba1f37`, deliberately
 
 ## Current limitations
 A live deployment does not mean actual learning is occurring. Verified original + reviewed result are both prerequisites. No prediction accuracy improvement has been established. The pilot is a bounded, separately deployed Cloudflare runtime, not a drop-in replacement for the Linux Phase 3 pipeline.
+
+### Versioned deployment option
+`wrangler.jsonc` targets only `imd-picks-learning` and private D1, without any public routes. The Worker Git integration must track **learning/cloudflare-free-pilot**, root `learning-cloudflare`, with preview builds disabled and deployment command `npx wrangler deploy`. It must never target the public Pages project or main branch. The D1 database UUID is an identifier, not an access credential; no customer data or API secrets are committed.

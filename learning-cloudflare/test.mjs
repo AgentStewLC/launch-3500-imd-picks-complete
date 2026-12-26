@@ -76,12 +76,13 @@ test("valid reviewed NHL outcome yields one frozen shadow row, not a model updat
 });
 test("Ethereum Keccak compatibility is exact and refuses oversized fallback",async()=>{
   const {keccak256}=await import("./worker.mjs");
+  const vectors={0:"c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",1:"bc36789e7a1e281436464229828f817d6612f7b477d66591ff96a9e064bcc98a",135:"cbdfd9dee5faad3818d6b06f95a219fd290b0e1706f6a82e5a595b9ce9faca62",136:"7ce759f1ab7f9ce437719970c26b0a66ff11fe3e38e17df89cf5d29c7d7f807e",137:"ac73d4fae68b8453f764007c1a20ce95994187861f0c3227a3a8e99a73a3b1db",1876:"fefe6c960d42e67f0be25c1230dedb5bd1e4482d2287e26a56c4327e5cf9e524",4096:"154a932bb08a718880807903c8724a2e293271f249bd8d7017eb0e9b456a218d"};
   for(const n of [0,1,135,136,137,1876,4096]){
     const bytes=Uint8Array.from({length:n},(_,i)=>i%251);
-    assert.equal(keccak256(bytes),createHash("keccak-256").update(bytes).digest("hex"));
+    assert.equal(keccak256(bytes),vectors[n]);
   }
   assert.throws(()=>keccak256(new Uint8Array(4097)));
   const manifest=Buffer.from(JSON.stringify({files:[{path:"report.json",hash:sha(data)}]}));
-  const hash="0x"+createHash("keccak-256").update(manifest).digest("hex");
+  const hash="0x5a01f23decd296651cc1b71cee59371a8f8d5e162755bd34594cf4b309eb0ff4";
   assert.equal((await originalArtifact({resultHash:hash},manifest,data)).artifactKind,"verified-manifest-json");
 });
