@@ -25,3 +25,10 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+      - name: Archive preview build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: imd-visual-preview-dist
+          path: dist/
+          retention-days: 3
+          if-no-files-found: error
