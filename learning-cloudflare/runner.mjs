@@ -10,7 +10,7 @@ const sha=async b=>hex(await crypto.subtle.digest("SHA-256",b));
 const goodHash=x=>typeof x==="string"&&H.test(x)&&!/^0x0{64}$/i.test(x);
 const equal=(a,b)=>typeof a==="string"&&typeof b==="string"&&a.toLowerCase()===b.toLowerCase();
 const quantity=x=>{guard(typeof x==="string"&&/^0x(?:0|[1-9a-f][0-9a-f]*)$/i.test(x));return BigInt(x)};
-const readJson=b=>JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(b));
+const readJson=b=>JSON.parse(new TextDecoder("utf-8",{fatal:true,ignoreBOM:false}).decode(b));
 const rawBytes=b=>{guard(b instanceof ArrayBuffer||ArrayBuffer.isView(b)||Array.isArray(b));return Array.isArray(b)?Uint8Array.from(b):new Uint8Array(b.buffer??b,b.byteOffset??0,b.byteLength)};
 async function limited(response,max){
   guard(response.ok&&response.body&&!(Number(response.headers.get("content-length"))>max));
@@ -25,7 +25,7 @@ function decodeCompletion(data){
   guard(raw.length>=320&&word(0)===0n&&word(2)===128n&&(word(3)===0n||word(3)===1n));
   const len=Number(word(4));guard(Number.isSafeInteger(len)&&len>0&&len<=8192&&raw.length===320+Math.ceil(len/32)*64&&/^0*$/.test(raw.slice(320+len*2)));
   const bytes=Uint8Array.from(raw.slice(320,320+2*len).match(/../g),x=>parseInt(x,16));
-  const uri=new TextDecoder("utf-8",{fatal:true}).decode(bytes);
+  const uri=new TextDecoder("utf-8",{fatal:true,ignoreBOM:false}).decode(bytes);
   const resultHash="0x"+raw.slice(64,128).toLowerCase();guard(goodHash(resultHash)&&uri.trim().length>0);
   return {resultHash,uri};
 }
@@ -120,14 +120,21 @@ async function gradeOne(db,fetcher,now){
     const saved=JSON.parse(d.anchor),anchor=await verifiedAnchor({request_id:job.request_id,tx:d.tx,block:d.block,result_hash:saved.resultHash},fetcher,now);
     const original=await originalArtifact(anchor,rawBytes(d.result),d.report==null?undefined:rawBytes(d.report));
     const bytes=await officialBytes(review.league,g.source,fetcher);guard(await sha(bytes)===g.evidenceSha256);
-    const nfl=review.league==="NFL",f=nfl?ForecastRules.extractOriginalNFLForecast(anchor,original,review):ForecastRules.extractOriginalForecast(anchor,original,review);
-    const outcome=nfl?ResultRules.gradeReviewedNFLForecast({forecast:f},g,{witnessedAt:anchor.deliveredAt},now):ResultRules.gradeReviewedForecast({forecast:f},g,{witnessedAt:anchor.deliveredAt},now);
-    const row={league:f.league,eventId:f.eventId,start:f.start,freezeAt:f.freezeAt,finalAt:g.finalAt,p:nfl?[f.homeProbability,f.awayProbability,f.tieProbability]:[f.homeProbability,1-f.homeProbability],y:nfl?["home","away","tie"].indexOf(outcome):outcome===1?0:1};
+    let row;
+    if(review.league==="NFL"){
+      const f=ForecastRules.extractOriginalNFLForecast(anchor,original,review);
+      const outcome=ResultRules.gradeReviewedNFLForecast({forecast:f},g,{witnessedAt:anchor.deliveredAt},now);
+      row={league:f.league,eventId:f.eventId,start:f.start,freezeAt:f.freezeAt,finalAt:g.finalAt,p:[f.homeProbability,f.awayProbability,f.tieProbability],y:["home","away","tie"].indexOf(outcome)};
+    }else{
+      const f=ForecastRules.extractOriginalForecast(anchor,original,review);
+      const outcome=ResultRules.gradeReviewedForecast({forecast:f},g,{witnessedAt:anchor.deliveredAt},now);
+      row={league:f.league,eventId:f.eventId,start:f.start,freezeAt:f.freezeAt,finalAt:g.finalAt,p:[f.homeProbability,1-f.homeProbability],y:outcome===1?0:1};
+    }
     // Same validation as PR 61, with no fit on insufficient sample.
     exploratoryCalibration([row]);
-    const eventKey=f.league+":"+f.eventId,sourceKey=ResultRules.reviewedResultSourceKey(g.source,f.league);
+    const eventKey=row.league+":"+row.eventId,sourceKey=ResultRules.reviewedResultSourceKey(g.source,row.league);
     // Cap the entire private study at 64 rows per league; don't silently sample.
-    const existing=(await db.prepare("SELECT fixture_key FROM learning_calibration WHERE fixture_key>=? AND fixture_key<? LIMIT 65").bind(f.league+":",f.league+";").all()).results;guard(existing.length<64);
+    const existing=(await db.prepare("SELECT fixture_key FROM learning_calibration WHERE fixture_key>=? AND fixture_key<? LIMIT 65").bind(row.league+":",row.league+";").all()).results;guard(existing.length<64);
     await db.batch([
       db.prepare("INSERT INTO learning_calibration(fixture_key,event_key,source_key,row_json) VALUES(?,?,?,?)").bind(job.fixture_key,eventKey,sourceKey,JSON.stringify(row)),
       db.prepare("INSERT INTO learning_official(fixture_key,source,digest,bytes,fetched_at) VALUES(?,?,?,?,?)").bind(job.fixture_key,g.source,g.evidenceSha256,bytes.buffer,now),
