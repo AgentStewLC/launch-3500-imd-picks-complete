@@ -74,3 +74,14 @@ test("valid reviewed NHL outcome yields one frozen shadow row, not a model updat
   const row=JSON.parse(db.db.prepare("SELECT row_json FROM learning_calibration").get().row_json);
   assert.equal(row.y,0);assert.equal(row.p[0],.7);assert.equal(await gradeOne(db,fetcher,now),null);
 });
+test("Ethereum Keccak compatibility is exact and refuses oversized fallback",async()=>{
+  const {keccak256}=await import("./worker.mjs");
+  for(const n of [0,1,135,136,137,1876,4096]){
+    const bytes=Uint8Array.from({length:n},(_,i)=>i%251);
+    assert.equal(keccak256(bytes),createHash("keccak-256").update(bytes).digest("hex"));
+  }
+  assert.throws(()=>keccak256(new Uint8Array(4097)));
+  const manifest=Buffer.from(JSON.stringify({files:[{path:"report.json",hash:sha(data)}]}));
+  const hash="0x"+createHash("keccak-256").update(manifest).digest("hex");
+  assert.equal((await originalArtifact({resultHash:hash},manifest,data)).artifactKind,"verified-manifest-json");
+});

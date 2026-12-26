@@ -7,6 +7,50 @@ const MAX_OFFICIAL=262144, MAX_RPC=196608, MAX_BYTES=98304;
 const guard=(ok)=>{if(!ok)throw new Error("evidence-withheld")};
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,"0")).join("");
 const sha=async b=>hex(await crypto.subtle.digest("SHA-256",b));
+// Keccak-256 (Ethereum legacy padding, not SHA3-256); restricted to small
+// commitments to keep the Free 10 ms CPU budget conservative.
+const ROT=[0,1,62,28,27,36,44,6,55,20,3,10,43,25,39,41,45,15,21,8,18,2,61,56,14];
+const RC=[0x1n,0x8082n,0x800000000000808an,0x8000000080008000n,0x808bn,0x80000001n,0x8000000080008081n,0x8000000000008009n,0x8an,0x88n,0x80008009n,0x8000000an,0x8000808bn,0x800000000000008bn,0x8000000000008089n,0x8000000000008003n,0x8000000000008002n,0x8000000000000080n,0x800an,0x800000008000000an,0x8000000080008081n,0x8000000000008080n,0x80000001n,0x8000000080008008n];
+const ROT_WORD=ROT.map(r=>r%32);
+const ROT_SWAP=ROT.map(r=>r>=32);
+const PI=ROT.map((_,i)=>2*(Math.floor(i/5)+5*((2*(i%5)+3*Math.floor(i/5))%5)));
+const RC_LO=RC.map(r=>Number(r&0xffffffffn)),RC_HI=RC.map(r=>Number(r>>32n));
+function keccak256(input){
+  guard(input instanceof Uint8Array&&input.length<=4096);
+  const rate=136,state=new Uint32Array(50),c=new Uint32Array(10),b=new Uint32Array(50);
+  const padded=new Uint8Array((Math.floor(input.length/rate)+1)*rate);
+  padded.set(input);padded[input.length]=1;padded[padded.length-1]|=128;
+  const view=new DataView(padded.buffer);
+  for(let off=0;off<padded.length;off+=rate){
+    for(let i=0;i<34;i++)state[i]^=view.getUint32(off+i*4,true);
+    for(let round=0;round<24;round++){
+      for(let x=0;x<10;x++)c[x]=state[x]^state[x+10]^state[x+20]^state[x+30]^state[x+40];
+      for(let x=0;x<10;x+=2){
+        const prev=(x+8)%10,next=(x+2)%10;
+        const lo=c[prev]^((c[next]<<1)|(c[next+1]>>>31));
+        const hi=c[prev+1]^((c[next+1]<<1)|(c[next]>>>31));
+        for(let y=x;y<50;y+=10){state[y]^=lo;state[y+1]^=hi}
+      }
+      for(let i=0;i<25;i++){
+        const shift=ROT_WORD[i],dst=PI[i],lo=state[2*i+Number(ROT_SWAP[i])],hi=state[2*i+Number(!ROT_SWAP[i])];
+        b[dst]=shift===0?lo:(lo<<shift)|(hi>>>(32-shift));
+        b[dst+1]=shift===0?hi:(hi<<shift)|(lo>>>(32-shift));
+      }
+      for(let y=0;y<50;y+=10)for(let x=0;x<10;x++)state[y+x]=b[y+x]^((~b[y+(x+2)%10])&b[y+(x+4)%10]);
+      state[0]^=RC_LO[round];state[1]^=RC_HI[round];
+    }
+  }
+  const out=new Uint8Array(32),v=new DataView(out.buffer);
+  for(let i=0;i<8;i++)v.setUint32(i*4,state[i],true);
+  return hex(out);
+}
+async function commitmentMatches(bytes,expected){
+  if(typeof expected!=="string")return false;
+  const hash=expected.replace(/^0x/i,"").toLowerCase();
+  if(!/^[0-9a-f]{64}$/.test(hash)||/^0+$/.test(hash))return false;
+  if(await sha(bytes)===hash)return true;
+  return bytes.length<=4096&&keccak256(bytes)===hash;
+}
 const goodHash=x=>typeof x==="string"&&H.test(x)&&!/^0x0{64}$/i.test(x);
 const equal=(a,b)=>typeof a==="string"&&typeof b==="string"&&a.toLowerCase()===b.toLowerCase();
 const quantity=x=>{guard(typeof x==="string"&&/^0x(?:0|[1-9a-f][0-9a-f]*)$/i.test(x));return BigInt(x)};
@@ -53,9 +97,9 @@ async function verifiedAnchor(input,fetcher,now){
   const {uri:_,...anchor}=a;return {...anchor,chainId:1,requestId:input.request_id.toLowerCase(),txHash:input.tx.toLowerCase(),rpcQuorum:2,proofType:"finalized-intake-completion-rpc-quorum"};
 }
 async function originalArtifact(anchor,result,report){
-  // Strict SHA-256 subset on Free; unsupported Keccak commitments are withheld,
-  // never accepted based on archive hash_ok alone. No manifest URL downloads.
-  guard(result.length>0&&result.length<=16384&&equal("0x"+await sha(result),anchor.resultHash));
+  // SHA-256 and bounded Keccak commitments only; archive hash_ok alone is
+  // never accepted. No manifest URL downloads.
+  guard(result.length>0&&result.length<=16384&&await commitmentMatches(result,anchor.resultHash));
   const root=readJson(result);let original,kind,digest;
   if(root?.schema==="imd-picks.report/5"&&Array.isArray(root.reports)){
     guard(!report);original=root;kind="direct-json";digest=await sha(result);
@@ -63,7 +107,7 @@ async function originalArtifact(anchor,result,report){
     guard(Array.isArray(root?.files)&&root.files.length<=32);
     const list=root.files.filter(f=>typeof(f?.path??f?.name)==="string"&&/(?:^|\/)report\.json$/.test(f.path??f.name));
     guard(list.length===1&&typeof list[0].hash==="string"&&report&&report.length<=MAX_BYTES);
-    digest=await sha(report);guard(equal(list[0].hash.replace(/^0x/i,""),digest));
+    digest=await sha(report);guard(await commitmentMatches(report,list[0].hash));
     original=readJson(report);kind="verified-manifest-json";
     guard(original?.schema==="imd-picks.report/5"&&Array.isArray(original.reports));
   }
@@ -165,7 +209,7 @@ async function runScheduled(db,scheduledTime,fetcher=fetch){
   await writeStatus(db,"last-run",{status,mode:["collect","grade","calibrate"][mode],productionEnabled:false,independentHoldout:false},now);
   return status;
 }
-export {runScheduled,originalArtifact,verifiedAnchor,collectOne,gradeOne,calibrateOne};
+export {runScheduled,originalArtifact,verifiedAnchor,collectOne,gradeOne,calibrateOne,keccak256};
 export default {
   fetch(){return new Response("Not found",{status:404,headers:{"Cache-Control":"no-store"}})},
   async scheduled(event,env,ctx){await runScheduled(env.LEARNING_DB,event.scheduledTime)}
