@@ -10,9 +10,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const folder = mkdtempSync(join(tmpdir(), "imd-outcome-line-"));
 after(() => rmSync(folder, { recursive: true, force: true }));
 const built = await build({ stdin: { contents: `
-  export { signedHandicapOutcomeLine } from "./src/reportOutcomeLine";
-  export { buildDoc, marketLabel, specOf } from "./src/reportdoc";
-  export { reportPicks } from "./src/toppicks";
+  export { signedHandicapOutcomeLine, participantDisplayName, handicapDisplayMarket } from "./src/reportOutcomeLine";
+  export { buildDoc, marketLabel, specOf, decText } from "./src/reportdoc";
+  export { reportPicks, distinctReasons } from "./src/toppicks";
   export { forecastCards } from "./src/forecastCards";
   export { winningCondition } from "./src/conditions";
   export { lineSettle, canonicalGame } from "./src/swarm";
@@ -21,7 +21,7 @@ const built = await build({ stdin: { contents: `
   format: "esm", platform: "node", write: false, logLevel: "error" });
 const file = join(folder, "reader.mjs");
 writeFileSync(file, built.outputFiles[0].text);
-const { signedHandicapOutcomeLine, buildDoc, marketLabel, specOf, reportPicks, forecastCards, winningCondition, lineSettle, canonicalGame, derive, validateBundle } = await import(pathToFileURL(file));
+const { signedHandicapOutcomeLine, participantDisplayName, handicapDisplayMarket, buildDoc, marketLabel, specOf, decText, distinctReasons, reportPicks, forecastCards, winningCondition, lineSettle, canonicalGame, derive, validateBundle } = await import(pathToFileURL(file));
 
 const schema = "imd-picks.report/5", at = "2026-12-24T10:00:00Z", start = "2026-12-25T17:00:00Z";
 const deliveredAtMs = Date.parse("2026-12-24T10:02:00Z");
@@ -173,4 +173,54 @@ test("existing settlement consumes the projected sign while quarter and partial-
   const quarter = fixture(-4.25), quarterLine = signedHandicapOutcomeLine(quarter.report.event, quarter.spread, quarter.spread.outcomes[1]);
   assert.equal(quarterLine, 4.25);
   assert.equal(lineSettle("spread", quarter.spread.outcomes[1].label, quarterLine, competitors(104, 100), true), null);
+});
+
+test("verified structured probability resolves only the matched Markdown missing-probability warning", () => {
+  const x = fixture();
+  const selection = x.spread.outcomes[1].label;
+  const md = `# Synthetic report\n\n| Event | Primary prediction |\n| --- | --- |\n| ${x.report.event.name} | ${selection} (Point spread) |\n\n## 1. ${x.report.event.name}\n\nSynthetic report text.\n`;
+  const without = buildDoc(md, [], {known: x.known, deliveredAtMs});
+  assert.ok(without.problems?.some(p => p.includes("no readable probability")));
+  const before = JSON.stringify(x.bundle);
+  const withJson = buildDoc(md, [], {v3: x.bundle, known: x.known, deliveredAtMs});
+  assert.ok(!withJson.problems?.some(p => p.includes("no readable probability")));
+  assert.equal(withJson.events[0].primary.probability, .45);
+  assert.equal(JSON.stringify(x.bundle), before);
+  const invalid = structuredClone(x.bundle);
+  invalid.reports[0].primary.outcomeId = "not-delivered";
+  const rejected = buildDoc(md, [], {v3: invalid, known: x.known, deliveredAtMs});
+  assert.ok(rejected.problems?.length);
+});
+
+test("multisport abbreviated two-way handicaps preserve the explicitly selected side and quote", () => {
+  for (const [sport, eventNames, aliases, market] of [
+    ["hockey", ["North City Owls", "South Harbor Lions"], ["NCO", "SHL"], "Puck line"],
+    ["football", ["East City Bears", "West Coast Tigers"], ["ECB", "WCT"], "Spread"],
+    ["basketball", ["River City Bears", "Lake City Tigers"], ["RCB", "LCT"], "Point spread"],
+  ]) {
+    const x = fixture();
+    x.report.event.sport = sport;
+    x.report.event.participants.forEach((p,i) => {p.name=eventNames[i]});
+    x.report.event.name=eventNames.join(" at ");
+    x.spread.label=market+" "+aliases[0]+" -4.5";
+    x.spread.outcomes.forEach((o,i)=>{o.label=aliases[i]+(i===0?" -4.5":" +4.5")});
+    assert.deepEqual(projected(x),[-4.5,4.5]);
+    assert.equal(participantDisplayName(eventNames,aliases[1]),eventNames[1]);
+    assert.equal(handicapDisplayMarket(x.spread.label,x.spread.outcomes[1].label),market);
+    assert.equal(marketLabel({market:x.spread.label,outcome:x.spread.outcomes[1].label,line:4.5}),market);
+    assert.equal(x.spread.outcomes[1].p,.45);
+  }
+  assert.equal(participantDisplayName(["North City Owls","North Coast Owls"],"NCO"),undefined);
+  assert.equal(participantDisplayName(["North City Owls","South Harbor Lions"],"Lions"),undefined);
+  assert.equal(handicapDisplayMarket("Puck line NOR -1.5","SOU +2.5"),"Puck line NOR -1.5");
+});
+
+test("display precision and clause deduplication retain the original values and unique reasons", () => {
+  const q=1.23456789;
+  assert.equal(decText(q),"1.23");
+  assert.equal(decText(2),"2.00");
+  assert.equal(q,1.23456789);
+  assert.deepEqual(distinctReasons("A strong defence supports the selected side. Injuries remain a concern.", "A strong defence supports the selected side · Other evidence is limited."),[
+    "A strong defence supports the selected side.","Injuries remain a concern.","Other evidence is limited."
+  ]);
 });
