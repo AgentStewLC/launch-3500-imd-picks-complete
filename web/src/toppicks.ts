@@ -282,7 +282,7 @@ export function canonPicks(e: DocEvent, cutoff?: string): TopPick[] {
       ...price,
       confidence: conf.c, confidenceDerived: conf.derived, confidenceConflict: x.confidenceConflict, risk, riskWhy: stated ? [] : r0.why, qualifying: price.ev !== undefined && price.ev > 0,
       primary: x.rank === 1, winnerMarket: isWinnerMarket(x.market), prop: /player|prop/i.test(x.market),
-      why: distinctReasons(x.why, x.outcomeWhy), cautions, score: 0,
+      why: [distinctReasons(x.why, x.outcomeWhy).join(" ")].filter(Boolean), cautions, score: 0,
       canonical: true, undatedQuote: x.undatedQuote, quoteUnavailable: x.quoteUnavailable, tierStated: x.tier, riskStated: c.overallRisk, kind: x.kind,
     };
   });
