@@ -3,7 +3,7 @@ on:
   push:
     branches: [fix/checkout-repeat-rpc]
 permissions:
-  contents: read
+  contents: write
 jobs:
   checkout:
     runs-on: ubuntu-latest
@@ -16,6 +16,32 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       - run: npm run test:checkout
       - run: npm run build
+      - name: Read-only public Ethereum RPC connectivity
+        continue-on-error: true
+        run: |
+          node --input-type=module <<'NODE'
+          const urls = ["https://ethereum-rpc.publicnode.com","https://gateway.tenderly.co/public/mainnet","https://rpc.mevblocker.io","https://eth.llamarpc.com","https://cloudflare-eth.com"];
+          await Promise.all(urls.map(async url => {
+            const start = Date.now();
+            try {
+              const response = await fetch(url, {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"eth_chainId",params:[]}),signal:AbortSignal.timeout(8000)});
+              const data = await response.json();
+              console.log(new URL(url).hostname, response.status, data.result === "0x1" ? "Ethereum mainnet" : "unavailable or wrong chain", Date.now()-start, "ms");
+            } catch { console.log(new URL(url).hostname, "unavailable", Date.now()-start, "ms"); }
+          }));
+          NODE
+      - name: Commit only validated built frontend assets
+        if: github.ref == 'refs/heads/fix/checkout-repeat-rpc'
+        working-directory: .
+        run: |
+          git ls-files -d -z -- dist | xargs -0 -r git restore --
+          git add -- dist/index.html dist/assets
+          git diff --cached --stat
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Build tested checkout preview assets'
+          git push origin HEAD:refs/heads/fix/checkout-repeat-rpc
