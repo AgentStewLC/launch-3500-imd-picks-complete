@@ -96,7 +96,7 @@ function SportsGallery({ sports }: { sports: string[] }) {
     </div>
     <ul className="sport-tiles" ref={rail} id="sport-gallery">{sports.map(s => (
       <li key={s}><a className="tile" href={`#/sports/${encodeURIComponent(s)}`}>
-        {PHOTOS[s] ? <img src={`./img/${PHOTOS[s]}.webp`} alt="" loading="lazy" width={640} height={400} />
+        {PHOTOS[s] ? <img src={`./img/${PHOTOS[s]}.webp?v=fc0fe2f8`} alt="" loading="lazy" width={640} height={400} />
           : <span className="tile-art" style={{ "--c": sportFor(s)?.color ?? "#40E5AC" } as CSSProperties} aria-hidden="true" />}
         <span className="tile-sport-mark"><SportGlyph sport={s} /></span>
         <span className="tile-name">{t(s)}</span><span className="tile-arrow"><ArrowIcon diagonal /></span>
@@ -157,8 +157,8 @@ function Home({ onCheckout }: { onCheckout: () => void }) {
       <div className="cover arena-cover">
         <section className="hero" aria-labelledby="hero-h">
           <picture className="hero-art">
-            <source media="(max-width: 650px)" srcSet="./img/swarm-ice-mobile.webp" width={850} height={572} />
-            <img className="hero-img" src="./img/swarm-ice.webp" alt="" width={1800} height={750} fetchPriority="high" />
+            <source media="(max-width: 650px)" srcSet="./img/swarm-ice-mobile.webp?v=fc0fe2f8" width={850} height={572} />
+            <img className="hero-img" src="./img/swarm-ice.webp?v=fc0fe2f8" alt="" width={1800} height={750} fetchPriority="high" />
           </picture>
           <PracticeLink />
           <div className="hero-copy">
