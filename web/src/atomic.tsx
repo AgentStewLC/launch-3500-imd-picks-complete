@@ -3,8 +3,7 @@
  * Swarm job through the IdentityMD Intake and pays the burn and both developer rewards, or reverts the IMD payment.
  * Ethereum network fees still apply to a reverted transaction.
  * No settlement Worker, verifier key or owner is involved. After payment the sheet follows the job on the Intake
- * (Completed event) and links the report; the same selection from the same wallet is never charged twice and always
- * reopens its own report instead. ActivationCard (#/admin) sends the one permissionless deployment transaction.
+ * (Completed event) and links the report; each order id is never charged twice; an explicit fresh request uses a new order id. ActivationCard (#/admin) sends the one permissionless deployment transaction.
  */
 import { useEffect, useRef, useState } from "react";
 import { formatEther, type Address, type Hash } from "viem";
@@ -32,6 +31,7 @@ import { bundleIsCurrent, watchRequest } from "./notify";
 import { FrogWizard } from "./wizard";
 import { explorerJobUrl, isRunning, swarmLine, swarmStatus, type SwarmStatus } from "./explorer";
 import { guardedCheckout, pendingCheckoutKey, pendingCheckoutStore, type CheckoutScope, type PendingCheckout } from "./checkoutPending";
+import { checkoutAttemptKey, readAttempt, advanceAttempt } from "./checkoutAttempt";
 
 const reportHref = (requestId: Hash, block: bigint) => `#/r/${requestId}/${block}`;
 const STATUS_TEXT = ["Report delivered", "Refused by the Swarm", "Ended without a result"];
@@ -134,15 +134,18 @@ export const reasonText = (t: (k: string) => string, c: string) => (LABEL[c] ? `
 
 // Limit the time spent waiting for a read, never the wallet signature or receipt. A late
 // response cannot open checkout. The user can retry with the same selections.
-async function checkedQuote(customer: Address, n: number, job: Pick<ReturnType<typeof jobBody>, "slipId" | "legacySlipIds">,
+async function checkedQuote(customer: Address, n: number, job: Pick<ReturnType<typeof jobBody>, "slipId" | "legacySlipIds" | "attempt">,
   progress?: (checked: number, total: number) => void) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15_000);
+  // First read the exact order ids. Only initial orders need the legacy reschedule recovery.
+  // Historical RPC reads have a separate, bounded budget; every timeout still fails closed.
+  let timer = setTimeout(() => controller.abort(), 18_000);
+  const directChecked = () => { clearTimeout(timer); timer = setTimeout(() => controller.abort(), 120_000); };
   try {
     const deadline = new Promise<never>((_, reject) => controller.signal.addEventListener("abort", () =>
       reject(Error("Ethereum took too long to check your order. Your picks are saved. Please retry.")), { once: true }));
     return await Promise.race([deadline, co.quote(checkoutReader as never, customer, n, job.slipId, job.legacySlipIds,
-      { idOfBody: selectionIdOfBody, history: historyClient as never, progress, signal: controller.signal })]);
+      job.attempt > 1 ? {} : { idOfBody: selectionIdOfBody, history: historyClient as never, progress, directChecked, signal: controller.signal })]);
   } finally { clearTimeout(timer); }
 }
 
@@ -161,14 +164,30 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
   const { address, chainId, balance, client, openSheet, switchChain, refresh, sheet } = useWallet();
   const savedQuestion = useQuestion();
   const question = coupon?.question ?? savedQuestion;
-  const [attempt, setAttempt] = useState(1);
+  const [, refreshAttempt] = useState(0);
   const fullCoupon = !coupon || slip.length === rawSlip.length;
-  const job = jobBody(slip, question, getFeedback(), getLang(), attempt, !!coupon);
+  const baseJob = jobBody(slip, question, getFeedback(), getLang(), 1, !!coupon);
+  const attemptKey = address ? checkoutAttemptKey(address, baseJob.slipId) : null;
+  let attempt = 1, attemptError: string | null = null;
+  try { if (attemptKey) attempt = readAttempt(localStorage, attemptKey); } catch (e) { attemptError = errText(e); }
+  const job = attempt === 1 ? baseJob : jobBody(slip, question, getFeedback(), getLang(), attempt, !!coupon);
+  useEffect(() => {
+    const changed = (e: StorageEvent) => { if (e.key === attemptKey || e.key === null) refreshAttempt(v => v + 1); };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [attemptKey]);
+  const assertAttempt = () => {
+    if (!attemptKey || attemptError || readAttempt(localStorage, attemptKey) !== attempt)
+      throw Error("Your order or quote changed. Refresh the quote and review it again.");
+  };
   const n = slip.length;
   const delivery = leadFor(n, useLatency());
   const slow = delivery.estimatedDeliveryMin > REPORT_TARGET_MIN;
   const slowMessage = t("The current delivery estimate exceeds one hour. Try again when the queue is shorter.");
-  const [q, setQ] = useState<co.Quote | null>(null);
+  const [quoted, setQuoted] = useState<{ key: string; value: co.Quote } | null>(null);
+  const quoteKey = [address?.toLowerCase(), job.slipId, chainId].join("/");
+  const q = quoted?.key === quoteKey ? quoted.value : null;
+  const setQ = (value: co.Quote | null) => setQuoted(value ? { key: quoteKey, value } : null);
   const [paid, setPaid] = useState<{ requestId: Hash; block: bigint | null; tx: Hash | null } | null>(null);
   const [busy, setBusy] = useState<"approve" | "pay" | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -262,8 +281,8 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     setQ(null); setQuoteError(null);
     refreshOrder();
     return () => { readVersion.current++; };
-  }, [address, supportedNetwork, open, job.slipId, n]); // eslint-disable-line
-  useEffect(() => { setPaid(null); setMsg(null); }, [address]);
+  }, [address, supportedNetwork, chainId, open, job.slipId, n]); // eslint-disable-line
+  useEffect(() => { setPaid(null); setMsg(null); setAdult(false); setAck(""); }, [address, job.slipId]);
   // The wallet already polls IMD. Recheck the contract quote when a conversion changes that balance.
   useEffect(() => {
     if (q && !q.enough && balance != null && balance !== q.balance) refreshOrder();
@@ -328,7 +347,7 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     }
   };
   const s = co.shares(Math.min(Math.max(n, 1), 14));
-  const orderReady = !pendingPayment && !pendingError && !slow && !requestErrors.length && fullCoupon && !(coupon && revised) && operatorOpen && open && job.fits && adm?.ok && adm.live && acked && adult && !!q && q.intakeOk && q.recipientOk && !q.existing && n > 0 && n <= co.MAX_EVENTS && !paid;
+  const orderReady = !attemptError && !pendingPayment && !pendingError && !slow && !requestErrors.length && fullCoupon && !(coupon && revised) && operatorOpen && open && job.fits && adm?.ok && adm.live && acked && adult && !!q && q.intakeOk && q.recipientOk && !q.existing && n > 0 && n <= co.MAX_EVENTS && !paid;
   const canPay = chainId === CHAIN_ID && orderReady && !!q?.enough;
   const due = deliverByFor(slip);
 
@@ -396,15 +415,19 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     if (!orderReady || !q || !address || !client || intent.current !== checkoutKey || !await directCheckoutAvailable()) return false;
     const checked = await preflight();
     if (!checked || checked.body.slipId !== job.slipId || intent.current !== checkoutKey) return false;
+    assertAttempt();
     const fresh = await checkedQuote(address, n, job);
     const [accounts, net] = await Promise.all([client.getAddresses(), client.getChainId()]);
+    assertAttempt();
     if (intent.current !== checkoutKey || accounts[0]?.toLowerCase() !== address.toLowerCase() || net !== permittedChain || fresh.existing || !fresh.intakeOk || !fresh.recipientOk || fresh.price !== q.price || fresh.balance !== q.balance)
       throw Error(t("Your order or quote changed. Refresh the quote and review it again."));
     return true;
   };
   const assertWallet = async (scope: CheckoutScope, actionKey: string) => {
+    assertAttempt();
     if (!client) throw new Error(t("Reconnect the same wallet on Ethereum to continue."));
     const [accounts, network] = await Promise.all([client.getAddresses(), client.getChainId()]);
+    assertAttempt();
     if (intent.current !== actionKey || accounts[0]?.toLowerCase() !== scope.customer.toLowerCase() || network !== CHAIN_ID)
       throw new Error(t("Reconnect the same wallet on Ethereum to continue."));
   };
@@ -443,6 +466,27 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
   const guarded = (fn: () => Promise<void>) => pendingScope
     ? guardedCheckout(pendingScope, pendingCheckoutStore, saved => resumePayment(saved, checkoutKey), fn, typeof navigator !== "undefined" ? navigator.locks : undefined)
     : Promise.resolve();
+  const freshOrder = () => {
+    if (!q?.existing || !pendingScope || !attemptKey || acting.current || pendingPayment || pendingError || attemptError) return;
+    // No new identity if a prior approval/payment still needs reconciliation. Serialize against payment in this scope.
+    const start = async () => {
+      assertAttempt();
+      if (pendingCheckoutStore.load(pendingScope)) throw Error("Check the existing transaction before trying again.");
+      pendingCheckoutStore.prepare(pendingScope);
+      advanceAttempt(localStorage, attemptKey, attempt, q.existing!);
+      setQ(null); setPaid(null); setAdult(false); setAck(""); setMsg(null); setAdm(null);
+      refreshAttempt(v => v + 1);
+    };
+    acting.current = true;
+    setBusy("pay");
+    const run = typeof navigator !== "undefined" && navigator.locks
+      ? navigator.locks.request(pendingCheckoutKey(pendingScope), { ifAvailable: true }, lock => {
+        if (!lock) throw Error("Another checkout action is already in progress. Please retry.");
+        return start();
+      })
+      : start();
+    void run.catch(e => setMsg(errText(e))).finally(() => { acting.current = false; setBusy(null); });
+  };
   const checkPending = () => pendingScope && act(pendingPayment?.phase === "approval" ? "approve" : "pay", () => guarded(async () => {
     setPendingPayment(null); setPendingError(null);
   }));
@@ -475,6 +519,7 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
     const changed = () => new Error(t("Your order or quote changed. Refresh the quote and review it again."));
     const checkWallet = async () => {
       const [accounts, network] = await Promise.all([client.getAddresses(), client.getChainId()]);
+      assertAttempt();
       if (accounts[0]?.toLowerCase() !== buyer.toLowerCase() || network !== CHAIN_ID || intent.current !== checkoutKey)
         throw new Error(t("Reconnect the same wallet on Ethereum to continue."));
     };
@@ -602,7 +647,7 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
           <p className="fine">{t("Manual events use the times you entered. Copied odds are unverified. Manual events are excluded from automatic grading and the verified record.")}</p>
         </section>}
         {!!requestErrors.length && <p className="note err" role="alert">{requestErrors.map(error => t(error)).join(" ")}</p>}
-        {q?.existing && <p className="note" role="status">{t("You already ordered research for this exact selection. That order and its report are unchanged.")} <button className="btn small ghost" onClick={() => { setQ(null); setPaid(null); setAdult(false); setAck(""); setMsg(null); setAdm(null); setAttempt(previous => Math.max(previous + 1, Date.now())); }}>{t("Request fresh research as a new order")}</button> <span className="fine block">{t("A fresh request is a new paid order with its own request id. It is never sent automatically.")}</span></p>}
+        {q?.existing && <p className="note" role="status">{t("You already ordered research for this exact selection. That order and its report are unchanged.")} <button className="btn small ghost" disabled={!!busy || !!pendingPayment || !!pendingError || !!attemptError} onClick={freshOrder}>{t("Request fresh research as a new order")}</button> <span className="fine block">{t("A fresh request is a new paid order with its own request id. It is never sent automatically.")}</span></p>}
         {!requestErrors.length && !job.fits && <p className="note err" role="alert">{t("This selection is too long for one Swarm job. Remove an event and try again.")}</p>}
         <dl className="facts">
           <div><dt>{t(n === 1 ? "Complete analysis of 1 event" : "Complete analysis of {n} events", { n })}</dt><dd className="num">{priceText(n)} IMD</dd></div>
@@ -611,7 +656,7 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
         {adm && !adm.ok && (adm.unavailable ? <p className="note warn" role="status">{t("Live admission check unavailable. Nothing was charged.")} <span className="fine">{t("You can still preview this checkout; payment opens when the live check answers for this exact job.")}</span></p>
           : <p className="note err" role="alert">{t("The Swarm's admission check refused this job, so nothing was charged: {x}", { x: adm.reason ?? "" })}</p>)}
         {adm?.ok && adm.live && <p className="fine">{t("Admission check passed for this exact job.")}</p>}
-        <p className="fine">{t("Payment is final. There is no refund if the Swarm refuses the job or does not deliver. The same selection cannot be charged twice from this wallet.")}</p>
+        <p className="fine">{t("Payment is final. There is no refund if the Swarm refuses the job or does not deliver. The same order cannot be charged twice from this wallet.")}</p>
         {!researchMode && readAt && <p className="fine">{t(automatic ? "Odds checked {d}. Bookmaker prices refresh automatically when your research request and IMD fee stay the same." : "Odds last checked {d}. They are rechecked when you pay; only a changed start, line or price asks you to confirm again.", { d: new Date(readAt).toLocaleString() })}</p>}
         <p className="fine">{n > 0 && due && t("Estimated delivery about {m} min after payment", { m: delivery.estimatedDeliveryMin })}</p>
         {risky.length > 0 && !paid && <div className="note warn" role="status"><p>{t("Delivery risk: the report may arrive close to the start of {x}.", { x: risky.map((g) => g.label).join(", ") })}</p>
@@ -654,12 +699,13 @@ export function AtomicCheckout({ onClose, coupon }: { onClose: () => void; coupo
           </>}
         {converted && !paid && <p className="fine" role="status">{t("Conversion complete. Your IMD is in your wallet. Confirm the report order to start research.")}</p>}
         {walletStep && busy && <p className="note" role="status">{t(walletStep)}</p>}
-        {pendingPayment && !paid && <div className="note" role="status">
+        {pendingPayment && <div className="note" role="status">
           {!(transactionError?.status === "unmatched" && transactionError.tx.toLowerCase() === pendingPayment.tx.toLowerCase()) && <p>{t(pendingPayment.phase === "approval" ? "Approval submitted. Its status is not confirmed yet. Check this transaction before trying again." : "Payment submitted. Its status is not confirmed yet. Check this transaction before trying again.")}</p>}
           <p className="wrap-row"><button className="btn ghost small" type="button" disabled={!!busy} onClick={checkPending}>{t(busy ? "Checking transaction status…" : "Check transaction status")}</button>
             <a href={etherscan("tx", pendingPayment.tx)} target="_blank" rel="noreferrer">{t("View transaction on Etherscan")}</a></p>
           {memoryOnly && <p className="fine">{t("This transaction is saved only for this open page. Keep it open until its status is confirmed.")}</p>}
         </div>}
+        {attemptError && <p className="note err" role="alert">{t(attemptError)}</p>}
         {pendingError && <p className="note err" role="alert">{t(pendingError)}</p>}
         {msg && <p className="note err" role="alert">{t(msg)}</p>}
         {transactionError && transactionError.tx !== pendingPayment?.tx && <p className="fine"><a href={etherscan("tx", transactionError.tx)} target="_blank" rel="noreferrer">{t("View transaction on Etherscan")}</a></p>}
