@@ -982,3 +982,39 @@ html[lang="zh"]{--font-body:"Inter","Noto Sans SC","Noto Sans JP",system-ui,sans
 .fight-research a { color:var(--mint); text-decoration:underline; text-underline-offset:3px; }
 .fight-research .fight-action { text-align:center; }
 @media(max-width:680px) { .fight-research .fight-action { width:100%; } }
+
+/* Report-only polish. Keep the probability, selection and alternative visually distinct. */
+.forecast-card { border-inline-start: 3px solid #46d9b2; }
+.forecast-card .forecast-choice { text-wrap: balance; }
+.forecast-card .forecast-prob { padding: .6rem .7rem; border-radius: 10px; background: #12382f; border: 1px solid #2b6655; }
+.forecast-card .forecast-alt { border-radius: 8px; }
+.forecast-card .forecast-meta[data-risk="high"] span:nth-child(2) { color: #ffe0a3; background: #46321f; }
+/* Compact paper layout only: retain all text, risk badges and expanded settlement rules. */
+.pdf-card-layout .forecast-cards { max-width: none; }
+.pdf-card-layout .forecast-cards > ol { gap: 8px; }
+.pdf-card-layout .forecast-card { padding: 11px 13px; border-radius: 10px; font-size: 13px; }
+.pdf-card-layout .forecast-card header { padding-bottom: 5px; gap: 7px; }
+.pdf-card-layout .forecast-card h2 { font-size: 14px; }
+.pdf-card-layout .forecast-primary { gap: 10px; padding-block: 7px 5px; grid-template-columns: minmax(0,1fr) 120px; }
+.pdf-card-layout .forecast-choice { font-size: 20px; line-height: 1.15; margin: 3px 0; }
+.pdf-card-layout .forecast-card .forecast-prob { padding: 4px 7px; gap: 1px; }
+.pdf-card-layout .forecast-prob strong { font-size: 23px; }
+.pdf-card-layout .forecast-card .forecast-market,
+.pdf-card-layout .forecast-card .forecast-prob span,
+.pdf-card-layout .forecast-card .forecast-prob small,
+.pdf-card-layout .forecast-card .forecast-alt p,
+.pdf-card-layout .forecast-card .forecast-quote,
+.pdf-card-layout .forecast-card .forecast-rule,
+.pdf-card-layout .forecast-card .forecast-risk { font-size: 12px; line-height: 1.3; }
+.pdf-card-layout .forecast-card .forecast-quote { margin: 4px 0 1px; }
+.pdf-card-layout .forecast-card .forecast-rule p { margin: 1px 0; }
+.pdf-card-layout .forecast-card .forecast-answer,
+.pdf-card-layout .forecast-card .forecast-alt { padding: 5px 8px; margin-top: 5px; }
+.pdf-card-layout .forecast-card .forecast-answer p { font-size: 13px; line-height: 1.32; margin: 3px 0 0; }
+.pdf-card-layout .forecast-card .forecast-answer .forecast-risk { font-size: 12px; line-height: 1.3; }
+.pdf-card-layout .forecast-card .forecast-alt-choice strong { font-size: 15px; }
+.pdf-card-layout .forecast-card .forecast-meta span { padding: 1px 6px; font-size: 11px; }
+.pdf-card-layout .win-ranking .win-row { padding: 5px 10px; min-height: 0; }
+.pdf-card-layout .win-ranking .win-row strong { font-size: 13px; }
+.pdf-card-layout .win-ranking .win-row .win-rate { font-size: 15px; }
+.pdf-card-layout .win-ranking .win-row .win-label span { font-size: 11px; }
