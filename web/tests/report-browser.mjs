@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { createRequire } from "node:module";
+const { chromium } = createRequire(process.env.REPORT_TEST_REQUIRE || import.meta.url)("playwright");
 import { execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,6 +18,7 @@ try {
   await page.setViewportSize({width:1200,height:900});
   const download=page.waitForEvent("download",{timeout:90000});
   const pages=await page.evaluate(()=>window.makeRegressionPdf());
+  console.log("Actual exported PDF pages:",pages);
   const saved=join(mkdtempSync(join(tmpdir(),"imd-report-browser-")),"report.pdf");
   await (await download).saveAs(saved);
   const pdf=execFileSync("pdftotext",["-layout",saved,"-"],{encoding:"utf8"}).replace(/\s+/g," ");
