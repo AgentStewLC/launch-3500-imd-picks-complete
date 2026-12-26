@@ -1,0 +1,165 @@
+// The only persistent binding is the separate private D1. No HTTP API.
+const INTAKE="0xa43e6f75ee006411f79ac1c84120606c2330de82";
+const TOPIC="0xd4ad2d2ef4e8ea9995103f34e322dbefb2534f3a52984a308f7db8e257b76fa1";
+const RPCS=["https://ethereum-rpc.publicnode.com","https://gateway.tenderly.co/public/mainnet"];
+const H=/^0x[0-9a-f]{64}$/i;
+const MAX_OFFICIAL=262144, MAX_RPC=196608, MAX_BYTES=98304;
+const guard=(ok)=>{if(!ok)throw new Error("evidence-withheld")};
+const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,"0")).join("");
+const sha=async b=>hex(await crypto.subtle.digest("SHA-256",b));
+const goodHash=x=>typeof x==="string"&&H.test(x)&&!/^0x0{64}$/i.test(x);
+const equal=(a,b)=>typeof a==="string"&&typeof b==="string"&&a.toLowerCase()===b.toLowerCase();
+const quantity=x=>{guard(typeof x==="string"&&/^0x(?:0|[1-9a-f][0-9a-f]*)$/i.test(x));return BigInt(x)};
+const readJson=b=>JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(b));
+const rawBytes=b=>{guard(b instanceof ArrayBuffer||ArrayBuffer.isView(b)||Array.isArray(b));return Array.isArray(b)?Uint8Array.from(b):new Uint8Array(b.buffer??b,b.byteOffset??0,b.byteLength)};
+async function limited(response,max){
+  guard(response.ok&&response.body&&!(Number(response.headers.get("content-length"))>max));
+  const parts=[];let size=0;const reader=response.body.getReader();
+  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;guard(size<=max);parts.push(value)}}
+  finally{void reader.cancel().catch(()=>{});reader.releaseLock()}
+  const result=new Uint8Array(size);let off=0;for(const p of parts){result.set(p,off);off+=p.length}return result;
+}
+function decodeCompletion(data){
+  guard(typeof data==="string"&&/^0x[0-9a-f]+$/i.test(data)&&data.length%64===2&&data.length<=33000);
+  const raw=data.slice(2),word=i=>BigInt("0x"+raw.slice(i*64,(i+1)*64));
+  guard(raw.length>=320&&word(0)===0n&&word(2)===128n&&(word(3)===0n||word(3)===1n));
+  const len=Number(word(4));guard(Number.isSafeInteger(len)&&len>0&&len<=8192&&raw.length===320+Math.ceil(len/32)*64&&/^0*$/.test(raw.slice(320+len*2)));
+  const bytes=Uint8Array.from(raw.slice(320,320+2*len).match(/../g),x=>parseInt(x,16));
+  const uri=new TextDecoder("utf-8",{fatal:true}).decode(bytes);
+  const resultHash="0x"+raw.slice(64,128).toLowerCase();guard(goodHash(resultHash)&&uri.trim().length>0);
+  return {resultHash,uri};
+}
+async function anchorFor(endpoint,input,fetcher,now){
+  const rpc=async(method,params)=>{
+    const r=await fetcher(endpoint,{method:"POST",redirect:"error",credentials:"omit",headers:{"Content-Type":"application/json",Accept:"application/json"},signal:AbortSignal.timeout(7000),body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});
+    guard(r.headers.get("content-type")?.toLowerCase().includes("application/json"));
+    const j=readJson(await limited(r,MAX_RPC));guard(j.jsonrpc==="2.0"&&j.id===1&&!j.error&&j.result!=null);return j.result;
+  };
+  const [chain,receipt,finalized]=await Promise.all([rpc("eth_chainId",[]),rpc("eth_getTransactionReceipt",[input.tx]),rpc("eth_getBlockByNumber",["finalized",false])]);
+  guard(quantity(chain)===1n&&receipt.status==="0x1"&&equal(receipt.transactionHash,input.tx)&&goodHash(receipt.blockHash)&&Array.isArray(receipt.logs));
+  const block=quantity(receipt.blockNumber);guard(block>=26164897n&&block===BigInt(input.block)&&quantity(finalized.number)>=block&&goodHash(finalized.hash));
+  const logs=receipt.logs.filter(l=>equal(l.address,INTAKE)&&Array.isArray(l.topics)&&equal(l.topics[0],TOPIC)&&equal(l.topics[1],input.request_id));
+  guard(logs.length===1);const l=logs[0];guard(l.topics.length===2&&l.removed===false&&equal(l.transactionHash,input.tx)&&equal(l.blockHash,receipt.blockHash)&&quantity(l.blockNumber)===block);
+  const completion=decodeCompletion(l.data);guard(equal(completion.resultHash,input.result_hash));
+  const b=await rpc("eth_getBlockByNumber",[receipt.blockNumber,false]);
+  guard(quantity(b.number)===block&&equal(b.hash,receipt.blockHash)&&Array.isArray(b.transactions)&&b.transactions.some(t=>equal(t,input.tx)));
+  const ts=quantity(b.timestamp)*1000n;guard(ts>0n&&ts<=BigInt(now)&&ts<=BigInt(Number.MAX_SAFE_INTEGER));
+  return {blockNumber:String(block),blockHash:b.hash.toLowerCase(),deliveredAt:new Date(Number(ts)).toISOString(),...completion};
+}
+async function verifiedAnchor(input,fetcher,now){
+  guard(goodHash(input.request_id)&&goodHash(input.tx)&&goodHash(input.result_hash)&&Number.isSafeInteger(input.block));
+  // Exactly two configured read-only providers. No fallback on unavailable or disagreement.
+  const [a,b]=await Promise.all(RPCS.map(r=>anchorFor(r,input,fetcher,now)));guard(JSON.stringify(a)===JSON.stringify(b));
+  const {uri:_,...anchor}=a;return {...anchor,chainId:1,requestId:input.request_id.toLowerCase(),txHash:input.tx.toLowerCase(),rpcQuorum:2,proofType:"finalized-intake-completion-rpc-quorum"};
+}
+async function originalArtifact(anchor,result,report){
+  // Strict SHA-256 subset on Free; unsupported Keccak commitments are withheld,
+  // never accepted based on archive hash_ok alone. No manifest URL downloads.
+  guard(result.length>0&&result.length<=16384&&equal("0x"+await sha(result),anchor.resultHash));
+  const root=readJson(result);let original,kind,digest;
+  if(root?.schema==="imd-picks.report/5"&&Array.isArray(root.reports)){
+    guard(!report);original=root;kind="direct-json";digest=await sha(result);
+  }else{
+    guard(Array.isArray(root?.files)&&root.files.length<=32);
+    const list=root.files.filter(f=>typeof(f?.path??f?.name)==="string"&&/(?:^|\/)report\.json$/.test(f.path??f.name));
+    guard(list.length===1&&typeof list[0].hash==="string"&&report&&report.length<=MAX_BYTES);
+    digest=await sha(report);guard(equal(list[0].hash.replace(/^0x/i,""),digest));
+    original=readJson(report);kind="verified-manifest-json";
+    guard(original?.schema==="imd-picks.report/5"&&Array.isArray(original.reports));
+  }
+  guard(original.reports.length>0&&original.reports.length<=14);
+  return {report:original,artifactSha256:digest,artifactKind:kind};
+}
+async function parts(db,input){
+  const list=(await db.prepare("SELECT name,idx,body FROM learning_import_part WHERE request_id=? ORDER BY name,idx LIMIT 6").bind(input.request_id).all()).results;
+  guard(list.length>0&&list.length<=5);
+  const assemble=(name,size)=>{
+    const selected=list.filter(r=>r.name===name);if(size===0){guard(!selected.length);return undefined}
+    const result=new Uint8Array(size);let offset=0;
+    for(let i=0;i<selected.length;i++){const r=selected[i],p=rawBytes(r.body);guard(r.idx===i&&p.length>0&&p.length<=32768&&offset+p.length<=size);result.set(p,offset);offset+=p.length}
+    guard(offset===size);return result;
+  };
+  return {result:assemble("result",input.result_size),report:assemble("report",input.report_size)};
+}
+const safeHour=ms=>Math.floor(ms/3600000)*3600000;
+const writeStatus=(db,kind,summary,at)=>db.prepare("INSERT INTO learning_summary(kind,summary,at) VALUES(?,?,?) ON CONFLICT(kind) DO UPDATE SET summary=excluded.summary,at=excluded.at").bind(kind,JSON.stringify(summary),at).run();
+async function markFailure(db,table,keyName,id,attempts,now){
+  // Table/column are internal constants; never caller-controlled.
+  guard((table==="learning_import"&&keyName==="request_id")||(table==="learning_review_inbox"&&keyName==="fixture_key"));
+  await db.prepare("UPDATE "+table+" SET attempts=?, status=?, next_at=? WHERE "+keyName+"=? AND status='pending'").bind(attempts+1,attempts+1>=3?"withheld":"pending",now+6*3600000,id).run();
+}
+async function collectOne(db,fetcher,now){
+  const row=await db.prepare("SELECT request_id,tx,block,result_hash,events,result_size,report_size,attempts FROM learning_import WHERE status='pending' AND next_at<=? ORDER BY next_at,request_id LIMIT 1").bind(now).first();
+  if(!row)return null;
+  try{
+    guard(row.result_size>=1&&row.result_size<=16384&&row.report_size>=0&&row.report_size<=MAX_BYTES);
+    const bytes=await parts(db,row),anchor=await verifiedAnchor(row,fetcher,now);
+    const original=await originalArtifact(anchor,bytes.result,bytes.report);
+    guard(original.report.reports.length===row.events);
+    await db.batch([
+      db.prepare("INSERT INTO learning_delivery(request_id,tx,block,result,report,anchor,collected_at) VALUES(?,?,?,?,?,?,?)").bind(row.request_id,row.tx,row.block,bytes.result.buffer,bytes.report?.buffer??null,JSON.stringify(anchor),now),
+      db.prepare("UPDATE learning_import SET status='verified' WHERE request_id=? AND status='pending'").bind(row.request_id),
+      db.prepare("DELETE FROM learning_import_part WHERE request_id=?").bind(row.request_id)
+    ]);
+    return "verified-original";
+  }catch{await markFailure(db,"learning_import","request_id",row.request_id,row.attempts,now);return "unverified-original-withheld"}
+}
+const hosts={NHL:["api-web.nhle.com","www.nhl.com","nhl.com"],NBA:["www.nba.com","nba.com"],NFL:["www.nfl.com","nfl.com","static.www.nfl.com","www.nflgsis.com"],MLB:["statsapi.mlb.com","www.mlb.com","mlb.com"]};
+async function officialBytes(league,source,fetcher){
+  guard(hosts[league]&&typeof source==="string"&&source.length<=512);
+  const u=new URL(source);guard(u.protocol==="https:"&&!u.username&&!u.password&&!u.port&&hosts[league].includes(u.hostname));
+  return limited(await fetcher(u.href,{redirect:"error",credentials:"omit",signal:AbortSignal.timeout(7000)}),MAX_OFFICIAL);
+}
+async function gradeOne(db,fetcher,now){
+  const job=await db.prepare("SELECT fixture_key,request_id,review_json,result_json,attempts FROM learning_review_inbox WHERE status='pending' AND next_at<=? ORDER BY next_at,fixture_key LIMIT 1").bind(now).first();
+  if(!job)return null;
+  try{
+    const review=JSON.parse(job.review_json),g=JSON.parse(job.result_json);
+    guard(job.fixture_key.startsWith(review.league+":")&&job.fixture_key.length<=170&&g.reviewed===true&&/^[a-f0-9]{64}$/.test(g.evidenceSha256));
+    const d=await db.prepare("SELECT tx,block,result,report,anchor FROM learning_delivery WHERE request_id=?").bind(job.request_id).first();guard(d);
+    const saved=JSON.parse(d.anchor),anchor=await verifiedAnchor({request_id:job.request_id,tx:d.tx,block:d.block,result_hash:saved.resultHash},fetcher,now);
+    const original=await originalArtifact(anchor,rawBytes(d.result),d.report==null?undefined:rawBytes(d.report));
+    const bytes=await officialBytes(review.league,g.source,fetcher);guard(await sha(bytes)===g.evidenceSha256);
+    const nfl=review.league==="NFL",f=nfl?ForecastRules.extractOriginalNFLForecast(anchor,original,review):ForecastRules.extractOriginalForecast(anchor,original,review);
+    const outcome=nfl?ResultRules.gradeReviewedNFLForecast({forecast:f},g,{witnessedAt:anchor.deliveredAt},now):ResultRules.gradeReviewedForecast({forecast:f},g,{witnessedAt:anchor.deliveredAt},now);
+    const row={league:f.league,eventId:f.eventId,start:f.start,freezeAt:f.freezeAt,finalAt:g.finalAt,p:nfl?[f.homeProbability,f.awayProbability,f.tieProbability]:[f.homeProbability,1-f.homeProbability],y:nfl?["home","away","tie"].indexOf(outcome):outcome===1?0:1};
+    // Same validation as PR 61, with no fit on insufficient sample.
+    exploratoryCalibration([row]);
+    const eventKey=f.league+":"+f.eventId,sourceKey=ResultRules.reviewedResultSourceKey(g.source,f.league);
+    // Cap the entire private study at 64 rows per league; don't silently sample.
+    const existing=(await db.prepare("SELECT fixture_key FROM learning_calibration WHERE fixture_key>=? AND fixture_key<? LIMIT 65").bind(f.league+":",f.league+";").all()).results;guard(existing.length<64);
+    await db.batch([
+      db.prepare("INSERT INTO learning_calibration(fixture_key,event_key,source_key,row_json) VALUES(?,?,?,?)").bind(job.fixture_key,eventKey,sourceKey,JSON.stringify(row)),
+      db.prepare("INSERT INTO learning_official(fixture_key,source,digest,bytes,fetched_at) VALUES(?,?,?,?,?)").bind(job.fixture_key,g.source,g.evidenceSha256,bytes.buffer,now),
+      db.prepare("INSERT INTO learning_evaluation(fixture_key,event_key,source_key,summary,at) VALUES(?,?,?,?,?)").bind(job.fixture_key,eventKey,sourceKey,JSON.stringify({winnerOnly:true,productionEnabled:false,independentHoldout:false}),now),
+      db.prepare("UPDATE learning_review_inbox SET status='verified' WHERE fixture_key=? AND status='pending'").bind(job.fixture_key)
+    ]);
+    return "reviewed-winner-scored";
+  }catch{await markFailure(db,"learning_review_inbox","fixture_key",job.fixture_key,job.attempts,now);return "review-withheld"}
+}
+async function calibrateOne(db,now){
+  const league=calibrationLeagues[Math.floor(now/3600000)%calibrationLeagues.length];
+  const entries=(await db.prepare("SELECT row_json FROM learning_calibration WHERE fixture_key>=? AND fixture_key<? LIMIT 65").bind(league+":",league+";").all()).results;
+  const state=entries.length>64?{status:"capacity-withheld",productionEnabled:false}:exploratoryCalibration(entries.map(e=>JSON.parse(e.row_json))).groups[league];
+  await writeStatus(db,"calibration:"+league,state,now);return state.status;
+}
+async function runScheduled(db,scheduledTime,fetcher=fetch){
+  guard(db&&Number.isSafeInteger(scheduledTime));const now=safeHour(scheduledTime);
+  // One transaction claim per UTC hour; reject duplicate/old invocations. No
+  // growing log table; no external call if disabled or already run.
+  const claim=await db.prepare("INSERT INTO learning_summary(kind,summary,at) VALUES('last-hour','{}',?) ON CONFLICT(kind) DO UPDATE SET at=excluded.at,summary=excluded.summary WHERE learning_summary.at<excluded.at").bind(now).run();
+  if(claim.meta.changes!==1)return "duplicate-hour";
+  const paused=await db.prepare("SELECT summary FROM learning_summary WHERE kind='pause'").first();
+  if(paused?.summary==="true"){await writeStatus(db,"last-run",{status:"paused",productionEnabled:false},now);return "paused"}
+  // Alternate between import, reviewed official result, and bounded calibration.
+  const mode=Math.floor(now/3600000)%3;
+  let status=mode===0?await collectOne(db,fetcher,scheduledTime):mode===1?await gradeOne(db,fetcher,scheduledTime):await calibrateOne(db,scheduledTime);
+  if(status===null)status="waiting-for-authorized-input";
+  await writeStatus(db,"last-run",{status,mode:["collect","grade","calibrate"][mode],productionEnabled:false,independentHoldout:false},now);
+  return status;
+}
+export {runScheduled,originalArtifact,verifiedAnchor,collectOne,gradeOne,calibrateOne};
+export default {
+  fetch(){return new Response("Not found",{status:404,headers:{"Cache-Control":"no-store"}})},
+  async scheduled(event,env,ctx){await runScheduled(env.LEARNING_DB,event.scheduledTime)}
+};
