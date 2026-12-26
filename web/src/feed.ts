@@ -44,7 +44,7 @@ type Side = { close?: { odds?: string | number }; open?: { odds?: string | numbe
 type RawOdds = { provider?: { displayName?: string; name?: string }; details?: string; overUnder?: number; drawOdds?: { moneyLine?: number };
   homeTeamOdds?: { moneyLine?: number }; awayTeamOdds?: { moneyLine?: number };
   moneyline?: { home?: Side; away?: Side; draw?: Side } };
-type RawComp = { timeValid?: boolean; neutralSite?: boolean; type?: { abbreviation?: string; text?: string }; id?: string; date?: string; startDate?: string; venue?: { fullName?: string; address?: { city?: string; state?: string; country?: string } }; odds?: RawOdds[]; status?: { type?: { state?: string } };
+type RawComp = { timeValid?: boolean; neutralSite?: boolean; type?: { abbreviation?: string; text?: string }; id?: string; date?: string; startDate?: string; venue?: { fullName?: string; address?: { city?: string; state?: string; country?: string } }; odds?: (RawOdds | null)[] | null; status?: { type?: { state?: string } };
   competitors?: { homeAway?: string; records?: { summary?: string }[]; team?: { displayName?: string; logo?: string }; athlete?: { displayName?: string; fullName?: string; flag?: { href?: string } } }[] };
 type Raw = { id?: string; name?: string; date?: string; competitions?: RawComp[]; groupings?: { competitions?: RawComp[] }[]; status?: { type?: { state?: string } } };
 
@@ -63,10 +63,14 @@ export function quotesOf(r: RawOdds, draws: boolean): Quote[] {
   return out;
 }
 
-export function parseOdds(list: RawOdds[] | undefined, draws: boolean, readAt?: string): Odds | undefined {
-  if (!list?.length) return undefined;
-  const quotes = list.flatMap((r) => quotesOf(r, draws));
-  const first = list[0];
+export function parseOdds(list: (RawOdds | null | undefined)[] | null | undefined, draws: boolean, readAt?: string): Odds | undefined {
+  // ESPN publishes future fixtures with odds: [null] before a bookmaker opens a market.
+  // Missing odds must never invalidate the fixture or invent a price.
+  if (!Array.isArray(list)) return undefined;
+  const rows = list.filter((row): row is RawOdds => !!row && typeof row === "object" && !Array.isArray(row));
+  if (!rows.length) return undefined;
+  const quotes = rows.flatMap((r) => quotesOf(r, draws));
+  const first = rows[0];
   const basis = quotes.find((q) => q.complete);
   const o: Odds = { provider: basis?.provider ?? first.provider?.displayName ?? first.provider?.name ?? "Bookmaker", details: first.details, overUnder: first.overUnder,
     home: basis?.home, away: basis?.away, draw: basis?.draw, quotes, basis: basis ? { provider: basis.provider, snapshot: basis.snapshot } : undefined, readAt, draws };
