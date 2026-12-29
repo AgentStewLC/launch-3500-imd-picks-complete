@@ -9,7 +9,7 @@
  *   scheduler ingests (winner/1x2 and game totals; other markets stay open until a result feed carries their stat).
  * - evaluateModels: chronological, leak-free evaluation per model version (only predictions recorded AND settled
  *   before the cutoff), against the same-market no-vig baseline and the previously promoted version. Every decision
- *   is written to model_evaluations with its sample sizes and cutoff; promotion needs MIN_EVAL settled predictions.
+ *   is written to model_evaluations with its sample sizes and cutoff; all decisions are descriptive; automatic promotion is disabled.
  */
 import { createHash } from "node:crypto";
 import type { Db } from "./store.ts";
@@ -104,13 +104,13 @@ export function evaluateModels(db: Db, cutoff: number) {
     const baseBrier = n ? brierOf(paired, (r) => r.mp as number) : null;
     const priorBrier = n && priorRows ? brierOf(paired, (r) => priorRows.get(key(r))!.p) : null;
     const decision = n < MIN_EVAL ? "insufficient-sample"
-      : brier !== null && baseBrier !== null && brier < baseBrier && (!prior || (priorBrier !== null && brier < priorBrier)) ? "promoted" : "kept";
+      : brier !== null && baseBrier !== null && brier < baseBrier && (!prior || (priorBrier !== null && brier < priorBrier)) ? "candidate-shadow-only" : "kept";
     db.prepare("INSERT OR IGNORE INTO model_versions (version, created_at, parent, change, train_n, holdout_n, brier, log_loss, baseline_brier, promoted) VALUES (?, ?, ?, 'first seen in a verified delivered report', 0, 0, NULL, NULL, NULL, 0)").run(v, all[0].rec, prior?.version ?? null);
     const last = db.prepare("SELECT n, decision FROM model_evaluations WHERE version = ? ORDER BY id DESC LIMIT 1").get(v) as { n: number; decision: string } | undefined;
     if (last?.n !== n || last?.decision !== decision) {
       db.prepare("INSERT INTO model_evaluations (version, evaluated_at, cutoff, n, brier, log_loss, baseline_n, baseline_brier, prior_version, prior_brier, decision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(v, Date.now(), cutoff, n, brier, logLoss, n, baseBrier, prior?.version ?? null, priorBrier, decision);
-      db.prepare("UPDATE model_versions SET holdout_n = ?, brier = ?, log_loss = ?, baseline_brier = ?, promoted = MAX(promoted, ?) WHERE version = ?").run(n, brier, logLoss, baseBrier, decision === "promoted" ? 1 : 0, v);
+      db.prepare("UPDATE model_versions SET holdout_n = ?, brier = ?, log_loss = ?, baseline_brier = ? WHERE version = ?").run(n, brier, logLoss, baseBrier, v);
     }
     out.push({ version: v, n, decision });
   }

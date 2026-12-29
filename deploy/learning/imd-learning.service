@@ -1,0 +1,17 @@
+[Unit]
+Description=IMD PICKS private read-only shadow learning
+[Service]
+Type=oneshot
+User=imd-learning
+Group=imd-learning
+WorkingDirectory=/opt/imd-picks/web
+EnvironmentFile=/etc/imd-learning/reader.env
+ExecStart=/usr/bin/node /opt/imd-picks/web/research/learning-automatic-cli.mjs --private-dir /var/lib/imd-learning
+StateDirectory=imd-learning
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+TimeoutStartSec=600

@@ -1,0 +1,8 @@
+[Unit]
+Description=Hourly IMD PICKS private read-only learning
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=120
+[Install]
+WantedBy=timers.target
