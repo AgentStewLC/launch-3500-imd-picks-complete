@@ -1,0 +1,57 @@
+name: Release reviewed private learning module
+on:
+  push:
+    branches: [learning/cloudflare-free-pilot]
+    paths: ['.github/workflows/learning-verified-release.yml']
+permissions:
+  contents: read
+concurrency:
+  group: imd-learning-cron
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/learning/cloudflare-free-pilot'
+    environment: imd-picks-learning
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check reviewed module
+        run: echo 'df1ed7d0a369f4c3fa4323635f70f65ffbf306ea0670d942857bf0574f067ce0  learning-cloudflare/worker.mjs' | sha256sum --check
+      - name: Replace only the verified pilot version and preserve the private binding
+        shell: bash
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$CF_TOKEN"
+          cd "$RUNNER_TEMP"
+          base=https://api.cloudflare.com/client/v4/accounts/731437719c6d37986512918c5dbcf274/workers/scripts/imd-picks-learning
+          api() {
+            local path="$1"
+            shift
+            curl --max-time 35 --silent --show-error --fail -H "Authorization: Bearer $CF_TOKEN" "$base/$path" "$@" -o response.json
+            jq -e '.success == true' response.json >/dev/null
+          }
+          current() {
+            api deployments
+            jq -er '.result.deployments | max_by(.created_on) | .versions | select(length==1 and .[0].percentage==100) | .[0].version_id' response.json
+          }
+          prior=$(current)
+          [[ "$prior" == 489fe2d7-* ]]
+          api schedules
+          jq -e '([.result.schedules[].cron]==["0 * * * *"])' response.json >/dev/null
+          api subdomain
+          jq -e '.result.enabled == false' response.json >/dev/null
+          api settings
+          jq -e '.result.bindings | length==1 and .[0].name=="LEARNING_DB" and .[0].type=="d1" and .[0].id=="129846b6-41b2-4faf-8e76-7012f091756e"' response.json >/dev/null
+          jq -c '.result | {main_module:"worker.mjs",compatibility_date,compatibility_flags:(.compatibility_flags // []),bindings:[{name:"LEARNING_DB",type:"d1",id:"129846b6-41b2-4faf-8e76-7012f091756e"}]}' response.json >metadata.json
+          api versions -F 'metadata=@metadata.json;type=application/json' -F "worker.mjs=@$GITHUB_WORKSPACE/learning-cloudflare/worker.mjs;type=application/javascript+module"
+          candidate=$(jq -er '.result.id' response.json)
+          [[ "$candidate" =~ ^[a-f0-9-]{36}$ && "$(current)" == "$prior" ]]
+          jq -n --arg id "$candidate" '{strategy:"percentage",versions:[{version_id:$id,percentage:100}]}' >deploy.json
+          api deployments -H 'Content-Type: application/json' --data-binary @deploy.json
+          [[ "$(current)" == "$candidate" ]]
+          echo "Pilot version $candidate active. Previous version $prior. No data or schedule edits."
