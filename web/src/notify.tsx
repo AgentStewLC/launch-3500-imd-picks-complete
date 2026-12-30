@@ -20,24 +20,44 @@ const subs = new Set<() => void>();
 let version = 0;
 const bump = () => { version++; subs.forEach((f) => f()); };
 
-function load(addr: string): Item[] { try { const v = JSON.parse(localStorage.getItem(KEY(addr)) ?? "[]"); return Array.isArray(v) ? v : []; } catch { return []; } }
+// Keep navigation hints outside the 50-entry polling queue. These are never proof of payment.
+const receiptKey = (addr: string) => `imd.receipts.v1.${addr.toLowerCase()}`;
+const validId = (id: unknown): id is Hash => typeof id === "string" && /^0x[0-9a-f]{64}$/i.test(id);
+const validBlock = (block: unknown): block is string => typeof block === "string" && /^[1-9]\d{0,15}$/.test(block);
+function load(addr: string, key = KEY(addr)): Item[] {
+  try {
+    const rows = JSON.parse(localStorage.getItem(key) ?? "[]");
+    return Array.isArray(rows) ? rows.filter(i => validId(i?.requestId)) : [];
+  } catch { return []; }
+}
+function receipts(addr: string, recent: Item[]) {
+  const links = new Map<string, { requestId: Hash; block: string }>();
+  for (const { requestId, block } of [...load(addr, receiptKey(addr)), ...recent]) {
+    if (validBlock(block)) links.set(requestId.toLowerCase(), { requestId, block });
+  }
+  return Array.from(links.values());
+}
 function save(addr: string, items: Item[]) { try { localStorage.setItem(KEY(addr), JSON.stringify(items.slice(-50))); } catch { /* private mode */ } bump(); }
 
 /** Called after a payment confirms: start watching this request for this wallet. Idempotent. */
 export function watchRequest(addr: string, requestId: Hash, block?: bigint | null) {
   const items = load(addr);
-  const old = items.find(i => i.requestId === requestId);
+  if (!validId(requestId)) return;
+  const old = items.find(i => i.requestId.toLowerCase() === requestId.toLowerCase());
+  const record = { requestId, block: block?.toString() };
+  // Include legacy receipts before the oldest notification rolls off.
+  try {
+    localStorage.setItem(receiptKey(addr), JSON.stringify(receipts(addr, [...items, record]).slice(-250)));
+  } catch { /* Notification and on-chain history remain independent fallbacks. */ }
   if (old) {
-    if (block && !old.block) save(addr, items.map(i => i === old ? { ...i, block: String(block) } : i));
+    if (block && old.block !== String(block)) save(addr, items.map(i => i === old ? { ...i, block: String(block) } : i));
     return;
   }
   save(addr, [...items, { requestId, block: block ? block.toString() : undefined }]);
 }
 /** Navigation hints only. PrivateResearch still checks the connected wallet on chain. */
 export function receiptLinks(addr: string) {
-  return load(addr).flatMap(i => typeof i?.requestId === "string" && /^0x[0-9a-f]{64}$/i.test(i.requestId)
-    && typeof i.block === "string" && /^[1-9]\d{0,15}$/.test(i.block)
-    ? [{ requestId: i.requestId, block: BigInt(i.block) }] : []).reverse();
+  return receipts(addr, load(addr)).reverse().map(({ requestId, block }) => ({ requestId, block: BigInt(block) }));
 }
 /** The shared opt-in (prefs.ts): the bell, the report page and the dashboard all read the same switch. */
 export const optedIn = optedInPref;
