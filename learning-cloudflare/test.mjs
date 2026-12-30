@@ -19,7 +19,7 @@ const receipt={status:"0x1",transactionHash:tx,blockHash,blockNumber:qty(input.b
 function rpc(mutate=()=>{}) {
   let calls=0;
   return Object.assign(async(url,options)=>{
-    assert.match(url,/^https:\/\/(ethereum-rpc\.publicnode\.com|gateway\.tenderly\.co\/public\/mainnet)$/);
+    assert.match(url,/^https:\/\/(cloudflare-eth\.com|gateway\.tenderly\.co\/public\/mainnet)$/);
     assert.equal(options.method,"POST");
     const {method,params}=JSON.parse(options.body);let result;
     if(method==="eth_chainId")result="0x1";
@@ -85,4 +85,26 @@ test("Ethereum Keccak compatibility is exact and refuses oversized fallback",asy
   const manifest=Buffer.from(JSON.stringify({files:[{path:"report.json",hash:sha(data)}]}));
   const hash="0x5a01f23decd296651cc1b71cee59371a8f8d5e162755bd34594cf4b309eb0ff4";
   assert.equal((await originalArtifact({resultHash:hash},manifest,data)).artifactKind,"verified-manifest-json");
+});
+
+test("missing receipt at one provider never becomes a delivery or exposes the source error",async()=>{
+  const d=makeDb();seed(d);
+  const read=rpc();
+  const response=async(url,options)=>{
+    if(url==="https://cloudflare-eth.com"&&JSON.parse(options.body).method==="eth_getTransactionReceipt")
+      return Response.json({jsonrpc:"2.0",id:1,result:null});
+    return read(url,options);
+  };
+  assert.equal(await collectOne(d,response,now),"unverified-original-withheld");
+  assert.equal(d.db.prepare("SELECT count(*) AS n FROM learning_delivery").get().n,0);
+  const failure=d.db.prepare("SELECT summary FROM learning_summary WHERE kind='last-import-failure'").get();
+  assert.deepEqual(JSON.parse(failure.summary),{stage:"rpc-quorum",attempt:1});
+});
+test("an incomplete staging record is distinguished before any network traffic",async()=>{
+  const d=makeDb();seed(d);
+  d.db.exec("DELETE FROM learning_import_part");
+  const f=rpc();
+  assert.equal(await collectOne(d,f,now),"unverified-original-withheld");
+  assert.equal(f.count(),0);
+  assert.deepEqual(JSON.parse(d.db.prepare("SELECT summary FROM learning_summary WHERE kind='last-import-failure'").get().summary),{stage:"staging",attempt:1});
 });
