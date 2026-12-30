@@ -151,3 +151,24 @@ test("a refund rule without a split is not binary, and another outcome's split i
   const malformed = { ...pure.event.e, canon: { ...pure.event.e.canon, picks: pure.event.e.canon.picks.map((p, i) => i === 0 ? { ...p, settle: { win: .9, loss: .1 } } : p) } };
   assert.equal(m.isBinaryPick(malformed, pure.pick), false, "inconsistent original settlement is not a binary observation");
 });
+
+test("scoreboard units, period and blank terms cannot manufacture a win", async t => {
+  mockResults(t, final(sides(3, 1)));
+  const line = { type: "total", market: "Total", line: 2.5 };
+  const check = async (path, extra, rule = "Official final result") =>
+    (await grade(rule, "Over 2.5", { ...line, ...extra }, path)).result;
+  for (const [path, extra] of [
+    ["volleyball/womens-college-volleyball", { unit: "points" }],
+    ["soccer/eng.1", { unit: "corners" }],
+    ["soccer/eng.1", { market: "Total corners", unit: "goals" }],
+    ["soccer/eng.1", { market: "Total cards" }],
+    ["hockey/nhl", { unit: "points" }],
+    ["hockey/nhl", { line: "  " }],
+    ["hockey/nhl", { line: undefined }],
+    ["basketball/nba", { period: "First half" }],
+  ]) assert.equal(await check(path, extra), "manual", path + JSON.stringify(extra));
+  assert.equal(await check("hockey/nhl", { unit: "goals" }, " "), "manual");
+  assert.equal(await check("hockey/nhl", { unit: "goals" }), "won");
+  assert.equal(await check("basketball/nba", { unit: "points" }), "won");
+  assert.equal(await check("soccer/eng.1", { unit: "goals" }, "Regulation time"), "won");
+});

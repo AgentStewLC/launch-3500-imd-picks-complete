@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const web = fileURLToPath(new URL("../", import.meta.url));
 const output = await build({ stdin: { contents: `
   export * from "./src/recordRead";
-  export { loadSnapshots, loadFrozen, loadSelections, loadHistory, runBacktest, TRAIN_RULE } from "./src/backtest";
+  export { gate, recordSelection, loadSnapshots, loadFrozen, loadSelections, loadHistory, runBacktest, TRAIN_RULE } from "./src/backtest";
 `, resolveDir: web, loader: "ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "error" });
 const file = join(mkdtempSync(join(tmpdir(), "imd-record-recovery-")), "reader.mjs");
 writeFileSync(file, output.outputFiles[0].text);
@@ -18,7 +18,7 @@ const m = await import(pathToFileURL(file).href);
 const memory = new Map();
 globalThis.localStorage = { getItem: key => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, String(value)) };
 test.beforeEach(() => memory.clear());
-const snapshotKey = "imd-picks:snapshots:v1";
+const snapshotKey = "imd-picks:snapshots:v2";
 const snapshot = (id = "fresh", extra = {}) => ({ id, recordedAt: 1000, start: 2000, sport: "NHL", market: "Winner / moneyline", p: .6, ...extra });
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
@@ -46,9 +46,9 @@ test("malformed snapshot rows cannot shadow a verified row; valid first predicti
 });
 
 test("corrupt backtest auxiliary storage is ignored before evaluating a complete verified sample", () => {
-  memory.set("imd-picks:backtest:v2", JSON.stringify({ rule: m.TRAIN_RULE, cutoff: "wrong" }));
+  memory.set("imd-picks:backtest:v3", JSON.stringify({ rule: m.TRAIN_RULE, cutoff: "wrong" }));
   memory.set("imd-picks:model-selection:v1", JSON.stringify([null, {}]));
-  memory.set("imd-picks:learning:v1", "{}");
+  memory.set("imd-picks:learning:v2", "{}");
   assert.equal(m.loadFrozen(), null);
   assert.deepEqual(m.loadSelections(), []);
   assert.deepEqual(m.loadHistory(), []);
@@ -66,7 +66,7 @@ test("out-of-range persisted dates and invalid training chronology cannot reach 
   const valid = { cutoff: 1000, frozenAt: 40_000, a: 0, b: 1, trainN: 20, trainFrom: 100, trainTo: 900, rule: m.TRAIN_RULE };
   for (const extra of [{ cutoff: 1e100 }, { frozenAt: 1e100 }, { trainFrom: 1e100 }, { trainTo: 1e100 },
     { trainFrom: 950, trainTo: 900 }, { trainTo: 1100 }, { trainN: -1 }, { trainN: 20.5 }]) {
-    memory.set("imd-picks:backtest:v2", JSON.stringify({ ...valid, ...extra }));
+    memory.set("imd-picks:backtest:v3", JSON.stringify({ ...valid, ...extra }));
     assert.equal(m.loadFrozen(), null, JSON.stringify(extra));
     const rows = Array.from({ length: 10 }, (_, i) => snapshot(`date-${i}`, { recordedAt: 10_000 + i * 1000,
       start: 10_100 + i * 1000, finalAt: 10_200 + i * 1000, result: "won" }));
@@ -198,4 +198,35 @@ test("a failed background refresh preserves the last successful time and throttl
   assert.equal(calls, 3, "manual Retry is available immediately");
   t.mock.timers.tick(120_000); await reader.refresh();
   assert.equal(calls, 4, "automatic refresh resumes after the retry interval");
+});
+
+test("a favorable repeated comparison cannot select a model or reuse legacy grades", () => {
+  const old = JSON.stringify([snapshot("legacy", {result:"won"})]);
+  memory.set("imd-picks:snapshots:v1",old);
+  const archive = JSON.stringify([{version:"legacy", reason:"old", at:61000, cutoff:38000, a:1, b:1, holdout:11}]);
+  memory.set("imd-picks:model-selection:v1",archive);
+  const rows = Array.from({length:40}, (_,i) => snapshot(String(i), {recordedAt:10000+i*1000,
+    start:10100+i*1000, finalAt:10200+i*1000, result:"won", book:.45}));
+  const comparison = m.gate(rows.slice(-11), {a:2,b:1}, null);
+  assert.ok(comparison.gate.candidate.brier < comparison.gate.incumbent.brier);
+  assert.ok(comparison.gate.candidate.logLoss < comparison.gate.book.logLoss);
+  assert.equal(comparison.promote,false);
+  for (const time of [62000,63000]) {
+    const result = m.runBacktest(rows,time);
+    assert.equal(result.ok,true);
+    assert.equal(result.active,null);
+    assert.equal(result.promotion.promote,false);
+    m.recordSelection({...result,promotion:{...comparison,promote:true}},time);
+    assert.equal(memory.get("imd-picks:model-selection:v1"),archive);
+    assert.equal(m.loadSnapshots().length,40);
+    assert.ok(m.loadHistory().every(h => h.promote === false && h.selected === null));
+    assert.equal(memory.get("imd-picks:snapshots:v1"),old);
+  }
+});
+
+test("invalid chronology and a shifted fixture cannot supply a learning label", () => {
+  m.runBacktest([snapshot("original"),snapshot("early",{result:"won",finalAt:1999}),
+    snapshot("future",{result:"lost",finalAt:5000}),snapshot("late",{recordedAt:2000})],4000);
+  m.runBacktest([snapshot("original",{start:3000,result:"won",finalAt:3100})],4000);
+  assert.deepEqual(m.loadSnapshots(),[snapshot("original")]);
 });
