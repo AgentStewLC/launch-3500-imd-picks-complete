@@ -760,6 +760,33 @@ function tiedWinnerResult(pick: NonNullable<ReportGame["pick"]>, draw: boolean):
   return "void";
 }
 
+/** A final scoreboard only establishes the native team score. Do not infer other statistics. */
+export function supportedScore(path: string, pick: ForecastTarget): boolean {
+  const market = pick.market ?? "";
+  const label = [market, pick.selection, pick.period, pick.rule].join(" ").toLowerCase().replace(/[_-]/g, " ");
+  if (/\b(corners?|cards?|shots?|saves?|rebounds?|assists?|fouls?|offsides?|penalty minutes|strikeouts?|touchdowns?|yards?|player props?)\b/.test(label)) return false;
+  const lineMarket = ["spread", "total", "team-total"].includes(pick.type ?? "") ||
+    /total|spread|handicap|puck line|run line|over.?under/i.test(market);
+  if (!lineMarket) return true;
+  const native: Record<string,string> = { soccer: "goal", hockey: "goal", basketball: "point", football: "point", baseball: "run" };
+  const unit = native[path.split("/")[0]];
+  if (!unit || typeof unit !== "string") return false;
+  if (pick.unit !== undefined && (typeof pick.unit !== "string" || pick.unit.trim().toLowerCase().replace(/s$/, "") !== unit)) return false;
+  const units = label.match(/\b(?:points?|goals?|runs?|sets?|games?|maps?|frames?)\b/g) ?? [];
+  if (units.some(u => u !== "game" && u.replace(/s$/, "") !== unit)) return false;
+  if (pick.type && pick.line == null) return false;
+  if (pick.line != null && !/^[+-]?\d+(?:\.\d+)?$/.test(String(pick.line).trim())) return false;
+  const per = periodOf([market, pick.period, pick.selection].join(" "));
+  if (per === "other") return false;
+  if (per) {
+    const periods = REG_PERIODS.find(([pattern]) => pattern.test(path))?.[1];
+    if (!periods || per.n > periods) return false;
+    const kind = path.startsWith("baseball/") ? "inning" : path.startsWith("hockey/") ? "period" : periods === 2 ? "half" : "quarter";
+    if (per.kind !== kind) return false;
+  }
+  return true;
+}
+
 /** Settles a winner (moneyline) pick from ESPN's final result. Other markets are listed as needing manual settlement, never guessed. */
 export async function settle(g: ReportGame, path?: string, start?: string): Promise<GradedPick> {
   if (path?.startsWith("research/") || g.sourceKind === "research" || g.eventId?.includes(":research:") || /^r-[a-f0-9]{64}$/.test(g.espnId ?? "")) return manualGrade("Event or results source unavailable");
@@ -775,6 +802,8 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
   if (!c) return { result: "pending" };
   const st = c.status?.type;
   if (/POSTPONED|CANCELED|CANCELLED/i.test(st?.name ?? "")) return { result: "void" };
+  if (!supportedScore(lgx.path, g.pick)) return manualGrade("Market or selection requires review");
+  if (g.pick.rule !== undefined && (typeof g.pick.rule !== "string" || !g.pick.rule.trim())) return manualGrade("Settlement rule not recognized");
   if (lgx.path.startsWith("cricket/")) return cricketWinner(c, g.pick);
   if (!st?.completed || !c.competitors) return { result: "pending" };
   const w = c.competitors.find((x) => x.winner), l = c.competitors.find((x) => x !== w);
@@ -860,7 +889,7 @@ export async function settle(g: ReportGame, path?: string, start?: string): Prom
 export function ruleScope(rule?: string | null): "final" | "regulation" | "unknown" {
   const r = (rule ?? "").toLowerCase().trim();
   if (/^full[-_]game[-_]including[-_](?:ot[-_]shootout|overtime(?:[-_]and[-_]shootout)?)$/.test(r)) return "final";
-  if (!r) return "final";
+  if (!r) return rule === undefined ? "final" : "unknown";
   if (/\b(regulation|regular time|60 minutes|90 minutes|normal time|full[- ]time result)\b|(overtime|ot|extra time)( and shootout| \/ shootout)? (not included|excluded)|exclud(es|ing) (overtime|ot|extra time)|no (overtime|ot)\b/.test(r)
     && !/\b(overtime|ot|extra time)( and shootout| \/ shootout)? (is |are )?included\b|\binclud(es|ing) (overtime|ot|extra time)/.test(r)) return "regulation";
   if (/\b(overtime|ot|extra time)( and (shootout|penalties)| \/ shootout)? (is |are )?included\b|\binclud(es|ing) (overtime|ot|extra time)|\bofficial (final|result)\b|\bfinal\b|\bfull game\b|\bsettled manually\b/.test(r)) return "final";
@@ -948,6 +977,7 @@ export function bttsSettle(selection: string, c: EspnCompetition, path: string):
  */
 export function lineSettle(market: string, selection: string, line: number | string | undefined, cs: EspnCompetitor[], teams: boolean, side?: string | null): Settlement | null {
   if (!teams || cs.length !== 2) return null;
+  if (line !== undefined && !/^[+-]?\d+(?:\.\d+)?$/.test(String(line).trim())) return null;
   const sc = cs.map((x) => numericScore(scoreOf(x)) ?? NaN);
   if (sc.some((x) => !Number.isFinite(x))) return null;
   const m = market.toLowerCase(), sel = selection.toLowerCase();

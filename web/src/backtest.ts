@@ -13,10 +13,8 @@
  * that started long ago but finalised late (postponed, delayed) is excluded until its final is known. Every pick
  * recorded after the cutoff is the holdout, scored with the frozen parameters.
  *
- * Promotion: a candidate version (the recalibration) is compared on the same priced holdout picks with the active
- * version (the stated probabilities, or an earlier selected version) and with the bookmaker's implied probability,
- * by Brier score and log loss. It is selected only when it beats both on both scores; the selection is stored with
- * its version, date and reason, and never edited. Nothing here changes a probability the Swarm stated.
+ * Comparisons are descriptive only. Repeated browser evaluations cannot authorize a new model.
+ * Earlier selections remain readable for audit, but are not applied to new comparisons.
  */
 export type Snapshot = {
   id: string; recordedAt: number; start: number; sport: string; market: string;
@@ -28,7 +26,7 @@ export type Snapshot = {
   finalAt?: number;
 };
 /** The rule used to choose training rows; stored with the freeze so a freeze made under an older rule is recomputed. */
-export const TRAIN_RULE = "final-known-before-cutoff";
+export const TRAIN_RULE = "typed-score-v2-final-known-before-cutoff";
 export type Frozen = { cutoff: number; frozenAt: number; a: number; b: number; trainN: number; trainFrom: number; trainTo: number; rule?: string };
 export type SportRow = { sport: string; n: number; meanP: number; hitRate: number; brierRaw: number; brierCal: number };
 export type Backtest =
@@ -53,9 +51,9 @@ export type Selection = { version: string; at: number; reason: string; a: number
 /** One evaluation in the auditable learning history. Appended, never edited. */
 export type LearningEntry = { at: number; holdout: number; cutoff: number; brierRaw: number; brierCal: number; logLossRaw: number; logLossCal: number; brierBook: number | null; promote: boolean; reason: string; gateN?: number; selected?: string | null };
 
-const SNAP = "imd-picks:snapshots:v1";
-/** v2: freezes made under the earlier start + 24 h rule (v1) are ignored and recomputed under TRAIN_RULE. */
-const FROZEN = "imd-picks:backtest:v2";
+const SNAP = "imd-picks:snapshots:v2";
+/** Keep earlier grades and fitted parameters isolated, without deleting local history. */
+const FROZEN = "imd-picks:backtest:v3";
 const SELECTED = "imd-picks:model-selection:v1";
 export const MIN_TRAIN = 20;
 export const MIN_HOLDOUT = 10;
@@ -74,7 +72,9 @@ const snapshot = (v: unknown): v is Snapshot => object(v) && typeof v.id === "st
   && timestamp(v.recordedAt) && timestamp(v.start) && v.recordedAt < v.start
   && typeof v.sport === "string" && typeof v.market === "string" && probability(v.p)
   && (v.book === undefined || probability(v.book)) && (v.odds === undefined || (finite(v.odds) && v.odds > 1))
-  && (v.result === undefined || v.result === "won" || v.result === "lost") && optionalTime(v.observedAt) && optionalTime(v.finalAt);
+  && (v.result === undefined || v.result === "won" || v.result === "lost") && optionalTime(v.observedAt) && optionalTime(v.finalAt)
+  && (v.finalAt === undefined || (timestamp(v.finalAt) && v.finalAt >= v.start))
+  && (v.observedAt === undefined || (timestamp(v.observedAt) && v.observedAt >= v.start));
 const readRows = <T,>(key: string, valid: (v: unknown) => v is T): T[] => {
   const value = read<unknown>(key, []);
   return Array.isArray(value) ? value.filter(valid) : [];
@@ -88,7 +88,10 @@ export const loadSnapshots = (): Snapshot[] => readRows(SNAP, snapshot);
 export function mergeSnapshots(incoming: Snapshot[], now = Date.now(), stored = loadSnapshots()): Snapshot[] {
   const byId = new Map(stored.map((s) => [s.id, s]));
   for (const s of incoming) {
+    if (!snapshot(s) || s.recordedAt > now || (s.result && s.start > now)
+      || (s.finalAt ?? 0) > now || (s.observedAt ?? 0) > now) continue;
     const old = byId.get(s.id);
+    if (old && (old.start !== s.start || old.sport !== s.sport || old.market !== s.market)) continue;
     if (!old) byId.set(s.id, { ...s, observedAt: s.result ? s.observedAt ?? now : undefined });
     else if (!old.result && s.result) byId.set(s.id, { ...old, result: s.result, observedAt: s.observedAt ?? now, finalAt: s.finalAt });
   }
@@ -175,28 +178,19 @@ export function gate(priced: Snapshot[], frozen: Frozen, active: Selection | nul
   const cand = sc((s) => recal(s.p, frozen.a, frozen.b));
   const inc = sc((s) => (active ? recal(s.p, active.a, active.b) : s.p));
   const book = sc((s) => s.book!);
-  const same = candidate === incumbent;
-  const beatsInc = cand.brier < inc.brier && cand.logLoss < inc.logLoss, beatsBook = cand.brier < book.brier && cand.logLoss < book.logLoss;
-  const promote = !same && beatsInc && beatsBook;
   return {
-    candidate, incumbent, promote, gate: { n: priced.length, candidate: cand, incumbent: inc, book },
-    reason: same ? "The candidate is already the active version"
-      : !beatsInc ? "The candidate does not lower both holdout scores against the active version, so the active version stays"
-      : !beatsBook ? "The candidate does not beat the bookmaker baseline on both holdout scores, so the active version stays"
-      : "The candidate lowers both holdout scores against the active version and the bookmaker baseline",
+    candidate, incumbent, promote: false, gate: { n: priced.length, candidate: cand, incumbent: inc, book },
+    reason: "Diagnostic only. An independent evaluation is required before changing models.",
   };
 }
 export const loadSelections = (): Selection[] => readRows(SELECTED, (v): v is Selection => object(v)
   && typeof v.version === "string" && typeof v.reason === "string" && timestamp(v.at) && timestamp(v.cutoff)
   && finite(v.a) && finite(v.b) && Number.isSafeInteger(v.holdout) && (v.holdout as number) >= MIN_HOLDOUT);
-/** Appends a selection when the gate passed. Earlier selections are never edited. */
-export function recordSelection(b: Backtest, now = Date.now(), stored = loadSelections()): Selection[] {
-  if (!b.ok || !b.promotion.promote) return stored;
-  const next = [...stored, { version: b.promotion.candidate, at: now, reason: b.promotion.reason, a: b.frozen.a, b: b.frozen.b, cutoff: b.frozen.cutoff, holdout: b.holdout.n }];
-  write(SELECTED, next);
-  return next;
+/** Legacy entry point. Even a forged passing result cannot select a model in this browser. */
+export function recordSelection(_b: Backtest, _now = Date.now(), stored = loadSelections()): Selection[] {
+  return stored;
 }
-const HISTORY = "imd-picks:learning:v1";
+const HISTORY = "imd-picks:learning:v2";
 export const loadHistory = (): LearningEntry[] => readRows(HISTORY, (v): v is LearningEntry => object(v)
   && timestamp(v.at) && timestamp(v.cutoff) && Number.isSafeInteger(v.holdout) && (v.holdout as number) >= MIN_HOLDOUT
   && ["brierRaw", "brierCal", "logLossRaw", "logLossCal"].every(k => finite(v[k]))
@@ -206,7 +200,7 @@ export function recordLearning(b: Backtest, now = Date.now(), stored = loadHisto
   if (!b.ok) return stored;
   const last = stored[stored.length - 1];
   if (last && last.holdout === b.holdout.n && last.cutoff === b.frozen.cutoff) return stored;
-  const next = [...stored, { at: now, holdout: b.holdout.n, cutoff: b.frozen.cutoff, brierRaw: b.brierRaw, brierCal: b.brierCal, logLossRaw: b.logLossRaw, logLossCal: b.logLossCal, brierBook: b.promotion.gate?.book.brier ?? null, promote: b.promotion.promote, reason: b.promotion.reason, gateN: b.promotion.gate?.n ?? 0, selected: b.promotion.promote ? b.promotion.candidate : null }];
+  const next = [...stored, { at: now, holdout: b.holdout.n, cutoff: b.frozen.cutoff, brierRaw: b.brierRaw, brierCal: b.brierCal, logLossRaw: b.logLossRaw, logLossCal: b.logLossCal, brierBook: b.promotion.gate?.book.brier ?? null, promote: false, reason: b.promotion.reason, gateN: b.promotion.gate?.n ?? 0, selected: null }];
   write(HISTORY, next);
   return next;
 }
@@ -224,15 +218,13 @@ export function runBacktest(incoming: Snapshot[], now = Date.now()): Backtest {
   let fr = loadFrozen();
   if (fr && fr.rule !== TRAIN_RULE) fr = null;
   if (!fr) { fr = freeze(snaps, now); if (fr) write(FROZEN, fr); }
-  const sel = loadSelections();
-  let out = evaluate(snaps, fr, sel[sel.length - 1] ?? null);
+  const out = evaluate(snaps, fr, null);
   recordLearning(out, now);
-  if (out.ok && out.promotion.promote) { const s = recordSelection(out, now, sel); out = { ...out, active: s[s.length - 1] }; }
   return out;
 }
 
 /* ---------- Feedback carried into later briefs ---------- */
-const FEEDBACK = "imd-picks:feedback:v1";
+const FEEDBACK = "imd-picks:feedback:v2";
 /** Saved with the time it was computed, so a fresh tab's checkout carries the latest verified record too. */
 export const saveFeedback = (text: string, now = Date.now()) => write(FEEDBACK, { text, at: now });
 export const loadFeedback = (): string => read<{ text?: string } | null>(FEEDBACK, null)?.text ?? "";
