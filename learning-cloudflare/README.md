@@ -17,3 +17,11 @@ A live deployment does not mean actual learning is occurring. Verified original 
 
 ### Versioned deployment option
 `wrangler.jsonc` targets only `imd-picks-learning` and private D1, without any public routes. The Worker Git integration must track **learning/cloudflare-free-pilot**, root `learning-cloudflare`, with preview builds disabled and deployment command `npx wrangler deploy`. It must never target the public Pages project or main branch. The D1 database UUID is an identifier, not an access credential; no customer data or API secrets are committed.
+
+### December 30 review branch
+
+The candidate pairs Cloudflare Ethereum Gateway and Tenderly. Both must independently return the same finalized completion, including block and transaction evidence. No single-provider fallback. A public historical reference passed with this pair in a local read-only check. That does not identify the cause of an earlier withheld import. Deployment and live private processing are separate checks.
+
+The last failed import records only a fixed stage and attempt counter in learning_summary under last-import-failure. No request IDs, addresses, URIs or RPC responses appear there. Compare its timestamp to last-run before interpreting it. Existing withheld records remain quarantined. Check last-hour in learning_summary for the scheduler watermark. The pilot does not append learning_hour rows.
+
+Validation: regenerate with python3 learning-cloudflare/build.py, run node --test learning-cloudflare/test.mjs (15 passed). Revert to the prior Worker version to roll back. No schema, schedule, route, binding or public application changes.

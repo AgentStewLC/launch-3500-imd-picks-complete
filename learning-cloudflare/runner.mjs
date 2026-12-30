@@ -1,7 +1,7 @@
 // The only persistent binding is the separate private D1. No HTTP API.
 const INTAKE="0xa43e6f75ee006411f79ac1c84120606c2330de82";
 const TOPIC="0xd4ad2d2ef4e8ea9995103f34e322dbefb2534f3a52984a308f7db8e257b76fa1";
-const RPCS=["https://ethereum-rpc.publicnode.com","https://gateway.tenderly.co/public/mainnet"];
+const RPCS=["https://cloudflare-eth.com","https://gateway.tenderly.co/public/mainnet"];
 const H=/^0x[0-9a-f]{64}$/i;
 const MAX_OFFICIAL=262144, MAX_RPC=196608, MAX_BYTES=98304;
 const guard=(ok)=>{if(!ok)throw new Error("evidence-withheld")};
@@ -135,18 +135,28 @@ async function markFailure(db,table,keyName,id,attempts,now){
 async function collectOne(db,fetcher,now){
   const row=await db.prepare("SELECT request_id,tx,block,result_hash,events,result_size,report_size,attempts FROM learning_import WHERE status='pending' AND next_at<=? ORDER BY next_at,request_id LIMIT 1").bind(now).first();
   if(!row)return null;
+  // Record only a fixed stage code. No identifiers, raw RPC responses or customer data.
+  let stage="staging";
   try{
     guard(row.result_size>=1&&row.result_size<=16384&&row.report_size>=0&&row.report_size<=MAX_BYTES);
-    const bytes=await parts(db,row),anchor=await verifiedAnchor(row,fetcher,now);
+    const bytes=await parts(db,row);
+    stage="rpc-quorum";
+    const anchor=await verifiedAnchor(row,fetcher,now);
+    stage="original-artifact";
     const original=await originalArtifact(anchor,bytes.result,bytes.report);
     guard(original.report.reports.length===row.events);
+    stage="delivery-write";
     await db.batch([
       db.prepare("INSERT INTO learning_delivery(request_id,tx,block,result,report,anchor,collected_at) VALUES(?,?,?,?,?,?,?)").bind(row.request_id,row.tx,row.block,bytes.result.buffer,bytes.report?.buffer??null,JSON.stringify(anchor),now),
       db.prepare("UPDATE learning_import SET status='verified' WHERE request_id=? AND status='pending'").bind(row.request_id),
       db.prepare("DELETE FROM learning_import_part WHERE request_id=?").bind(row.request_id)
     ]);
     return "verified-original";
-  }catch{await markFailure(db,"learning_import","request_id",row.request_id,row.attempts,now);return "unverified-original-withheld"}
+  }catch{
+    await markFailure(db,"learning_import","request_id",row.request_id,row.attempts,now);
+    await writeStatus(db,"last-import-failure",{stage,attempt:row.attempts+1},now);
+    return "unverified-original-withheld";
+  }
 }
 const hosts={NHL:["api-web.nhle.com","www.nhl.com","nhl.com"],NBA:["www.nba.com","nba.com"],NFL:["www.nfl.com","nfl.com","static.www.nfl.com","www.nflgsis.com"],MLB:["statsapi.mlb.com","www.mlb.com","mlb.com"]};
 async function officialBytes(league,source,fetcher){
