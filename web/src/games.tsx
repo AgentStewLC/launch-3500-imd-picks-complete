@@ -1,6 +1,6 @@
 import { InlineScore } from "./inlineScore";
 import { hasLiveScores, scoreWindow } from "./scoreboard";
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ARCHIVE_URL, MAX_GAMES } from "./config";
 import { usePaidGate } from "./gate";
 import { MIN_SAMPLES, TIERS, countdownParts, deadlineState, leadFor, recheck, type LatencyStats } from "./engine/deadline";
@@ -12,7 +12,7 @@ import { compareScheduleDates, dedupe, eventDay, inScheduleWindow, matches, sear
 import { loadWorker, type WorkerRead } from "./coveragepanel";
 import { golfSource, fixtureLeagues, fixturePage, fixtureGames, recheckFixtures } from "./fixtureFeeds";
 import { browseScoreboard } from "./browseScoreboard";
-import { recoverSchedule } from "./scheduleRecovery";
+import { recoverSchedule, RETAIN_SCHEDULE_MS } from "./scheduleRecovery";
 import { checkoutScoreboards } from "./checkoutSchedule";
 import { featuredFight, fightListing, officialBoxingCard, sameFight } from "./boxingCards";
 import type { AddEventSeed } from "./researchForm";
@@ -187,7 +187,7 @@ export async function loadGames(signal: AbortSignal, onPartial?: (partial: Retur
  * with any failed league for RELOAD_AFTER_FAILURE. Every view using it re-checks on a timer and when the tab regains
  * focus; a stale schedule is refreshed in the background while the last one stays on screen.
  */
-type Schedule = Awaited<ReturnType<typeof loadGames>> & { retainedAt?: Record<string, number> };
+type Schedule = Awaited<ReturnType<typeof loadGames>> & { partialSports?: string[]; retainedAt?: Record<string, number> };
 /**
  * V16.3 (Agent #969 finding): Worker-fed events were listed in a side panel without Compare/Add. They are now merged
  * into the one schedule as ordinary Games, so cards, search, counts, the selection and the pre-payment recheck treat
@@ -237,6 +237,25 @@ export function workerVerifiedKeys(w: WorkerRead | null, now = Date.now()): Set<
   });
   return out;
 }
+// A cached response from a failed request carries the original snapshot time, never the retry time.
+export function browseWorkerGames(w: WorkerRead | null, now = Date.now()) {
+  if (!w?.failed) return workerGames(w);
+  const age = now - (w.snapAt ?? NaN);
+  if (!Number.isFinite(age) || age < 0 || age > RETAIN_SCHEDULE_MS) return [];
+  return workerGames(w).filter(g => Date.parse(g.start) > now).map(g => ({ ...g, odds: undefined }));
+}
+
+export function workerCoverageGaps(w: WorkerRead | null) {
+  const missing = new Set<string>();
+  for (const row of w?.data?.status ?? []) {
+    if (row?.state === "partial" || row?.state === "failed" || (w?.failed && row?.state !== "not-configured")) {
+      if (row && W_SPORT[row.sport]) missing.add(W_SPORT[row.sport]);
+    }
+  }
+  if (w?.failed && !missing.size) Object.values(W_SPORT).forEach(name => missing.add(name));
+  return [...missing];
+}
+
 async function loadAll(sig: AbortSignal, onPartial?: (x: Awaited<ReturnType<typeof withWorker>>) => void, previous?: Schedule | null) {
   let worker: WorkerRead | null = null;
   let workerReady = false;
@@ -253,12 +272,13 @@ async function loadAll(sig: AbortSignal, onPartial?: (x: Awaited<ReturnType<type
   return withWorker(d, await wp);
 }
 function withWorker(d: Awaited<ReturnType<typeof loadGames>>, w: WorkerRead | null) {
-  const extra = workerGames(w);
+  const extra = browseWorkerGames(w);
+  const partialSports = workerCoverageGaps(w);
   const seen = new Set(d.events.map((g) => `${g.league.sport}|${g.competitors.map((c) => c.name.toLowerCase()).sort().join("|")}|${g.start.slice(0, 10)}`));
   const add = extra.filter((g) => !seen.has(`${g.league.sport}|${g.competitors.map((c) => c.name.toLowerCase()).sort().join("|")}|${g.start.slice(0, 10)}`));
   const workerOk = !!w && !w.failed && !!w.data;
   const wFailed = !workerOk ? [...new Set(slip.filter((g) => isWorkerPath(g.league.path)).map((g) => g.league.name))] : [];
-  return { ...d, events: [...d.events, ...add].sort((a, b) => (a.start < b.start ? -1 : 1)), failed: [...d.failed, ...wFailed], workerOk, workerVerified: workerVerifiedKeys(w) };
+  return { ...d, events: [...d.events, ...add].sort((a, b) => (a.start < b.start ? -1 : 1)), failed: [...d.failed, ...wFailed], partialSports, workerOk, workerVerified: workerVerifiedKeys(w) };
 }
 export const SCHEDULE_TTL = 120_000;
 const RELOAD_AFTER_FAILURE = 60_000;
@@ -571,7 +591,7 @@ export function GameCard({ g, on, onPick, onAddEvent, manual }: { onAddEvent?: (
   }
   return (
     <div className={`game${on ? " on" : ""}${soon && !on ? (g.mlb ? " off view" : " off") : ""}`}>
-      <button className="game-hit" aria-pressed={on} onClick={() => onPick(g)} disabled={soon && !on}>
+      <button className="game-hit" data-game-key={g.key} aria-pressed={on} onClick={() => onPick(g)} disabled={soon && !on}>
         <span className="game-meta"><span className="league">{g.league.name}{g.mlb?.series && g.mlb.type !== "R" ? ` · ${g.mlb.series}` : ""}</span><time dateTime={g.dateOnly && g.startDate ? g.startDate : g.start}>{g.dateOnly ? `${cardDay(g)} · ${t("Time to be confirmed")}` : (g.cardSource ? t("Card starts") + " · " : "") + timeFmt(g.start)}</time>{g.country ? <span className="fine"> · {g.country}</span> : null}</span>
         {!g.competitors.length && <strong className="tournament-label">{g.label}</strong>}
         <span className="teams">{g.competitors.map((c) => (
@@ -657,6 +677,15 @@ export function GamesList({ limit, compact, renderBanner, onResearch, onAddEvent
   };
   const requestHref = "#/request" + (category ? "?category=" + encodeURIComponent(category.id) : "");
   const s = useSlip();
+  const previousPicks = useRef(s);
+  useEffect(() => {
+    const before = previousPicks.current;
+    previousPicks.current = s;
+    if (before.length === s.length + 1) {
+      const removed = before.find(g => !s.some(item => item.key === g.key));
+      if (removed) setHint(t("Removed {x}.", { x: removed.label }));
+    }
+  }, [s, t]);
   const picked = useMemo(() => new Set(s.map((g) => g.key)), [s]);
   // V16.3: filters adapt to the actual inventory: leagues and countries come from the loaded events of this sport.
   const inSport = (all ?? []).filter((g) => matchesSport(g));
@@ -699,6 +728,11 @@ export function GamesList({ limit, compact, renderBanner, onResearch, onAddEvent
   const sportDown = (x: string) => LEAGUES.some((l) => matchesSport({ league: l }, x) && downNames.includes(l.name));
   const viewDownNames = sport === "All" || sport === "Favorites" ? failedNames : league === "all" ? downNames.filter((n) => LEAGUES.some((l) => l.name === n && matchesSport({ league: l }))) : downNames.filter((n) => n === league);
   const viewDown = viewDownNames.length > 0;
+  const incomplete = (data?.partialSports ?? []).filter(name => sport === "All" || sport === "Favorites" ||
+    name === sport || findCategory(name)?.id === category?.id && !!category ||
+    inSport.some(g => g.league.sport === name));
+  const shortWindow = day === "fortnight" && LEAGUES.some(l => l.teams && l.sport !== "Cricket" &&
+    !l.path.startsWith("se24/") && matchesSport({ league: l }) && (league === "all" || league === l.name));
   const viewPending = (data?.pending ?? []).some(name => sport === "All" || sport === "Favorites" || LEAGUES.some(l => l.name === name && matchesSport({ league: l }) && (league === "all" || league === name)));
   const showingRetained = shown.some(game => data?.retainedAt?.[game.key] !== undefined);
   const viewGaps = (data?.gaps ?? []).filter((x) => (sport === "All" || sport === "Favorites" ? false : league === "all" ? LEAGUES.some((l) => l.name === x.league && matchesSport({ league: l })) : x.league === league));
@@ -756,6 +790,11 @@ export function GamesList({ limit, compact, renderBanner, onResearch, onAddEvent
         <div className="note warn" role="status"><p>{t("Coverage gap: these days could not be read, so events on them may be missing.")} {[...new Set(viewGaps.map((x) => x.league))].map((l) => `${l}: ${viewGaps.filter((x) => x.league === l).map((x) => gapDay(x.day)).join(", ")}`).join("; ")}</p>
           <button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button></div>
       )}
+      {incomplete.length > 0 && <div className="note warn" role="status">
+        <p>{t("Partial schedule. Some events may be missing.")} {incomplete.map(name => t(name)).join(", ")}</p>
+        {!viewDown && !viewGaps.length && <button className="btn small ghost" onClick={retry}>{t("Retry schedules")}</button>}
+      </div>}
+      {shortWindow && <p className="fine" role="status">{t("Some leagues only provide the first 7 days in this view.")}</p>}
       {showingRetained && <p className="note warn" role="status">{t("Showing recently loaded fixtures while their schedule is unavailable. Old odds are hidden. Events are checked again before payment.")}</p>}
       {viewPending && <p className="fine" role="status">{t("Loading more schedules…")}</p>}
       {!all && !err && <ul className="grid" aria-hidden="true">{[0, 1, 2, 3].map((i) => <li key={i} className="game skeleton" />)}</ul>}
@@ -778,7 +817,20 @@ export function GamesList({ limit, compact, renderBanner, onResearch, onAddEvent
 /** The selection panel: what is selected, how many remain, the follow-up question and the one action. */
 export function RemovePick({ g }: { g: Game }) {
   const t = useT();
-  return <button type="button" className="remove-pick" aria-label={t("Remove {x}", { x: g.label })} onClick={() => removeKey(g.key)}>
+  return <button type="button" className="remove-pick" aria-label={t("Remove {x}", { x: g.label })} onClick={event => {
+    const button = event.currentTarget;
+    const peers = Array.from(button.closest("ul")?.querySelectorAll<HTMLButtonElement>(".remove-pick") ?? []);
+    const index = peers.indexOf(button);
+    const next = index >= 0 ? peers[index + 1] ?? peers[index - 1] : undefined;
+    removeKey(g.key);
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body && document.activeElement !== button) return;
+      const card = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-game-key]")).find(b => b.dataset.gameKey === g.key && !b.disabled && b.getClientRects().length);
+      const target = next?.isConnected ? next : card ?? document.querySelector<HTMLElement>("main");
+      if (target?.tagName === "MAIN" && !target.hasAttribute("tabindex")) target.tabIndex = -1;
+      target?.focus();
+    });
+  }}>
     <span aria-hidden="true">−</span> {t("Remove")}
   </button>;
 }

@@ -47,3 +47,16 @@ test("Local receipt links are wallet-specific, upgrade incomplete records and re
  store.set("imd.notify.v1.b",JSON.stringify([null,{requestId,block:"-1"},{requestId:"wrong",block:"1"}]));
  assert.deepEqual(receiptLinks("B"),[]);
 });
+
+test("receipt navigation survives notification rollover, without duplicate links or cross-wallet access", () => {
+ const id = n => "0x" + n.toString(16).padStart(64,"0");
+ store.set("imd.notify.v1.owner",JSON.stringify([null,{requestId:id(1),block:"10"}]));
+ for(let n=2;n<=55;n++) watchRequest("Owner",id(n),BigInt(n));
+ watchRequest("owner", id(55).replace("0x","0X"), 55n);
+ assert.equal(JSON.parse(store.get("imd.notify.v1.owner")).length,50);
+ assert.equal(receiptLinks("OWNER").length,55);
+ assert.deepEqual(receiptLinks("owner").at(-1),{requestId:id(1),block:10n});
+ assert.deepEqual(receiptLinks("stranger"),[]);
+ store.set("imd.receipts.v1.owner","{");
+ assert.equal(receiptLinks("owner").length,50);
+});

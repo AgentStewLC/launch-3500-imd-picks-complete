@@ -107,12 +107,12 @@ export function matches(g: Searchable, q: string, now = new Date()): boolean {
   return groups.every((alts) => alts.some((a) => { const d = dateToken(a, now); return d ? d === local : h.includes(a); }));
 }
 
-/** Removes the same event listed twice (same ESPN id and path, or same participants at the same start). */
+/** Removes the same event listed twice (same ESPN id and path, or same competition, participants and start). */
 export function dedupe<T extends Searchable>(list: T[]): T[] {
   const seen = new Set<string>();
   return list.filter((g) => {
     const a = `${g.league.path}:${g.espnId ?? g.key}`;
-    const b = `${[...g.competitors.map((c) => fold(c.name))].sort().join("|")}@${new Date(g.start).toISOString().slice(0, 16)}`;
+    const b = `${g.league.sport}|${g.league.name}|${[...g.competitors.map((c) => fold(c.name))].sort().join("|")}@${new Date(g.start).toISOString().slice(0, 16)}`;
     // Separate tournaments often share a date placeholder while their fields are still empty.
     if (seen.has(a) || (g.competitors.length && seen.has(b))) return false;
     seen.add(a);
