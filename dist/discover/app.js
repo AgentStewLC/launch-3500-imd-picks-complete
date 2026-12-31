@@ -274,7 +274,7 @@ function builder(key){
  search.oninput=()=>{limit=24;group='all';refreshList()}
  const showListings=()=>{
   if(!list.isConnected||!liveRows[key]?.size)return
-  const feed=crypto?'Coinbase USD':'NYSE · Nasdaq'
+  const feed=crypto?(liveRows[key].values().next().value.market.split(' ')[0]+' USD'):'NYSE · Nasdaq'
   let btn=filterBar.querySelector('[data-filter="listed"]')
   if(!btn){
    btn=document.createElement('button')
