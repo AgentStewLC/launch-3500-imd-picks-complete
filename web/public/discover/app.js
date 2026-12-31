@@ -1,4 +1,4 @@
-import {supportedStock} from './coverage.js'
+import {supportedStock} from './coverage.js?v=listed2'
 import {bindPurchase,historyLinks,reportPage} from './orders.js?v=cards2'
 import {saveBasket,removeBasket,hasBasket,readBasket} from './drafts.js'
 import {exampleCard,overview,renderBundle} from './sentiment.js?v=de13'
@@ -26,6 +26,17 @@ function hydrate(key){
   list.splice(0,list.length,...valid)
  }
 }
+const liveRows={},refreshed={}
+async function updateListings(key){
+ if(refreshed[key]>Date.now()-900000)return
+ const res=await fetch('/api/swarm/markets/listings/'+key,{signal:AbortSignal.timeout(7000)})
+ if(!res.ok)return
+ const rows=await res.json()
+ if(!Array.isArray(rows)||!rows.length)return
+ liveRows[key]=buildIndex(rows,assets[key])
+ for(const [id,entry] of liveRows[key])indexes[key].set(id,entry)
+ refreshed[key]=Date.now()
+}
 function loadIndex(key){
  if(!pending[key])pending[key]=fetch('./'+key+'.json').then(r=>{if(!r.ok)throw Error();return r.json()}).then(rows=>{
   indexes[key]=buildIndex(rows,assets[key]);hydrate(key)
@@ -36,7 +47,7 @@ function display(key,id){return escapeHTML(indexes[key]?.get(id)?.custom||id)}
 function description(key,id){
  if(Object.hasOwn(assets[key],id))return assets[key][id]+(key==='stocks'?' · Nasdaq':'')
  const entry=indexes[key].get(id)
- return escapeHTML(entry.name)+(entry.custom?'':entry.market?' · '+escapeHTML(entry.market):'')+' · '+(key==='stocks'&&supportedStock(id,entry)?t('Verify listing','Vérifier la cotation'):t('Draft only','Brouillon seulement'))
+ return escapeHTML(entry.name)+(entry.custom?'':entry.market?' · '+escapeHTML(entry.market):'')+' · '+((liveRows[key]?.has(id)||key==='stocks'&&supportedStock(id,entry))?t('Verify listing','Vérifier la cotation'):t('Draft only','Brouillon seulement'))
 }
 function allowedID(x){return localId(x)||typeof x==='string'&&/^custom:\d+$/.test(x)}
 const periods=[1,7,30,90,365]
@@ -123,8 +134,8 @@ function builder(key){
  const filterBar=main.querySelector('.filters')
  const names={BTC:'B',ETH:'E',SOL:'S',DOGE:'D',LTC:'L',XRP:'X',ADA:'A'}
  function refreshList(){
-  const featured=findAssets(key,search.value,group,stars)
-  const extra=group==='all'?lookup(index,search.value):group==='stars'?stars.filter(x=>index.has(x)):[]
+  const featured=group==='listed'?[]:findAssets(key,search.value,group,stars)
+  const extra=group==='listed'?lookup(liveRows[key],search.value):group==='all'?lookup(index,search.value):group==='stars'?stars.filter(x=>index.has(x)):[]
   const matches=[...featured,...extra]
   const exact=matches.findIndex(x=>x.toLowerCase()===search.value.trim().replace(/^\$/,'').toLowerCase())
   if(exact>0)matches.unshift(...matches.splice(exact,1))
@@ -172,7 +183,7 @@ function builder(key){
  function refreshSlip(){
   draftTools()
   aside.classList.toggle('no-assets',!ids.length)
-  const eligible=ids.length&&ids.every(id=>Object.hasOwn(assets[key],id)||(key==='stocks'&&supportedStock(id,index.get(id))))
+  const eligible=ids.length&&ids.every(id=>Object.hasOwn(assets[key],id)||liveRows[key]?.has(id)||(key==='stocks'&&supportedStock(id,index.get(id))))
   const reader=main.querySelector('#reader')
   reader.innerHTML=eligible?`<details><summary>${t('Open a matching FIN/2 report','Ouvrir un rapport FIN/2 correspondant')}</summary>
    <p class="hint">${t('Same symbols in order, period and language. The file stays on this device.','Même ordre, horizon et langue. Le fichier reste sur cet appareil.')}</p>
@@ -261,6 +272,28 @@ function builder(key){
   filter('all');refreshSlip()
  }
  search.oninput=()=>{limit=24;group='all';refreshList()}
+ const showListings=()=>{
+  if(!list.isConnected||!liveRows[key]?.size)return
+  const feed=crypto?(liveRows[key].values().next().value.market.split(' ')[0]+' USD'):'NYSE · Nasdaq'
+  let btn=filterBar.querySelector('[data-filter="listed"]')
+  if(!btn){
+   btn=document.createElement('button')
+   btn.dataset.filter='listed'
+   filterBar.children[1].after(btn)
+  }
+  btn.textContent='+ '+liveRows[key].size+' · '+feed
+  const info=main.querySelector('.directoryInfo')
+  info.firstChild.textContent=feed+' · '+new Date(refreshed[key]).toLocaleTimeString(IMDlocale.region(locale))+' · '
+  refreshList()
+ }
+ const sync=()=>updateListings(key).then(showListings).catch(()=>{})
+ sync()
+ const onFocus=()=>{if(list.isConnected)sync();else window.removeEventListener('focus',onFocus)}
+ window.addEventListener('focus',onFocus)
+ const timer=setInterval(()=>{
+  if(!list.isConnected){clearInterval(timer);window.removeEventListener('focus',onFocus)}
+  else if(!document.hidden)sync()
+ },900000)
  refreshList()
  refreshSlip()
 }

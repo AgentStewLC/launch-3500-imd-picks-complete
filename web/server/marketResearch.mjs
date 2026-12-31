@@ -10,10 +10,10 @@ for(const [id,name,market] of listings){
 }
 const catalog={crypto:Object.keys(assets.crypto),stocks:Object.keys(namesByMarket.stocks)}
 function check(ok){if(!ok)throw Error('Invalid market research payload')}
-export function plan({category,ids,days,language='en'}){
+export function plan({category,ids,days,language='en'},extra=new Map()){
  check(Object.hasOwn(catalog,category)&&typeof category==='string')
  check(Array.isArray(ids)&&ids.length>=1&&ids.length<=3&&new Set(ids).size===ids.length)
- check([...ids].every(id=>catalog[category].includes(id)))
+ check([...ids].every(id=>typeof id==='string'&&(catalog[category].includes(id)||extra.has(id))))
  check([1,7,30,90,365].includes(days)&&["en", "de", "fr", "es", "ru", "ja", "zh", "pt", "it", "th", "en-NG", "pcm", "hi"].includes(language))
  const order={format:'FIN/2',category,ids:[...ids],days,language}
  const specialty=category==='crypto'?cryptoResearch:stockResearch
