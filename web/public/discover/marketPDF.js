@@ -33,21 +33,31 @@ export function downloadPDF(root,heading,category,ids,id){
  ctx.font='12px Inter,sans-serif'
  if(!ctx.measureText('IMD').width)throw Error('Use native print without canvas fonts')
  ctx.scale(2.5,2.5)
- let y,asset
- function draw(text,x,baseline,size,bold,color){
-  ctx.fillStyle=color
-  ctx.font=(bold?'bold ':'')+size+'px Inter,Arial,sans-serif'
-  ctx.fillText(text,x,baseline,515)
+ const accent=category==='crypto'?'#ffbf58':'#82caff',white='#f4f8ff',muted='#b2c4d8'
+ const font=(size,bold)=> (bold?'bold ':'')+size+'px Inter,Arial,sans-serif'
+ const box=(x,y,w,h,r,fill)=>{
+  ctx.fillStyle=fill;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()
  }
- function start(){
-  ctx.fillStyle='white';ctx.fillRect(0,0,596,842)
-  ctx.fillStyle='#0b1c2f';ctx.fillRect(0,0,596,61)
-  draw('IMD PICKS',40,37,17,true,'#58f1bc')
-  draw(heading,185,36,12,true,'white')
-  draw(asset,40,87,13,true,'#0a5176')
-  draw('imdpicks.com   /   '+id.slice(0,12),40,819,9,false,'#415973')
-  draw(String(images.length+1),532,819,10,true,'#415973')
-  y=111
+ function draw(text,x,baseline,size,bold,color,width=500){
+  ctx.fillStyle=color;ctx.font=font(size,bold)
+  ctx.fillText(text,x,baseline,width)
+ }
+ function lines(text,size,bold,width){
+  ctx.font=font(size,bold)
+  const result=[]
+  for(const part of text.split(/\r?\n/)){
+   let current=''
+   for(const word of part.match(/\S+\s*/gu)||[]){
+    if(current&&ctx.measureText(current+word).width>width){result.push(current);current=''}
+    if(ctx.measureText(word).width<=width)current+=word
+    else for(const c of word){
+     if(ctx.measureText(current+c).width>width){result.push(current);current=''}
+     current+=c
+    }
+   }
+   if(current)result.push(current)
+  }
+  return result
  }
  function finish(){
   if(images.length>=64)throw Error('Use native print for long documents')
@@ -55,46 +65,80 @@ export function downloadPDF(root,heading,category,ids,id){
   if(!url.startsWith('data:image/jpeg;'))throw Error('JPEG unavailable')
   images.push(Uint8Array.from(atob(url.split(',')[1]),ch=>ch.charCodeAt(0)))
  }
- function block(text,size=11,bold=false,color='#152b43'){
-  const lineHeight=size*1.36
-  function line(s){
-   if(y>785){finish();start()}
-   draw(s,40,y,size,bold,color)
-   y+=lineHeight
+ const cards=Array.from(root.querySelectorAll('article'))
+ for(const [index,card] of cards.entries()){
+  const structured=card.matches('.sentiment')
+  const signal=card.matches('.sell')?'#ff988d':card.matches('.hold')?'#ffd37a':'#63efb9'
+  const ticker=structured?ids[index]:ids.join(' • ')
+  let y
+  function start(){
+   box(0,0,596,843,0,'#070f1b')
+   draw('IMD',27,33,16,true,white)
+   draw('PICKS',61,33,16,true,'#58f1bc')
+   draw(heading,155,32,10,true,muted,280)
+   box(460,15,109,26,13,'#17283d')
+   draw(structured?(index+1)+'  /  '+cards.length+'    •    '+ticker:'IMD SWARM',473,32,10,true,accent,84)
+   box(24,55,547,739,21,signal)
+   box(24,58,547,738,20,'#101c2c')
+   draw(ticker,43,91,24,true,white,245)
+   draw(card.querySelector('.row b')?.textContent||'',350,89,11,true,muted,195)
+   draw('imdpicks.com    /    '+id.slice(0,12),28,822,9,false,muted)
+   draw(String(images.length+1),548,822,10,true,accent)
+   y=105
   }
-  const font=(bold?'bold ':'')+size+'px Inter,Arial,sans-serif'
-  for(const part of text.split(/\r?\n/)){
-   let current=''
-   ctx.font=font
-   for(const word of part.match(/\S+\s*/gu)||[]){
-    if(current&&ctx.measureText(current+word).width>514){line(current);current='';ctx.font=font}
-    if(ctx.measureText(word).width<=514)current+=word
-    else for(const c of word){
-     if(ctx.measureText(current+c).width>514){line(current);current='';ctx.font=font}
-     current+=c
-    }
+  function room(h){if(y+h>780){finish();start()}}
+  function panel(label,text,shade=accent,size=10.5,fill='#17283d'){
+   const lh=size*1.32,body=lines(text,size,false,480)
+   const top=label?30:10
+   while(body.length){
+    room(top+lh*Math.min(2,body.length)+9)
+    const rows=body.splice(0,Math.floor((780-y-top-9)/lh))
+    const height=top+lh*rows.length+9
+    box(40,y,515,height,11,fill)
+    if(label)draw(label,54,y+18,11,true,shade,480)
+    rows.forEach((line,i)=>draw(line,54,y+top+size+i*lh,size,false,white,482))
+    y+=height+7
    }
-   if(current)line(current)
   }
-  y+=5
- }
- for(const card of root.querySelectorAll('article')){
-  asset=card.querySelector('small')?.textContent||ids.join(' · ')
+  function tiles(els,lead){
+   const width=(515-8*(els.length-1))/els.length
+   const items=els.map(el=>{
+    const title=el.querySelector('span').textContent,value=el.querySelector('h2,strong').textContent
+    const size=lead?19:value.length>22?10:13
+    return {title,rows:lines(value,size,true,width-22),size}
+   })
+   const height=Math.max(...items.map(item=>34+item.size*1.22*item.rows.length))
+   if(height>170){
+    els.forEach(el=>panel(el.querySelector('span').textContent,el.querySelector('h2,strong').textContent))
+    return
+   }
+   room(height)
+   items.forEach(({title,rows,size},i)=>{
+    const x=40+i*(width+8)
+    box(x,y,width,height,11,lead&&i===0?signal:'#091421')
+    draw(title,x+11,y+17,9,true,lead&&i===0?'#112033':muted,width-22)
+    rows.forEach((row,j)=>draw(row,x+11,y+23+size+j*size*1.22,size,true,lead?(i===0?'#07171f':signal):accent,width-22))
+   })
+   y+=height+7
+  }
   start()
-  if(!card.matches('.sentiment'))block(card.textContent)
+  if(!structured)panel('IMD SWARM',card.textContent)
   else{
-   block(card.querySelector('.row b').textContent)
-   for(const el of card.querySelectorAll('.lead>div,.figures>div')){
-    const value=el.querySelector('h2,strong')
-    const color=card.matches('.sell')?'#b02f4c':card.matches('.buy')?'#00795e':'#935c00'
-    block(el.querySelector('span').textContent+'   '+value.textContent,value.matches('h2')?16:11,true,color)
+   const lead=[...card.querySelectorAll('.lead>div')]
+   tiles(lead.slice(0,2),true)
+   panel(card.querySelector('h3').textContent,card.querySelector('h3+p').textContent,signal)
+   tiles([...card.querySelectorAll('.figures>div')],false)
+   panel(lead[2].querySelector('span').textContent,lead[2].querySelector('strong').textContent,'#ffd37a',10)
+   for(const brief of card.querySelectorAll(':scope>.brief')){
+    panel(brief.querySelector('b').textContent,brief.lastChild.textContent.trim(),accent,10)
    }
-   for(const el of card.querySelectorAll('h3,p,.brief,summary,footer')){
-    const title=el.matches('h3,summary'),small=el.matches('.evidence p,footer')
-    const copy=el.cloneNode(true)
-    copy.querySelectorAll('br').forEach(br=>br.replaceWith('\n'))
-    block(copy.textContent.trim(),title?12:small?9:11,title,title?'#0a5176':small?'#425875':'#152b43')
-   }
+   const evidence=card.querySelector('details'),[ref,sources]=evidence.querySelectorAll('p')
+   const split=el=>{const copy=el.cloneNode(true);copy.querySelectorAll('br').forEach(br=>br.replaceWith('\n'));return copy.textContent.trim()}
+   panel(evidence.querySelector('summary').textContent,[split(ref).replace('\n','    •    '),...[...evidence.querySelectorAll('.brief')].map(el=>el.textContent.trim())].join('\n'),accent,9.4,'#0b1523')
+   panel('',split(sources),accent,8.2,'#0b1523')
+   const note=lines(card.querySelector('footer').textContent,8.6,false,505)
+   room(note.length*11+4)
+   for(const row of note){draw(row,45,y+10,8.6,false,muted);y+=11}
   }
   finish()
  }

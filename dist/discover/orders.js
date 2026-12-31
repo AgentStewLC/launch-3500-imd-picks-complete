@@ -92,7 +92,7 @@ export async function reportPage(root,category,id,t){
   save.onclick=async()=>{
    save.disabled=true
    try{
-    const {downloadPDF}=await import('./marketPDF.js?v=pdf1')
+    const {downloadPDF}=await import('./marketPDF.js?v=cards2')
     if(visible())downloadPDF(out,get('.jobHero small').textContent,category,order.ids,id)
    }catch{if(visible())window.print()}
    finally{save.disabled=false}
