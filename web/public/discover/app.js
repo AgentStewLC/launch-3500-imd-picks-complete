@@ -1,5 +1,5 @@
 import {saveBasket,removeBasket,hasBasket,readBasket} from './drafts.js'
-import {exampleCard,overview} from './sentiment.js'
+import {exampleCard,overview,renderBundle} from './sentiment.js'
 import {art} from './art.js'
 const main=document.querySelector('main')
 const language=document.querySelector('#language')
@@ -81,7 +81,7 @@ function builder(key){
  <h1 class="browse-title">${crypto?t('Choose crypto','Choisis tes cryptos'):t('Choose stocks','Choisis tes actions')}<em>.</em></h1>
  <p>${t('Tap up to 3 for one report. Tap again to remove.','Touche jusqu’à 3 choix pour un rapport. Touche à nouveau pour retirer.')}</p>
  <a class="seeReport" href="#${key}/example">${t('Explore a sample report','Explorer un rapport fictif')} →</a>
- <div class="draftTools"></div>
+ <div class="draftTools"></div><div id="reader"></div>
  <div class="layout"><section class="browse">
  <div class="searchwrap"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
  <input id="search" autocomplete="off" type="search" aria-label="${t('Search by name or symbol','Rechercher par nom ou symbole')}" placeholder="${crypto?t('Search Bitcoin, ETH, Ripple…','Cherche Bitcoin, ETH, Ripple…'):t('Search Apple, TSLA, Google…','Cherche Apple, TSLA, Google…')}"></div>
@@ -148,6 +148,21 @@ function builder(key){
  function refreshSlip(){
   draftTools()
   const eligible=ids.length&&ids.every(id=>Object.hasOwn(assets[key],id))
+  const reader=main.querySelector('#reader')
+  reader.innerHTML=eligible?`<details><summary>${t('Open a matching FIN/2 report','Ouvrir un rapport FIN/2 correspondant')}</summary>
+   <p class="hint">${t('Same symbols in order, period and language. The file stays on this device.','Même ordre, horizon et langue. Le fichier reste sur cet appareil.')}</p>
+   <input type="file" accept=".json,application/json" aria-label="FIN/2 JSON"><section aria-live="polite"></section></details>`:''
+  if(eligible)reader.querySelector('input').onchange=async e=>{
+   const file=e.target.files[0],target=reader.querySelector('section')
+   target.replaceChildren()
+   if(!file)return
+   const order={format:'FIN/2',category:key,ids:[...ids],language:fr?'fr':'en',days:days[key]}
+   try{
+    if(file.size>131072)throw Error()
+    const report=JSON.parse(await file.text())
+    if(e.target.files[0]===file)target.innerHTML=renderBundle(order,report,t,0,true)
+   }catch{if(e.target.files[0]===file)target.textContent=t('Expected a JSON file up to 128 KB.','Fichier JSON de 128 Ko maximum.')}
+  }
   aside.innerHTML=`<div class="slipTitle"><b>${t('Your selection','Ta sélection')}</b><span class="mobilePrice">${t('Planned','Prévu')} · 1 IMD</span><small role="status">${ids.length} / 3</small></div>
   <div class="tokens">${ids.map(x=>`<button data-id="${x}" aria-label="${t('Remove','Retirer')} ${display(key,x)}">${display(key,x)} ×</button>`).join('')||`<span class="hint">${t('Choose a name to start','Choisis un nom pour commencer')}</span>`}</div>
   ${ids.length===3?`<div class="hint">${t('Remove one to swap.','Retire un choix pour le remplacer.')}</div>`:''}

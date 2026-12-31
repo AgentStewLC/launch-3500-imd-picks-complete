@@ -22,3 +22,13 @@ test('worker only runs preflight and discloses no prompts',async t=>{
  for(const request of [data,{...data,category:'stocks',ids:['AAPL'],language:'fr'}])assert.deepEqual(await (await ask(request)).json(),{admission:true,capacity:true,checkout:false})
  assert.deepEqual(calls.sort(),['capacity','capacity','check','check'])
 })
+import {exampleBundle,renderBundle} from '../public/discover/sentiment.js'
+test('local reports must match draft and cannot claim verified status',()=>{
+ const t=en=>en
+ const {order,report}=exampleBundle('stocks',t)
+ report.rows[0].reason='<script>alert(1)</script>'
+ const html=renderBundle(order,report,t,0,true)
+ assert.equal(html.match(/LOCAL FILE · UNVERIFIED/g).length,3)
+ assert.doesNotMatch(html,/Swarm sentiment|<script>|printOnly/)
+ for(const change of [{category:'crypto'},{language:'fr'},{days:7},{ids:order.ids.slice().reverse()}])assert.match(renderBundle({...order,...change},report,t,0,true),/Incomplete report/)
+})

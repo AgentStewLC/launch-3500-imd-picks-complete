@@ -65,7 +65,7 @@ function direction(view,t){
  return {up:t('↗ Higher','↗ Hausse'),flat:t('→ Sideways','→ Stable'),down:t('↘ Lower','↘ Baisse')}[view]
 }
 // This preview always labels reports as examples. No external links or prompt contents.
-export function renderBundle(order,report,t,active=0){
+export function renderBundle(order,report,t,active=0,local=false){
  try{validateReport(order,report)}catch{
   return `<p role="alert">${t('Incomplete report. No results released.','Rapport incomplet. Aucun résultat publié.')}</p>`
  }
@@ -73,9 +73,9 @@ export function renderBundle(order,report,t,active=0){
  return report.rows.map((row,i)=>{
   const title=esc(row.id)
   const label=verdict(row.sentiment,t)
-  return `<article class="panel sentiment ${row.sentiment.toLowerCase()} ${i===active?'current':'printOnly'}">
-  <div class="row"><small>${t('FICTIONAL EXAMPLE','EXEMPLE FICTIF')} · ${title}</small><b>${order.days} ${t('days','jours')} · USD</b></div>
-  <div class="lead"><div><span>${t('Swarm sentiment','Avis du Swarm')}</span><h2>${label}</h2></div>
+  return `<article class="panel sentiment ${row.sentiment.toLowerCase()} ${local||i===active?'current':'printOnly'}">
+  <div class="row"><small>${local?t('LOCAL FILE · UNVERIFIED','FICHIER LOCAL · NON VÉRIFIÉ'):t('FICTIONAL EXAMPLE','EXEMPLE FICTIF')} · ${title}</small><b>${order.days} ${t('days','jours')} · USD</b></div>
+  <div class="lead"><div><span>${local?t('Sentiment','Avis'):t('Swarm sentiment','Avis du Swarm')}</span><h2>${label}</h2></div>
   <div><span>${t('Price outlook','Cours attendu')}</span><strong>${direction(row.view,t)}</strong></div>
   <div><span>${t('Risk','Risque')}</span><strong>${esc(row.risk)}</strong></div></div>
   <h3>${t('Why this call?','Pourquoi cet avis?')}</h3><p>${esc(row.reason)}</p>
@@ -85,10 +85,10 @@ export function renderBundle(order,report,t,active=0){
   <details class="evidence"><summary>${t('Scenarios & evidence','Scénarios et sources')}</summary>
   <p>${t('Reference','Référence')} · $${row.referenceUSD} · ${stamp(row.observedUTC)}<br>${t('Target','Échéance')} · ${stamp(row.targetUTC)}</p>
   ${[[t('Upside','Hausse'),row.upside],[t('Downside','Baisse'),row.downside],[t('Counterpoint','Objection'),row.dissent]].map(([name,body])=>`<div class="brief"><b>${name}</b> ${esc(body)}</div>`).join('')}
-  <p>${t('Fictional source labels','Sources simulées')}<br>
+  <p>${local?row.sources.map(esc).join('<br>'):t('Fictional source labels','Sources simulées')}<br>
   ${row.metrics.map(m=>`${esc(m.label)} · ${esc(m.period)} · ${esc(new URL(m.source).hostname)}`).join('<br>')}
   ${row.news?`<br>${stamp(row.news.publishedUTC)} · ${esc(new URL(row.news.source).hostname)}`:''}</p></details>
-  <footer>${t('Illustration only. Fictional figures and news. No real research or investment advice.','Illustration seulement. Chiffres et actualités fictifs. Aucune recherche réelle ni conseil financier.')}</footer></article>`
+  <footer>${local?t('Unverified import. No proof of origin or accuracy.','Import non vérifié. Origine et exactitude inconnues.'):t('Illustration only. Fictional figures and news. No real research or investment advice.','Illustration seulement. Chiffres et actualités fictifs. Aucune recherche réelle ni conseil financier.')}</footer></article>`
  }).join('')
 }
 export function exampleCard(key,code,t){
