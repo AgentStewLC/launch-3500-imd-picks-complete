@@ -29,10 +29,10 @@ function hydrate(key){
 const liveRows={},refreshed={}
 async function updateListings(key){
  if(refreshed[key]>Date.now()-900000)return
- const res=await fetch('/api/swarm/markets/listings/'+key,{signal:AbortSignal.timeout(7000)})
- if(!res.ok)return
+ const res=await fetch('/api/swarm/markets/listings/'+key+'?v=3',{cache:'no-store',signal:AbortSignal.timeout(10000)})
+ if(!res.ok)throw Error(String(res.status))
  const rows=await res.json()
- if(!Array.isArray(rows)||!rows.length)return
+ if(!Array.isArray(rows)||!rows.length)throw Error()
  liveRows[key]=buildIndex(rows,assets[key])
  for(const [id,entry] of liveRows[key])indexes[key].set(id,entry)
  refreshed[key]=Date.now()
@@ -286,7 +286,22 @@ function builder(key){
   info.firstChild.textContent=feed+' · '+new Date(refreshed[key]).toLocaleTimeString(IMDlocale.region(locale))+' · '
   refreshList()
  }
- const sync=()=>updateListings(key).then(showListings).catch(()=>{})
+ const retry=document.createElement('button')
+ retry.type='button'
+ retry.className='chip'
+ retry.textContent='↻ '+(crypto?'Crypto':'NYSE · Nasdaq')
+ const info=main.querySelector('.directoryInfo')
+ info.append(' ',retry)
+ const sync=async()=>{
+  if(retry.disabled)return
+  retry.disabled=true
+  try{await updateListings(key);showListings();retry.hidden=true}
+  catch(e){
+   retry.hidden=false
+   retry.textContent='↻ '+t('Retry','Réessayer')+' · '+(crypto?'Crypto':'NYSE · Nasdaq')+(/^\d{3}$/.test(e.message)?' ('+e.message+')':'')
+  }finally{retry.disabled=false}
+ }
+ retry.onclick=sync
  sync()
  const onFocus=()=>{if(list.isConnected)sync();else window.removeEventListener('focus',onFocus)}
  window.addEventListener('focus',onFocus)
