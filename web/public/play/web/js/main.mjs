@@ -88,7 +88,7 @@ export async function boot(env = {}) {
     hudKey = '';
   };
   const practice = new PracticeSession({ engine, controls, records, seedFn: env.seedFn, onEvent });
-  import('./wardrobe.mjs').then(({wardrobe})=>{shop=wardrobe({doc,win,sprites,tr})}).catch(()=>{})
+  import('./wardrobe.mjs?v=wallet2').then(({wardrobe})=>{shop=wardrobe({doc,win,sprites,tr})}).catch(()=>{})
   import('./practice-extras.mjs?v=casual1').then(({practiceExtras}) => {
     extras = practiceExtras({doc,win,engine,practice,sprites,tr});
   }).catch(()=>{ $('share-result').textContent = tr('Leaderboard unavailable.','Classement indisponible.'); });

@@ -209,3 +209,15 @@ h2 { font-size: clamp(16px, 2.8vw, 22px); line-height: 1.25; }
 #preview-scene{max-width:100%;height:auto;margin:10px auto 0;image-rendering:pixelated;border-radius:12px}
 #preview-scene:not([hidden]){display:block}
 .wardrobe progress{accent-color:#84ed67;max-width:100%}
+.top,.top-actions{flex-wrap:wrap}
+#game-connect{min-height:42px}
+.game-wallet{width:min(400px,92vw);border:1px solid #385749;background:#0a1511;color:#fafefa;border-radius:18px;padding:22px;overflow-wrap:anywhere;font:16px/1.5 system-ui}
+.game-wallet::backdrop{background:#020807cf}
+.game-wallet h2{margin:0;font:700 22px system-ui}
+.game-wallet .close{float:right;font-size:20px}
+.game-wallet .wide{margin:6px 0;display:flex;justify-content:center;align-items:center;text-decoration:none}
+.game-wallet output{display:block;color:#ffe581}
+.game-wallet code{color:#7ff7c7}
+.wallet-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px;background:#0d1a16;border:1px solid #24503b;border-radius:12px;padding:10px}
+.wallet-strip span{flex:1;min-width:140px;font:14px/1.45 system-ui;color:#c1e7d6}
+@media(max-width:475px){.top,.top-actions{gap:4px}.top-actions{margin-left:auto}.top .btn.small{padding-inline:6px}.back{font-size:13px}}

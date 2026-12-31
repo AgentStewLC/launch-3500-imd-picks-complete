@@ -56,6 +56,7 @@ test('ephemeral EVM only: atomic 50/50, rollback, wallet checks, ownership and d
   const hash=await shopUI.send(buyer,id,'buy')
   assert.equal((await receipt(hash)).status,'0x1')
   assert.equal(await balance(SINK),BigInt(id)*PRICE/2n)
+  assert.equal(BigInt(await rpc("eth_call",{to:address,data:encodeFunctionData({abi:shop.abi,functionName:"totalBurned"})},"latest")),BigInt(id)*10n**18n)
   assert.equal(await balance(DEV),BigInt(id)*PRICE/2n)
   assert.equal(await shopUI.load(buyer),(1n<<BigInt(id+1))-2n)
   await assert.rejects(shopUI.prepare(buyer,id))

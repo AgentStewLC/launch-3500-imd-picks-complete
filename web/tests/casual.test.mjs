@@ -129,3 +129,20 @@ test('fireball effect captures the removed obstacle before the engine advances',
  assert.equal(events[0].x,o.xMm/20+o.widthPx/2)
  assert.equal(events[0].y,o.bottomPx+o.heightPx/2)
 })
+import {walletChoices,connectEthereum} from '../public/play/web/js/game-wallet.mjs'
+test('game chooser deduplicates MetaMask and Rabby and connects without spending',async()=>{
+ const who='0x'+'a'.repeat(40),calls=[]
+ let chain='0xa'
+ const meta={isMetaMask:true,request:async({method})=>{
+  calls.push(method)
+  if(method==='wallet_switchEthereumChain')chain='0x1'
+  if(method==='eth_chainId')return chain
+  return [who]
+ }}
+ const rabby={isMetaMask:true,isRabby:true,request:meta.request}
+ const choices=walletChoices({ethereum:{providers:[meta,rabby]}},[{info:{name:'MetaMask'},provider:meta}])
+ assert.deepEqual(choices.map(w=>w.name),['MetaMask','Rabby'])
+ assert.equal(await connectEthereum(meta),who)
+ assert.deepEqual(calls,['eth_requestAccounts','eth_chainId','wallet_switchEthereumChain','eth_chainId','eth_accounts'])
+ assert.deepEqual(walletChoices({},[]),[])
+})

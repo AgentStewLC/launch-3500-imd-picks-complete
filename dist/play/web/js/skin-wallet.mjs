@@ -5,7 +5,7 @@ export const IMD='0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7'
 export const DEV='0x83027AD9d0D5374335086c539dADD1db983441B0'
 export const SINK='0x000000000000000000000000000000000000dEaD'
 export const PRICE=2000000000000000000n
-const runtime='0a32f085dbbb0d32d1b04dd03e52714c3ee1291d3a1b15a5d44197af2b0a9b90'
+const runtime='a24824239e0c3e77b03186c8f570418b0437271f0dacee46e9037ab058a9e819'
 const word=x=>x.toString(16).replace(/^0x/,'').toLowerCase().padStart(64,'0')
 const address=x=>typeof x==='string'&&/^0x[0-9a-f]{40}$/i.test(x)
 const check=ok=>{if(!ok)throw Error('Unable to verify sale')}

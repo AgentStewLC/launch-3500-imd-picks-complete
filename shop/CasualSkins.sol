@@ -13,6 +13,7 @@ contract CasualSkins {
     address public constant burnSink = 0x000000000000000000000000000000000000dEaD;
     uint256 public constant price = 2 ether; // IMD base units, never ETH
     mapping(address => uint256) public owned;
+    uint256 public totalBurned;
     bool private busy;
     event Purchased(address indexed buyer, uint8 indexed skin, uint256 sinkAmount, uint256 developerAmount);
 
@@ -33,6 +34,7 @@ contract CasualSkins {
         require(token.balanceOf(burnSink) == sinkBefore + half, "sink delta");
         require(token.balanceOf(beneficiary) == devBefore + half, "dev delta");
         require(start == token.balanceOf(msg.sender) + price, "buyer delta");
+        totalBurned += half;
         busy = false;
         emit Purchased(msg.sender, skin, half, half);
     }
