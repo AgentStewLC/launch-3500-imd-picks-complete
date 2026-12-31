@@ -13,7 +13,7 @@ export function stocksFrom(text,other){
   const id=fields[0],name=get('Security Name')?.replace(/ - (?:Class [A-Z] )?(?:Common Stock|Ordinary Shares)$/i,'').trim()
   const market=other?({N:'NYSE',A:'NYSE American'})[get('Exchange')]:'Nasdaq'
   if(get('Test Issue')!=='N'||get('ETF')!=='N'||(!other&&get('Financial Status')!=='N'))continue
-  if(clean(name)&&supportedStock(id,{name,market})&&!Object.hasOwn(namesByMarket.stocks,id))rows.push([id,name,market])
+  if(/\b(?:common stock|common shares|ordinary shares?)$/i.test(get('Security Name'))&&clean(name)&&supportedStock(id,{name,market})&&!Object.hasOwn(namesByMarket.stocks,id))rows.push([id,name,market])
  }
  return rows
 }
@@ -34,7 +34,7 @@ async function load(key,read){
   return read(res.body,3500000,signal)
  }
  const issues=[]
- const problem=e=>{issues.push(/^HTTP [0-9]{3}$/.test(e.message)?e.message:e.name+' '+String(e.message).slice(0,42).replace(/[^a-zA-Z0-9 ]/g,' '))}
+ const problem=e=>{issues.push(/^HTTP [0-9]{3}$/.test(e.message)?e.message:e.name)}
  if(key==='crypto'){
   try{
    const [pairs,currencies]=await Promise.all(['products','currencies'].map(k=>source('https://api.exchange.coinbase.com/'+k).then(JSON.parse)))
@@ -46,11 +46,11 @@ async function load(key,read){
  }else{
   const results=await Promise.allSettled(['nasdaqlisted','otherlisted'].map(async(file,i)=>stocksFrom(await source('https://www.nasdaqtrader.com/dynamic/SymDir/'+file+'.txt'),i===1)))
   const rows=results.flatMap(r=>{if(r.status==='fulfilled')return r.value;problem(r.reason);return []})
-  if(!rows.length){
+  if(results.some(r=>r.status==='rejected')){
    const mirrors=await Promise.allSettled(['nasdaq-listings/main/data/nasdaq-listed.csv','nyse-other-listings/main/data/nyse-listed.csv'].map(async(path,i)=>stockMirror(await source('https://raw.githubusercontent.com/datasets/'+path),i?'NYSE':'Nasdaq')))
-   for(const result of mirrors)if(result.status==='fulfilled')rows.push(...result.value);else problem(result.reason)
+   for(const [i,result] of mirrors.entries())if(results[i].status==='rejected'&&result.status==='fulfilled')rows.push(...result.value)
   }
-  if(rows.length)return rows
+  if(rows.length)return [...new Map(rows.map(r=>[r[0],r])).values()]
  }
  throw Error(issues.join(', ')||'No additions')
 

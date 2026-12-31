@@ -16,3 +16,8 @@ test('only approved active USD pairs can expand the crypto selection',()=>{
  assert.equal(coinsFrom([pair],rows).length,1)
  for(const patch of [{status:'offline'},{trading_disabled:true},{quote_currency:'EUR'},{cancel_only:true},{id:'FAKE-USD'}])assert.equal(coinsFrom([{...pair,...patch}],rows).length,0)
 })
+test('rights and when-issued shares stay out of the live additions',()=>{
+ for(const label of ['Share Rights','Right','Common Stock When Issued','When Issued Ordinary Shares','Warrant']){
+  assert.deepEqual(stocksFrom('Symbol|Security Name|Test Issue|Financial Status|ETF\nZXQJT|New Co - '+label+'|N|N|N\nFile Creation Time: 12312026',false),[])
+ }
+})
