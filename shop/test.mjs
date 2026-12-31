@@ -1,3 +1,4 @@
+import {deploy,factory,proxyCode,SHOP} from '../web/public/play/web/js/deterministic.mjs'
 import {creation} from '../web/public/play/web/js/shop-build.mjs'
 import {unlocked} from '../web/public/play/web/js/wardrobe.mjs'
 import test from 'node:test'
@@ -28,8 +29,12 @@ test('ephemeral EVM only: atomic 50/50, rollback, wallet checks, ownership and d
  const receipt=hash=>rpc('eth_getTransactionReceipt',hash)
  const tx=async data=>receipt(await rpc('eth_sendTransaction',{gas:'0x1e8480',from:buyer,...data}))
  assert.equal(creation,'0x'+shop.evm.bytecode.object)
- const deployed=await tx({data:creation})
- const address=deployed.contractAddress
+ await rpc('evm_setAccountCode',factory,proxyCode)
+ assert.equal((await rpc('eth_call',{from:buyer,...deploy},'latest')).toLowerCase(),SHOP.toLowerCase())
+ assert.equal((await tx(deploy)).status,'0x1')
+ const address=SHOP
+ verifyCode(await rpc('eth_getCode',address,'latest'))
+ assert.equal((await tx(deploy)).status,'0x0')
  await rpc('evm_setAccountCode',IMD,'0x'+token.evm.deployedBytecode.object)
  const encode=(fn,...args)=>encodeFunctionData({abi:token.abi,functionName:fn,args})
  const balance=async a=>BigInt(await rpc('eth_call',{to:IMD,data:encode('balanceOf',a)},'latest'))
