@@ -276,11 +276,51 @@ async function browseScoreboard(request, url, ctx) {
   return (await pending).clone();
 }
 
+// Fixed read-only aggregate. Set only after the verified game deployment.
+const SKIN_SHOP = null;
+async function burnStats(request, ctx) {
+  if (request.method !== 'GET' || new URL(request.url).search) return reply({error:'Invalid request'},400,0);
+  const cache = globalThis.caches?.default;
+  const cached = await cache?.match(request).catch(()=>null);
+  if (cached) return cached;
+  const checkout='0x7Ab255626b971f65CFFa1778400653B48140AeF1';
+  const token='0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7';
+  for(const rpc of ['https://ethereum-rpc.publicnode.com','https://gateway.tenderly.co/public/mainnet','https://eth.llamarpc.com']){
+    try{
+      const signal=AbortSignal.timeout(3500);
+      async function call(method,params){
+        const response=await fetch(rpc,{method:'POST',redirect:'error',signal,
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+        if(!response.ok)throw Error();
+        const value=await response.json();
+        if(value.error||value.id!==1||value.result==null)throw Error();
+        return value.result;
+      }
+      const [network,block]=await Promise.all([call('eth_chainId',[]),call('eth_getBlockByNumber',['finalized',false])]);
+      const at=Number(block.timestamp)*1000;
+      if(network!=='0x1'||!/^0x[0-9a-f]+$/i.test(block.number)||!Number.isSafeInteger(at)||at>Date.now()+60000||at<Date.now()-3600000)throw Error();
+      async function read(to,data){
+        const hex=await call('eth_call',[{to,data},block.number]);
+        if(!/^0x[a-f0-9]{64}$/i.test(hex))throw Error();
+        return BigInt(hex);
+      }
+      const [orders,game,all]=await Promise.all([read(checkout,'0xd89135cd'),SKIN_SHOP?read(SKIN_SHOP,'0xd89135cd'):0n,
+        read(token,'0x70a08231'+'dead'.padStart(64,'0'))]);
+      if(orders+game>all)throw Error();
+      const response=reply({picks:String(orders+game),network:String(all),gameActive:!!SKIN_SHOP,block:Number(block.number),at},200,60);
+      if(cache)ctx.waitUntil(cache.put(request,response.clone()).catch(()=>{}));
+      return response;
+    }catch{}
+  }
+  return reply({error:'No verified burn snapshot'},503,0);
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === "/api/browse-scoreboard" || url.pathname.startsWith("/api/browse-scoreboard/")) return browseScoreboard(request, url, ctx);
     if (url.pathname === "/api/schedule" || url.pathname.startsWith("/api/schedule/")) return schedule(request, url);
+    if (url.pathname === "/api/swarm/burns") return burnStats(request, ctx);
     if (url.pathname === "/api/swarm" || url.pathname.startsWith("/api/swarm/")) return serviceCheck(request, url);
     if (url.pathname === "/api/checkout/direct-uniswap") {
       return Response.json({ available: request.method === "GET" }, {
