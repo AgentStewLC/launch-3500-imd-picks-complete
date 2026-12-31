@@ -5,7 +5,6 @@
  const links=[sport?'#/sports':'https://imdpicks.com/#/sports',market+'#crypto',market+'#stocks',game?'#play':'https://pepe-casual-powers.launch-3500-imd-picks-complete.pages.dev/play/']
  const names={
  de:['Sport','Krypto','Aktien','Spiele','Mehr','Vorschau'],
- nl:['Sport','Crypto','Aandelen','Spellen','Meer','Voorbeeld'],
  pcm:['Sports','Crypto','Stocks','Games','More','Preview'],
  en:['Sports','Crypto','Stocks','Games','More','Preview'],
  fr:['Sports','Crypto','Actions','Jeux','Plus','Aperçu'],
