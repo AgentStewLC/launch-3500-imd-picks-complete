@@ -2,9 +2,9 @@
  const host=document.createElement('section'),shadow=host.attachShadow({mode:'open'})
  host.style.cssText='display:block;width:100%;margin:16px auto;max-width:1240px'
  let snapshot,busy=false,last=0,failed=false,lang=''
- const fmt=(value,fr)=>{
+ const fmt=(value,fr,exact=false)=>{
   if(value==null)return '—'
-  const raw=BigInt(value),unit=10n**18n
+  const raw=exact?BigInt(value):(BigInt(value)+50000000000000n)/100000000000000n*100000000000000n,unit=10n**18n
   const digits=String(raw%unit).padStart(18,'0').replace(/0+$/,'')
   return (raw/unit).toLocaleString(fr?'fr-CA':'en-US')+(digits?(fr?',':'.')+digits:'')
  }
@@ -23,8 +23,8 @@
   @media(max-width:590px){article{padding:14px}div{grid-template-columns:1fr;gap:9px}section+section{padding:9px 0 0;border-left:0;border-top:1px solid #ffffff29}}
   </style><article><header><span><svg width="18" height="22" viewBox="0 0 18 22" aria-hidden="true"><path fill="#ff8048" d="M8 0Q17 5 15 12L18 9Q20 22 9 22Q-3 21 1 9L4 12Q3 7 8 0"/><path fill="#ffe489" d="M9 10Q17 19 9 22Q2 20 9 10"/></svg>${t('IMD BURN TRACKER','RETRAITS IMD')}</span><small>${label} ${stamp}</small></header>
   <div><section>${x?.gameActive?t('IMD PICKS + game','IMD PICKS + jeu'):t('IMD PICKS checkout','Achats IMD PICKS')}<b>${fmt(x?.picks,fr)} IMD</b></section>
-  <section>${t('Ethereum · All IMD at the burn address','Ethereum · Tous les IMD à l’adresse de retrait')}<b>${fmt(x?.network,fr)} IMD</b></section></div>
-  <footer>${t('The network balance includes IMD PICKS. Transfers here do not reduce token supply.','Le solde global inclut IMD PICKS. Ces transferts ne réduisent pas l’offre totale.')}${x?`<a href="https://etherscan.io/block/${x.block}" target="_blank" rel="noopener noreferrer">Ethereum #${x.block} ↗</a>`:''}</footer></article>`
+  <section>${t('Ethereum · All IMD at the burn address','Ethereum · Tous les IMD à l’adresse de retrait')}<b title="${fmt(x?.network,fr,true)} IMD">${fmt(x?.network,fr)} IMD</b></section></div>
+  <footer>${t('The network balance includes IMD PICKS. Transfers here do not reduce token supply.','Le solde global inclut IMD PICKS. Ces transferts ne réduisent pas l’offre totale.')}${x?`<a href="https://etherscan.io/block/${x.block}" target="_blank" rel="noopener noreferrer">Ethereum #${x.block} ↗</a>`:''}</footer>${x?`<details style="margin-top:6px;font-size:12px;color:#bbcad8;overflow-wrap:anywhere"><summary style="cursor:pointer">${t('Exact amounts','Montants exacts')}</summary>IMD PICKS · ${fmt(x.picks,fr,true)} IMD<br>Ethereum · ${fmt(x.network,fr,true)} IMD</details>`:''}</article>`
  }
  async function update(){
   if(document.hidden)return
