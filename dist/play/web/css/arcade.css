@@ -188,3 +188,43 @@ h2 { font-size: clamp(16px, 2.8vw, 22px); line-height: 1.25; }
  .weekly-head h2 {font-size:17px}
  #public-ranks li {font-size:14px;gap:6px;padding:10px}
 }
+#wardrobe{display:block;padding:16px;background:linear-gradient(150deg,#18102a,#0b130b 70%);border-color:#503775}
+.locker-top,.locker-detail{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.locker-top{justify-content:space-between;margin-bottom:6px}
+.locker-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin:14px 0}
+.locker-grid button{display:grid;justify-items:center;gap:2px;padding:7px 0;background:#0b0c13;border:1px solid #39314e;border-radius:10px;color:white;cursor:pointer;font:13px var(--font)}
+.locker-grid button[aria-pressed=true],.locker-grid button:hover{border-color:#c79cff;background:#31204a}
+.locker-grid canvas{image-rendering:pixelated;width:min(70px,100%);height:auto}
+.locker-grid span,#skin-note{color:var(--gold);font-size:12px}
+.locker-detail{background:#131c14;border-radius:10px;padding:10px}
+.locker-detail div{flex:1;min-width:130px}
+.locker-detail strong{color:var(--green)}
+#wardrobe details{font-size:13px;overflow-wrap:anywhere;cursor:pointer;margin-top:10px}
+#skin-note{margin:8px 0}
+@media(max-width:780px){.locker-grid{display:flex;overflow-x:auto;padding-bottom:10px;scroll-snap-type:x proximity}.locker-grid button{flex:0 0 102px;scroll-snap-align:start}}
+#power-action{width:100%;margin-top:6px;background:#371e62;color:#e7d3ff;border:1px solid #b783ff;min-height:44px;touch-action:manipulation}
+#power-action:disabled{opacity:.85}
+.locker-detail small{color:#debaff}
+#show-fx{margin:12px 0 0;border:1px solid #9f74ff;color:#e7d6ff;background:#23153d}
+#preview-scene{max-width:100%;height:auto;margin:10px auto 0;image-rendering:pixelated;border-radius:12px}
+#preview-scene:not([hidden]){display:block}
+.wardrobe progress{accent-color:#84ed67;max-width:100%}
+.top,.top-actions{flex-wrap:wrap}
+#game-connect{min-height:42px}
+.game-wallet{width:min(400px,92vw);border:1px solid #385749;background:#0a1511;color:#fafefa;border-radius:18px;padding:22px;overflow-wrap:anywhere;font:16px/1.5 system-ui}
+.game-wallet::backdrop{background:#020807cf}
+.game-wallet h2{margin:0;font:700 22px system-ui}
+.game-wallet .close{float:right;font-size:20px}
+.game-wallet .wide{margin:6px 0;display:flex;justify-content:center;align-items:center;text-decoration:none}
+.game-wallet output{display:block;color:#ffe581}
+.game-wallet code{color:#7ff7c7}
+.wallet-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px;background:#0d1a16;border:1px solid #24503b;border-radius:12px;padding:10px}
+.wallet-strip span{flex:1;min-width:140px;font:14px/1.45 system-ui;color:#c1e7d6}
+@media(max-width:475px){.top,.top-actions{gap:4px}.top-actions{margin-left:auto}.top .btn.small{padding-inline:6px}.back{font-size:13px}}
+#power-action{min-height:48px;background:linear-gradient(110deg,#462780,#703db8,#452275);box-shadow:0 3px 0 #29154a,0 0 16px #934aff24;font:800 clamp(12px,3.6vw,16px) system-ui,sans-serif;color:#fff;letter-spacing:.02em}
+#power-action:disabled{box-shadow:none;color:#ded5ee;background:#261d39}
+#stage{scroll-margin-top:8px}
+@media(orientation:landscape) and (max-height:500px){
+ body:has(#stage[data-phase="running"]) :is(.top,.imd-categories){display:none}
+ #play:has(#power-action:not([hidden])) .stage{height:clamp(120px,100dvh - 145px,25vw);min-height:120px}
+}

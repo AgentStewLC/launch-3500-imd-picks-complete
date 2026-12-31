@@ -1,0 +1,1 @@
+{"private":true,"type":"module","scripts":{"test":"node --test test.mjs ../web/tests/casual.test.mjs"},"devDependencies":{"ganache":"7.9.2","solc":"0.8.28","viem":"2.58.8"}}

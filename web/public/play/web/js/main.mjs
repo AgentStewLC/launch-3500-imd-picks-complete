@@ -1,9 +1,10 @@
+import {casualRun,powers,command} from './powers.mjs?v=keys3';
 // PEPE RUN • Practice entry point, adapted from RobertKodes/pepe-run (bc8441f).
 import { ControlState, bindControls } from './controls.mjs';
 import { formatMeters, formatSpeed } from './hud.mjs';
 import { PracticeRecords } from './storage.mjs';
 import { PracticeSession } from './session.mjs?v=owned1';
-import { Renderer, loadSprites, worldIdAt } from './render.mjs?v=fast1';
+import { Renderer, loadSprites, worldIdAt } from './render.mjs?v=fx1';
 import { GameAudio } from './audio.mjs';
 import { FrameMeter } from './perf.mjs';
 export const ENGINE_URL = new URL('../../game/engine.mjs', import.meta.url).href;
@@ -22,10 +23,10 @@ export async function boot(env = {}) {
   };
 
   // Keep these references stable while the renderer uses its built-in fallbacks.
-  let extras;
+  let extras,shop;
   const sprites = { meta: {} };
   if (!env.loadSprites) {
-    loadSprites(import.meta.url, sprites, () => extras?.initSkins()).catch(() => {});
+    loadSprites(import.meta.url, sprites, () => shop?.render()).catch(() => {});
   }
   let engine = env.engine;
   try {
@@ -49,22 +50,54 @@ export async function boot(env = {}) {
   if (env.loadSprites) Object.assign(sprites, await env.loadSprites(import.meta.url));
   const renderer = new (env.Renderer || Renderer)(el.canvas, sprites);
 
+  let powerFlash=0,power
+  const bursts=[]
+  const trigger=$('power-action')
+  const activate=()=>{
+    if(doc.querySelector('dialog[open]'))return
+    if(['ready','dead'].includes(practice.phase)&&shop?.current())practice.primary(mono())
+    if(practice.phase==='running')power?.activate?.(practice.run)
+  }
+  trigger.addEventListener('click',()=>{activate();trigger.blur()})
+  const powerKey=e=>{
+    if((e.code==='KeyF'||e.key?.toLowerCase()==='f')&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.target.isContentEditable&&!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))activate()
+  }
+  win.addEventListener('keydown',powerKey)
+  const powerRecords = new PracticeRecords({
+    powerStore:true,
+    getItem:k=>win.localStorage.getItem('power.'+k),
+    setItem:(k,v)=>win.localStorage.setItem('power.'+k,v),
+    removeItem:k=>win.localStorage.removeItem('power.'+k)
+  })
   const onEvent = (type, d) => {
-    if (type === 'start') extras?.start();
+    if(type==='start'){
+      const id=shop?.current()||0
+      practice.powerId=id
+      powerFlash=0;bursts.length=0
+      practice.records=id?powerRecords:records
+      power=casualRun(engine,id,event=>{
+        powerFlash=mono()+480
+        bursts.push(event)
+        if(bursts.length>6)bursts.shift()
+      })
+      practice.engine={...engine,stepRun:power.stepRun}
+      displayScores(practice.records);extras?.start()
+    }
     if (type === 'death') {try {extras?.finish();} catch { /* Keep local scores playable. */ }}
     if (type === 'start') meter.reset();
     if (type === 'death' && globalThis.navigator?.vibrate) try { globalThis.navigator.vibrate(60); } catch { /* ignore */ }
-    if (type === 'death') displayScores(records);
+    if (type === 'death') displayScores(practice.records);
     audio.onGameEvent(type, type === 'death' ? { newBest: !!d.newBest } : d);
     hudKey = '';
   };
   const practice = new PracticeSession({ engine, controls, records, seedFn: env.seedFn, onEvent });
-  import('./practice-extras.mjs?v=owned1').then(({practiceExtras}) => {
+  import('./wardrobe.mjs?v=keys3').then(({wardrobe})=>{shop=wardrobe({doc,win,sprites,tr})}).catch(()=>{})
+  import('./practice-extras.mjs?v=casual1').then(({practiceExtras}) => {
     extras = practiceExtras({doc,win,engine,practice,sprites,tr});
   }).catch(()=>{ $('share-result').textContent = tr('Leaderboard unavailable.','Classement indisponible.'); });
   // ---------------------------------------------------------------- overlay + HUD
   function overlayFor() {
-    const best = records.best;
+    const best = practice.records.best;
     switch (practice.phase) {
       case 'ready': return { title: 'PEPE RUN', body: tr('Jump the ground obstacles, duck under the flying ones.', 'Saute par-dessus les obstacles au sol et baisse-toi sous ceux qui volent.'), primary: tr('Play free', 'Jouer gratuitement'), hint: true };
       case 'paused': return { title: tr('PAUSED', 'PAUSE'), body: tr('Practice is frozen.', 'Ta partie est en pause.'), primary: tr('Resume', 'Reprendre') };
@@ -87,7 +120,9 @@ export async function boot(env = {}) {
     hudKey = key;
     el.distance.textContent = formatMeters(cur ? cur.distanceMm : 0);
     el.speed.textContent = formatSpeed(cur ? cur.speedMmPerSec : 0);
-    el.best.textContent = formatMeters(records.best);
+    el.best.textContent = formatMeters(practice.records.best);
+    const title=$('scores-title')
+    if(title)title.textContent=s.powerId?tr('Power runs · Local top 10','Pouvoirs · Top 10 local'):tr('My top 10','Mes 10 meilleurs scores')
     el.stage.dataset.phase = s.phase;
     el.pause.hidden = practice.phase !== 'running';
     el.overlay.hidden = !ov;
@@ -159,6 +194,29 @@ export async function boot(env = {}) {
     const view = s.cur ? s.view() : null;
     const backgrounds = sprites.meta.backgrounds;
     if (view && audio.enabled && backgrounds) { const w = worldIdAt(backgrounds, view.distanceMm); if (w != null) try { audio.updateWorld(w); } catch { /* audio is optional */ } }
+    const idle=s.phase==='ready'||s.phase==='dead'
+    const id=idle?shop?.current():s.powerId
+    trigger.hidden=!id
+    if(view&&s.powerId){
+      view.bursts=bursts
+      view.skinId=s.powerId;view.powerTicks=power.remaining(s.run);view.powerPulse=Math.max(0,powerFlash-t)
+    }
+    if(id){
+      const left=idle?0:power.remaining(s.run),charges=idle?powers[id][3]:power.charges
+      const wait=!idle&&power.queued,locked=!idle&&power.zoneLocked(s.run)
+      const paused=!idle&&s.phase!=='running'
+      trigger.disabled=paused||!charges||left>0||wait||locked
+      const title=idle?tr('Start + power','Départ + pouvoir'):tr('POWER','POUVOIR')
+      const status=paused?tr('Paused','Pause'):left?(left/60).toFixed(1)+'s':!charges?tr('Used up','Épuisé'):
+       locked?tr('Next 150 m zone','Prochaine zone de 150 m'):wait?(id===6?tr('Boost on descent','Boost en descente'):[13,14].includes(id)?tr('On landing','À la réception'):id===12?tr('Next ground barrier','Prochain obstacle au sol'):tr('Next obstacle','Prochain obstacle')):
+       title+' [F]'
+      const text='⚡ '+powers[id][0]+' · '+status+' × '+charges
+      if(trigger.textContent!==text){
+       trigger.textContent=text
+       trigger.title=command(id,tr)
+      }
+    }
+    if(el.mode)el.mode.textContent=s.powerId?powers[s.powerId][0]+(powerFlash>t?' ⚡':''):'Distance'
     renderer.draw(view, { phase: s.phase });
     updateHud();
     if (s.phase === 'running') meter.sample(t, ticks); else meter.last = null;
@@ -172,9 +230,9 @@ export async function boot(env = {}) {
   function syncLanguage() {
     fr = win.location.hash === '#fr';
     localize();
-    extras?.render();
+    extras?.render();shop?.render();
     el.sound.textContent = audio.enabled ? tr('Sound on', 'Son activé') : tr('Sound off', 'Son coupé');
-    displayScores(records);
+    displayScores(practice.records);
     hudKey = '';
     updateHud();
   }
@@ -191,7 +249,7 @@ export async function boot(env = {}) {
   raf(frame);
 
   globalThis.peperunPerf = { stats: () => meter.stats(), reset: () => meter.reset() };
-  return { practice, controls, audio, renderer, records, stop() { running = false; unbind(); language.removeEventListener("click", switchLanguage); win.removeEventListener("hashchange", syncLanguage); } };
+  return { practice, controls, audio, renderer, records, stop() { running = false; win.removeEventListener('keydown',powerKey); unbind(); language.removeEventListener("click", switchLanguage); win.removeEventListener("hashchange", syncLanguage); } };
 }
 
 let fr = location.hash === '#fr';
@@ -216,7 +274,8 @@ function displayScores(records) {
     return li;
   }));
   let saved = false;
-  try { saved = records.storage === window.localStorage; } catch { /* private browsing */ }
+  try { saved = records.storage === window.localStorage || !!records.storage.powerStore; } catch { /* private browsing */ }
+  if(saved)document.getElementById('local').textContent=tr('Personal scores stay on this browser.','Les scores personnels restent sur ce navigateur.');
   if (!saved) document.getElementById('local').textContent = tr('Storage unavailable. Scores last until you close or reload the page.', 'Stockage indisponible. Les scores seront effacés en fermant ou en rechargeant la page.');
 }
 

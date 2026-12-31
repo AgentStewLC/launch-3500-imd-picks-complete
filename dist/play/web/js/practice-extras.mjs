@@ -8,17 +8,6 @@ export function practiceExtras({doc,win,engine,practice,sprites,tr}) {
   const write=(k,v)=>{try{win.localStorage.setItem(k,String(v));return read(k)===String(v);}catch{return false;}};
   let last, busy=false, submitted, notice=null, started=0;
   tag.value=read(alias);
-  function initSkins() {
-    // This public build has no checkout. The previous local preview choice never proves ownership.
-    const classic = sprites?.meta?.characters?.skins?.[0];
-    if (!sprites?.characters || classic?.row !== 0) return;
-    const ctx = $('skin-demo')?.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0,0,64,64);
-    ctx.drawImage(sprites.characters,0,0,64,64,0,0,64,64);
-    $('wardrobe').hidden=false;
-  }
-  initSkins();
   function message(en,fr,error=false) {
     notice={en,fr,error};
     output.textContent=tr(en,fr);output.dataset.error=error?'yes':'no';
@@ -92,7 +81,8 @@ export function practiceExtras({doc,win,engine,practice,sprites,tr}) {
   tag.addEventListener('input',render);
   tag.addEventListener('keydown',e=>{if(e.key==='Enter'&&!share.disabled){e.preventDefault();send('share');}});
   render();
-  return {render, initSkins, start(){started=week();},finish(){
+  return {render, start(){started=week();last=null;render();},finish(){
+    if(practice.powerId){ last=null;notice=null;render();output.textContent=tr("Powered runs stay local.","Les courses avec pouvoir restent locales.");return; }
     if (week()!==started) { last=null; render(); return; }
     last={week:started,seed:practice.seed,inputs:engine.encodeInputs(practice.masks),meters:Math.floor(practice.result.distanceMm/1000)};
     notice=null;output.dataset.error='no';render();

@@ -1,3 +1,4 @@
+import {drawPowers} from './power-fx.mjs'
 // Canvas renderer for PEPE RUN (practice and paid-runtime snapshots). Pixel art, no smoothing, DPR-aware.
 // Physics stays authoritative: this module only draws engine snapshots; it never feeds anything back.
 //
@@ -336,7 +337,8 @@ export class Renderer {
     if (!this.reduced) this.drawSpeedLines(v, phase);
     for (const o of v.obstacles || []) this.drawObstacle(o, v);
     if (v.royal && v.alive !== false && !this.reduced) this.drawRoyalTrail(v);
-    this.drawRunner(v, phase);
+    this.drawRunner(v, phase)
+    if(v.alive&&v.skinId&&v.bursts)drawPowers(ctx,v,this.reduced,RUNNER_FRONT_X,GROUND_Y)
     this.drawBanner(v);
     ctx.restore();
   }
@@ -467,6 +469,7 @@ export class Renderer {
     const age = v.terminalAgeMs ?? 0;
     const blink = dead && !this.reduced && age < 360 && Math.floor(age / 120) % 2 === 0;
     ctx.globalAlpha = blink ? 0.45 : dead && this.reduced ? 0.6 : 1;
+    if (v.powerTicks>0&&[1,17].includes(v.skinId)) ctx.globalAlpha=this.reduced?0.65:0.34
     if (img) {
       const row = v.royal ? royalRow(chars) : skinRow(chars, v.skinId | 0);
       ctx.drawImage(img, pose.col * CELL, row * CELL, CELL, CELL, place.x, place.y, CELL, CELL);
