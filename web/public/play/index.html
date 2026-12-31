@@ -10,7 +10,7 @@
   <link rel="canonical" href="https://play.imdpicks.com/play/">
   <link rel="icon" href="media/logo/favicon-32.png?v=6c0287f6a1">
   <link rel="apple-touch-icon" href="media/logo/apple-touch-icon.png?v=cc07a9bde7">
-  <link rel="stylesheet" href="web/css/arcade.css?v=weekv1">
+  <link rel="stylesheet" href="web/css/arcade.css?v=casual1">
   <link rel="modulepreload" href="game/engine.mjs">
   <link rel="modulepreload" href="game/course-rng.mjs">
   <link rel="modulepreload" href="game/replay-codec.mjs">
@@ -24,9 +24,9 @@
   <link rel="modulepreload" href="web/js/session.mjs?v=owned1">
   <link rel="modulepreload" href="web/js/audio.mjs">
   <link rel="modulepreload" href="web/js/perf.mjs">
-  <link rel="modulepreload" href="web/js/render.mjs?v=fast1">
-  <link rel="modulepreload" href="web/js/practice-extras.mjs?v=owned1">
-  <script type="module" src="web/js/main.mjs?v=owned1"></script>
+  <link rel="modulepreload" href="web/js/render.mjs?v=casual2">
+  <link rel="modulepreload" href="web/js/practice-extras.mjs?v=casual1">
+  <script type="module" src="web/js/main.mjs?v=casual1"></script>
 </head>
 <body>
   <header class="top">
@@ -61,6 +61,7 @@
         <pre id="perf" class="perf" hidden></pre>
       </div>
 
+      <button id="power-action" class="btn small" type="button" hidden></button>
       <div class="pad" role="group" aria-label="Touch controls">
         <button id="btn-duck" class="padbtn duck" type="button" aria-pressed="false" aria-label="Duck (hold)">▼ DUCK</button>
         <button id="btn-jump" class="padbtn jump" type="button" aria-pressed="false" aria-label="Jump">▲ JUMP</button>
@@ -72,12 +73,7 @@
       <p class="guide touch" data-fr="Maintiens ▼ pour te baisser. Tourne ton écran pour agrandir la piste.">Hold ▼ to duck. Turn your screen sideways for a wider track.</p>
     </section>
     <section class="practice-plus" aria-labelledby="weekly-title">
-      <div class="wardrobe" id="wardrobe" hidden>
-        <canvas width="64" height="64" id="skin-demo" aria-hidden="true"></canvas>
-        <div class="skin-blurb"><strong data-fr="Classic · Inclus">Classic · Included</strong>
-        <p data-fr="Les autres skins doivent être achetés, même en mode gratuit.">Other skins require a purchase, even in free play.</p></div>
-        <span class="practice-pill" data-fr="Boutique fermée">Shop closed</span>
-      </div>
+      <div class="wardrobe" id="wardrobe" hidden></div>
       <div class="weekly-head">
         <h2 id="weekly-title" data-fr="Classement mondial">Global leaderboard</h2>
         <span class="practice-pill" data-fr="Entraînement">Free practice</span>

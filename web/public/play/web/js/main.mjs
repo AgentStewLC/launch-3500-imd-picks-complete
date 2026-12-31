@@ -1,9 +1,10 @@
+import {casualRun,powers} from './powers.mjs';
 // PEPE RUN • Practice entry point, adapted from RobertKodes/pepe-run (bc8441f).
 import { ControlState, bindControls } from './controls.mjs';
 import { formatMeters, formatSpeed } from './hud.mjs';
 import { PracticeRecords } from './storage.mjs';
 import { PracticeSession } from './session.mjs?v=owned1';
-import { Renderer, loadSprites, worldIdAt } from './render.mjs?v=fast1';
+import { Renderer, loadSprites, worldIdAt } from './render.mjs?v=casual2';
 import { GameAudio } from './audio.mjs';
 import { FrameMeter } from './perf.mjs';
 export const ENGINE_URL = new URL('../../game/engine.mjs', import.meta.url).href;
@@ -22,10 +23,10 @@ export async function boot(env = {}) {
   };
 
   // Keep these references stable while the renderer uses its built-in fallbacks.
-  let extras;
+  let extras,shop;
   const sprites = { meta: {} };
   if (!env.loadSprites) {
-    loadSprites(import.meta.url, sprites, () => extras?.initSkins()).catch(() => {});
+    loadSprites(import.meta.url, sprites, () => shop?.render()).catch(() => {});
   }
   let engine = env.engine;
   try {
@@ -49,22 +50,46 @@ export async function boot(env = {}) {
   if (env.loadSprites) Object.assign(sprites, await env.loadSprites(import.meta.url));
   const renderer = new (env.Renderer || Renderer)(el.canvas, sprites);
 
+  let powerFlash=0,power
+  const trigger=$('power-action')
+  const activate=()=>{
+    if(practice.phase==='running'&&power?.activate?.(practice.run))controls.releaseAll()
+  }
+  trigger.addEventListener('click',()=>{activate();trigger.blur()})
+  win.addEventListener('keydown',e=>{
+    if(e.code==='KeyF'&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))activate()
+  })
+  const powerRecords = new PracticeRecords({
+    powerStore:true,
+    getItem:k=>win.localStorage.getItem('power.'+k),
+    setItem:(k,v)=>win.localStorage.setItem('power.'+k,v),
+    removeItem:k=>win.localStorage.removeItem('power.'+k)
+  })
   const onEvent = (type, d) => {
-    if (type === 'start') extras?.start();
+    if(type==='start'){
+      const id=shop?.current()||0
+      practice.powerId=id
+      powerFlash=0
+      practice.records=id?powerRecords:records
+      power=casualRun(engine,id,()=>{powerFlash=mono()+480})
+      practice.engine={...engine,stepRun:power.stepRun}
+      displayScores(practice.records);extras?.start()
+    }
     if (type === 'death') {try {extras?.finish();} catch { /* Keep local scores playable. */ }}
     if (type === 'start') meter.reset();
     if (type === 'death' && globalThis.navigator?.vibrate) try { globalThis.navigator.vibrate(60); } catch { /* ignore */ }
-    if (type === 'death') displayScores(records);
+    if (type === 'death') displayScores(practice.records);
     audio.onGameEvent(type, type === 'death' ? { newBest: !!d.newBest } : d);
     hudKey = '';
   };
   const practice = new PracticeSession({ engine, controls, records, seedFn: env.seedFn, onEvent });
-  import('./practice-extras.mjs?v=owned1').then(({practiceExtras}) => {
+  import('./wardrobe.mjs').then(({wardrobe})=>{shop=wardrobe({doc,win,sprites,tr})}).catch(()=>{})
+  import('./practice-extras.mjs?v=casual1').then(({practiceExtras}) => {
     extras = practiceExtras({doc,win,engine,practice,sprites,tr});
   }).catch(()=>{ $('share-result').textContent = tr('Leaderboard unavailable.','Classement indisponible.'); });
   // ---------------------------------------------------------------- overlay + HUD
   function overlayFor() {
-    const best = records.best;
+    const best = practice.records.best;
     switch (practice.phase) {
       case 'ready': return { title: 'PEPE RUN', body: tr('Jump the ground obstacles, duck under the flying ones.', 'Saute par-dessus les obstacles au sol et baisse-toi sous ceux qui volent.'), primary: tr('Play free', 'Jouer gratuitement'), hint: true };
       case 'paused': return { title: tr('PAUSED', 'PAUSE'), body: tr('Practice is frozen.', 'Ta partie est en pause.'), primary: tr('Resume', 'Reprendre') };
@@ -87,7 +112,9 @@ export async function boot(env = {}) {
     hudKey = key;
     el.distance.textContent = formatMeters(cur ? cur.distanceMm : 0);
     el.speed.textContent = formatSpeed(cur ? cur.speedMmPerSec : 0);
-    el.best.textContent = formatMeters(records.best);
+    el.best.textContent = formatMeters(practice.records.best);
+    const title=$('scores-title')
+    if(title)title.textContent=s.powerId?tr('Power runs · Local top 10','Pouvoirs · Top 10 local'):tr('My top 10','Mes 10 meilleurs scores')
     el.stage.dataset.phase = s.phase;
     el.pause.hidden = practice.phase !== 'running';
     el.overlay.hidden = !ov;
@@ -159,6 +186,16 @@ export async function boot(env = {}) {
     const view = s.cur ? s.view() : null;
     const backgrounds = sprites.meta.backgrounds;
     if (view && audio.enabled && backgrounds) { const w = worldIdAt(backgrounds, view.distanceMm); if (w != null) try { audio.updateWorld(w); } catch { /* audio is optional */ } }
+    trigger.hidden=!s.powerId||s.phase==='dead'
+    if(view&&s.powerId){
+      const left=power.remaining(s.run)
+      view.skinId=s.powerId;view.powerTicks=left;view.powerPulse=Math.max(0,powerFlash-t)
+      const active=powers[s.powerId][4]
+      trigger.disabled=!active||!power.charges||left>0||s.phase!=='running'
+      const text=powers[s.powerId][0]+' · '+(left?(left/60).toFixed(1)+'s':(active?tr('POWER [F]','POUVOIR [F]'):'AUTO')+' × '+power.charges)
+      if(trigger.textContent!==text)trigger.textContent=text
+    }
+    if(el.mode)el.mode.textContent=s.powerId?powers[s.powerId][0]+(powerFlash>t?' ⚡':''):'Distance'
     renderer.draw(view, { phase: s.phase });
     updateHud();
     if (s.phase === 'running') meter.sample(t, ticks); else meter.last = null;
@@ -172,9 +209,9 @@ export async function boot(env = {}) {
   function syncLanguage() {
     fr = win.location.hash === '#fr';
     localize();
-    extras?.render();
+    extras?.render();shop?.render();
     el.sound.textContent = audio.enabled ? tr('Sound on', 'Son activé') : tr('Sound off', 'Son coupé');
-    displayScores(records);
+    displayScores(practice.records);
     hudKey = '';
     updateHud();
   }
@@ -216,7 +253,8 @@ function displayScores(records) {
     return li;
   }));
   let saved = false;
-  try { saved = records.storage === window.localStorage; } catch { /* private browsing */ }
+  try { saved = records.storage === window.localStorage || !!records.storage.powerStore; } catch { /* private browsing */ }
+  if(saved)document.getElementById('local').textContent=tr('Personal scores stay on this browser.','Les scores personnels restent sur ce navigateur.');
   if (!saved) document.getElementById('local').textContent = tr('Storage unavailable. Scores last until you close or reload the page.', 'Stockage indisponible. Les scores seront effacés en fermant ou en rechargeant la page.');
 }
 

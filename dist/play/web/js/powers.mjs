@@ -1,0 +1,96 @@
+// [atlas name, English, French, charges per run, active button]
+export const powers=[
+ ['Classic','Original rules · Weekly board','Règles classiques · Classement',0],
+ ['Ninja','Smoke bomb · Dodge a hit and phase for 1 second','Fumigène · Évite un choc et traverse pendant 1 s',1],
+ ['Cyber','Auto crouch under flying obstacles','Esquive automatique des obstacles volants',4],
+ ['Illuminati','Third eye · Erase every third obstacle','Troisième œil · Efface un obstacle sur trois',3],
+ ['Dragon','Fireball · Burn the next obstacle','Boule de feu · Brûle le prochain obstacle',3,true],
+ ['Pirate','Cannon · Blast a wide barrier','Canon · Détruit un obstacle large',3],
+ ['Astronaut','Jetpack · Boost again while falling','Réacteur · Rebondis pendant la descente',3,true],
+ ['Viking','Axe · Smash small barriers','Hache · Brise les petits obstacles',4],
+ ['Wizard','Poof! Shrink tall barriers into small ones','Pouf! Réduit les grands obstacles',4],
+ ['Punk','Stage dive · Duck to smash small barriers','Plongeon · Baisse-toi pour casser les petits obstacles',5],
+ ['Zombie','Extra life · Rise after a crash','Vie de plus · Reviens après un choc',1],
+ ['Pharaoh','Curse · Vanish flying obstacles','Malédiction · Efface les obstacles volants',3],
+ ['Knight','Shield · Block a ground hit','Bouclier · Bloque un choc au sol',2],
+ ['Robot','Autopilot · Jump small barriers for you','Pilote auto · Saute les petits obstacles',4],
+ ['Skater','Kickflip · Tap jump for a full leap','Kickflip · Un toucher suffit pour un saut complet',5],
+ ['Magma','Lava · Melt ground obstacles for 4 seconds','Lave · Fait fondre les obstacles au sol pendant 4 s',2,true],
+ ['Frost','Ice tunnel · Narrow wide barriers','Tunnel de glace · Rétrécit les obstacles larges',5],
+ ['Phantom','Ghost · Turn invisible and phase for 2.5 seconds','Fantôme · Deviens invisible et traverse pendant 2,5 s',2,true],
+ ['Diamond','Prism · Save one crash per 150 m zone','Prisme · Évite un choc par zone de 150 m',2],
+ ['Tycoon','Buyout · Skip two obstacles, starting at number five','Rachat · Saute deux obstacles à partir du cinquième',2],
+ ['Samurai','Katana · Cut tall barriers while airborne','Katana · Tranche les grands obstacles en sautant',4]
+]
+export function casualRun(engine,id,flash=()=>{}){
+ if(!Number.isInteger(id)||id<0||id>20)throw Error('Invalid casual skin')
+ if(!id)return engine
+ let charges=powers[id][3],zone=-1,jump=0,duck=0,flip=false,until=0,queued=false
+ function use(s,span=0){charges--;until=s.tick+span;flash()}
+ return {
+  get charges(){return charges},
+  remaining(s){return Math.max(0,until-s.tick)},
+  activate(s){
+   if(!powers[id][4]||!s?.alive||queued||!charges||s.tick<until)return false
+   if(id===6&&(!s.airborne||s.vyQ8>=0))return false
+   if(id===4&&!s.obstacles.some(o=>o.xMm>=0&&o.xMm<16000))return false
+   queued=true;return true
+  },
+  stepRun(s,b){
+   if(!s.alive)return s
+   const next=s.obstacles.find(o=>o.xMm+o.widthPx*20> -640)
+   const near=next&&next.xMm<s.speedMmPerSec*0.22
+   if(queued){
+    queued=false
+    if(id===17)use(s,150)
+    if(id===15)use(s,240)
+    if(id===4){
+     const target=s.obstacles.find(o=>o.xMm>=0&&o.xMm<16000)
+     if(target){use(s);s={...s,obstacles:s.obstacles.filter(o=>o!==target)}}
+    }
+    if(id===6){
+     use(s)
+     const boost=Math.min(1750,Math.floor(Math.sqrt(Math.max(0,25500-s.yQ8)*240)))
+     s={...s,vyQ8:boost};jump=16
+    }
+   }
+   if(id===2&&near&&next.kind==='overhead'&&(charges||duck===next.id)){
+    if(duck!==next.id){use(s);duck=next.id}
+    b=2
+   }
+   if(id===13&&charges&&near&&next.kind==='ground_small'&&!s.airborne&&!(s.prevButtons&1)){
+    use(s);jump=16
+   }
+   if(jump>0){b=1;jump--}
+   if(id===14){
+    if(!s.airborne)flip=false
+    if(s.airborne&&s.vyQ8>768&&!(b&3)&&!flip&&charges){use(s);flip=true}
+    if(flip&&s.vyQ8>0&&!(b&2))b|=1
+   }
+   if(charges&&s.tick&&next&&next.xMm<7300){
+    const {kind:k,id:n}=next
+    const erase=(id===5&&k==='ground_wide')||(id===7&&k==='ground_small')||
+     (id===11&&k==='overhead')||(id===3&&n%3===0)||(id===9&&k==='ground_small'&&(b&2)&&near)||
+     (id===19&&n>=5)||(id===20&&k==='ground_tall'&&s.airborne&&near)
+    const shrink=(id===8&&k==='ground_tall')||(id===16&&k==='ground_wide')
+    if(erase||shrink){
+     use(s)
+     const obstacles=erase?s.obstacles.filter(o=>o!==next):s.obstacles.map(o=>o!==next?o:
+      {...o,kind:'ground_small',widthPx:24,heightPx:30})
+     s={...s,obstacles}
+    }
+   }
+   const after=engine.stepRun(s,b)
+   if(after.alive)return after
+   const hit=after.obstacles.find(o=>o.id===after.killedBy)
+   const current=Math.floor(after.distanceMm/150000)
+   const active=s.tick<until&&([1,17].includes(id)||(id===15&&hit?.kind!=='overhead'))
+   const rescue=charges>0&&(id===1||id===10||(id===12&&hit?.kind!=='overhead')||(id===18&&zone!==current))
+   if(hit&&(active||rescue)){
+    if(!active){use(s,id===1?60:0);zone=current}
+    return engine.stepRun({...s,obstacles:s.obstacles.filter(o=>o.id!==hit.id)},b)
+   }
+   return after
+  }
+ }
+}
