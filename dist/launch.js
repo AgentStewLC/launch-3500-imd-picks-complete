@@ -55,7 +55,7 @@
   <div class="launch-grid">${cards.map(([asset,href,color,detail,price],i)=>`
    <a href="${href}" class="launch-tile" style="--tint:${color}" rel="noreferrer">
     <img src="./discover/${asset}.webp" alt="" fetchpriority="high">
-    ${i<3?`<video muted loop playsinline aria-hidden="true" preload="none" data-src="./discover/${i===0?'ice':asset}.mp4"></video>`:''}
+    <video muted loop playsinline aria-hidden="true" preload="none" data-src="./discover/${i===0?'ice':i===3?'arcade':asset}.mp4"></video>
     <div class="launch-detail"><span>${descriptions?detail:i===3?'PEPE RUN':'IMD PICKS'}</span>
     <h2>${w[i+2]}</h2><div><b>${!descriptions&&i===3?w[6]:price}</b><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></div></div>
    </a>`).join('')}</div>`
