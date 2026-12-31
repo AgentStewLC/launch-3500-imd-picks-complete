@@ -1,5 +1,5 @@
 (()=>{
- const host=document.createElement('section'),shadow=host.attachShadow({mode:'open'})
+ const host=document.createElement('section'),shadow=host.attachShadow({mode:'open'});host.id='imd-burn'
  host.style.cssText='display:block;width:100%;margin:16px auto;max-width:1240px'
  let snapshot,busy=false,last=0,failed=false,lang=''
  const fmt=(value,fr,exact=false)=>{
@@ -28,7 +28,7 @@
  }
  async function update(){
   if(document.hidden)return
-  const anchor=document.querySelector('.arena-cover,main>.cards')
+  const anchor=document.querySelector('.pick-launch,.arena-cover,main>.cards')
   if(!anchor){host.remove();return}
   if(host.previousElementSibling!==anchor)anchor.after(host)
   const next=document.documentElement.lang||'en'

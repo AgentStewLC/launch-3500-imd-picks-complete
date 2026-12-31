@@ -57,10 +57,10 @@ const title=k=>k==='sports'?t('Sports Bets','Paris sportifs'):k==='crypto'?'Cryp
 const duration=d=>d===1?'24 h':d===365?t('1 year','1 an'):d+t(' days',' jours')
 function home(){
  const cards=[
-  ['sports','https://imdpicks.com/#/sports',title('sports'),t('Explore matchups, betting markets and alternative picks.','Explore les matchs, les paris et les pronostics alternatifs.'),t('1–14 events','1–14 événements'),'1–2 IMD',t('Open sports','Voir les sports')],
+  ['sports','../#/sports',title('sports'),t('Explore matchups, betting markets and alternative picks.','Explore les matchs, les paris et les pronostics alternatifs.'),t('1–14 events','1–14 événements'),'1–2 IMD',t('Open sports','Voir les sports')],
   ['crypto','#crypto',title('crypto'),t('Compare token trends, liquidity and network activity.','Compare les tendances, la liquidité et l’activité des réseaux.'),t('1–3 assets','1–3 cryptos'),'1 IMD',t('Choose crypto','Choisir mes cryptos')],
   ['stocks','#stocks',title('stocks'),t('Compare earnings, business outlooks and market risks.','Compare les résultats, les perspectives et les risques.'),t('1–3 stocks','1–3 actions'),'1 IMD',t('Choose stocks','Choisir mes actions')],
-  ['arcade',location.hostname.endsWith('.pages.dev')?'https://pepe-casual-powers.launch-3500-imd-picks-complete.pages.dev/play/':'https://play.imdpicks.com/play/','PEPE RUN',t('Dodge obstacles, chase a high score and beat your best run.','Évite les obstacles, accumule les points et bats ton record.'),'Arcade',t('Game','Jeu'),t('Play now','Jouer')]
+  ['arcade','https://pepe-casual-powers.launch-3500-imd-picks-complete.pages.dev/play/','PEPE RUN',t('Dodge obstacles, chase a high score and beat your best run.','Évite les obstacles, accumule les points et bats ton record.'),'Arcade',t('Game','Jeu'),t('Play now','Jouer')]
  ]
  main.innerHTML=`<small>IMD PICKS &nbsp; / &nbsp; ${t('PREDICTIONS + ARCADE','PRÉVISIONS + ARCADE')}</small>
  <h1>Beyond the <em>Odds.</em></h1>
@@ -77,11 +77,16 @@ function builder(key){
  let group='all',limit=24
  const index=indexes[key]
  const filters=[['all',t('All','Tout')],['stars',t('★ Favorites','★ Favoris')],...groups[key].map(([en,fr],i)=>[String(i),t(en,fr)])]
- main.innerHTML=`<div class="row"><a href="#">← ${t('All categories','Catégories')}</a><small>${t('FREE DEMO','DÉMO GRATUITE')}</small></div>
+ main.innerHTML=`<div class="row"><a href="../#/">← ${t('All categories','Catégories')}</a><small>${t('FREE DEMO','DÉMO GRATUITE')}</small></div>
+ <div class="market-hero">
+ <img alt="" src="./${key}.webp">
+ <video aria-hidden="true" muted playsinline loop preload="none"></video>
+ <div class="market-intro">
  <h1 class="browse-title">${crypto?t('Choose crypto','Choisis tes cryptos'):t('Choose stocks','Choisis tes actions')}<em>.</em></h1>
  <p>${t('Tap up to 3 for one report. Tap again to remove.','Touche jusqu’à 3 choix pour un rapport. Touche à nouveau pour retirer.')}</p>
  <a class="seeReport" href="#${key}/example">${t('Explore a sample report','Explorer un rapport fictif')} →</a>
- <div class="draftTools"></div><div id="reader"></div>
+ </div><button type="button" id="motion" hidden></button></div>
+ <details class="file-tools"><summary>${t('Saved selections & local reports','Sélections enregistrées et rapports locaux')}</summary><div class="draftTools"></div><div id="reader"></div></details>
  <div class="layout"><section class="browse">
  <div class="searchwrap"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
  <input id="search" autocomplete="off" type="search" aria-label="${t('Search by name or symbol','Rechercher par nom ou symbole')}" placeholder="${crypto?t('Search Bitcoin, ETH, Ripple…','Cherche Bitcoin, ETH, Ripple…'):t('Search Apple, TSLA, Google…','Cherche Apple, TSLA, Google…')}"></div>
@@ -95,9 +100,25 @@ function builder(key){
  <div class="hint directoryInfo">${t('Reference snapshot · Listings may be outdated.','Répertoire indicatif · Les inscriptions peuvent avoir changé.')} <a href="./sources.txt" target="_blank" rel="noopener">Sources ↗</a></div>
  <div class="matches hint" role="status"></div>
  <div class="list"></div></section><aside class="panel slip"></aside></div>`
+ const video=main.querySelector('video'),motion=main.querySelector('#motion')
+ const preference=matchMedia('(prefers-reduced-motion: reduce)')
+ let auto=!preference.matches&&!navigator.connection?.saveData
+ try{auto=auto&&sessionStorage.getItem('imd.motion')!=='off'}catch{}
+ const toggleMotion=async play=>{
+  if(play){
+   if(!video.src)video.src='./'+key+'.mp4'
+   video.muted=true
+   try{await video.play()}catch{video.pause()}
+  }else video.pause()
+  motion.textContent=video.paused?'▶':'Ⅱ'
+  motion.setAttribute('aria-label',video.paused?t('Play animation','Lire l’animation'):t('Pause animation','Mettre en pause'))
+  motion.hidden=false
+ }
+ motion.onclick=()=>{const next=video.paused;try{sessionStorage.setItem('imd.motion',next?'on':'off')}catch{};toggleMotion(next)}
+ toggleMotion(auto)
  const search=main.querySelector('input'),list=main.querySelector('.list'),aside=main.querySelector('aside')
  const filterBar=main.querySelector('.filters')
- const names={BTC:'₿',ETH:'Ξ',SOL:'◎',DOGE:'Ð',LTC:'Ł',XRP:'X',ADA:'A'}
+ const names={BTC:'B',ETH:'E',SOL:'S',DOGE:'D',LTC:'L',XRP:'X',ADA:'A'}
  function refreshList(){
   const featured=findAssets(key,search.value,group,stars)
   const extra=group==='all'?lookup(index,search.value):group==='stars'?stars.filter(x=>index.has(x)):[]
@@ -147,6 +168,7 @@ function builder(key){
  }
  function refreshSlip(){
   draftTools()
+  aside.classList.toggle('no-assets',!ids.length)
   const eligible=ids.length&&ids.every(id=>Object.hasOwn(assets[key],id))
   const reader=main.querySelector('#reader')
   reader.innerHTML=eligible?`<details><summary>${t('Open a matching FIN/2 report','Ouvrir un rapport FIN/2 correspondant')}</summary>
@@ -250,7 +272,7 @@ function report(key,code='buy',draft=false){
  <div class="row"><b>${t('Compare three fictional examples','Comparer trois exemples fictifs')}</b><span class="hint">${t('Select a card for details','Choisis une fiche pour en savoir plus')}</span></div>
  ${overview(key,base,code,t)}
  ${exampleCard(key,code,t)}
- <div class="row"><a href="#${crypto?'stocks':'crypto'}/example">${crypto?t('View stock example','Exemple boursier'):t('View crypto example','Exemple crypto')} →</a><a href="#">${t('All categories','Catégories')}</a></div></section>`
+ <div class="row"><a href="#${crypto?'stocks':'crypto'}/example">${crypto?t('View stock example','Exemple boursier'):t('View crypto example','Exemple crypto')} →</a><a href="../#/">${t('All categories','Catégories')}</a></div></section>`
  const expanded=new Set()
  window.onbeforeprint=()=>{
   for(const section of main.querySelectorAll('.evidence')){
@@ -261,6 +283,7 @@ function report(key,code='buy',draft=false){
  main.querySelector('#print').onclick=()=>window.print()
 }
 function render(){
+ main.querySelector('video')?.pause()
  const [,key,mode,code]=location.hash.match(/^#(crypto|stocks)(?:\/(sample|example)(?:\/(buy|hold|sell))?)?$/)||[]
  language.textContent=fr?'EN':'FR'
  document.documentElement.lang=fr?'fr':'en'
@@ -268,7 +291,7 @@ function render(){
  if(mode==='example'){report(key,code);window.scrollTo(0,0);return}
  if(key&&!indexes[key]){
   const start=location.hash
-  main.innerHTML=`<a href="#">← ${t('All categories','Catégories')}</a><p role="status">${t('Loading directory…','Chargement du répertoire…')}</p>`
+  main.innerHTML=`<a href="../#/">← ${t('All categories','Catégories')}</a><p role="status">${t('Loading directory…','Chargement du répertoire…')}</p>`
   loadIndex(key).then(()=>{
    if(location.hash!==start)return
    if(indexes[key])render()
