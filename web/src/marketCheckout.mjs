@@ -89,14 +89,16 @@ export async function review(wallet,data,valid,show){
   return {id:result.requestId}
  }}
 }
-export async function retrieve(id,category){
+export async function retrieve(id,category,opened){
  await runtime()
  const o=await co.orderById(historyClient,id)
  check(o.price===price&&o.events>=1&&o.events<=3)
- const block=await co.purchaseBlock(historyClient,id,o.paidAt)
+ const purchase=await co.purchaseOf(historyClient,id,o.paidAt)
+ const block=purchase?.block
  check(block!=null)
  const order=details(await co.orderBody(historyClient,o))
  check(order.category===category&&order.ids.length===o.events)
+ opened?.(order,purchase.tx)
  const completed=await completionOf(id,block)
  if(!completed)return {order}
  const {status,resultHash,uri}=completed.args
@@ -104,4 +106,15 @@ export async function retrieve(id,category){
  const report=await fetchReport(uri,resultHash)
  validateReport(order,report)
  return {order,report}
+}
+
+import {intakeStatus,jobInfo} from './marketProgress'
+export async function track(tx,id,notify){
+ const entry=await intakeStatus(tx,id)
+ if(!entry.jobId){
+  if(entry.state)notify(null,{state:entry.state,nodes:[]})
+  return
+ }
+ notify(entry.jobId,null)
+ notify(entry.jobId,await jobInfo(entry.jobId))
 }

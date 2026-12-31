@@ -6,13 +6,13 @@
   if(value==null)return '—'
   const raw=exact?BigInt(value):(BigInt(value)+50000000000000n)/100000000000000n*100000000000000n,unit=10n**18n
   const digits=String(raw%unit).padStart(18,'0').replace(/0+$/,'')
-  return (raw/unit).toLocaleString(fr?'fr-CA':'en-US')+(digits?(fr?',':'.')+digits:'')
+  return (raw/unit).toLocaleString(IMDlocale.region(lang))+(digits?new Intl.NumberFormat(IMDlocale.region(lang)).formatToParts(1.1).find(p=>p.type==='decimal').value+digits:'')
  }
  function draw(){
-  const fr=lang.startsWith('fr'),t=(a,b)=>fr?b:a
+  const fr=lang.startsWith('fr'),t=(a,b)=>IMDlocale.t(a,b,lang)
   const x=snapshot
   const label=failed?t('Update unavailable','Actualisation indisponible'):x?t('Finalized','Finalisé'):t('Checking Ethereum…','Lecture d’Ethereum…')
-  const stamp=x?new Date(x.at).toLocaleString(fr?'fr-CA':'en-CA',{dateStyle:'short',timeStyle:'short'}):''
+  const stamp=x?new Date(x.at).toLocaleString(IMDlocale.region(lang),{dateStyle:'short',timeStyle:'short'}):''
   shadow.innerHTML=`<style>
   *{box-sizing:border-box}article{background:linear-gradient(105deg,#271b1a,#0c1826 46%,#0b2126);border:1px solid #334153;border-radius:18px;color:#f6fafc;font:14px/1.4 Inter,system-ui;padding:16px 22px}
   header,footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}

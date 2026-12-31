@@ -2,6 +2,7 @@
  const home=document.createElement('section')
  home.className='pick-launch'
  const words={
+ pcm:['Pick your','category','Sports','Crypto','Stocks','Games','Preview'],
  en:['Choose your','category','Sports','Crypto','Stocks','Games','Preview'],
  fr:['Choisis ta','catégorie','Sports','Crypto','Actions','Jeux','Aperçu'],
  es:['Elige tu','categoría','Deportes','Cripto','Acciones','Juegos','Avance'],
@@ -21,7 +22,7 @@
   const control=home.querySelector('button')
   if(!control)return
   const fr=lang==='fr'
-  const label=enabled?(fr?'Pause des animations':'Pause animations'):(fr?'Lire les animations':'Play animations')
+  const label=IMDlocale.t(enabled?'Pause animations':'Play animations',enabled?(fr?'Pause des animations':'Pause animations'):(fr?'Lire les animations':'Play animations'),lang)
   control.setAttribute('aria-label',label)
   control.title=label
   control.textContent=enabled?'Ⅱ':'▶'
@@ -45,12 +46,12 @@
   const w=words[l]||words.en
   const fr=l==='fr'
   const cards=[
-   ['sports','#/sports','#59e9b8',fr?'1 à 14 événements':'1–14 events','1–2 IMD'],
-   ['crypto','./discover/#crypto','#ffc064',fr?'1 à 3 cryptos':'1–3 assets','1 IMD'],
-   ['stocks','./discover/#stocks','#79c8ff',fr?'1 à 3 actions':'1–3 stocks','1 IMD'],
-   ['pepe-run','https://play.imdpicks.com/play/','#c496ff','PEPE RUN',fr?'Jeu gratuit':'Free play']
+   ['sports','#/sports','#59e9b8',IMDlocale.t('1–14 events','1 à 14 événements',l),'1–2 IMD'],
+   ['crypto','./discover/#crypto','#ffc064',IMDlocale.t('1–3 assets','1 à 3 cryptos',l),'1 IMD'],
+   ['stocks','./discover/#stocks','#79c8ff',IMDlocale.t('1–3 stocks','1 à 3 actions',l),'1 IMD'],
+   ['pepe-run','https://play.imdpicks.com/play/','#c496ff','PEPE RUN',IMDlocale.t('Free play','Jeu gratuit',l)]
   ]
-  const descriptions=l==='en'||l==='fr'||l==='pcm'||l==='en-NG'
+  const descriptions=true
   home.innerHTML=`<div class="launch-intro"><h1>${w[0]} <em>${w[1]}</em></h1><button type="button" class="launch-motion"></button></div>
   <div class="launch-grid">${cards.map(([asset,href,color,detail,price],i)=>`
    <a href="${href}" class="launch-tile" style="--tint:${color}" rel="noreferrer">

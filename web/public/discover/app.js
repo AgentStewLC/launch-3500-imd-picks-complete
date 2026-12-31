@@ -1,16 +1,16 @@
 import {supportedStock} from './coverage.js'
-import {bindPurchase,historyLinks,reportPage} from './orders.js?v=live5'
+import {bindPurchase,historyLinks,reportPage} from './orders.js?v=langs12'
 import {saveBasket,removeBasket,hasBasket,readBasket} from './drafts.js'
-import {exampleCard,overview,renderBundle} from './sentiment.js?v=live5'
+import {exampleCard,overview,renderBundle} from './sentiment.js?v=langs12'
 import {art} from './art.js'
 const main=document.querySelector('main')
 const language=document.querySelector('#language')
 let saved={}
 try{saved=JSON.parse(sessionStorage.getItem('imd.discover.v1'))||{}}catch{}
-let fr=saved.fr??navigator.language.startsWith('fr')
-const t=(a,b)=>fr?b:a
+let locale=IMDlocale.current()
+const t=(a,b)=>IMDlocale.t(a,b,locale)
 const colors={sports:'#58f1bc',crypto:'#ffb545',stocks:'#76c5ff',arcade:'#c294ff'}
-import {assets,groups,findAssets,memes} from './catalog.js?v=live5'
+import {assets,groups,findAssets,memes} from './catalog.js?v=langs12'
 import {buildIndex,lookup,candidate} from './directory.js'
 const escapeHTML=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const favorites={}, indexes={}, requests={}, pending={}
@@ -51,11 +51,11 @@ for(const key of Object.keys(assets)){
  days[key]=periods.includes(saved[key]?.days)?saved[key].days:7
 }
 function save(){
- const data={fr}
+ const data={}
  for(const key of Object.keys(assets))data[key]={ids:baskets[key],days:days[key],stars:favorites[key],requests:requests[key]}
  try{sessionStorage.setItem('imd.discover.v1',JSON.stringify(data))}catch{}
 }
-const title=k=>k==='sports'?t('Sports Bets','Paris sportifs'):k==='crypto'?'Crypto':t('Stocks','Actions')
+const title=k=>k==='sports'?t('Sports Bets','Paris sportifs'):k==='crypto'?t('Crypto','Cryptos'):t('Stocks','Actions')
 const duration=d=>d===1?'24 h':d===365?t('1 year','1 an'):d+t(' days',' jours')
 function home(){
  const cards=[
@@ -91,7 +91,7 @@ function builder(key){
  <details class="file-tools"><summary>${t('Saved selections & local reports','Sélections enregistrées et rapports locaux')}</summary><div class="draftTools"></div><div id="reader"></div></details>
  <div class="layout"><section class="browse">
  <div class="searchwrap"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
- <input id="search" autocomplete="off" type="search" aria-label="${t('Search by name or symbol','Rechercher par nom ou symbole')}" placeholder="${crypto?t('Search Bitcoin, ETH, Ripple…','Cherche Bitcoin, ETH, Ripple…'):t('Search Apple, TSLA, Google…','Cherche Apple, TSLA, Google…')}"></div>
+ <input id="search" autocomplete="off" type="search" aria-label="${t('Search by name or symbol','Rechercher par nom ou symbole')}" placeholder="${crypto?t('Search by name or symbol','Rechercher par nom ou symbole')+' · BTC, ETH…':t('Search by name or symbol','Rechercher par nom ou symbole')+' · TSLA, Apple…'}"></div>
  <div class="filters">${filters.map(([value,label])=>`<button data-filter="${value}">${label}</button>`).join('')}</div>
  <details class="missing"><summary>${crypto?t('New project or missing token?','Nouveau projet ou jeton absent?'):t('Add by exchange and ticker','Ajouter par bourse et symbole')}</summary>
  <p class="hint">${t('Local draft only. Identity and trading history must be verified before research.','Brouillon local. Identité et historique à vérifier avant toute recherche.')}</p>
@@ -99,7 +99,7 @@ function builder(key){
  <input required name="ticker" maxlength="30" aria-label="Ticker" placeholder="${t('Ticker','Symbole')}">
  ${crypto?`<input required name="identity" maxlength="130" aria-label="Contract" placeholder="${t('Contract address or native','Adresse du contrat ou native')}">`:''}
  <button>${t('Add to draft','Ajouter au brouillon')}</button><span role="status"></span></form></details>
- <div class="hint directoryInfo">${t('Reference snapshot · Listings may be outdated.','Répertoire indicatif · Les inscriptions peuvent avoir changé.')} <a href="./sources.txt" target="_blank" rel="noopener">Sources ↗</a></div>
+ <div class="hint directoryInfo">${t('Reference snapshot · Listings may be outdated.','Répertoire indicatif · Les inscriptions peuvent avoir changé.')} <a href="./sources.txt" target="_blank" rel="noopener">${t('Sources','Sources')} ↗</a></div>
  <div class="matches hint" role="status"></div>
  <div class="list"></div></section><aside class="panel slip"></aside></div>`
  historyLinks(main,key,t)
@@ -181,7 +181,7 @@ function builder(key){
    const file=e.target.files[0],target=reader.querySelector('section')
    target.replaceChildren()
    if(!file)return
-   const order={format:'FIN/2',category:key,ids:[...ids],language:fr?'fr':'en',days:days[key]}
+   const order={format:'FIN/2',category:key,ids:[...ids],language:locale,days:days[key]}
    try{
     if(file.size>131072)throw Error()
     const report=JSON.parse(await file.text())
@@ -199,7 +199,7 @@ function builder(key){
   ${eligible?`<div id="picker"></div><p class="hint">${t('Real Ethereum purchase. Public selections. Payment is final even if the Swarm fails or returns incomplete research. Results are uncertain.','Achat réel sur Ethereum. Choix publics. Paiement définitif même si le Swarm échoue ou fournit une analyse incomplète. Résultats incertains.')}</p><button id="probe" disabled>${t('Check Swarm availability','Vérifier le Swarm')}</button>
   <div role="status" class="hint" id="result">${t('Check availability for free before connecting.','Vérifie la disponibilité gratuitement avant la connexion.')}</div>`:ids.length?`<div class="hint">${t('Choose supported assets for paid research. Other entries are drafts only.','Choisis des actifs pris en charge. Les autres restent en brouillon.')}</div>`:''}`
   const ack=aside.querySelector('#ack'),cta=aside.querySelector('.cta'),probe=aside.querySelector('#probe')
-  if(eligible)bindPurchase(aside,{category:key,ids:[...ids],days:days[key],language:fr?'fr':'en',ack:true},t)
+  if(eligible)bindPurchase(aside,{category:key,ids:[...ids],days:days[key],language:locale,ack:true},t)
   if(probe)ack.addEventListener('change',()=>{probe.disabled=!ack.checked})
   if(probe)probe.onclick=async()=>{
    if(probe.disabled||!ack.checked)return
@@ -207,7 +207,7 @@ function builder(key){
    probe.disabled=true
    result.textContent=t('Checking the three research stages…','Vérification des trois étapes…')
    try{
-    const response=await fetch('/api/swarm/markets/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({category:key,ids,days:days[key],language:fr?'fr':'en',ack:true}),signal:AbortSignal.timeout(16000)})
+    const response=await fetch('/api/swarm/markets/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({category:key,ids,days:days[key],language:locale,ack:true}),signal:AbortSignal.timeout(16000)})
     if(!response.ok)throw Error()
     const data=await response.json()
     const status=value=>value===true?t('Yes','Oui'):value===false?t('No','Non'):t('Unknown','Inconnu')
@@ -289,8 +289,8 @@ function report(key,code='buy',draft=false){
 function render(){
  main.querySelector('video')?.pause()
  const [,key,mode,code]=location.hash.match(/^#(crypto|stocks)(?:\/(sample|example)(?:\/(buy|hold|sell))?)?$/)||[]
- language.textContent=fr?'EN':'FR'
- document.documentElement.lang=fr?'fr':'en'
+ IMDlocale.select(language,locale)
+ document.documentElement.lang=locale
  main.style.setProperty('--c',colors[key]||colors.sports)
  const paid=location.hash.match(/^#(crypto|stocks)\/order\/(0x[a-f0-9]{64})$/i)
  if(paid){reportPage(main,paid[1],paid[2],t);return}
@@ -305,11 +305,11 @@ function render(){
   })
   return
  }
- if(!key)home()
+ if(!key)location.replace('../#/')
  else if(mode==='sample'&&baskets[key].length)report(key,code,true)
  else builder(key)
  window.scrollTo(0,0)
 }
-language.onclick=()=>{fr=!fr;save();render()}
+language.onchange=()=>{locale=language.value;IMDlocale.save(locale);save();render()}
 window.onhashchange=render
 render()

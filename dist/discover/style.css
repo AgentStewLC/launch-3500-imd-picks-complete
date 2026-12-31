@@ -260,3 +260,33 @@ main:has(.market-hero){padding-top:16px}
  .market-intro .browse-title{font-size:clamp(23px,5.8vw,36px)}
  .browse .asset{scroll-margin-bottom:46dvh}
 }
+
+.wizard { margin: 0 auto; display: grid; justify-items: center; gap: 4px; }
+.wizard svg { max-width: 100%; height: auto; }
+.wz-researching .wz-head { animation: wz-bob 2.4s ease-in-out infinite; transform-origin: 120px 100px; }
+.wz-researching .wz-hand.l { animation: wz-type .5s ease-in-out infinite alternate; }
+.wz-researching .wz-hand.r { animation: wz-type .5s ease-in-out .25s infinite alternate; }
+.wz-researching .wz-chart { stroke-dasharray: 90; animation: wz-draw 3s linear infinite; }
+.wz-researching .wz-sparks { animation: wz-glow 1.6s ease-in-out infinite alternate; }
+.wz-waiting .wz-sparks, .wz-refused .wz-sparks { opacity: .25; }
+.wz-refused .wz-screens rect { stroke: #F87171; }
+.wz-delivered .wz-sparks { fill: #FACC15; }
+@keyframes wz-bob { 50% { transform: translateY(-3px) rotate(-1.5deg); } }
+@keyframes wz-type { to { transform: translateY(-3px); } }
+@keyframes wz-draw { from { stroke-dashoffset: 90; } to { stroke-dashoffset: 0; } }
+@keyframes wz-glow { from { opacity: .3; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .wizard * { animation: none !important; } }
+#language{margin:0 0 0 auto;width:auto;max-width:42vw;padding:8px 10px;font-size:14px}
+.jobPanel{margin:24px auto 28px;padding:clamp(16px,3vw,36px);border:1px solid #294257;border-radius:24px;background:radial-gradient(ellipse at 15% 10%,#103c36,transparent 50%),#0b1523;overflow-wrap:anywhere}
+.jobHero{display:grid;grid-template-columns:minmax(155px,27%) 1fr;align-items:center;gap:4%}
+.jobHero small,.jobPanel summary{color:var(--c)}
+.jobHero h1{font-size:clamp(25px,3vw,44px);line-height:1.12;margin:10px 0 14px;letter-spacing:-.03em}
+.jobHero p{margin:6px 0 14px}
+.explorerLink:not([hidden]){display:inline-flex;padding:10px 16px;background:var(--mint);border-radius:12px;color:#05171b;font-weight:700}
+.jobPanel .nodes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:12px;padding:0;margin:24px 0;list-style:none}
+.nodes li{padding:15px;border:1px solid #2d4155;border-radius:14px;background:#0c1929}
+.nodes .done{color:var(--mint)}.nodes .working{border-color:var(--c);color:var(--c)}
+.nodes span{display:block;margin-top:6px;color:#b7c7d6;font-size:13px}
+.jobPanel .row{flex-wrap:wrap;margin:14px 0}.jobPanel summary,.orderURL{font-size:13px}
+.paidRows{overflow-wrap:anywhere}.paidRows article{margin:18px 0}
+@media(max-width:610px){.jobHero{display:block;text-align:center}.wizard svg{width:152px}.nodes li{padding:10px 14px}header nav small{display:none}}
