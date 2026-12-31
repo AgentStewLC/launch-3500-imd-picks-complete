@@ -70,6 +70,7 @@ export function downloadPDF(root,heading,category,ids,id){
   const structured=card.matches('.sentiment')
   const signal=card.matches('.sell')?'#ff988d':card.matches('.hold')?'#ffd37a':'#63efb9'
   const ticker=structured?ids[index]:ids.join(' • ')
+  const company=card.querySelector('.stock-identity span')?.textContent
   let y
   function start(){
    box(0,0,596,843,0,'#070f1b')
@@ -85,6 +86,13 @@ export function downloadPDF(root,heading,category,ids,id){
    draw('imdpicks.com    /    '+id.slice(0,12),28,822,9,false,muted)
    draw(String(images.length+1),548,822,10,true,accent)
    y=105
+   if(company){
+    for(const line of lines(company,16,true,505)){
+     draw(line,43,y+11,16,true,accent,505)
+     y+=20
+    }
+    y+=4
+   }
   }
   function room(h){if(y+h>780){finish();start()}}
   function panel(label,text,shade=accent,size=10.5,fill='#17283d'){

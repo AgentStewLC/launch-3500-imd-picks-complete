@@ -1,4 +1,4 @@
-import {renderBundle} from './sentiment.js?v=payer1'
+import {renderBundle} from './sentiment.js?v=stocktitle1'
 const hashID=/^0x[0-9a-f]{64}$/i
 const walletKey='imd-picks:wallet'
 let checkoutWallet,stop=()=>{}
@@ -6,7 +6,7 @@ export function closeReport(){
  stop()
  stop=()=>{}
 }
-export function reportPage(root,category,id,t){
+export function reportPage(root,category,id,t,stockNames){
  if(!hashID.test(id))return
  const here=location.hash
  let ended=false,version=0,unsubscribe=()=>{}
@@ -100,7 +100,7 @@ export function reportPage(root,category,id,t){
    for(const type of ['accountsChanged','chainChanged','disconnect'])provider.on?.(type,revoke)
    window.addEventListener('focus',verify)
    document.addEventListener('visibilitychange',verify)
-   if(await session.current())await showReport(root,category,id,t,session)
+   if(await session.current())await showReport(root,category,id,t,session,stockNames)
   }catch{revoke()}
  }
  lock()
@@ -108,7 +108,7 @@ export function reportPage(root,category,id,t){
  checkoutWallet=null
  if(paid?.id===id)void begin(paid.wallet,false)
 }
-async function showReport(root,category,id,t,session){
+async function showReport(root,category,id,t,session,stockNames){
  const here=location.hash
  root.style.setProperty('--c',category==='crypto'?'#ffc064':'#79c8ff')
  root.innerHTML=`<a href="#${category}">← ${t('Back to selections','Retour aux choix')}</a>
@@ -178,7 +178,7 @@ async function showReport(root,category,id,t,session){
   save.onclick=async()=>{
    save.disabled=true
    try{
-    const {downloadPDF}=await import('./marketPDF.js?v=cards2')
+    const {downloadPDF}=await import('./marketPDF.js?v=stocktitle1')
     if(await session.current()&&visible())downloadPDF(out,get('.jobHero small').textContent,category,order.ids,id)
    }catch{if(visible())window.print()}
    finally{save.disabled=false}
@@ -253,6 +253,21 @@ async function showReport(root,category,id,t,session){
     update(t('Report delivered','Rapport livré'),'delivered')
     nodes.replaceChildren()
     out.innerHTML=markup
+    if(category==='stocks' && stockNames){
+     const titles=[...out.querySelectorAll('.stock-identity')]
+     if(titles.some(h=>!h.querySelector('span')))stockNames(order.ids).then(index=>{
+      if(!visible())return
+      titles.forEach((h,i)=>{
+       if(h.querySelector('span'))return
+       const name=index?.get(order.ids[i])?.name
+       if(name){
+        const span=document.createElement('span')
+        span.textContent=name
+        h.append(' ',span)
+       }
+      })
+     }).catch(()=>{})
+    }
     if(out.querySelector("article"))enableExport(order)
     else save.hidden=paper.hidden=true
     refresh.hidden=true

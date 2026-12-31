@@ -1,7 +1,7 @@
 import {supportedStock} from './coverage.js?v=listed2'
-import {bindPurchase,closeReport,reportPage} from './orders.js?v=payer1'
+import {bindPurchase,closeReport,reportPage} from './orders.js?v=stocktitle1'
 import {saveBasket,removeBasket,hasBasket,readBasket} from './drafts.js'
-import {exampleCard,overview,renderBundle} from './sentiment.js?v=payer1'
+import {exampleCard,overview,renderBundle} from './sentiment.js?v=stocktitle1'
 import {art} from './art.js'
 const main=document.querySelector('main')
 const language=document.querySelector('#language')
@@ -42,6 +42,13 @@ function loadIndex(key){
   indexes[key]=buildIndex(rows,assets[key]);hydrate(key)
  }).catch(()=>{delete pending[key]})
  return pending[key]
+}
+async function stockNames(ids){
+ await loadIndex('stocks')
+ if(indexes.stocks && ids.some(id=>!Object.hasOwn(assets.stocks,id)&&!indexes.stocks.has(id))){
+  try{await updateListings('stocks')}catch{}
+ }
+ return indexes.stocks
 }
 function display(key,id){return escapeHTML(indexes[key]?.get(id)?.custom||id)}
 function description(key,id){
@@ -196,7 +203,7 @@ function builder(key){
    try{
     if(file.size>131072)throw Error()
     const report=JSON.parse(await file.text())
-    if(e.target.files[0]===file)target.innerHTML=renderBundle(order,report,t,0,true)
+    if(e.target.files[0]===file)target.innerHTML=renderBundle(order,report,t,0,true,indexes.stocks)
    }catch{if(e.target.files[0]===file)target.textContent=t('Expected a JSON file up to 128 KB.','Fichier JSON de 128 Ko maximum.')}
   }
   aside.innerHTML=`<div class="slipTitle"><b>${t('Your selection','Ta sélection')}</b><span class="mobilePrice">${'Ethereum'} · 1 IMD</span><small role="status">${ids.length} / 3</small></div>
@@ -343,7 +350,7 @@ function render(){
  document.querySelector('.research-link').textContent=({de:'Meine Analysen',fr:'Mes recherches',es:'Mis análisis',it:'Le mie ricerche',ru:'Мои исследования',pt:'Minhas pesquisas',ja:'マイリサーチ',zh:'我的研究',hi:'मेरे शोध',th:'งานวิจัยของฉัน',pcm:'My research'})[locale]||'My Research'
  main.style.setProperty('--c',colors[key]||colors.sports)
  const paid=location.hash.match(/^#(crypto|stocks)\/order\/(0x[a-f0-9]{64})$/i)
- if(paid){reportPage(main,paid[1],paid[2],t);return}
+ if(paid){reportPage(main,paid[1],paid[2],t,stockNames);return}
  if(mode==='example'){report(key,code);window.scrollTo(0,0);return}
  if(key&&!indexes[key]){
   const start=location.hash

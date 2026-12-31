@@ -1,3 +1,4 @@
+import {assets} from './catalog.js?v=langs12'
 import {validateReport} from './reportShape.js?v=de13'
 // These fixtures are deliberately independent of the user's selected tickers.
 function fixture(key,code,t){
@@ -99,7 +100,7 @@ function cryptoContext(row,language){
  }
  return {headline,supply,sources,note}
 }
-export function renderBundle(order,report,t,active=0,local=false){
+export function renderBundle(order,report,t,active=0,local=false,index){
  try{validateReport(order,report)}catch{
   return `<p role="alert">${t('Incomplete report. No results released.','Rapport incomplet. Aucun résultat publié.')}</p>`
  }
@@ -107,9 +108,13 @@ export function renderBundle(order,report,t,active=0,local=false){
  return report.rows.map((row,i)=>{
   const context=order.category==='crypto'?cryptoContext(row,order.language):null
   const title=esc(row.id)
+  const stock=order.category==='stocks'
+  const company=stock && (Object.hasOwn(assets.stocks,row.id)?assets.stocks[row.id]:index?.get(row.id)?.name)
+  const identity=stock?`<h2 class="stock-identity">${title}${company?` <span>${esc(company)}</span>`:''}</h2>`:''
   const label=verdict(row.sentiment,t)
   return `<article class="panel sentiment ${row.sentiment.toLowerCase()} ${local||i===active?'current':'printOnly'}">
-  <div class="row"><small>${local==='live'?'IMD SWARM':local?t('LOCAL FILE · UNVERIFIED','FICHIER LOCAL · NON VÉRIFIÉ'):t('FICTIONAL EXAMPLE','EXEMPLE FICTIF')} · ${title}</small><b>${order.days} ${t('days','jours')} · USD</b></div>
+  <div class="row"><small>${local==='live'?'IMD SWARM':local?t('LOCAL FILE · UNVERIFIED','FICHIER LOCAL · NON VÉRIFIÉ'):t('FICTIONAL EXAMPLE','EXEMPLE FICTIF')}${stock?'':' · '+title}</small><b>${order.days} ${t('days','jours')} · USD</b></div>
+  ${identity}
   <div class="lead"><div><span>${local===true?t('Sentiment','Avis'):t('Swarm sentiment','Avis du Swarm')}</span><h2>${label}</h2></div>
   <div><span>${t('Price outlook','Cours attendu')}</span><strong>${direction(row.view,t)}</strong></div>
   <div><span>${t('Risk','Risque')}</span><strong>${esc(row.risk)}</strong></div></div>
