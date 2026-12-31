@@ -46,9 +46,9 @@
   const fr=l==='fr'
   const cards=[
    ['sports','#/sports','#59e9b8',fr?'1 à 14 événements':'1–14 events','1–2 IMD'],
-   ['crypto','./discover/#crypto','#ffc064',fr?'1 à 3 cryptos':'1–3 assets',w[6]],
-   ['stocks','./discover/#stocks','#79c8ff',fr?'1 à 3 actions':'1–3 stocks',w[6]],
-   ['pepe-run','https://pepe-casual-powers.launch-3500-imd-picks-complete.pages.dev/play/','#c496ff','PEPE RUN',fr?'Essai gratuit':'Free trial']
+   ['crypto','./discover/#crypto','#ffc064',fr?'1 à 3 cryptos':'1–3 assets','1 IMD'],
+   ['stocks','./discover/#stocks','#79c8ff',fr?'1 à 3 actions':'1–3 stocks','1 IMD'],
+   ['pepe-run','https://play.imdpicks.com/play/','#c496ff','PEPE RUN',fr?'Jeu gratuit':'Free play']
   ]
   const descriptions=l==='en'||l==='fr'||l==='pcm'||l==='en-NG'
   home.innerHTML=`<div class="launch-intro"><h1>${w[0]} <em>${w[1]}</em></h1><button type="button" class="launch-motion"></button></div>
@@ -57,7 +57,7 @@
     <img src="./discover/${asset}.webp" alt="" fetchpriority="high">
     <video muted loop playsinline aria-hidden="true" preload="none" data-src="./discover/${i===0?'ice':i===3?'arcade':asset}.mp4"></video>
     <div class="launch-detail"><span>${descriptions?detail:i===3?'PEPE RUN':'IMD PICKS'}</span>
-    <h2>${w[i+2]}</h2><div><b>${!descriptions&&i===3?w[6]:price}</b><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></div></div>
+    <h2>${w[i+2]}</h2><div><b>${price}</b><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></div></div>
    </a>`).join('')}</div>`
   home.querySelector('button').onclick=()=>{
    enabled=!enabled

@@ -54,3 +54,14 @@ test('recover a committed market order without repaying or using unverified sibl
  for(const change of [{hashOk:false},{missing:[name]},{artifacts:[]},{artifacts:[{name,ok:false}]},{bodies:{[name]:'{}'}}])
   assert.deepEqual(await run({fetchReport:async()=>({...delivery,...change})}),{state:'undelivered'})
 })
+test('live preparation requires accepting atomic checkout and an admitted three-stage job',async t=>{
+ const request={category:'stocks',ids:['JPM','NVDA','BRK.B'],days:30,language:'en',ack:true}
+ const call=()=>worker.fetch(new Request(url.replace('/check','/prepare'),{method:'POST',headers:{origin:new URL(url).origin,'Content-Type':'application/json'},body:JSON.stringify(request)}))
+ let mode='atomic',accepting=true
+ t.mock.method(globalThis,'fetch',async u=>Response.json(u.endsWith('/capacity')?{mode,accepting,queue:0,maxOpen:5,reasons:[],at:Date.now()}:{action:'job.open',kind:'chain',blockers:[],plan:[1,2,3].map(stage=>({stage,skill:'research-report',title:'stage'}))}))
+ assert.deepEqual(JSON.parse((await (await call()).json()).body),envelope(request))
+ accepting=false
+ assert.equal((await call()).status,503)
+ mode='escrow';accepting=true
+ assert.equal((await call()).status,503)
+})

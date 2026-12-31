@@ -79,12 +79,13 @@ test('category research objectives fit the offline step limit and stay separate'
  console.log('Fixture lengths',sports.length,crypto.length,stocks.length)
 })
 test('larger directories search by local and international ticker, name and share class',()=>{
- for(const [k,cases] of [['stocks',[['BRK.B','BRK.B'],['SHOP.TO','SHOP.TO'],['7203.T','7203.T'],['JPM','JPM']]],['crypto',[['Chainlink','LINK'],['aave','AAVE']]]]){
+ for(const [k,cases] of [['stocks',[['BRK.B','BRK.B'],['SHOP.TO','SHOP.TO'],['7203.T','7203.T'],['JPM','JPM']]],['crypto',[['MaidCoin','$MAID']]]]){
  const rows=JSON.parse(readFileSync(new URL('../public/discover/'+k+'.json',import.meta.url)))
  const index=buildIndex(rows,assets[k])
  console.log(k,index.size+Object.keys(assets[k]).length)
  for(const [q,id] of cases)assert.equal(lookup(index,q)[0],id)
  assert.ok(index.size>10000)
+ if(k==='crypto')assert.deepEqual(findAssets(k,'Chainlink'),['LINK'])
  assert.ok(!index.has(Object.keys(assets[k])[0]))
  }
 })
@@ -93,7 +94,7 @@ test('manual drafts are isolated from approved research identities',()=>{
  assert.ok(candidate('crypto','Example','EX','native'))
  assert.equal(candidate('crypto','Ethereum','XYZ',''),null)
  assert.equal(candidate('stocks','NYSE','<script>'),null)
- for(const id of ['custom:0','LINK','SHOP.TO'])assert.throws(()=>plan({...req,ids:[id]}))
+ for(const id of ['custom:0','FAKE-LINK','SHOP.TO'])assert.throws(()=>plan({...req,ids:[id]}))
 })
 
 test('offline checkout requires risk acceptance and verified coverage',()=>{

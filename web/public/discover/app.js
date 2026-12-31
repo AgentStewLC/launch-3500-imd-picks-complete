@@ -1,5 +1,7 @@
+import {supportedStock} from './coverage.js'
+import {bindPurchase,historyLinks,reportPage} from './orders.js?v=live5'
 import {saveBasket,removeBasket,hasBasket,readBasket} from './drafts.js'
-import {exampleCard,overview,renderBundle} from './sentiment.js'
+import {exampleCard,overview,renderBundle} from './sentiment.js?v=live5'
 import {art} from './art.js'
 const main=document.querySelector('main')
 const language=document.querySelector('#language')
@@ -8,7 +10,7 @@ try{saved=JSON.parse(sessionStorage.getItem('imd.discover.v1'))||{}}catch{}
 let fr=saved.fr??navigator.language.startsWith('fr')
 const t=(a,b)=>fr?b:a
 const colors={sports:'#58f1bc',crypto:'#ffb545',stocks:'#76c5ff',arcade:'#c294ff'}
-import {assets,groups,findAssets,memes} from './catalog.js'
+import {assets,groups,findAssets,memes} from './catalog.js?v=live5'
 import {buildIndex,lookup,candidate} from './directory.js'
 const escapeHTML=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const favorites={}, indexes={}, requests={}, pending={}
@@ -34,7 +36,7 @@ function display(key,id){return escapeHTML(indexes[key]?.get(id)?.custom||id)}
 function description(key,id){
  if(Object.hasOwn(assets[key],id))return assets[key][id]+(key==='stocks'?' · Nasdaq':'')
  const entry=indexes[key].get(id)
- return escapeHTML(entry.name)+(entry.custom?'':entry.market?' · '+escapeHTML(entry.market):'')+' · '+t('Unverified','À vérifier')
+ return escapeHTML(entry.name)+(entry.custom?'':entry.market?' · '+escapeHTML(entry.market):'')+' · '+(key==='stocks'&&supportedStock(id,entry)?t('Verify listing','Vérifier la cotation'):t('Draft only','Brouillon seulement'))
 }
 function allowedID(x){return localId(x)||typeof x==='string'&&/^custom:\d+$/.test(x)}
 const periods=[1,7,30,90,365]
@@ -60,7 +62,7 @@ function home(){
   ['sports','../#/sports',title('sports'),t('Explore matchups, betting markets and alternative picks.','Explore les matchs, les paris et les pronostics alternatifs.'),t('1–14 events','1–14 événements'),'1–2 IMD',t('Open sports','Voir les sports')],
   ['crypto','#crypto',title('crypto'),t('Compare token trends, liquidity and network activity.','Compare les tendances, la liquidité et l’activité des réseaux.'),t('1–3 assets','1–3 cryptos'),'1 IMD',t('Choose crypto','Choisir mes cryptos')],
   ['stocks','#stocks',title('stocks'),t('Compare earnings, business outlooks and market risks.','Compare les résultats, les perspectives et les risques.'),t('1–3 stocks','1–3 actions'),'1 IMD',t('Choose stocks','Choisir mes actions')],
-  ['arcade','https://pepe-casual-powers.launch-3500-imd-picks-complete.pages.dev/play/','PEPE RUN',t('Dodge obstacles, chase a high score and beat your best run.','Évite les obstacles, accumule les points et bats ton record.'),'Arcade',t('Game','Jeu'),t('Play now','Jouer')]
+  ['arcade','https://play.imdpicks.com/play/','PEPE RUN',t('Dodge obstacles, chase a high score and beat your best run.','Évite les obstacles, accumule les points et bats ton record.'),'Arcade',t('Game','Jeu'),t('Play now','Jouer')]
  ]
  main.innerHTML=`<small>IMD PICKS &nbsp; / &nbsp; ${t('PREDICTIONS + ARCADE','PRÉVISIONS + ARCADE')}</small>
  <h1>Beyond the <em>Odds.</em></h1>
@@ -69,7 +71,7 @@ function home(){
  <div class="art">${key==='arcade'?'<img src="./pepe-run.webp" alt="">':art(key)}</div><div class="copy"><h2>${name}</h2>
  <p>${copy}</p><div class="row"><b>${quantity}</b><em>${price}</em></div>
  <span class="cta">${action}</span></div></a>`).join('')}</div>
- <p class="hint" style="margin-top:24px">${t('Crypto and Stocks are free previews with fictional reports. Sports and PEPE RUN open their existing sites.','Crypto et Actions sont des démos gratuites avec rapports fictifs. Sports et PEPE RUN ouvrent leurs sites existants.')}</p>`
+ <p class="hint" style="margin-top:24px">${t('Paid research is available for supported assets only.','La recherche payante est offerte pour les actifs pris en charge.')}</p>`
 }
 function builder(key){
  const ids=baskets[key],catalog=assets[key],stars=favorites[key]
@@ -77,7 +79,7 @@ function builder(key){
  let group='all',limit=24
  const index=indexes[key]
  const filters=[['all',t('All','Tout')],['stars',t('★ Favorites','★ Favoris')],...groups[key].map(([en,fr],i)=>[String(i),t(en,fr)])]
- main.innerHTML=`<div class="row"><a href="../#/">← ${t('All categories','Catégories')}</a><small>${t('FREE DEMO','DÉMO GRATUITE')}</small></div>
+ main.innerHTML=`<div class="row"><a href="../#/">← ${t('All categories','Catégories')}</a><small>${'IMD SWARM'}</small></div>
  <div class="market-hero">
  <img alt="" src="./${key}.webp">
  <video aria-hidden="true" muted playsinline loop preload="none"></video>
@@ -100,6 +102,7 @@ function builder(key){
  <div class="hint directoryInfo">${t('Reference snapshot · Listings may be outdated.','Répertoire indicatif · Les inscriptions peuvent avoir changé.')} <a href="./sources.txt" target="_blank" rel="noopener">Sources ↗</a></div>
  <div class="matches hint" role="status"></div>
  <div class="list"></div></section><aside class="panel slip"></aside></div>`
+ historyLinks(main,key,t)
  const video=main.querySelector('video'),motion=main.querySelector('#motion')
  const preference=matchMedia('(prefers-reduced-motion: reduce)')
  let auto=!preference.matches&&!navigator.connection?.saveData
@@ -135,7 +138,7 @@ function builder(key){
    <i aria-hidden="true" style="--h:${(i*83+(crypto?35:206))%360}">${names[x]||display(key,x).slice(0,2)}</i>
    <b>${display(key,x)}<span class="hint">${description(key,x)}${memes[x]?' · '+(x==='DOGE'?t('Native','Natif'):'Ethereum'):''}</span></b><span aria-hidden="true">${chosen?'✓':'+'}</span></button>
    <button class="star" data-star="${x}" aria-pressed="${starred}" aria-label="${t('Favorite','Favori')} ${display(key,x)}">${starred?'★':'☆'}</button></div>`
-  }).join('')||`<div class="empty">${group==='stars'&&!stars.length?t('Tap ☆ beside a name to save it here in this tab.','Touche ☆ à côté du nom pour le garder ici dans cet onglet.'):t('No matches in this demo. Try another name or ticker.','Aucun résultat dans la démo. Essaie un autre nom ou symbole.')}<br><button data-reset>${t('Show all','Tout afficher')}</button></div>`
+  }).join('')||`<div class="empty">${group==='stars'&&!stars.length?t('Tap ☆ beside a name to save it here in this tab.','Touche ☆ à côté du nom pour le garder ici dans cet onglet.'):t('No matches. Try another name or ticker.','Aucun résultat. Essaie un autre nom ou symbole.')}<br><button data-reset>${t('Show all','Tout afficher')}</button></div>`
   if(matches.length>limit)list.insertAdjacentHTML('beforeend',`<button class="more" data-more>${t('Show more','Voir plus')} ↓</button>`)
  }
  const tools=main.querySelector('.draftTools')
@@ -169,7 +172,7 @@ function builder(key){
  function refreshSlip(){
   draftTools()
   aside.classList.toggle('no-assets',!ids.length)
-  const eligible=ids.length&&ids.every(id=>Object.hasOwn(assets[key],id))
+  const eligible=ids.length&&ids.every(id=>Object.hasOwn(assets[key],id)||(key==='stocks'&&supportedStock(id,index.get(id))))
   const reader=main.querySelector('#reader')
   reader.innerHTML=eligible?`<details><summary>${t('Open a matching FIN/2 report','Ouvrir un rapport FIN/2 correspondant')}</summary>
    <p class="hint">${t('Same symbols in order, period and language. The file stays on this device.','Même ordre, horizon et langue. Le fichier reste sur cet appareil.')}</p>
@@ -185,22 +188,23 @@ function builder(key){
     if(e.target.files[0]===file)target.innerHTML=renderBundle(order,report,t,0,true)
    }catch{if(e.target.files[0]===file)target.textContent=t('Expected a JSON file up to 128 KB.','Fichier JSON de 128 Ko maximum.')}
   }
-  aside.innerHTML=`<div class="slipTitle"><b>${t('Your selection','Ta sélection')}</b><span class="mobilePrice">${t('Planned','Prévu')} · 1 IMD</span><small role="status">${ids.length} / 3</small></div>
+  aside.innerHTML=`<div class="slipTitle"><b>${t('Your selection','Ta sélection')}</b><span class="mobilePrice">${'Ethereum'} · 1 IMD</span><small role="status">${ids.length} / 3</small></div>
   <div class="tokens">${ids.map(x=>`<button data-id="${x}" aria-label="${t('Remove','Retirer')} ${display(key,x)}">${display(key,x)} ×</button>`).join('')||`<span class="hint">${t('Choose a name to start','Choisis un nom pour commencer')}</span>`}</div>
   ${ids.length===3?`<div class="hint">${t('Remove one to swap.','Retire un choix pour le remplacer.')}</div>`:''}
   ${ids.length?`<label class="ack"><input type="checkbox" id="ack">${t('I understand predictions can be wrong and I could lose money. I decide whether to act.','Je comprends que les prévisions peuvent être erronées et que je peux perdre de l’argent. Je décide de les suivre ou non.')}</label>`:''}
   <div class="checkout-demo"><label for="period">${t('FORECAST PERIOD','HORIZON')}</label>
   <select id="period" aria-label="${t('Forecast period','Horizon')}" >${periods.map(d=>`<option value="${d}" ${days[key]===d?'selected':''}>${duration(d)}</option>`).join('')}</select>
-  <div class="row">${t('Planned price','Prix prévu')}<b>1 IMD</b></div>
-  <button class="cta" disabled>${t('View sample report','Rapport fictif')}</button></div>
-  ${eligible?`<button id="probe" disabled>${t('Check Swarm availability','Vérifier le Swarm')}</button>
-  <div role="status" class="hint" id="result">${t('Checks your selections with IMD. No order or charge.','Vérifie tes choix auprès d’IMD. Aucun achat ni frais.')}</div>`:ids.length?`<div class="hint">${t('Only featured assets can be checked. Other entries stay local.','Vérification limitée aux actifs vedettes. Les autres restent locaux.')}</div>`:''}`
+  <div class="row">${t('Per report + gas','Par rapport + frais')}<b>1 IMD</b></div>
+  <button class="cta" disabled>${eligible?t('Connect wallet','Connecter le portefeuille'):t('Choose supported assets','Actifs pris en charge requis')}</button></div>
+  ${eligible?`<div id="picker"></div><p class="hint">${t('Real Ethereum purchase. Public selections. Payment is final even if the Swarm fails or returns incomplete research. Results are uncertain.','Achat réel sur Ethereum. Choix publics. Paiement définitif même si le Swarm échoue ou fournit une analyse incomplète. Résultats incertains.')}</p><button id="probe" disabled>${t('Check Swarm availability','Vérifier le Swarm')}</button>
+  <div role="status" class="hint" id="result">${t('Check availability for free before connecting.','Vérifie la disponibilité gratuitement avant la connexion.')}</div>`:ids.length?`<div class="hint">${t('Choose supported assets for paid research. Other entries are drafts only.','Choisis des actifs pris en charge. Les autres restent en brouillon.')}</div>`:''}`
   const ack=aside.querySelector('#ack'),cta=aside.querySelector('.cta'),probe=aside.querySelector('#probe')
-  if(ack)ack.onchange=()=>{cta.disabled=!ack.checked;if(probe)probe.disabled=!ack.checked}
+  if(eligible)bindPurchase(aside,{category:key,ids:[...ids],days:days[key],language:fr?'fr':'en',ack:true},t)
+  if(probe)ack.addEventListener('change',()=>{probe.disabled=!ack.checked})
   if(probe)probe.onclick=async()=>{
-   if(!ack.checked||probe.disabled)return
+   if(probe.disabled||!ack.checked)return
    const result=aside.querySelector('#result')
-   probe.disabled=ack.disabled=true
+   probe.disabled=true
    result.textContent=t('Checking the three research stages…','Vérification des trois étapes…')
    try{
     const response=await fetch('/api/swarm/markets/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({category:key,ids,days:days[key],language:fr?'fr':'en',ack:true}),signal:AbortSignal.timeout(16000)})
@@ -209,10 +213,10 @@ function builder(key){
     const status=value=>value===true?t('Yes','Oui'):value===false?t('No','Non'):t('Unknown','Inconnu')
     result.textContent=t('Plan accepted · ','Plan accepté · ')+status(data.admission)+t(' / Capacity · ',' / Capacité · ')+status(data.capacity)+t('. No order placed.','. Aucune commande.')
    }catch{result.textContent=t('Check unavailable. No order placed.','Vérification indisponible. Aucune commande.')}
-   finally{ack.disabled=probe.disabled=false}
+   finally{probe.disabled=false}
   }
   aside.querySelector('select').onchange=e=>{days[key]=Number(e.target.value);save();refreshSlip()}
-  cta.onclick=()=>{if(ack?.checked&&ids.length)location.hash=key+'/sample'}
+
  }
  function filter(value){
   limit=24;group=value
@@ -288,6 +292,8 @@ function render(){
  language.textContent=fr?'EN':'FR'
  document.documentElement.lang=fr?'fr':'en'
  main.style.setProperty('--c',colors[key]||colors.sports)
+ const paid=location.hash.match(/^#(crypto|stocks)\/order\/(0x[a-f0-9]{64})$/i)
+ if(paid){reportPage(main,paid[1],paid[2],t);return}
  if(mode==='example'){report(key,code);window.scrollTo(0,0);return}
  if(key&&!indexes[key]){
   const start=location.hash
