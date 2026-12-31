@@ -74,8 +74,8 @@ export function renderBundle(order,report,t,active=0,local=false){
   const title=esc(row.id)
   const label=verdict(row.sentiment,t)
   return `<article class="panel sentiment ${row.sentiment.toLowerCase()} ${local||i===active?'current':'printOnly'}">
-  <div class="row"><small>${local?t('LOCAL FILE · UNVERIFIED','FICHIER LOCAL · NON VÉRIFIÉ'):t('FICTIONAL EXAMPLE','EXEMPLE FICTIF')} · ${title}</small><b>${order.days} ${t('days','jours')} · USD</b></div>
-  <div class="lead"><div><span>${local?t('Sentiment','Avis'):t('Swarm sentiment','Avis du Swarm')}</span><h2>${label}</h2></div>
+  <div class="row"><small>${local==='live'?'IMD SWARM':local?t('LOCAL FILE · UNVERIFIED','FICHIER LOCAL · NON VÉRIFIÉ'):t('FICTIONAL EXAMPLE','EXEMPLE FICTIF')} · ${title}</small><b>${order.days} ${t('days','jours')} · USD</b></div>
+  <div class="lead"><div><span>${local===true?t('Sentiment','Avis'):t('Swarm sentiment','Avis du Swarm')}</span><h2>${label}</h2></div>
   <div><span>${t('Price outlook','Cours attendu')}</span><strong>${direction(row.view,t)}</strong></div>
   <div><span>${t('Risk','Risque')}</span><strong>${esc(row.risk)}</strong></div></div>
   <h3>${t('Why this call?','Pourquoi cet avis?')}</h3><p>${esc(row.reason)}</p>
@@ -88,7 +88,7 @@ export function renderBundle(order,report,t,active=0,local=false){
   <p>${local?row.sources.map(esc).join('<br>'):t('Fictional source labels','Sources simulées')}<br>
   ${row.metrics.map(m=>`${esc(m.label)} · ${esc(m.period)} · ${esc(new URL(m.source).hostname)}`).join('<br>')}
   ${row.news?`<br>${stamp(row.news.publishedUTC)} · ${esc(new URL(row.news.source).hostname)}`:''}</p></details>
-  <footer>${local?t('Unverified import. No proof of origin or accuracy.','Import non vérifié. Origine et exactitude inconnues.'):t('Illustration only. Fictional figures and news. No real research or investment advice.','Illustration seulement. Chiffres et actualités fictifs. Aucune recherche réelle ni conseil financier.')}</footer></article>`
+  <footer>${local==='live'?t('Swarm research · Verify facts independently. No guarantee or personalized advice.','Recherche Swarm · Vérifie les faits. Aucune garantie ni conseil personnalisé.'):local?t('Unverified import. No proof of origin or accuracy.','Import non vérifié. Origine et exactitude inconnues.'):t('Illustration only. Fictional figures and news. No real research or investment advice.','Illustration seulement. Chiffres et actualités fictifs. Aucune recherche réelle ni conseil financier.')}</footer></article>`
  }).join('')
 }
 export function exampleCard(key,code,t){

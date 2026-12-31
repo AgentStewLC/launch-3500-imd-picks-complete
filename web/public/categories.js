@@ -1,8 +1,8 @@
 ;(()=>{
  const mode=document.currentScript.dataset.area
  const sport=mode==='sports',game=mode==='games'
- const market=mode==='markets'?'':sport?'./discover/':'https://discover-markets-preview.launch-3500-imd-picks-complete.pages.dev/discover/'
- const links=[sport?'#/sports':'https://imdpicks.com/#/sports',market+'#crypto',market+'#stocks',game?'#play':'https://pepe-casual-powers.launch-3500-imd-picks-complete.pages.dev/play/']
+ const market=mode==='markets'?'':sport?'./discover/':'https://imdpicks.com/discover/'
+ const links=[sport?'#/sports':'https://imdpicks.com/#/sports',market+'#crypto',market+'#stocks',game?'#play':'https://play.imdpicks.com/play/']
  const names={
  en:['Sports','Crypto','Stocks','Games','More','Preview'],
  fr:['Sports','Crypto','Actions','Jeux','Plus','Aperçu'],
@@ -41,7 +41,7 @@
   const lang=document.documentElement.lang
   const labels=names[lang]||names.en
   const active=game?3:sport?(/^#\/(sports|live|request|stake|picks)/.test(location.hash)?0:-1):location.hash.startsWith('#crypto')?1:location.hash.startsWith('#stocks')?2:-1
-  bar.innerHTML=links.map((href,i)=>`<a href="${href}" rel="noreferrer" class="imd-cat"${i?' data-preview="'+labels[5]+'"':''}${i===active?' aria-current="page"':''}><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="${colors[i]}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[i]}"/></svg><span>${labels[i]}</span></a>`).join('')
+  bar.innerHTML=links.map((href,i)=>`<a href="${href}" rel="noreferrer" class="imd-cat"${i===active?' aria-current="page"':''}><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="${colors[i]}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[i]}"/></svg><span>${labels[i]}</span></a>`).join('')
   if(game)bar.querySelector('[aria-current]').onclick=e=>{e.preventDefault();document.querySelector('#play')?.scrollIntoView()}
   if(!sport)return
   const items=[...document.querySelectorAll('#root>.mnav a')].filter(a=>a.hash!=='#/sports')

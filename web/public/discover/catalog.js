@@ -1,10 +1,10 @@
-// Curated preview inventory. Only these identifiers can enter an offline plan.
+// Featured identities, with other US listings checked separately.
 export const assets={
  crypto:{
  BTC:'Bitcoin',ETH:'Ethereum',SOL:'Solana',XRP:'XRP Ledger',ADA:'Cardano',DOGE:'Dogecoin',SHIB:'Shiba Inu',PEPE:'Pepe',
  AVAX:'Avalanche',LTC:'Litecoin',DOT:'Polkadot',BNB:'BNB Chain',TRX:'TRON',BCH:'Bitcoin Cash',
  SUI:'Sui',NEAR:'NEAR Protocol',XLM:'Stellar',HBAR:'Hedera',ATOM:'Cosmos Hub',ALGO:'Algorand',
- APT:'Aptos',ICP:'Internet Computer',FIL:'Filecoin',ETC:'Ethereum Classic',ZEC:'Zcash',XMR:'Monero'
+ APT:'Aptos',ICP:'Internet Computer',FIL:'Filecoin',ETC:'Ethereum Classic',ZEC:'Zcash',XMR:'Monero',LINK:'Chainlink',AAVE:'Aave',UNI:'Uniswap',ARB:'Arbitrum',OP:'Optimism',INJ:'Injective',POL:'Polygon Ecosystem Token',RENDER:'Render Network',ONDO:'Ondo Finance',TAO:'Bittensor',HYPE:'Hyperliquid',CRV:'Curve DAO',LDO:'Lido DAO',RUNE:'THORChain',GRT:'The Graph',QNT:'Quant',VET:'VeChain',XDC:'XDC Network',ALPH:'Alephium',SEI:'Sei',TON:'Toncoin',KAS:'Kaspa'
  },
  stocks:{
  NVDA:'NVIDIA',AAPL:'Apple',TSLA:'Tesla',MSFT:'Microsoft',GOOGL:'Alphabet A',AMZN:'Amazon',
@@ -18,7 +18,7 @@ export const groups={
  ['Memecoins','Memecoins','DOGE SHIB PEPE'],
  ['Payments','Paiements','BTC XRP LTC XLM BCH DOGE ZEC XMR'],
  ['Smart contracts','Contrats intelligents','ETH SOL ADA AVAX BNB TRX SUI NEAR HBAR ALGO APT ICP ETC'],
- ['Infrastructure','Infrastructure','DOT ATOM FIL']
+ ['Infrastructure','Infrastructure','DOT ATOM FIL LINK AAVE UNI ARB OP INJ POL RENDER ONDO TAO HYPE CRV LDO RUNE GRT QNT VET XDC ALPH SEI TON KAS']
  ],
  stocks:[
  ['Tech','Tech','AAPL MSFT GOOGL PLTR ADBE CSCO'],
