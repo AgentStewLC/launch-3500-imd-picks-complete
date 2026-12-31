@@ -2,10 +2,12 @@ import {powers} from './powers.mjs'
 import {SHOP,inventory,DEV,SINK} from './skin-wallet.mjs'
 
 export const hasSkin=(mask,id)=>id===0||(Number.isInteger(id)&&id>0&&id<=20&&Boolean(mask&(1n<<BigInt(id))))
+export const trialAllowed=(origin,id)=>!SHOP&&origin==='https://pepe-casual-powers.launch-3500-imd-picks-complete.pages.dev'&&Number.isInteger(id)&&id>=1&&id<=20
 export function wardrobe({doc,win,sprites,tr}){
  const root=doc.getElementById('wardrobe')
  let selected=0,equipped=0,owned=0n,account='',wallet=null,busy=false,epoch=0,action='',notice='',pending=''
  const active=!!SHOP&&win.top===win.self&&win.location.origin==='https://play.imdpicks.com'
+ const trial=id=>trialAllowed(win.location.origin,id)
  const provider=win.ethereum
  const find=id=>root.querySelector('#'+id)
  function reset(){
@@ -15,8 +17,9 @@ export function wardrobe({doc,win,sprites,tr}){
   const rows=sprites.meta?.characters?.skins
   if(!sprites.characters||!rows||!powers.every(([name],i)=>rows[i]?.name===name&&rows[i].row===i&&rows[i].tier===(i?'permanent':'free')))return
   root.hidden=false
-  const permanent=hasSkin(owned,selected),use=permanent&&selected!==equipped
+  const permanent=hasSkin(owned,selected),use=(permanent||trial(selected))&&selected!==equipped
   const button=permanent?(use?tr('Equip','Équiper'):tr('Equipped','Équipé')):
+   trial(selected)?(use?tr('Try free','Essayer'):tr('Trial equipped','Essai actif')):
    !active?tr('Sales locked','Ventes fermées'):!provider?tr('Wallet required','Portefeuille requis'):
    !account?tr('Connect wallet','Connecter'):pending?tr('Check transaction','Vérifier la transaction'):
    action==='buy'?tr('Buy · 3 IMD','Acheter · 3 IMD'):action==='approve'?tr('Approve 3 IMD','Autoriser 3 IMD'):tr('Check purchase','Vérifier l’achat')
@@ -35,12 +38,12 @@ export function wardrobe({doc,win,sprites,tr}){
    const i=c.id==='skin-demo'?selected:Number(c.parentElement.dataset.skin)
    c.getContext('2d').drawImage(sprites.characters,0,64*i,64,64,0,0,64,64)
   }
-  find('skin-note').textContent=notice||(!SHOP?tr('Preview only. Purchases are not live.','Aperçu seulement. Achats désactivés.'):!active?tr('Open play.imdpicks.com directly to buy.','Ouvre play.imdpicks.com directement pour acheter.'):'')
+  find('skin-note').textContent=notice||(trial(selected)?tr('Free preview only. No wallet, purchase or permanent unlock. Reload to reset.','Essai gratuit sans portefeuille, achat ni déblocage permanent. Recharge pour réinitialiser.'):!SHOP?tr('Preview only. Purchases are not live.','Aperçu seulement. Achats désactivés.'):!active?tr('Open play.imdpicks.com directly to buy.','Ouvre play.imdpicks.com directement pour acheter.'):'')
  }
  async function interact(){
   if(busy)return
-  if(hasSkin(owned,selected)){
-   equipped=selected;notice=tr('Equipped for the next run.','Équipé pour la prochaine course.');render();return
+  if(hasSkin(owned,selected)||trial(selected)){
+   equipped=selected;notice=trial(selected)?'':tr('Equipped for the next run.','Équipé pour la prochaine course.');render();return
   }
   if(!active||!provider)return
   const attempt=epoch
@@ -87,5 +90,5 @@ export function wardrobe({doc,win,sprites,tr}){
  })
  if(active&&provider?.on)for(const event of ['chainChanged','accountsChanged','disconnect'])provider.on(event,()=>{if(account||event!=='accountsChanged')reset()})
  render()
- return {render,current:()=>hasSkin(owned,equipped)?equipped:0}
+ return {render,current:()=>hasSkin(owned,equipped)||trial(equipped)?equipped:0}
 }
