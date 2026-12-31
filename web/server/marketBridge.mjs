@@ -2,6 +2,8 @@ import {directory} from './marketDirectory.mjs'
 export {directory}
 import {plan} from './marketResearch.mjs'
 import {namesByMarket as assets} from './marketResearch.mjs'
+import {stockPrompt} from './stockPrompt.mjs'
+function outputs(){return [{name:'report',path:'artifacts/report.md',mediaType:'text/markdown'},{name:'bundle',path:'artifacts/report.json',mediaType:'application/json'}]}
 // Keep the previous exact order bytes available only for historical receipt matching.
 export function legacyEnvelope(data,extra=new Map()){
  const {order,evidence,review,measures}=plan(data,extra)
@@ -16,8 +18,8 @@ export function legacyEnvelope(data,extra=new Map()){
  'B | Fundamentals. Use the same cutoff, asset and horizon. Form your own case from '+lensB+'. Verify the news, metrics and identity from primary sources. Do not copy A. Record conflicting evidence, shared sources, publication times, a downside and what flips your conclusion. Include '+measures+' with units, periods and sources. Pass findings to reviewer. No final files.',
  'V | Challenge both calls. Never average dependent forecasts or count syndicated copies twice. Resolve conflicts using dated primary evidence. Audit identity, units, arithmetic, dates and horizon. Keep dissent. Reconcile every ID in order across both files. Start each summary with the call, main fact, main risk and switch condition. Write only artifacts/report.md and artifacts/report.json. Output valid JSON without fences. Use the prescribed keys and ordered IDs, omit no rows. Keep risk, dissent, invalidation, upside and downside to 512 characters each. Headlines and metric strings must be 200 characters or less. Include price scenarios only if defensible, with assumptions. '+review
  ].map(objective=>({skill:'research-report',objective}))
- const outputs=[{name:'report',path:'artifacts/report.md',mediaType:'text/markdown'},{name:'bundle',path:'artifacts/report.json',mediaType:'application/json'}]
- const input={objective,shape:'chain',steps,outputs}
+
+ const input={objective,shape:'chain',steps,outputs:outputs()}
  return bounded(input)
 }
 export function previousEnvelope(data,extra=new Map()){
@@ -29,6 +31,13 @@ export function previousEnvelope(data,extra=new Map()){
  return bounded(input)
 }
 export function envelope(data,extra=new Map()){
+ if(data.category!=='stocks')return trial08Envelope(data,extra)
+ const {order}=plan(data,extra)
+ const names=order.ids.map(id=>id+' '+(extra.get(id)??assets.stocks[id])).join(', ')
+ return bounded(stockPrompt(order,names,outputs()))
+}
+// Preserve pre-c03f49b3 stock receipt bytes and the unchanged crypto prompt.
+export function trial08Envelope(data,extra=new Map()){
  const input=previousEnvelope(data,extra)
  if(data.category==='stocks'){
   input.objective+=' Audit material news, current business drivers and scheduled events for every issuer through targetUTC. Distinguish short-term price pressure from durable fundamentals.'
