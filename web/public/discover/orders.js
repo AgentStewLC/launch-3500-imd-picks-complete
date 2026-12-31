@@ -120,7 +120,7 @@ export async function reportPage(root,category,id,t){
   issue=false
   let job
   try{
-   const {retrieve,track}=await import('./live5.js?v=delivery2')
+   const {retrieve,track}=await import('./live5.js?v=delivery3')
    const {order,report,summary}=await retrieve(id,category,(o,tx)=>{
     if(!visible())return
     try{
@@ -188,7 +188,7 @@ export function bindPurchase(root,data,t){
   busy=cta.disabled=ack.disabled=true
   picker.replaceChildren()
   try{
-   const client=await import('./live5.js?v=delivery2')
+   const client=await import('./live5.js?v=delivery3')
    if(!valid())return
    if(!wallet){
     const wallets=await client.wallets()
