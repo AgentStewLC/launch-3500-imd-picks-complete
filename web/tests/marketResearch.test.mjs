@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {plan,screen} from '../server/marketResearch.mjs'
+import {plan,screen,readyForPayment,deliveryStatus} from '../server/marketResearch.mjs'
 const req={category:'crypto',ids:['BTC','ETH','SOL'],days:7}
 test('one order per category and horizon within budget',()=>{
  for(const [category,ids] of [['stocks',['TSLA','NVDA','AAPL']],['crypto',req.ids]])
@@ -17,11 +17,20 @@ test('mixed, repeated, oversized, injected and invalid orders rejected',()=>{
  for(const patch of [{category:'sports'},{days:8},{language:'x'}])assert.throws(()=>plan({...req,...patch}))
 })
 test('require complete, matching and sourced report before review',()=>{
- const report={...plan(req).order,rows:req.ids.map(id=>({id,referenceUSD:1,observedUTC:'2026-01-01T00:00:00Z',targetUTC:'2026-01-08T00:00:00Z',view:'flat',reason:'example',risk:'example',invalidation:'example',dissent:'example',upside:'example',downside:'example',sources:['https://a.example','https://b.example']}))}
+ const report={...plan(req).order,rows:req.ids.map(id=>({id,referenceUSD:1,observedUTC:'2026-01-01T00:00:00Z',targetUTC:'2026-01-08T00:00:00Z',view:'flat',sentiment:'HOLD',news:null,metrics:['Volume','Liquidity','Supply'].map(label=>({label,value:'10 USD',period:'24h',source:'https://a.example'})),reason:'example',risk:'example',invalidation:'example',dissent:'example',upside:'example',downside:'example',sources:['https://a.example','https://b.example']}))}
  assert.ok(screen(req,report))
+ assert.equal(deliveryStatus(req,report),'complete')
+ assert.equal(deliveryStatus(req,{unavailable:true}),'undelivered')
+ assert.equal(deliveryStatus(req,{...report,rows:report.rows.slice(1)}),'undelivered')
+ for(const verdict of ['BUY','SELL','HOLD']){
+  const copy=structuredClone(report)
+  copy.rows[0].sentiment=verdict
+  copy.rows[0].news={headline:'Example only',publishedUTC:'2026-01-01T00:00:00Z',source:'https://b.example'}
+  assert.ok(screen(req,copy))
+ }
  for(const patch of [{rows:[]},{days:1},{category:'stocks'},{rows:report.rows.slice(1)}])
  assert.throws(()=>screen(req,{...report,...patch}))
- for(const patch of [{id:'SOL'},{referenceUSD:0},{sources:[]},{risk:''},{observedUTC:'unknown'},{sources:['https://a.example','https://a.example/2']}]){
+ for(const patch of [{sentiment:undefined},{sentiment:'MAYBE'},{metrics:[]},{news:{headline:'Unsourced'}},{reason:'word '.repeat(46)},{id:'SOL'},{referenceUSD:0},{sources:[]},{risk:''},{observedUTC:'unknown'},{sources:['https://a.example','https://a.example/2']}]){
   const copy=structuredClone(report)
   Object.assign(copy.rows[0],patch)
   assert.throws(()=>screen(req,copy))
@@ -85,4 +94,20 @@ test('manual drafts are isolated from approved research identities',()=>{
  assert.equal(candidate('crypto','Ethereum','XYZ',''),null)
  assert.equal(candidate('stocks','NYSE','<script>'),null)
  for(const id of ['custom:0','LINK','SHOP.TO'])assert.throws(()=>plan({...req,ids:[id]}))
+})
+
+test('offline checkout requires risk acceptance and verified coverage',()=>{
+ assert.equal(readyForPayment(req,false,req.ids),false)
+ assert.equal(readyForPayment(req,true,['BTC']),false)
+ assert.equal(readyForPayment(req,true,req.ids),true)
+ assert.equal(readyForPayment({...req,ids:['custom:0']},true,['custom:0']),false)
+})
+import {exampleCard} from '../public/discover/sentiment.js'
+test('all sample cards are fictional and category-specific in both languages',()=>{
+ for(const key of ['crypto','stocks'])for(const code of ['buy','hold','sell'])for(const fr of [true,false]){
+ const card=exampleCard(key,code,(a,b)=>fr?b:a)
+ assert.match(card,/FICTIONAL|FICTIF/)
+ assert.match(card,key==='crypto'?/spot volume|Volume au comptant/:/revenue|Revenus/)
+ assert.ok(!card.includes('undefined'))
+ }
 })

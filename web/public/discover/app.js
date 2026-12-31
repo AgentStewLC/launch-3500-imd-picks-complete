@@ -1,3 +1,4 @@
+import {exampleCard} from './sentiment.js'
 import {art} from './art.js'
 const main=document.querySelector('main')
 const language=document.querySelector('#language')
@@ -73,6 +74,7 @@ function builder(key){
  main.innerHTML=`<div class="row"><a href="#">← ${t('All categories','Catégories')}</a><small>${t('FREE DEMO','DÉMO GRATUITE')}</small></div>
  <h1 class="browse-title">${crypto?t('Choose crypto','Choisis tes cryptos'):t('Choose stocks','Choisis tes actions')}<em>.</em></h1>
  <p>${t('Tap up to 3 for one report. Tap again to remove.','Touche jusqu’à 3 choix pour un rapport. Touche à nouveau pour retirer.')}</p>
+ <a class="seeReport" href="#${key}/example">${t('Explore a sample report','Explorer un rapport fictif')} →</a>
  <div class="layout"><section class="browse">
  <div class="searchwrap"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
  <input id="search" autocomplete="off" type="search" aria-label="${t('Search by name or symbol','Rechercher par nom ou symbole')}" placeholder="${crypto?t('Search Bitcoin, ETH, Ripple…','Cherche Bitcoin, ETH, Ripple…'):t('Search Apple, TSLA, Google…','Cherche Apple, TSLA, Google…')}"></div>
@@ -112,13 +114,16 @@ function builder(key){
   aside.innerHTML=`<div class="slipTitle"><b>${t('Your selection','Ta sélection')}</b><span class="mobilePrice">${t('Planned','Prévu')} · 1 IMD</span><small role="status">${ids.length} / 3</small></div>
   <div class="tokens">${ids.map(x=>`<button data-id="${x}" aria-label="${t('Remove','Retirer')} ${display(key,x)}">${display(key,x)} ×</button>`).join('')||`<span class="hint">${t('Choose a name to start','Choisis un nom pour commencer')}</span>`}</div>
   ${ids.length===3?`<div class="hint">${t('Remove one to swap.','Retire un choix pour le remplacer.')}</div>`:''}
+  ${ids.length?`<label class="ack"><input type="checkbox" id="ack">${t('I understand predictions can be wrong and I could lose money. I decide whether to act.','Je comprends que les prévisions peuvent être erronées et que je peux perdre de l’argent. Je décide de les suivre ou non.')}</label>`:''}
   <div class="checkout-demo"><label for="period">${t('FORECAST PERIOD','HORIZON')}</label>
   <select id="period" aria-label="${t('Forecast period','Horizon')}" >${periods.map(d=>`<option value="${d}" ${days[key]===d?'selected':''}>${duration(d)}</option>`).join('')}</select>
   <div class="row">${t('Planned price','Prix prévu')}<b>1 IMD</b></div>
-  <button class="cta" ${ids.length?'':'disabled'}>${t('View sample report','Rapport fictif')}</button></div>
+  <button class="cta" disabled>${t('View sample report','Rapport fictif')}</button></div>
   <div class="hint demoNote">${t('Free demo · No payment or Swarm request','Démo gratuite · Aucun paiement ni requête au Swarm')}</div>`
-  aside.querySelector('select').onchange=e=>{days[key]=Number(e.target.value);save()}
-  aside.querySelector('.cta').onclick=()=>location.hash=key+'/sample'
+  const ack=aside.querySelector('#ack'),cta=aside.querySelector('.cta')
+  if(ack)ack.onchange=()=>{cta.disabled=!ack.checked}
+  aside.querySelector('select').onchange=e=>{days[key]=Number(e.target.value);save();refreshSlip()}
+  cta.onclick=()=>{if(ack?.checked&&ids.length)location.hash=key+'/sample'}
  }
  function filter(value){
   limit=24;group=value
@@ -166,35 +171,27 @@ function builder(key){
  refreshList()
  refreshSlip()
 }
-function report(key){
+function report(key,code='buy',draft=false){
  const crypto=key==='crypto'
- const cases=[
- [t('Upward bias','Tendance haussière'),t('Moderate','Modéré'),crypto?t('Network activity rises while trading stays liquid.','L’activité du réseau augmente et les échanges restent liquides.'):t('Revenue grows faster than costs.','Les revenus progressent plus vite que les coûts.'),crypto?t('A drop in liquidity could reverse the move.','Une baisse de liquidité pourrait inverser la tendance.'):t('Lower guidance could erase the gains.','Des prévisions revues à la baisse pourraient effacer les gains.')],
- [t('Range-bound','Stable'),t('Elevated','Élevé'),crypto?t('New supply offsets stronger demand.','La nouvelle offre compense la hausse de la demande.'):t('Higher sales offset shrinking margins.','La hausse des ventes compense la baisse des marges.'),t('A surge in volume could break the range.','Un pic de volume pourrait changer la tendance.')],
- [t('Downward bias','Tendance baissière'),t('High','Fort'),crypto?t('Selling accelerates as market depth falls.','Les ventes accélèrent et le carnet d’ordres se dégarnit.'):t('Rising debt costs put pressure on profits.','Le coût de la dette pèse sur les profits.'),t('Stronger demand could support a rebound.','Une demande accrue pourrait soutenir une reprise.')]
- ]
- main.innerHTML=`<div class="row"><a class="chip" href="#${key}">← ${t('Edit selection','Modifier')}</a><button id="print">${t('Print / Save PDF','Imprimer / PDF')}</button></div>
- <h1>${t('Sample report','Rapport fictif')}</h1>
- <small>${title(key)} · ${duration(days[key])}</small>
- <p>${t('Fictional examples in selection order. Changing the symbol or period only changes the labels. No live data, Swarm research or investment advice.','Exemples fictifs dans l’ordre de sélection. Seuls les libellés changent selon le symbole et la durée. Aucune donnée réelle, recherche Swarm ou recommandation financière.')}</p>
- ${baskets[key].map((x,i)=>{
- if(indexes[key].has(x))return `<article class="panel review"><small>${t('DRAFT · VERIFICATION REQUIRED','BROUILLON · À VÉRIFIER')}</small><h2>${display(key,x)}</h2><p>${description(key,x)}</p>${crypto?t('Confirm the network, contract, liquidity and history before forecasting. Only reviewed major memecoins qualify.','Vérifier le réseau, le contrat, la liquidité et l’historique. Seuls les grands memecoins validés sont admissibles.'):t('Confirm the active listing, exchange, share class and currency before forecasting.','Vérifier la cotation, la bourse, la catégorie d’action et la devise.')}<p>${t('Saved in this tab only. No forecast or order submitted.','Enregistré dans cet onglet seulement. Aucune commande ni prévision.')}</p></article>`
- const [view,risk,reason,alt]=cases[i]
- const meme=crypto&&memes[x]
- return `<article class="panel"><div class="row"><small>${t('FICTIONAL','FICTIF')} · ${x} / ${assets[key][x]}</small><b>${t('Risk','Risque')} · ${meme?t('Very high','Très élevé'):risk}</b></div>
- ${meme?`<p>${t('Memecoin · Liquidity can vanish quickly. Social activity alone is unreliable.','Memecoin · La liquidité peut disparaître rapidement. Les réseaux sociaux seuls sont peu fiables.')}</p>`:''}
- <h2>${view}</h2><p>${reason}</p>
- <div class="line"><b>${t('What could change this?','Ce qui pourrait changer la tendance')}</b><br>${alt}</div>
- <details><summary>${t('Evidence to check','Éléments à vérifier')}</summary><p>${crypto?t('Compare on-chain transactions with exchange volumes and order book depth.','Comparer les transactions sur la chaîne, les volumes et la profondeur du carnet.'):t('Check the latest filings, earnings guidance and sector benchmarks.','Vérifier les derniers états financiers, les prévisions et le secteur.')}</p>
- <span class="hint">${t('Sources and probability unavailable in this demo.','Sources et probabilité indisponibles dans la démo.')}</span></details></article>`
- }).join('')}<a href="#">← ${t('All categories','Catégories')}</a>`
+ const base='#'+key+(draft?'/sample':'/example')
+ main.innerHTML=`<section class="reportSheet">
+ <div class="row"><a class="chip" href="#${key}">← ${t('Selections','Sélections')}</a><button id="print">${t('Print / Save PDF','Imprimer / PDF')}</button></div>
+ <h1>${crypto?t('Crypto outlook','Perspectives crypto'):t('Stock outlook','Perspectives boursières')}<em>.</em></h1>
+ ${draft?`<div class="pending"><small>${t('DRAFT ONLY','BROUILLON')} · ${duration(days[key])}</small>
+ ${baskets[key].map(x=>`<div><b>${display(key,x)}</b> · ${description(key,x)}${crypto&&memes[x]?t(' · Very high risk',' · Risque très élevé'):''}</div>`).join('')}
+ <p class="hint">${t('No order placed. These selections need verification. The examples below are unrelated.','Aucune commande. Ces choix restent à vérifier. Les exemples ci-dessous sont indépendants.')}</p></div>`:''}
+ <div class="row"><b>${t('Explore fictional examples','Exemples fictifs')}</b>
+ <div class="switches">${['buy','hold','sell'].map((x,i)=>`<a href="${base}/${x}" aria-current="${x===code?'page':'false'}">${[t('Buy','Acheter'),t('Hold','Conserver'),t('Sell','Vendre')][i]}</a>`).join('')}</div></div>
+ ${exampleCard(key,code,t)}
+ <div class="row"><a href="#${crypto?'stocks':'crypto'}/example">${crypto?t('View stock example','Exemple boursier'):t('View crypto example','Exemple crypto')} →</a><a href="#">${t('All categories','Catégories')}</a></div></section>`
  main.querySelector('#print').onclick=()=>window.print()
 }
 function render(){
- const [,key,sample]=location.hash.match(/^#(crypto|stocks)(\/sample)?$/)||[]
+ const [,key,mode,code]=location.hash.match(/^#(crypto|stocks)(?:\/(sample|example)(?:\/(buy|hold|sell))?)?$/)||[]
  language.textContent=fr?'EN':'FR'
  document.documentElement.lang=fr?'fr':'en'
  main.style.setProperty('--c',colors[key]||colors.sports)
+ if(mode==='example'){report(key,code);window.scrollTo(0,0);return}
  if(key&&!indexes[key]){
   const start=location.hash
   main.innerHTML=`<a href="#">← ${t('All categories','Catégories')}</a><p role="status">${t('Loading directory…','Chargement du répertoire…')}</p>`
@@ -206,7 +203,7 @@ function render(){
   return
  }
  if(!key)home()
- else if(sample&&baskets[key].length)report(key)
+ else if(mode==='sample'&&baskets[key].length)report(key,code,true)
  else builder(key)
  window.scrollTo(0,0)
 }
