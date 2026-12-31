@@ -207,7 +207,7 @@ function mixedBrief(sorted: Game[], q: string, lang: string, attempt: number, ti
   ].join("\n");
   const selectedSports = [...new Set(sorted.map(g => sportKey(g.league.path, g.league.sport)).filter((s): s is NonNullable<typeof s> => !!s))];
   const stats = tight
-    ? "Stats: form, injuries, scenarios/gaps; official URL+UTC. Write artifacts/specialist-stats.md."
+    ? "Stats: form, injuries, news, gaps; official URL+UTC. Write artifacts/specialist-stats.md."
     : "Stage 1/3 stats. Before odds: dated opponent-adjusted form, roster/injuries/rest, league-specific context, base/adverse scenarios, counter-evidence. Official status/lineups; independent corroboration; URL+UTC per fact. Blocked: official fallback, then gaps. Write artifacts/specialist-stats.md. " + sportChecks(selectedSports, true);
   const markets = tight
     ? "Markets: compare if Swarm chooses; rules, book/quote/URL/UTC, gaps. Write artifacts/specialist-markets.md."
@@ -257,6 +257,9 @@ function researchBrief(sorted: Game[], q: string, lang: string, attempt: number)
   return { objective, stats, markets, reviewer };
 }
 
+const eventAudit = "Per event audit latest official news vs independent reporting: scratches, suspensions, rotations, confirmed starters, weigh-ins, travel/rest, venue/weather, stakes and rule changes where relevant. Distinguish reports from confirmed status. Timestamp sources before start. Explain what changes the pick, conflicts and gaps."
+const shortAudit = "Each event: verify late news, absences, conditions and conflicts. Cite UTC, impact and switch trigger."
+
 function measureResearch({ objective, stats, markets, reviewer }: ReturnType<typeof researchBrief>) {
   const body = JSON.stringify({ objective, shape: "chain", steps: [stats, markets, reviewer].map(objective => ({ skill: "research-report", objective })), outputs: JOB_OUTPUTS });
   const bytes = bodyBytes(body), chars = charCount(body), rendered = objective.length + Math.max(stats.length, markets.length, reviewer.length) + RENDER_MARGIN;
@@ -273,6 +276,11 @@ function researchJobBody(games: Game[], question: string, lang: string, attempt:
   const q = coupon ? question.replace(/\s+/g, " ").trim() : cleanQuestion(question) || (mixed ? "" : RESEARCH_QUESTION);
   let request = measureResearch((mixed ? mixedBrief : researchBrief)(sorted, q, lang, attempt));
   if (request.limits.chars > PAYLOAD_MAX) request = measureResearch(mixedBrief(sorted, q, lang, attempt, true));
+  for (const audit of [eventAudit, shortAudit]) {
+    const base = JSON.parse(request.body)
+    const expanded = measureResearch({ objective:base.objective, stats:base.steps[0].objective+" "+audit, markets:base.steps[1].objective, reviewer:base.steps[2].objective })
+    if (expanded.total <= TOTAL_MAX && validatePayload(expanded.body,n) === null) { request=expanded; break }
+  }
   const { body, bytes, total, limits } = request;
   const extra = [...questionKey(q), ...(attempt > 1 ? [`attempt:${attempt}`] : [])];
   const slipId = selectionId([...sorted.map(g => eventKey(g.league.path, g.espnId)), ...extra]);
@@ -411,7 +419,7 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
     "artifacts/specialist-stats.md: '## N. <Away> vs <Home>' per event; '## Agent': role, model, gaps."
   ].join("\n");
   const markets = [
-    "Stage 2 of 3, markets specialist: 15 min. Stress news. Reuse specialist-stats.md facts; try 3 markets incl. non-winner; try 2 books; all sides at one book/time/line/period, rules, URL+UTC. Log gaps.",
+    "Stage 2 of 3, markets specialist: 15 min. Audit late news. Use specialist-stats.md; try 3 markets incl. non-winner; try 2 books; all sides at one book/time/line/period, rules, URL+UTC. Log gaps.",
     "artifacts/specialist-markets.md: same sections and Agent."
   ].join("\n");
   const stageLines = [
@@ -447,7 +455,7 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
   const challenge = "Lock a dated baseline before quotes. Use only completed pre-cutoff games under matching rules. Compare a separate matchup case using available minutes, starters and travel. If weights lack evidence, report scenario bounds. Identify shared inputs, contrary evidence and what reverses the leader. Never multiply correlated legs.";
   const stats = enrich.flatMap(s => {
     const core = s ? baseStats + "\n" + s : baseStats;
-    return [core + "\n" + challenge, core];
+    return [core + "\n" + eventAudit + " " + challenge, core + "\n" + eventAudit, core + "\n" + shortAudit, core];
   }).find(s => {
     const body = serialize(s);
     return s.length <= STEP_OBJECTIVE_MAX && charCount(body) <= PAYLOAD_MAX && bodyBytes(body) <= MAX_BODY_BYTES

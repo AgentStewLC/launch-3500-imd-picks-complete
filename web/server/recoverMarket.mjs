@@ -1,4 +1,4 @@
-import {envelope,legacyEnvelope} from './marketBridge.mjs'
+import {envelope,legacyEnvelope,previousEnvelope} from './marketBridge.mjs'
 import {screen} from './marketResearch.mjs'
 
 // Read-only integration. Pass the wallet address from the authenticated session.
@@ -10,7 +10,7 @@ export async function recoverMarket(requestId,customer,selection,sdk){
  if(order.customer.toLowerCase()!==customer.toLowerCase()||order.price!==10n**18n||order.events!==selection.ids.length||order.requestId!==requestId)throw Error('Purchase mismatch')
  // orderBody verifies the Requested event bytes against the checkout bodyHash.
  const paidBody=await sdk.orderBody(sdk.historyClient,order)
- if(paidBody!==expected && (selection.category!=='crypto'||paidBody!==JSON.stringify(legacyEnvelope(selection))))throw Error('Wrong research plan')
+ if(paidBody!==expected && paidBody!==JSON.stringify(previousEnvelope(selection)) && (selection.category!=='crypto'||paidBody!==JSON.stringify(legacyEnvelope(selection))))throw Error('Wrong research plan')
  const outcome=await sdk.outcomeOf(requestId)
  if(!outcome)return {state:'pending'}
  if(outcome.status!==0||!outcome.uri||!/^0x[a-f0-9]{64}$/i.test(outcome.resultHash)||/^0x0+$/i.test(outcome.resultHash))return {state:'undelivered'}

@@ -1,28 +1,114 @@
-import {renderBundle} from './sentiment.js?v=crypto4'
-const recent='imd.fin.orders.v1'
+import {renderBundle} from './sentiment.js?v=payer1'
 const hashID=/^0x[0-9a-f]{64}$/i
-function saved(){
- try{return JSON.parse(localStorage.getItem(recent)||'[]').filter(x=>hashID.test(x.id)&&['crypto','stocks'].includes(x.category))}catch{return []}
+const walletKey='imd-picks:wallet'
+let checkoutWallet,stop=()=>{}
+export function closeReport(){
+ stop()
+ stop=()=>{}
 }
-export function historyLinks(root,category,t){
- const items=saved().filter(x=>x.category===category)
- if(!items.length)return
- const box=document.createElement('details')
- box.className='file-tools'
- const head=document.createElement('summary')
- head.textContent=t('My market reports','Mes rapports de marché')+' · '+items.length
- box.append(head)
- for(const {id,label} of items){
-  const a=document.createElement('a')
-  a.href='#'+category+'/order/'+id
-  a.textContent=label+' · '+id.slice(0,10)+' ↗'
-  a.style.display='block'
-  box.append(a)
- }
- root.querySelector('.layout').before(box)
-}
-export async function reportPage(root,category,id,t){
+export function reportPage(root,category,id,t){
  if(!hashID.test(id))return
+ const here=location.hash
+ let ended=false,version=0,unsubscribe=()=>{}
+ const active=()=>!ended&&location.hash===here
+ const leave=()=>{
+  ended=true
+  version++
+  unsubscribe()
+  window.removeEventListener('pagehide',hide)
+  window.removeEventListener('pageshow',resume)
+  window.removeEventListener('storage',changed)
+ }
+ const hide=()=>{if(active())lock()}
+ const resume=e=>{if(e.persisted&&active())lock()}
+ const changed=e=>{if(e.key===walletKey||e.key===null)hide()}
+ stop=leave
+ window.addEventListener('pagehide',hide)
+ window.addEventListener('pageshow',resume)
+ window.addEventListener('storage',changed)
+ function lock(){
+  if(!active())return
+  version++
+  unsubscribe()
+  unsubscribe=()=>{}
+  root.replaceChildren()
+  const link=document.createElement('a')
+  link.href='../#/mine'
+  link.textContent='← '+t('My Research','Mes recherches')
+  const box=document.createElement('section')
+  box.className='panel'
+  const title=document.createElement('h1')
+  title.textContent=t('Private research','Recherche privée')
+  const message=document.createElement('p')
+  message.setAttribute('role','status')
+  message.textContent=t('Connect the wallet that paid for this analysis to open it.','Connecte le portefeuille qui a payé cette analyse pour y accéder.')
+  const buttons=document.createElement('div')
+  buttons.className='row'
+  const button=(name,action)=>{
+   const b=document.createElement('button')
+   b.textContent=name
+   b.onclick=action
+   buttons.append(b)
+  }
+  box.append(title,message,buttons)
+  root.append(link,box)
+  button(t('Connect wallet','Connecter le portefeuille'),async()=>{
+   const attempt=++version
+   try{
+    const choices=await (await import('./live5.js?v=payer1')).wallets()
+    if(!active()||version!==attempt)return
+    if(choices.length===1)return begin(choices[0],true)
+    if(!choices.length){
+     message.textContent=t('Open this page in MetaMask or Rabby on Ethereum mainnet.','Ouvre cette page dans MetaMask ou Rabby sur Ethereum.')
+     return
+    }
+    buttons.replaceChildren()
+    for(const w of choices)button(w.info.name,()=>begin(w,true))
+   }catch{if(version===attempt)lock()}
+  })
+ }
+ async function begin(w,ask){
+  const attempt=++version
+  const valid=()=>active()&&version===attempt
+  const provider=w.provider
+  const revoke=()=>{if(valid())lock()}
+  try{
+   if(ask)await provider.request({method:'eth_requestAccounts'})
+   if(!valid())return
+   const [account]=await provider.request({method:'eth_accounts'})
+   if(!valid())return
+   if(!/^0x[a-f0-9]{40}$/i.test(account)||/^0x0+$/i.test(account))return revoke()
+   const address=account.toLowerCase()
+   if(ask)localStorage.setItem(walletKey,w.info.rdns)
+   const session={address,valid,revoke,async current(){
+    if(!valid())return false
+    try{
+     const [now]=await provider.request({method:'eth_accounts'})
+     if(valid()&&now?.toLowerCase()===address)return true
+    }catch{}
+    revoke()
+    return false
+   }}
+   const verify=()=>{void session.current()}
+   const timer=setInterval(verify,5000)
+   unsubscribe=()=>{
+    clearInterval(timer)
+    window.removeEventListener('focus',verify)
+    document.removeEventListener('visibilitychange',verify)
+    for(const type of ['accountsChanged','chainChanged','disconnect'])provider.removeListener?.(type,revoke)
+   }
+   for(const type of ['accountsChanged','chainChanged','disconnect'])provider.on?.(type,revoke)
+   window.addEventListener('focus',verify)
+   document.addEventListener('visibilitychange',verify)
+   if(await session.current())await showReport(root,category,id,t,session)
+  }catch{revoke()}
+ }
+ lock()
+ const paid=checkoutWallet
+ checkoutWallet=null
+ if(paid?.id===id)void begin(paid.wallet,false)
+}
+async function showReport(root,category,id,t,session){
  const here=location.hash
  root.style.setProperty('--c',category==='crypto'?'#ffc064':'#79c8ff')
  root.innerHTML=`<a href="#${category}">← ${t('Back to selections','Retour aux choix')}</a>
@@ -86,20 +172,20 @@ export async function reportPage(root,category,id,t){
  const [downloadLabel,printLabel]=labelsPDF[document.documentElement.lang]||labelsPDF.en
  save.textContent='↓ '+downloadLabel
  paper.textContent=printLabel
- paper.onclick=()=>window.print()
+ paper.onclick=async()=>{if(await session.current()&&visible())window.print()}
  function enableExport(order){
   save.hidden=paper.hidden=false
   save.onclick=async()=>{
    save.disabled=true
    try{
     const {downloadPDF}=await import('./marketPDF.js?v=cards2')
-    if(visible())downloadPDF(out,get('.jobHero small').textContent,category,order.ids,id)
+    if(await session.current()&&visible())downloadPDF(out,get('.jobHero small').textContent,category,order.ids,id)
    }catch{if(visible())window.print()}
    finally{save.disabled=false}
   }
  }
  let timer,loaded=false,issue=false
- const visible=()=>status.isConnected&&location.hash===here
+ const visible=()=>session.valid()&&status.isConnected&&location.hash===here
  const waiting=t('Waiting for Swarm','En attente du Swarm'),running=t('Research in progress','Recherche en cours'),failed=t('Report unavailable. Keep this link and retry. Do not pay again. ','Rapport indisponible. Garde ce lien et réessaie sans repayer. ')
  const labels=[t('Gathering evidence','Collecte des données'),t('Forecast and risks','Prévision et risques'),t('Final review','Révision finale')]
  const done=/^(completed|complete|succeeded|finished|built|verified|done|accepted|published)$/i
@@ -143,16 +229,12 @@ export async function reportPage(root,category,id,t){
   issue=false
   let job
   try{
-   const {retrieve,track}=await import('./live5.js?v=de13')
+   const {retrieve,track}=await import('./live5.js?v=payer1')
    const {order,report,summary}=await retrieve(id,category,(o,tx)=>{
     if(!visible())return
-    try{
-     const items=saved()
-     if(!items.some(x=>x.id.toLowerCase()===id.toLowerCase()))localStorage.setItem(recent,JSON.stringify([{id,category,label:o.ids.join(' + ')+' · '+o.days+t(' days',' jours')},...items].slice(0,100)))
-    }catch{}
     progress(o,null,null)
     job=track(tx,id,(key,data)=>progress(o,key,data)).catch(()=>{if(!loaded&&!issue)update(t('Status unavailable','État indisponible'))})
-   })
+   },session)
    if(!visible())return
    if(summary){
     const plain=document.createElement('article')
@@ -176,6 +258,8 @@ export async function reportPage(root,category,id,t){
     refresh.hidden=true
    }
   }catch(e){
+   if(!visible())return
+   if(e.message==='LOCKED'){session.revoke();return}
    issue=true
    const code=/^(?:IPFS-[12]|FORMAT-[123]|MANIFEST)$/.test(e.message)?e.message:
     e.message?.startsWith('Swarm did not')?'SWARM':assets.textContent?'DELIVERY':'ORDER'
@@ -200,11 +284,12 @@ export function bindPurchase(root,data,t){
  const valid=()=>cta.isConnected&&ack.checked
  const show=msg=>note.textContent=msg
  const label=data.ids.join(' + ')+' · '+data.days+t(' days',' jours')
+ let chosen
  let wallet,offer,busy=false
  const start=()=>{wallet=offer=null;picker.replaceChildren();cta.textContent=t('Connect wallet','Connecter le portefeuille')}
  const open=id=>{
   if(!hashID.test(id))throw Error('Invalid order')
-  try{localStorage.setItem(recent,JSON.stringify([{category:data.category,id,label},...saved().filter(o=>o.id!==id)].slice(0,100)))}catch{}
+  if(cta.isConnected)checkoutWallet={wallet:chosen,id}
   if(cta.isConnected)location.hash=data.category+'/order/'+id
   else alert(t('Save your order link ','Garde ton lien ')+location.origin+'/discover/#'+data.category+'/order/'+id)
  }
@@ -214,7 +299,7 @@ export function bindPurchase(root,data,t){
   busy=cta.disabled=ack.disabled=true
   picker.replaceChildren()
   try{
-   const client=await import('./live5.js?v=de13')
+   const client=await import('./live5.js?v=payer1')
    if(!valid())return
    if(!wallet){
     const wallets=await client.wallets()
@@ -228,7 +313,9 @@ export function bindPurchase(root,data,t){
      }
      return
     }
-    wallet=await client.connect(provider||wallets[0].provider)
+    chosen=provider?wallets.find(w=>w.provider===provider):wallets[0]
+    wallet=await client.connect(chosen.provider)
+    localStorage.setItem(walletKey,chosen.info.rdns)
    }
    if(offer){
     const current=offer

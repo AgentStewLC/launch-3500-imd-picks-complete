@@ -89,21 +89,26 @@ export async function review(wallet,data,valid,show){
   return {id:result.requestId}
  }}
 }
-export async function retrieve(id,category,opened){
+export async function retrieve(id,category,opened,session){
+ check(session && await session.current(),'LOCKED')
  await runtime()
  const o=await co.orderById(historyClient,id)
  check(o.price===price&&o.events>=1&&o.events<=3)
+ check(o.customer.toLowerCase()===session.address && await session.current(),'LOCKED')
  const purchase=await co.purchaseOf(historyClient,id,o.paidAt)
  const block=purchase?.block
  check(block!=null)
  const order=details(await co.orderBody(historyClient,o))
  check(order.category===category&&order.ids.length===o.events)
+ check(await session.current(),'LOCKED')
  opened?.(order,purchase.tx)
  const completed=await completionOf(id,block)
  if(!completed)return {order}
  const {status,resultHash,uri}=completed.args
  check(Number(status)===0&&uri&&resultHash&&!/^0x0+$/.test(resultHash),'Swarm did not deliver a result. Keep your order link for support.')
+ check(await session.current(),'LOCKED')
  const {report,summary}=await fetchReport(uri,resultHash)
+ check(await session.current(),'LOCKED')
  try{validateReport(order,report)}catch{
   if(summary?.trim())return {order,summary}
   throw Error('FORMAT-3')

@@ -19,6 +19,7 @@ import { Markdown } from "./markdown";
 import { buildDoc, type ReportDoc } from "./reportdoc";
 import { downloadReportPdf, downloadTextPdf } from "./reportpdf";
 import { PdfButton, PdfStatus, ReportDashboard, langName, printReport, usePdfExport } from "./reportdash";
+import { RecoveredResearch } from "./recoveredpage";
 import { recoveredHref } from "./recovered";
 import { toV2, type Event as EventV2, type Market as MarketV2 } from "./predict";
 import { refusalOf } from "./refusal";
@@ -120,7 +121,7 @@ export function MyResearch({ slipId }: { slipId: string }) {
   const block = useAsync(async () => (o?.requestTx ? (await publicClient.getTransactionReceipt({ hash: o.requestTx })).blockNumber : null), [o?.requestTx]);
   if (!address) return <div className="card empty"><p>{t("Connect the wallet that paid for this analysis to open it.")}</p><button className="btn primary" onClick={() => openSheet(true)}>{t("Connect wallet")}</button></div>;
   if (!o) return <p className="muted pad">{t("This analysis is not saved in this browser for {a}. Find it under Swarm Research.", { a: short(address) })}</p>;
-  if (o.requestId && o.requestOk !== false && block.data) return <ResearchView key={`${o.requestId.toLowerCase()}:${block.data}`} requestId={o.requestId} block={block.data} order={o} />;
+  if (o.requestId && o.requestOk !== false && block.data) return <PrivateResearch key={`${o.requestId.toLowerCase()}:${block.data}`} requestId={o.requestId} block={block.data} order={o} />;
   return (
     <section className="stack">
       <h1 className="page-h">{t("Your analysis")}</h1>
@@ -155,11 +156,10 @@ function Receipt({ o }: { o: Order }) {
 
 /**
  * V16.2.1: whether `addr` paid for this request: the Intake payer itself (direct orders), the checkout contract's customer
- * for this exact order (V14), or the escrow order's payer (V8). The developer/operator wallets may open any report.
+ * for this exact order (V14), or the escrow order's payer (V8).
  */
 export async function ownsRequest(addr: Address, requestId: Hash, block: bigint): Promise<boolean> {
   const me = addr.toLowerCase();
-  if (OPERATORS.some((o) => o.toLowerCase() === me)) return true;
   const a = await analysisById(requestId, block);
   if (!a) return false;
   const payer = a.payer.toLowerCase();
@@ -177,7 +177,7 @@ export function PrivacyLimits() {
   return <p className="fine">{t("Sharing is off. This site opens a report only for the wallet that paid for it. Ethereum, IPFS and the IMD Explorer are public systems outside this site: the payment, the request text and the delivered report's IPFS address are recorded there, and anyone who looks them up can read them independently of IMD PICKS.")}</p>;
 }
 /** #/r/<request>/<block>: the report page, only for the paying wallet (checked on Ethereum for the connected wallet). */
-export function PrivateResearch({ requestId, block }: { requestId: Hash; block: bigint }) {
+export function PrivateResearch({ requestId, block, order }: { requestId: Hash; block: bigint; order?: Order }) {
   const t = useT();
   const { address, openSheet } = useWallet();
   // V16.2.2: the answer is bound to the wallet it was checked for, so a wallet switch hides the previous wallet's report at once.
@@ -194,7 +194,7 @@ export function PrivateResearch({ requestId, block }: { requestId: Hash; block: 
     <section className="card stack gate" aria-labelledby="pg-h"><h1 id="pg-h" className="page-h">{t("Private research")}</h1>
       <p>{t("The connected wallet {a} did not pay for this research, so it is not shown. Switch to the wallet that paid.", { a: short(address) })}</p>
       <a className="btn ghost" href="#/mine">{t("My Research")}</a><PrivacyLimits /></section>);
-  return <><ResearchView key={`${address.toLowerCase()}:${requestId.toLowerCase()}:${block}`} requestId={requestId} block={block} owner={address} /><ArchiveSession /></>;
+  return <><ResearchView key={`${address.toLowerCase()}:${requestId.toLowerCase()}:${block}`} requestId={requestId} block={block} order={order} owner={address} /><ArchiveSession /></>;
 }
 /** V16.2.2: optional sign-in for the private archive copy (used only when IPFS gateways fail). No gas, no transaction. */
 function ArchiveSession() {
@@ -413,7 +413,7 @@ export function SwarmJob({ tx, requestId, fallbackJobId, live = false }: { tx?: 
         <span className="note err block" role="alert">{t("The Swarm stopped this job before delivering a report. It is not shown as complete.")}</span>
         {(info.blockedReason || info.nodes.find((n) => n.failureReason)?.failureReason) && <span className="fine block wrap">{info.blockedReason ?? info.nodes.find((n) => n.failureReason)?.failureReason}</span>}
         {info.nodes.some((n) => /^accepted$/i.test(n.state)) && <span className="fine block">{t("Research stages accepted before the stop are kept by the Swarm and can be recovered without paying again.")}</span>}
-        {recoveredHref(info.id) ? <a className="btn small primary" href={recoveredHref(info.id)!}>{t("Open recovered research")}</a>
+        {resolved?.via==="intake" && id===info.id && recoveredHref(info.id) ? <details><summary>{t("Open recovered research")}</summary><RecoveredResearch key={id} jobId={id}/></details>
           : <span className="fine block">{t("This job stopped before delivering a report and is not shown as complete. Contact IdentityMD with job {x} and your transaction hash to ask for a retry of the unfinished stage.", { x: info.id })}</span>}
       </dd></div>}
       {info && <div><dt>{t("Submissions reviewed")}</dt><dd className="num">{info.reviews}</dd></div>}
@@ -1319,6 +1319,10 @@ export function PaidReportRow({ order, analysis, receipt, sportTitle }: { sportT
 
 import {useShelf} from "./researchShelf";
 export function Dashboard() {
+  const { address } = useWallet();
+  return <WalletDashboard key={address?.toLowerCase() ?? "locked"} />;
+}
+function WalletDashboard() {
   const t = useT();
   const { address, openSheet, ethBalance, balance } = useWallet();
   // Escrow orders name the escrow as the Intake payer; the customer is only in the escrow's OrderPaid events, so their
@@ -1372,7 +1376,7 @@ export function Dashboard() {
   return (
     <>
       <h1 className="page-h">{t("My Research")}</h1>
-      {shelf.header}
+      {address && shelf.header}
       {address && <section className="stack paid-list">
         {receipts.filter(r => shelf.matches(r.requestId) && !shelf.get(r.requestId) && !atomicIds.has(r.requestId.toLowerCase())).map(r =>
           <a key={r.requestId} className="btn ghost" href={shareHash(r)}>{t("Open the report")} · {short(r.requestId)}</a>)}
@@ -1384,7 +1388,6 @@ export function Dashboard() {
           return <PaidReportRow key={address + o.requestId} order={o} sportTitle={info?shelf.name("sports"):undefined} receipt={receipts.find(r => r.requestId.toLowerCase() === o.requestId.toLowerCase())?.block} analysis={analysis} />
         })}
       </section>}
-      {shelf.device}
       {!address ? <div className="card empty"><p>{t("Connect MetaMask or Rabby to see balances, research and transactions. Saved selections below work without a wallet.")}</p><button className="btn primary" onClick={() => openSheet(true)}>{t("Connect wallet")}</button></div> : (
         <div className="stats">
           <Stat k="ETH" v={fmt(ethBalance, 18, 4)} />

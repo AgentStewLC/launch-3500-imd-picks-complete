@@ -55,6 +55,7 @@ test('sports trial preserves 1–14 distinct events and report output paths',asy
   assert.deepEqual(eventsOfBody(j.body).map(e=>e.espnId),games.map(g=>g.espnId))
   const spec=JSON.parse(j.body)
   assert.match(spec.steps[0].objective,/Before odds/)
+  assert.match(spec.steps[0].objective,/official news|late news/)
   assert.match(spec.steps[2].objective,/lower-bound full-win/)
   max=Math.max(max,measure(spec));count++
  }
