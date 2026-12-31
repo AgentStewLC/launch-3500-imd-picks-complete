@@ -1,0 +1,63 @@
+@media screen {
+  /* The sports PDF renderer imports this same screen stylesheet. */
+  body .rdash .forecast-cards .forecast-card[id],.rdash.pdf-card-layout .forecast-cards .forecast-card {
+    background:linear-gradient(145deg,#122b38,#101c2c 45%);border:1px solid #2e4760;border-top:4px solid #63efb9;
+    border-radius:22px;color:#ecf6ff;overflow-wrap:anywhere
+  }
+  body .rdash .forecast-cards .forecast-card .forecast-league,body .rdash .win-ranking .win-place {
+    border-radius:30px;background:#213e66;color:#a8d8ff;border:1px solid #385e85
+  }
+  body .rdash .win-ranking .win-row:first-child .win-place {color:#271800;background:#ffcf69}
+  body .rdash .forecast-cards .forecast-card .forecast-primary {
+    margin:14px 0;background:#0a1724;border:1px solid #24574e;border-radius:16px;padding:14px;gap:12px
+  }
+  body .rdash .forecast-cards .forecast-card .forecast-kicker {color:#79ffd1}
+  body .rdash .forecast-cards .forecast-card .forecast-choice {color:white;line-height:1.16;font-weight:800}
+  body .rdash .forecast-cards .forecast-card .forecast-prob {
+    background:#61edbc;border:0;border-radius:13px;color:#063029;padding:12px;overflow-wrap:anywhere
+  }
+  body .rdash .forecast-cards .forecast-card .forecast-prob :is(strong,span,small){color:#052623}
+  body .rdash .forecast-prob progress::-webkit-progress-bar{background:#9affdb}
+  body .rdash .forecast-prob progress::-webkit-progress-value{background:#075d4e}
+  body .rdash .forecast-cards .forecast-card .forecast-answer,
+  body .rdash .forecast-cards .forecast-card .forecast-alt {
+    border-radius:14px;background:#192d43;padding:14px;border:1px solid #29486a;margin-top:12px;color:#e5f1ff
+  }
+  body .rdash .forecast-cards .forecast-answer h4 {color:#91caff}
+  body .rdash .forecast-cards .forecast-card .forecast-alt {background:#251e40;border-color:#483867}
+  body .rdash .forecast-cards .forecast-card .forecast-alt :is(h4,b) {color:#d3b3ff}
+  body .rdash .forecast-cards .forecast-card .forecast-risk {background:#34281f;border-radius:12px;padding:10px;color:#ffdc9b}
+  body .rdash .forecast-cards .forecast-card .forecast-meta span {border-radius:24px}
+  @media (max-width:540px){body .rdash .forecast-cards .forecast-card .forecast-primary{grid-template-columns:minmax(0,1fr)}}
+  .sentiment.panel {border-radius:24px;overflow-wrap:anywhere;border-top-width:4px}
+  .sentiment.panel .row {flex-wrap:wrap;gap:8px}
+  .sentiment.panel .row small {border-radius:30px;background:#192f46;color:#b7defe;padding:7px 13px}
+  .sentiment.panel .lead {grid-template-columns:1fr 1fr;gap:10px;align-items:stretch;border:0;padding:0;margin:16px 0}
+  .sentiment.panel .lead>div,.sentiment.panel .brief,.sentiment.panel .evidence {
+    padding:15px 18px;border-radius:16px;background:#192b40;border:0;min-width:0
+  }
+  .sentiment.panel .lead>div:first-child {background:var(--signal)}
+  .sentiment.panel .lead>div:first-child :is(span,h2) {color:#0b1c2b;font-weight:800}
+  .sentiment.panel .lead>div:nth-child(2){background:#091421}
+  .sentiment.panel .lead>div:nth-child(2) strong,.sentiment.panel .lead h2{font-size:clamp(25px,4vw,42px);line-height:1.2;margin:5px 0;color:var(--signal)}
+  .sentiment.panel .lead>div:last-child {grid-column:1/-1;background:#302739}
+  .sentiment.panel .lead>div:last-child span {color:#ffd37a;font-weight:700}
+  .sentiment.panel .lead>div:last-child strong {font:500 16px/1.5 Inter,system-ui,sans-serif;margin-top:4px}
+  .sentiment.panel h3{margin:20px 0 6px;color:var(--signal)}
+  .sentiment.panel h3+p{margin:0}
+  .sentiment.panel .figures div {min-width:0;background:#091421}
+  .sentiment.panel .figures strong{line-height:1.22;margin-bottom:6px}
+  .sentiment.panel .brief,.sentiment.panel .evidence {margin:9px 0;line-height:1.5}
+  .sentiment.panel .brief b{display:block;margin-bottom:4px}
+  .sentiment.panel .brief+.brief {background:#25213e}
+  .sentiment.panel .brief+.brief b{color:#d2b4ff}
+  .sentiment.panel .evidence {background:#0a1522}
+  .sentiment.panel .evidence summary {color:#9ad4ff;font-weight:700;cursor:pointer}
+  @media(max-width:580px){
+    .sentiment.panel .lead>div:first-child {grid-column:auto}
+    .sentiment.panel .lead>div {padding:12px}
+    .sentiment.panel .figures {grid-template-columns:1fr}
+    .sentiment.panel .figures div {padding:12px 15px}
+    .sentiment.panel .row b{font-size:12px}
+  }
+}
