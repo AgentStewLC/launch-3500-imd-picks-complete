@@ -32,3 +32,25 @@ test('local reports must match draft and cannot claim verified status',()=>{
  assert.doesNotMatch(html,/Swarm sentiment|<script>|printOnly/)
  for(const change of [{category:'crypto'},{language:'fr'},{days:7},{ids:order.ids.slice().reverse()}])assert.match(renderBundle({...order,...change},report,t,0,true),/Incomplete report/)
 })
+import {recoverMarket} from '../server/recoverMarket.mjs'
+test('recover a committed market order without repaying or using unverified sibling JSON',async()=>{
+ const customer='0x'+'a'.repeat(40),requestId='0x'+'b'.repeat(64)
+ const selection={category:'stocks',ids:['AAPL'],days:30,language:'en'}
+ const {report}=exampleBundle('stocks',en=>en)
+ report.rows=[{...report.rows[0],id:'AAPL'}]
+ delete report.ids
+ const outcome={status:0,resultHash:requestId,uri:'ipfs://test'}
+ const name='artifacts/report.json'
+ const delivery={hashOk:true,manifest:[{path:name}],artifacts:[{name,ok:true}],bodies:{[name]:JSON.stringify(report)}}
+ const run=(override={})=>recoverMarket(requestId,customer,selection,{
+  orderById:async()=>({customer,requestId,price:10n**18n,events:1}),
+  orderBody:async()=>JSON.stringify(envelope(selection)),outcomeOf:async()=>outcome,
+  fetchReport:async()=>delivery,...override
+ })
+ assert.equal((await run()).state,'awaiting-evidence-review')
+ assert.equal((await run({outcomeOf:async()=>null})).state,'pending')
+ await assert.rejects(run({orderBody:async()=>'{}'}))
+ await assert.rejects(run({orderById:async()=>({customer:'0x'+'c'.repeat(40)})}))
+ for(const change of [{hashOk:false},{missing:[name]},{artifacts:[]},{artifacts:[{name,ok:false}]},{bodies:{[name]:'{}'}}])
+  assert.deepEqual(await run({fetchReport:async()=>({...delivery,...change})}),{state:'undelivered'})
+})
