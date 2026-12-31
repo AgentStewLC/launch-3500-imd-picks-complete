@@ -6,12 +6,21 @@ export async function completionOf(id,block){
 }
 const gateways=['https://ipfs.filebase.io','https://gateway.pinata.cloud','https://dweb.link','https://ipfs.io']
 async function verified(uri,hash){
- if(typeof uri!=='string'||typeof hash!=='string'||!/^(0x)?[0-9a-f]{64}$/i.test(hash))throw Error('Invalid report reference')
+ if(typeof hash!=='string'||!/^(0x)?[0-9a-f]{64}$/i.test(hash))throw Error('Invalid report reference')
  const target='0x'+hash.toLowerCase().replace(/^0x/,'')
- const path=uri.startsWith('ipfs://')?'/ipfs/'+uri.slice(7):new URL(uri).pathname
- const urls=path.startsWith('/ipfs/')?gateways.map(g=>g+path):[uri]
+ const urls=new Set()
+ const origin='https://api.imd.fun'
+ if(typeof uri==='string'){
+  try{
+   const parsed=new URL(uri)
+   if(parsed.origin===origin&&/^\/artifacts\/[a-f0-9]{64}$/i.test(parsed.pathname))urls.add(origin+parsed.pathname)
+   const path=uri.startsWith('ipfs://')?'/ipfs/'+uri.slice(7):parsed.pathname
+   if(path.startsWith('/ipfs/'))for(const g of gateways)urls.add(g+path)
+   else if(gateways.includes(parsed.origin))urls.add(uri)
+  }catch{}
+ }
+ urls.add(origin+'/artifacts/'+target.slice(2))
  for(const url of urls){
-  if(!gateways.includes(new URL(url).origin))continue
   try{
    const r=await fetch(url,{signal:AbortSignal.timeout(14000),credentials:'omit',referrerPolicy:'no-referrer'})
    if(!r.ok)continue
