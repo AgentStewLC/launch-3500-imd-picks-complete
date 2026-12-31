@@ -11,7 +11,7 @@ contract CasualSkins {
     IMDToken public constant token = IMDToken(0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7);
     address public constant beneficiary = 0x83027AD9d0D5374335086c539dADD1db983441B0;
     address public constant burnSink = 0x000000000000000000000000000000000000dEaD;
-    uint256 public constant price = 3 ether; // IMD base units, never ETH
+    uint256 public constant price = 2 ether; // IMD base units, never ETH
     mapping(address => uint256) public owned;
     bool private busy;
     event Purchased(address indexed buyer, uint8 indexed skin, uint256 sinkAmount, uint256 developerAmount);

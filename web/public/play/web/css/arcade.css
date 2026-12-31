@@ -205,3 +205,7 @@ h2 { font-size: clamp(16px, 2.8vw, 22px); line-height: 1.25; }
 #power-action{width:100%;margin-top:6px;background:#371e62;color:#e7d3ff;border:1px solid #b783ff;min-height:44px;touch-action:manipulation}
 #power-action:disabled{opacity:.85}
 .locker-detail small{color:#debaff}
+#show-fx{margin:12px 0 0;border:1px solid #9f74ff;color:#e7d6ff;background:#23153d}
+#preview-scene{max-width:100%;height:auto;margin:10px auto 0;image-rendering:pixelated;border-radius:12px}
+#preview-scene:not([hidden]){display:block}
+.wardrobe progress{accent-color:#84ed67;max-width:100%}

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>PEPE RUN · Shop deployment</title>
+<style>
+body{font:17px/1.55 system-ui;background:#071512;color:#e5fff0;margin:7vh auto;padding:0 5vw;max-width:680px;overflow-wrap:anywhere}
+h1{line-height:1.1} section{border:1px solid #275348;border-radius:20px;background:#0d211d;padding:22px;margin:18px 0}
+small,a,b{color:#85fec0}button,select{font:inherit;padding:10px;border:0;border-radius:10px;background:#85fec0;color:#081f13;margin:4px;max-width:100%}button:disabled{opacity:.5}output,code{display:block;white-space:pre-wrap}code{font-size:14px}details{margin-top:16px}
+</style>
+<small>PEPE RUN / ETHEREUM MAINNET</small><h1>Review the skin shop</h1>
+<p>Developer deployment only. Players never need this page. Deploying creates a permanent contract. The game still needs to verify and enable its address.</p>
+<section><b>20 permanent skins · 2 IMD each</b>
+<p>Each purchase sends 1 IMD to the dead address and 1 IMD to the developer. The transfer to the dead address does not reduce total supply. Classic stays free.</p>
+<code id="terms"></code><details><summary>Contract creation data</summary><code id="raw"></code></details></section>
+<section><b>One-time deployment · 0 ETH sent + network gas</b>
+<p>Review the source and wallet simulation before signing. This build has local tests and no independent audit. No token approval is needed to deploy. Check for prior deployments before proceeding.</p>
+<select id="wallet" aria-label="Wallet"></select><button id="quote" disabled>Connect &amp; estimate gas</button>
+<output id="status">Open in desktop MetaMask or Rabby on Ethereum mainnet.</output>
+<button id="sign" hidden>Review deployment in wallet</button>
+<button id="verify" hidden>Verify deployment</button></section>
+<script type="module" src="./web/js/shop-review.mjs"></script></html>
