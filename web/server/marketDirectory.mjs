@@ -29,12 +29,12 @@ const inflight=new Map()
 async function load(key,read){
  async function source(url){
   const signal=AbortSignal.timeout(5000)
-  const res=await fetch(url,{signal,redirect:'error',headers:{'Accept':'*/*','User-Agent':'IMD Picks listings https://imdpicks.com'},cf:{cacheTtl:900,cacheEverything:true}})
+  const res=await fetch(url,{signal,redirect:'manual',headers:{'Accept':'*/*','User-Agent':'IMD Picks listings https://imdpicks.com'},cf:{cacheTtl:900,cacheEverything:true}})
   if(!res.ok)throw Error('HTTP '+res.status)
   return read(res.body,3500000,signal)
  }
  const issues=[]
- const problem=e=>{issues.push(/^HTTP [0-9]{3}$/.test(e.message)?e.message:e.name)}
+ const problem=e=>{issues.push(/^HTTP [0-9]{3}$/.test(e.message)?e.message:e.name+' '+String(e.message).slice(0,42).replace(/[^a-zA-Z0-9 ]/g,' '))}
  if(key==='crypto'){
   try{
    const [pairs,currencies]=await Promise.all(['products','currencies'].map(k=>source('https://api.exchange.coinbase.com/'+k).then(JSON.parse)))
@@ -62,7 +62,7 @@ export async function directory(request,key,read){
  if(!inflight.has(key))inflight.set(key,load(key,read).finally(()=>inflight.delete(key)))
  let rows
  try{rows=await inflight.get(key)}catch(error){
-  return Response.json({issues:/^[A-Za-z0-9 ,]{1,120}$/.test(error.message)?error.message:'Unavailable'},{status:503,headers:{'Cache-Control':'no-store'}})
+  return Response.json({issues:/^[A-Za-z0-9 ,]{1,300}$/.test(error.message)?error.message:'Unavailable'},{status:503,headers:{'Cache-Control':'no-store'}})
  }
  if(!rows.length)return Response.json([],{status:503,headers:{'Cache-Control':'no-store'}})
  const response=Response.json(rows,{headers:{'Cache-Control':'public, max-age=900'}})
