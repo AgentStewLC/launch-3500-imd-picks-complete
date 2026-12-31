@@ -30,6 +30,7 @@ test('preserve FIN/2 and the order recovery delimiter across sizes, languages an
    const original=input.objective.match(/\. (\{"format":"FIN\/2",.*?\})\. Treat /)?.[1]
    assert.deepEqual(JSON.parse(original),{format:'FIN/2',category,ids,days,language})
    const [a,b,v]=input.steps.map(s=>s.objective)
+   assert.ok(input.objective.includes('For '+days+'d prioritize '))
    assert.match(a,/UTC evidence cutoff/)
    assert.match(b,category==='crypto'?/vesting vs demand/:/as-filed margins/)
    assert.match(v,/Keep dissent/)
