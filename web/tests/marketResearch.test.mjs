@@ -52,3 +52,37 @@ test('only three curated memes with chain-specific rules',()=>{
  for(const id of ['PEPE2','pump','SHIB-SOL',memes.PEPE,'DOGE '])
   assert.throws(()=>plan({...req,ids:[id]}))
 })
+import {sportsResearch} from '../server/categoryPrompts.mjs'
+import {buildIndex,lookup,candidate} from '../public/discover/directory.js'
+import {readFileSync} from 'node:fs'
+test('category research objectives fit the offline step limit and stay separate',()=>{
+ const sports=sportsResearch(Array(14).fill({id:'nhl-715',event:'Team A vs Team B',market:'Swarm Choose',startUTC:'2027-03-01T19:00:00Z'}))
+ assert.equal(sports.match(/nhl-715/g).length,14)
+ assert.match(sports,/settlement/)
+ assert.throws(()=>sportsResearch([]))
+ assert.throws(()=>sportsResearch(Array(15)))
+ const crypto=plan({...req,ids:['DOGE','SHIB','PEPE']}).objective
+ const stocks=plan({...req,category:'stocks',ids:['NVDA','GOOGL','TSLA']}).objective
+ assert.match(crypto,/liquidations/)
+ assert.match(stocks,/cash flow/)
+ assert.doesNotMatch(stocks,/liquidations/)
+ for(const s of [sports,crypto,stocks])assert.ok(s.length<=3000)
+ console.log('Fixture lengths',sports.length,crypto.length,stocks.length)
+})
+test('larger directories search by local and international ticker, name and share class',()=>{
+ for(const [k,cases] of [['stocks',[['BRK.B','BRK.B'],['SHOP.TO','SHOP.TO'],['7203.T','7203.T'],['JPM','JPM']]],['crypto',[['Chainlink','LINK'],['aave','AAVE']]]]){
+ const rows=JSON.parse(readFileSync(new URL('../public/discover/'+k+'.json',import.meta.url)))
+ const index=buildIndex(rows,assets[k])
+ console.log(k,index.size+Object.keys(assets[k]).length)
+ for(const [q,id] of cases)assert.equal(lookup(index,q)[0],id)
+ assert.ok(index.size>10000)
+ assert.ok(!index.has(Object.keys(assets[k])[0]))
+ }
+})
+test('manual drafts are isolated from approved research identities',()=>{
+ assert.ok(candidate('stocks','TSX','ABC'))
+ assert.ok(candidate('crypto','Example','EX','native'))
+ assert.equal(candidate('crypto','Ethereum','XYZ',''),null)
+ assert.equal(candidate('stocks','NYSE','<script>'),null)
+ for(const id of ['custom:0','LINK','SHOP.TO'])assert.throws(()=>plan({...req,ids:[id]}))
+})

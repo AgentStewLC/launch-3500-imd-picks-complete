@@ -7,19 +7,48 @@ let fr=saved.fr??navigator.language.startsWith('fr')
 const t=(a,b)=>fr?b:a
 const colors={sports:'#58f1bc',crypto:'#ffb545',stocks:'#76c5ff'}
 import {assets,groups,findAssets,memes} from './catalog.js'
-const favorites={}
+import {buildIndex,lookup,candidate} from './directory.js'
+const escapeHTML=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const favorites={}, indexes={}, requests={}, pending={}
+const localId=x=>typeof x==='string'&&/^[$A-Za-z0-9][A-Za-z0-9.$_&-]{0,29}$/.test(x)
+function hydrate(key){
+ const index=indexes[key]
+ for(const item of requests[key]){
+  const {market,ticker,identity}=item
+  index.set('custom:'+requests[key].indexOf(item),{name:ticker+' · '+market+' '+identity,market,symbol:ticker.toLowerCase(),title:market.toLowerCase(),custom:ticker})
+ }
+ for(const list of [favorites[key],baskets[key]]){
+  const valid=list.filter(id=>Object.hasOwn(assets[key],id)||index.has(id))
+  list.splice(0,list.length,...valid)
+ }
+}
+function loadIndex(key){
+ if(!pending[key])pending[key]=fetch('./'+key+'.json').then(r=>{if(!r.ok)throw Error();return r.json()}).then(rows=>{
+  indexes[key]=buildIndex(rows,assets[key]);hydrate(key)
+ }).catch(()=>{delete pending[key]})
+ return pending[key]
+}
+function display(key,id){return escapeHTML(indexes[key]?.get(id)?.custom||id)}
+function description(key,id){
+ if(Object.hasOwn(assets[key],id))return assets[key][id]+(key==='stocks'?' · Nasdaq':'')
+ const entry=indexes[key].get(id)
+ return escapeHTML(entry.name)+(entry.custom?'':entry.market?' · '+escapeHTML(entry.market):'')+' · '+t('Unverified','À vérifier')
+}
+function allowedID(x){return localId(x)||typeof x==='string'&&/^custom:\d+$/.test(x)}
 const periods=[1,7,30,90,365]
 const baskets={},days={}
 for(const key of Object.keys(assets)){
  const stars=saved[key]?.stars
- favorites[key]=Object.keys(assets[key]).filter(x=>Array.isArray(stars)&&stars.includes(x))
+ favorites[key]=Array.isArray(stars)?[...new Set(stars.filter(allowedID))]:[]
+ const custom=saved[key]?.requests
+ requests[key]=Array.isArray(custom)?custom.filter(x=>x&&['market','ticker','identity'].every(k=>typeof x[k]==='string')).map(x=>candidate(key,x.market,x.ticker,x.identity)).filter(Boolean):[]
  const ids=saved[key]?.ids
- baskets[key]=Array.isArray(ids)?[...new Set(ids.filter(x=>typeof x==='string'&&Object.hasOwn(assets[key],x)))].slice(0,3):[]
+ baskets[key]=Array.isArray(ids)?[...new Set(ids.filter(allowedID))].slice(0,3):[]
  days[key]=periods.includes(saved[key]?.days)?saved[key].days:7
 }
 function save(){
  const data={fr}
- for(const key of Object.keys(assets))data[key]={ids:baskets[key],days:days[key],stars:favorites[key]}
+ for(const key of Object.keys(assets))data[key]={ids:baskets[key],days:days[key],stars:favorites[key],requests:requests[key]}
  try{sessionStorage.setItem('imd.discover.v1',JSON.stringify(data))}catch{}
 }
 const title=k=>k==='sports'?t('Sports Bets','Paris sportifs'):k==='crypto'?'Crypto':t('Stocks','Actions')
@@ -38,7 +67,8 @@ function home(){
 function builder(key){
  const ids=baskets[key],catalog=assets[key],stars=favorites[key]
  const crypto=key==='crypto'
- let group='all'
+ let group='all',limit=24
+ const index=indexes[key]
  const filters=[['all',t('All','Tout')],['stars',t('★ Favorites','★ Favoris')],...groups[key].map(([en,fr],i)=>[String(i),t(en,fr)])]
  main.innerHTML=`<div class="row"><a href="#">← ${t('All categories','Catégories')}</a><small>${t('FREE DEMO','DÉMO GRATUITE')}</small></div>
  <h1 class="browse-title">${crypto?t('Choose crypto','Choisis tes cryptos'):t('Choose stocks','Choisis tes actions')}<em>.</em></h1>
@@ -47,28 +77,40 @@ function builder(key){
  <div class="searchwrap"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
  <input id="search" autocomplete="off" type="search" aria-label="${t('Search by name or symbol','Rechercher par nom ou symbole')}" placeholder="${crypto?t('Search Bitcoin, ETH, Ripple…','Cherche Bitcoin, ETH, Ripple…'):t('Search Apple, TSLA, Google…','Cherche Apple, TSLA, Google…')}"></div>
  <div class="filters">${filters.map(([value,label])=>`<button data-filter="${value}">${label}</button>`).join('')}</div>
+ <details class="missing"><summary>${crypto?t('New project or missing token?','Nouveau projet ou jeton absent?'):t('Add by exchange and ticker','Ajouter par bourse et symbole')}</summary>
+ <p class="hint">${t('Local draft only. Identity and trading history must be verified before research.','Brouillon local. Identité et historique à vérifier avant toute recherche.')}</p>
+ <form><input required maxlength="29" name="market" aria-label="${t('Exchange or chain','Bourse ou chaîne')}" placeholder="${crypto?'Ethereum, Solana…':'TSX, NYSE, LSE…'}">
+ <input required name="ticker" maxlength="30" aria-label="Ticker" placeholder="${t('Ticker','Symbole')}">
+ ${crypto?`<input required name="identity" maxlength="130" aria-label="Contract" placeholder="${t('Contract address or native','Adresse du contrat ou native')}">`:''}
+ <button>${t('Add to draft','Ajouter au brouillon')}</button><span role="status"></span></form></details>
+ <div class="hint directoryInfo">${t('Reference snapshot · Listings may be outdated.','Répertoire indicatif · Les inscriptions peuvent avoir changé.')} <a href="./sources.txt" target="_blank" rel="noopener">Sources ↗</a></div>
  <div class="matches hint" role="status"></div>
  <div class="list"></div></section><aside class="panel slip"></aside></div>`
  const search=main.querySelector('input'),list=main.querySelector('.list'),aside=main.querySelector('aside')
  const filterBar=main.querySelector('.filters')
  const names={BTC:'₿',ETH:'Ξ',SOL:'◎',DOGE:'Ð',LTC:'Ł',XRP:'X',ADA:'A'}
  function refreshList(){
-  const matches=findAssets(key,search.value,group,stars)
+  const featured=findAssets(key,search.value,group,stars)
+  const extra=group==='all'?lookup(index,search.value):group==='stars'?stars.filter(x=>index.has(x)):[]
+  const matches=[...featured,...extra]
+  const exact=matches.findIndex(x=>x.toLowerCase()===search.value.trim().replace(/^\$/,'').toLowerCase())
+  if(exact>0)matches.unshift(...matches.splice(exact,1))
   for(const b of filterBar.children)b.setAttribute('aria-pressed',String(b.dataset.filter===group))
-  main.querySelector('.matches').textContent=(crypto?t('Crypto','Cryptos'):'NASDAQ')+' · '+matches.length+' / '+Object.keys(catalog).length
-  if(crypto&&group==='0')main.querySelector('.matches').textContent=t('Only DOGE, SHIB and PEPE · High volatility · No token imports','DOGE, SHIB et PEPE uniquement · Forte volatilité · Aucun ajout externe')
-  list.innerHTML=matches.map(x=>{
+  main.querySelector('.matches').textContent=(crypto?t('Crypto','Cryptos'):t('Stocks','Actions'))+' · '+matches.length+' / '+(Object.keys(catalog).length+index.size)
+  if(crypto&&group==='0')main.querySelector('.matches').textContent=t('Only DOGE, SHIB and PEPE · High volatility · Drafts require review','DOGE, SHIB et PEPE uniquement · Forte volatilité · Brouillons à vérifier')
+  list.innerHTML=matches.slice(0,limit).map((x,i)=>{
    const chosen=ids.includes(x),starred=stars.includes(x)
    return `<div class="asset ${chosen?'chosen':''}">
    <button class="pick" data-id="${x}" aria-pressed="${chosen}" ${ids.length===3&&!chosen?'disabled':''}>
-   <i aria-hidden="true" style="--h:${(Object.keys(catalog).indexOf(x)*83+(crypto?35:206))%360}">${names[x]||x.slice(0,2)}</i>
-   <b>${x}<span class="hint">${catalog[x]}${memes[x]?' · '+(x==='DOGE'?t('Native','Natif'):'Ethereum'):''}</span></b><span aria-hidden="true">${chosen?'✓':'+'}</span></button>
-   <button class="star" data-star="${x}" aria-pressed="${starred}" aria-label="${t('Favorite','Favori')} ${x}">${starred?'★':'☆'}</button></div>`
+   <i aria-hidden="true" style="--h:${(i*83+(crypto?35:206))%360}">${names[x]||display(key,x).slice(0,2)}</i>
+   <b>${display(key,x)}<span class="hint">${description(key,x)}${memes[x]?' · '+(x==='DOGE'?t('Native','Natif'):'Ethereum'):''}</span></b><span aria-hidden="true">${chosen?'✓':'+'}</span></button>
+   <button class="star" data-star="${x}" aria-pressed="${starred}" aria-label="${t('Favorite','Favori')} ${display(key,x)}">${starred?'★':'☆'}</button></div>`
   }).join('')||`<div class="empty">${group==='stars'&&!stars.length?t('Tap ☆ beside a name to save it here in this tab.','Touche ☆ à côté du nom pour le garder ici dans cet onglet.'):t('No matches in this demo. Try another name or ticker.','Aucun résultat dans la démo. Essaie un autre nom ou symbole.')}<br><button data-reset>${t('Show all','Tout afficher')}</button></div>`
+  if(matches.length>limit)list.insertAdjacentHTML('beforeend',`<button class="more" data-more>${t('Show more','Voir plus')} ↓</button>`)
  }
  function refreshSlip(){
   aside.innerHTML=`<div class="slipTitle"><b>${t('Your selection','Ta sélection')}</b><span class="mobilePrice">${t('Planned','Prévu')} · 1 IMD</span><small role="status">${ids.length} / 3</small></div>
-  <div class="tokens">${ids.map(x=>`<button data-id="${x}" aria-label="${t('Remove','Retirer')} ${x}">${x} ×</button>`).join('')||`<span class="hint">${t('Choose a name to start','Choisis un nom pour commencer')}</span>`}</div>
+  <div class="tokens">${ids.map(x=>`<button data-id="${x}" aria-label="${t('Remove','Retirer')} ${display(key,x)}">${display(key,x)} ×</button>`).join('')||`<span class="hint">${t('Choose a name to start','Choisis un nom pour commencer')}</span>`}</div>
   ${ids.length===3?`<div class="hint">${t('Remove one to swap.','Retire un choix pour le remplacer.')}</div>`:''}
   <div class="checkout-demo"><label for="period">${t('FORECAST PERIOD','HORIZON')}</label>
   <select id="period" aria-label="${t('Forecast period','Horizon')}" >${periods.map(d=>`<option value="${d}" ${days[key]===d?'selected':''}>${duration(d)}</option>`).join('')}</select>
@@ -79,7 +121,7 @@ function builder(key){
   aside.querySelector('.cta').onclick=()=>location.hash=key+'/sample'
  }
  function filter(value){
-  group=value
+  limit=24;group=value
   search.value=''
   refreshList()
  }
@@ -87,6 +129,7 @@ function builder(key){
  list.onclick=aside.onclick=e=>{
   const button=e.target.closest('button')
   if(!button)return
+  if(button.hasAttribute('data-more')){limit+=24;refreshList();return}
   if(button.hasAttribute('data-reset')){filter('all');search.focus();return}
   const {id,star}=button.dataset
   if(!id&&!star)return
@@ -105,7 +148,21 @@ function builder(key){
   if(!searched||ids.length<3)(target||search).focus({preventScroll:true})
   else aside.querySelector('.cta').focus({preventScroll:true})
  }
- search.oninput=()=>{group='all';refreshList()}
+ const form=main.querySelector('form')
+ form.onsubmit=e=>{
+  e.preventDefault()
+  const data=new FormData(form),status=form.querySelector('span')
+  const item=candidate(key,data.get('market'),data.get('ticker'),data.get('identity')||'')
+  if(!item){status.textContent=t('Check the symbol, market and token address.','Vérifie le symbole, le marché et le contrat.');return}
+  if(ids.length>=3){status.textContent=t('Remove one selection first.','Retire un choix avant de continuer.');return}
+  let pos=requests[key].findIndex(r=>r.market===item.market&&(crypto&&item.identity!=='native'?r.identity===item.identity:r.ticker===item.ticker))
+  if(pos<0){pos=requests[key].push(item)-1;hydrate(key)}
+  const id='custom:'+pos
+  if(!ids.includes(id))ids.push(id)
+  save();form.reset();status.textContent='';form.closest('details').open=false
+  filter('all');refreshSlip()
+ }
+ search.oninput=()=>{limit=24;group='all';refreshList()}
  refreshList()
  refreshSlip()
 }
@@ -121,6 +178,7 @@ function report(key){
  <small>${title(key)} · ${duration(days[key])}</small>
  <p>${t('Fictional examples in selection order. Changing the symbol or period only changes the labels. No live data, Swarm research or investment advice.','Exemples fictifs dans l’ordre de sélection. Seuls les libellés changent selon le symbole et la durée. Aucune donnée réelle, recherche Swarm ou recommandation financière.')}</p>
  ${baskets[key].map((x,i)=>{
+ if(indexes[key].has(x))return `<article class="panel review"><small>${t('DRAFT · VERIFICATION REQUIRED','BROUILLON · À VÉRIFIER')}</small><h2>${display(key,x)}</h2><p>${description(key,x)}</p>${crypto?t('Confirm the network, contract, liquidity and history before forecasting. Only reviewed major memecoins qualify.','Vérifier le réseau, le contrat, la liquidité et l’historique. Seuls les grands memecoins validés sont admissibles.'):t('Confirm the active listing, exchange, share class and currency before forecasting.','Vérifier la cotation, la bourse, la catégorie d’action et la devise.')}<p>${t('Saved in this tab only. No forecast or order submitted.','Enregistré dans cet onglet seulement. Aucune commande ni prévision.')}</p></article>`
  const [view,risk,reason,alt]=cases[i]
  const meme=crypto&&memes[x]
  return `<article class="panel"><div class="row"><small>${t('FICTIONAL','FICTIF')} · ${x} / ${assets[key][x]}</small><b>${t('Risk','Risque')} · ${meme?t('Very high','Très élevé'):risk}</b></div>
@@ -137,6 +195,16 @@ function render(){
  language.textContent=fr?'EN':'FR'
  document.documentElement.lang=fr?'fr':'en'
  main.style.setProperty('--c',colors[key]||colors.sports)
+ if(key&&!indexes[key]){
+  const start=location.hash
+  main.innerHTML=`<a href="#">← ${t('All categories','Catégories')}</a><p role="status">${t('Loading directory…','Chargement du répertoire…')}</p>`
+  loadIndex(key).then(()=>{
+   if(location.hash!==start)return
+   if(indexes[key])render()
+   else{main.querySelector('p').textContent=t('Directory unavailable.','Répertoire indisponible.');const b=document.createElement('button');b.textContent=t('Retry','Réessayer');b.onclick=render;main.append(b)}
+  })
+  return
+ }
  if(!key)home()
  else if(sample&&baskets[key].length)report(key)
  else builder(key)

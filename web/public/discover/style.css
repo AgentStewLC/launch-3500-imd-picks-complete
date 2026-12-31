@@ -126,3 +126,10 @@ aside{position:static}
 }
 .mobilePrice{display:none}
 @media(max-width:850px){.mobilePrice{display:block;font-size:12px;color:#b3c1d6}}
+.missing{margin:5px 0;border:0;padding:4px 0;color:var(--c);font-size:14px}
+.missing form{display:grid;gap:8px;margin:12px 0}
+.missing input{margin:0;font-size:16px;color:white}
+.directoryInfo{font-size:12px}
+.directoryInfo a{color:var(--c)}
+.review,.tokens button,.asset b{overflow-wrap:anywhere}
+.more{grid-column:1/-1;color:var(--c)}
