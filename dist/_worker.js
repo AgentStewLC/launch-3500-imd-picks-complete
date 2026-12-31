@@ -290,7 +290,7 @@ async function burnStats(request, ctx) {
     try{
       const signal=AbortSignal.timeout(2700);
       async function call(method,params){
-        const response=await fetch(rpc,{method:'POST',redirect:'error',signal,
+        const response=await fetch(rpc,{method:'POST',redirect:'manual',signal,
           headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
         if(!response.ok)throw Error(method+"-"+response.status);
         const value=await response.json();
@@ -311,7 +311,7 @@ async function burnStats(request, ctx) {
       const response=reply({picks:String(orders+game),network:String(all),gameActive:!!SKIN_SHOP,block:Number(block.number),at},200,60);
       if(cache)ctx.waitUntil(cache.put(request,response.clone()).catch(()=>{}));
       return response;
-    }catch(e){issues.push(/^(eth_|block-|data-|inconsistent)/.test(e.message)?e.message:'rpc');}
+    }catch(e){issues.push(/^(eth_|block-|data-|inconsistent)/.test(e.message)?e.message:'rpc-'+e.name+'-'+(String(e.message).includes('redirect')?'redirect':'unavailable'));}
   }
   return reply({error:'No verified burn snapshot',issues},503,0);
 }
