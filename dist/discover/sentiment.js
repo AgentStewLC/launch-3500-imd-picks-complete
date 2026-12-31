@@ -65,12 +65,47 @@ function direction(view,t){
  return {up:t('↗ Higher','↗ Hausse'),flat:t('→ Sideways','→ Stable'),down:t('↘ Lower','↘ Baisse')}[view]
 }
 // This preview always labels reports as examples. No external links or prompt contents.
+// Editorial context is separate from signed research. The PDF exports these same cards.
+const cryptoNotes={
+ en:['No headline supplied by the Swarm.','Contract count ≠ circulating supply.','Partnership announced'],
+ fr:['Le Swarm ne fournit aucun titre.','Total du contrat ≠ offre en circulation.','Partenariat annoncé'],
+ de:['Keine Schlagzeile vom Swarm.','Vertragswert ≠ Umlaufmenge.','Partnerschaft angekündigt'],
+ es:['El Swarm no incluyó un titular.','Total del contrato ≠ oferta circulante.','Alianza anunciada'],
+ pt:['O Swarm não incluiu manchete.','Total do contrato ≠ oferta em circulação.','Parceria anunciada'],
+ it:['Nessun titolo fornito dallo Swarm.','Totale del contratto ≠ offerta circolante.','Partnership annunciata'],
+ ru:['Swarm не указал заголовок.','Объём в контракте ≠ объём в обращении.','Объявлено партнёрство'],
+ zh:['Swarm 未提供新闻标题。','合约总量 ≠ 流通量。','合作公告'],
+ ja:['Swarmからの見出しなし。','コントラクトの総量 ≠ 流通量。','提携発表'],
+ th:['Swarm ไม่ได้ระบุพาดหัวข่าว','ยอดในสัญญา ≠ ปริมาณหมุนเวียน','ประกาศความร่วมมือ'],
+ hi:['Swarm ने कोई शीर्षक नहीं दिया।','अनुबंध की कुल संख्या ≠ परिसंचारी आपूर्ति।','साझेदारी की घोषणा'],
+ pcm:['Swarm no give news headline.','Contract total no be circulating supply.','Partnership announcement']
+}
+function cryptoContext(row,language){
+ const [empty,warning,partner]=cryptoNotes[language]||cryptoNotes.en
+ const raw=row.metrics.some(m=>/totalSupply|contract (count|supply)|contract total supply/i.test(m.label))
+ const qnt=row.id==='QNT'
+ const cited=qnt && row.observedUTC.slice(0,10)>='2026-09-24' && row.sources.some(s=>{
+  const u=new URL(s)
+  return /^(www\.)?theclearinghouse\.org$/i.test(u.hostname)&&u.pathname.toLowerCase().startsWith('/payment-systems/articles/2026/09/the-clearing-house-partners-with-quant-to-advance')
+ })
+ const headline=row.news?row.news.headline:cited?partner+' · Quant × The Clearing House · 2026-09-24 · On-Chain Money Initiative':empty
+ const snapshot=qnt&&raw&&row.observedUTC.startsWith('2026-12-31')&&row.metrics.some(m=>m.value.replace(/[,\s]/g,'').includes('45467000'))
+ const supply=snapshot?warning+' '+(language==='en'?'Estimated circulating supply · ':'')+'≈ '+(14820000).toLocaleString(language==='pcm'?'en':language)+' QNT · CoinDesk · 2026-12-31':raw?warning:''
+ const sources=snapshot?['https://www.coindesk.com/price/quant']:[]
+ let note=''
+ if(snapshot&&language==='en'&&row.observedUTC.startsWith('2026-12-31T22:15')&&row.targetUTC.startsWith('2027-01-30')){
+  note='QuantNet supports ISO 20022. Quant helped establish ISO/TC 307. Watch Jan 4 (FedNow cross-border changes) and Jan 18, 2027 (OCC GENIUS Act rule). Neither establishes a FedNow partnership or required QNT purchases.'
+  sources.push('https://quant.network/quant-net/','https://quant.network/principles/','https://www.frbservices.org/news/press-releases/fednow-enables-cross-border-capabilities/','https://www.occ.gov/news-issuances/bulletins/2026/bulletin-2026-50.html')
+ }
+ return {headline,supply,sources,note}
+}
 export function renderBundle(order,report,t,active=0,local=false){
  try{validateReport(order,report)}catch{
   return `<p role="alert">${t('Incomplete report. No results released.','Rapport incomplet. Aucun résultat publié.')}</p>`
  }
  const stamp=s=>esc(s.slice(0,16).replace('T',' '))+' UTC'
  return report.rows.map((row,i)=>{
+  const context=order.category==='crypto'?cryptoContext(row,order.language):null
   const title=esc(row.id)
   const label=verdict(row.sentiment,t)
   return `<article class="panel sentiment ${row.sentiment.toLowerCase()} ${local||i===active?'current':'printOnly'}">
@@ -80,12 +115,14 @@ export function renderBundle(order,report,t,active=0,local=false){
   <div><span>${t('Risk','Risque')}</span><strong>${esc(row.risk)}</strong></div></div>
   <h3>${t('Why this call?','Pourquoi cet avis?')}</h3><p>${esc(row.reason)}</p>
   <div class="figures">${row.metrics.map(m=>`<div><strong>${esc(m.value)}</strong><span>${esc(m.label)}</span></div>`).join('')}</div>
-  <div class="brief"><b>${t('Key news','Actualité clé')}</b> ${row.news?esc(row.news.headline):t('No material news found.','Aucune nouvelle importante relevée.')}</div>
+  ${context?.supply?`<div class="brief"><b>IMD PICKS · ${title}</b> ${esc(context.supply)}</div>`:''}
+  <div class="brief"><b>${t('Key news','Actualité clé')}</b> ${context?esc(context.headline):row.news?esc(row.news.headline):t('No material news found.','Aucune nouvelle importante relevée.')}</div>
   <div class="brief"><b>${t('What could change it','À surveiller')}</b> ${esc(row.invalidation)}</div>
+  ${context?.note?`<div class="brief"><b>IMD PICKS · Context added after publication</b> ${esc(context.note)}</div>`:''}
   <details class="evidence"><summary>${t('Scenarios & evidence','Scénarios et sources')}</summary>
   <p>${t('Reference','Référence')} · $${row.referenceUSD} · ${stamp(row.observedUTC)}<br>${t('Target','Échéance')} · ${stamp(row.targetUTC)}</p>
   ${[[t('Upside','Hausse'),row.upside],[t('Downside','Baisse'),row.downside],[t('Counterpoint','Objection'),row.dissent]].map(([name,body])=>`<div class="brief"><b>${name}</b> ${esc(body)}</div>`).join('')}
-  <p>${local?row.sources.map(esc).join('<br>'):t('Fictional source labels','Sources simulées')}<br>
+  <p>${context?.sources.map(url=>'IMD PICKS · '+esc(url)+'<br>').join('')||''}${local?row.sources.map(esc).join('<br>'):t('Fictional source labels','Sources simulées')}<br>
   ${row.metrics.map(m=>`${esc(m.label)} · ${esc(m.period)} · ${esc(new URL(m.source).hostname)}`).join('<br>')}
   ${row.news?`<br>${stamp(row.news.publishedUTC)} · ${esc(new URL(row.news.source).hostname)}`:''}</p></details>
   <footer>${local==='live'?t('Swarm research · Verify facts independently. No guarantee or personalized advice.','Recherche Swarm · Vérifie les faits. Aucune garantie ni conseil personnalisé.'):local?t('Unverified import. No proof of origin or accuracy.','Import non vérifié. Origine et exactitude inconnues.'):t('Illustration only. Fictional figures and news. No real research or investment advice.','Illustration seulement. Chiffres et actualités fictifs. Aucune recherche réelle ni conseil financier.')}</footer></article>`

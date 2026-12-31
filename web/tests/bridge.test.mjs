@@ -10,6 +10,10 @@ test('bounded plans for all featured assets',()=>{
  for(const category of Object.keys(assets))for(const id of Object.keys(assets[category]))assert.equal(envelope({...data,category,ids:[id]}).steps.length,3)
 })
 test('worker only runs preflight and discloses no prompts',async t=>{
+ // Unknown tickers consult the live directory before rejection. Supply a deterministic listing snapshot.
+ const original=globalThis.caches
+ globalThis.caches={default:{match:async req=>req.url.endsWith('/listings/crypto')?Response.json([['XYZ','Example','Venue']]):undefined}}
+ t.after(()=>{if(original===undefined)delete globalThis.caches;else globalThis.caches=original})
  const calls=[]
  t.mock.method(globalThis,'fetch',async (url,opt)=>{
  calls.push(url.split('/').at(-1))
