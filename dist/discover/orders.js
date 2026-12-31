@@ -1,4 +1,4 @@
-import {renderBundle} from './sentiment.js?v=de13'
+import {renderBundle} from './sentiment.js?v=crypto4'
 const recent='imd.fin.orders.v1'
 const hashID=/^0x[0-9a-f]{64}$/i
 function saved(){

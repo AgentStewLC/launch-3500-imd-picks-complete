@@ -1,7 +1,7 @@
 import {supportedStock} from './coverage.js?v=listed2'
-import {bindPurchase,historyLinks,reportPage} from './orders.js?v=cards2'
+import {bindPurchase,historyLinks,reportPage} from './orders.js?v=crypto4'
 import {saveBasket,removeBasket,hasBasket,readBasket} from './drafts.js'
-import {exampleCard,overview,renderBundle} from './sentiment.js?v=de13'
+import {exampleCard,overview,renderBundle} from './sentiment.js?v=crypto4'
 import {art} from './art.js'
 const main=document.querySelector('main')
 const language=document.querySelector('#language')
