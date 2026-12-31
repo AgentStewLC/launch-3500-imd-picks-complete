@@ -285,34 +285,35 @@ async function burnStats(request, ctx) {
   if (cached) return cached;
   const checkout='0x7Ab255626b971f65CFFa1778400653B48140AeF1';
   const token='0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7';
-  for(const rpc of ['https://ethereum-rpc.publicnode.com','https://gateway.tenderly.co/public/mainnet','https://eth.llamarpc.com']){
+  const issues=[];
+  for(const rpc of ['https://ethereum-rpc.publicnode.com','https://gateway.tenderly.co/public/mainnet','https://rpc.mevblocker.io','https://eth.llamarpc.com']){
     try{
-      const signal=AbortSignal.timeout(3500);
+      const signal=AbortSignal.timeout(2700);
       async function call(method,params){
         const response=await fetch(rpc,{method:'POST',redirect:'error',signal,
           headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
-        if(!response.ok)throw Error();
+        if(!response.ok)throw Error(method+"-"+response.status);
         const value=await response.json();
-        if(value.error||value.id!==1||value.result==null)throw Error();
+        if(value.error||value.id!==1||value.result==null)throw Error(method+"-"+Number(value.error?.code));
         return value.result;
       }
       const [network,block]=await Promise.all([call('eth_chainId',[]),call('eth_getBlockByNumber',['finalized',false])]);
       const at=Number(block.timestamp)*1000;
-      if(network!=='0x1'||!/^0x[0-9a-f]+$/i.test(block.number)||!Number.isSafeInteger(at)||at>Date.now()+60000||at<Date.now()-3600000)throw Error();
+      if(network!=='0x1'||!/^0x[0-9a-f]+$/i.test(block.number)||!Number.isSafeInteger(at)||at>Date.now()+60000||at<Date.now()-3600000)throw Error("block-"+Number(block.number)+"-"+Math.round((Date.now()-at)/60000));
       async function read(to,data){
         const hex=await call('eth_call',[{to,data},block.number]);
-        if(!/^0x[a-f0-9]{64}$/i.test(hex))throw Error();
+        if(!/^0x[a-f0-9]{64}$/i.test(hex))throw Error('data-'+data.slice(0,10));
         return BigInt(hex);
       }
       const [orders,game,all]=await Promise.all([read(checkout,'0xd89135cd'),SKIN_SHOP?read(SKIN_SHOP,'0xd89135cd'):0n,
         read(token,'0x70a08231'+'dead'.padStart(64,'0'))]);
-      if(orders+game>all)throw Error();
+      if(orders+game>all)throw Error("inconsistent");
       const response=reply({picks:String(orders+game),network:String(all),gameActive:!!SKIN_SHOP,block:Number(block.number),at},200,60);
       if(cache)ctx.waitUntil(cache.put(request,response.clone()).catch(()=>{}));
       return response;
-    }catch{}
+    }catch(e){issues.push(/^(eth_|block-|data-|inconsistent)/.test(e.message)?e.message:'rpc');}
   }
-  return reply({error:'No verified burn snapshot'},503,0);
+  return reply({error:'No verified burn snapshot',issues},503,0);
 }
 
 export default {
