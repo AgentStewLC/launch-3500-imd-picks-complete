@@ -89,16 +89,24 @@ test('Phantom expires in 150 ticks and cannot stack or reactivate after two uses
  assert.equal(power.activate(s),false)
  assert.equal(power.charges,0)
 })
-import {trialAllowed} from '../public/play/web/js/wardrobe.mjs'
-test('practice trials never grant ownership only on game hosts before activation',()=>{
- const preview='https://pepe-casual-powers.launch-3500-imd-picks-complete.pages.dev'
- for(let id=1;id<=20;id++){
-  assert.ok(trialAllowed(preview,id))
-  assert.equal(hasSkin(0n,id),false)
-  assert.equal(trialAllowed('https://play.imdpicks.com',id),true)
-  assert.equal(trialAllowed('https://example.org',id),false)
- }
- for(const id of [0,21,-1,1.2,'2'])assert.equal(trialAllowed(preview,id),false)
+import {isDeveloper,developerAccess} from '../public/play/web/js/developer-access.mjs'
+import {DEV} from '../public/play/web/js/skin-wallet.mjs'
+test('developer identity is exact and an unverified address cannot equip skins',async()=>{
+ const other='0x'+'1'.repeat(40)
+ assert.ok(isDeveloper(DEV.toLowerCase()))
+ assert.ok(!isDeveloper(other))
+ const methods=[]
+ const provider={request:async({method})=>{
+  methods.push(method)
+  if(method==='eth_chainId')return '0x1'
+  if(method==='eth_accounts')return [DEV]
+  if(method==='personal_sign')return '0x'+'0'.repeat(130)
+  throw Error(method)
+ }}
+ await assert.rejects(developerAccess(provider,other))
+ assert.equal(methods.length,0)
+ await assert.rejects(developerAccess(provider,DEV))
+ assert.deepEqual(methods,['eth_chainId','eth_accounts','personal_sign'])
 })
 import {drawPowers} from '../public/play/web/js/power-fx.mjs'
 test('20 distinct effects, finite drawing, reduced motion and timed cleanup',()=>{

@@ -91,7 +91,18 @@ export async function boot(env = {}) {
     hudKey = '';
   };
   const practice = new PracticeSession({ engine, controls, records, seedFn: env.seedFn, onEvent });
-  import('./wardrobe.mjs?v=auto1').then(({wardrobe})=>{shop=wardrobe({doc,win,sprites,tr})}).catch(()=>{})
+  import('./wardrobe.mjs?v=dev20').then(({wardrobe})=>{shop=wardrobe({doc,win,sprites,tr,onRevoke:()=>{
+    if(!practice.powerId)return
+    // Discard a powered run on wallet loss so it never becomes a Classic result.
+    practice.phase='ready'
+    practice.run=practice.cur=practice.prev=practice.result=null
+    practice.records=records
+    practice.controls.releaseAll()
+    practice.powerId=0
+    power=casualRun(engine,0)
+    practice.engine=engine
+    bursts.length=0;powerFlash=0
+  }})}).catch(()=>{})
   import('./practice-extras.mjs?v=casual1').then(({practiceExtras}) => {
     extras = practiceExtras({doc,win,engine,practice,sprites,tr});
   }).catch(()=>{ $('share-result').textContent = tr('Leaderboard unavailable.','Classement indisponible.'); });
