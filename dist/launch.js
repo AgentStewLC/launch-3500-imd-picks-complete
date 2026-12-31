@@ -2,6 +2,7 @@
  const home=document.createElement('section')
  home.className='pick-launch'
  const words={
+ de:['Wähle deine','Kategorie','Sport','Krypto','Aktien','Spiele','Vorschau'],
  pcm:['Pick your','category','Sports','Crypto','Stocks','Games','Preview'],
  en:['Choose your','category','Sports','Crypto','Stocks','Games','Preview'],
  fr:['Choisis ta','catégorie','Sports','Crypto','Actions','Jeux','Aperçu'],

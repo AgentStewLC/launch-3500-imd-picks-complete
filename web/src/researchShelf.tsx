@@ -12,6 +12,7 @@ type Info={area:Area,title:string,days?:number}
 type Entry=Info & {id:string}
 const words:Record<string,string[]>={
  en:['All','Sports','Crypto','Stocks','This browser','No reports yet','New prediction','days'],
+ de:['Alle','Sport','Krypto','Aktien','Dieser Browser','Noch keine Berichte','Neue Prognose','Tage'],
  fr:['Tout','Sports','Crypto','Actions','Ce navigateur','Aucun rapport','Nouvelle prédiction','jours'],
  es:['Todo','Deportes','Cripto','Acciones','Este navegador','Sin informes','Nueva predicción','días'],
  pt:['Tudo','Esportes','Cripto','Ações','Este navegador','Sem relatórios','Nova previsão','dias'],

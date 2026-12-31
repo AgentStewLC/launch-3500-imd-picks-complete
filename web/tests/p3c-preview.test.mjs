@@ -53,9 +53,20 @@ test("720 long-name cases fit the actual validator and preserve actual selection
   if (process.env.P3C_COMPARISON === "1") t.diagnostic(JSON.stringify(summary, null, 2));
 });
 
-test("all current language keys and tier boundaries retain the native chain and artifacts", () => {
-  assert.deepEqual(Object.keys(REPORT_LANGS).sort(), Object.keys(orders.REPORT_LANGS).sort());
-  for (const lang of Object.keys(orders.REPORT_LANGS)) for (const n of [1, 5, 14]) {
+test("German orders use the live validator at every tier without changing the published P3c fixture", () => {
+  assert.equal(orders.REPORT_LANGS.de,"German");
+  for(const n of [1,4,5,9,10,14]){
+    const games=syntheticSlip(n,{longNames:false});
+    const body=orders.jobBody(games,"","","de").body;
+    assert.equal(orders.validatePayload(body,n),null);
+    assert.match(JSON.parse(body).objective,/Report language: German \(de\)/);
+    assert.deepEqual(JSON.parse(body).outputs,orders.JOB_OUTPUTS);
+    assert.deepEqual(orders.selectionIdsOfBody(body),orders.selectionIdsOfBody(orders.jobBody(games).body));
+  }
+});
+test("all published P3c language keys and tier boundaries retain the native chain and artifacts", () => {
+  assert.deepEqual({...REPORT_LANGS,de:'German'}, orders.REPORT_LANGS);
+  for (const lang of Object.keys(REPORT_LANGS)) for (const n of [1, 5, 14]) {
     const games = syntheticSlip(n, { longNames: false });
     const result = compareP3cCase(orders, { id: n + "/" + lang, games, options: { lang } });
     assert.deepEqual(result.problems, [], result.id);

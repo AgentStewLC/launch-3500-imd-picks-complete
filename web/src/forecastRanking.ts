@@ -22,7 +22,10 @@ export function winRanking(summary: PicksSummary) {
 }
 
 export function rankingLabels(lang: string) {
-  return lang === "fr" ? {
+  return lang === "de" ? {
+    title:"Tipps nach Gewinnchance", note:"Der Swarm schätzt für jeden Haupttipp die Chance auf einen vollständigen Gewinn. Die Quoten beeinflussen die Rangfolge nicht.",
+    unranked:"Ohne Rang", all:"Alle Tipps zeigen", fewer:"Top 3 zeigen", view:"Tipp ansehen"
+  } : lang === "fr" ? {
     title: "Pronostics par probabilité de gain",
     note: "Le Swarm estime la probabilité de gain complet de chaque choix principal. Les cotes ne déterminent pas le classement.",
     unranked: "Non classé", all: "Voir tout le classement", fewer: "Voir les trois premiers", view: "Voir le pronostic",

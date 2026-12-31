@@ -4,6 +4,7 @@
  const market=mode==='markets'?'':sport?'./discover/':'https://imdpicks.com/discover/'
  const links=[sport?'#/sports':'https://imdpicks.com/#/sports',market+'#crypto',market+'#stocks',game?'#play':'https://play.imdpicks.com/play/']
  const names={
+ de:['Sport','Krypto','Aktien','Spiele','Mehr','Vorschau'],
  pcm:['Sports','Crypto','Stocks','Games','More','Preview'],
  en:['Sports','Crypto','Stocks','Games','More','Preview'],
  fr:['Sports','Crypto','Actions','Jeux','Plus','Aperçu'],

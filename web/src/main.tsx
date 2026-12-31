@@ -110,14 +110,14 @@ function SportsGallery({ sports }: { sports: string[] }) {
 const playFree: Record<Lang, string> = {
   en: "Play free", fr: "Jouer gratuitement", es: "Jugar gratis", ru: "Играть бесплатно",
   ja: "無料でプレイ", zh: "免费玩", pt: "Jogar grátis", it: "Gioca gratis", th: "เล่นฟรี",
-  "en-NG": "Play free", pcm: "Play for free", hi: "मुफ़्त खेलें",
+  de:"Gratis spielen", "en-NG": "Play free", pcm: "Play for free", hi: "मुफ़्त खेलें",
 };
 
 function PracticeLink() {
   const lang = useLang();
   return (
     <a className="practice-link" target="_blank" rel="noopener noreferrer"
-      href={`https://pepe-run.launch-3500-imd-picks-complete.pages.dev/play/#${lang === "fr" ? "fr" : "en"}`}>
+      href={`https://play.imdpicks.com/play/#${lang}`}>
       <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
         <path d="M7 6h10c2 0 3 1.5 3.5 4l1.1 6c.6 3-2 4-3.7 2.3L15.6 16H8.4l-2.3 2.3C4.4 20 1.8 19 2.4 16l1.1-6C4 7.5 5 6 7 6Z" />
         <path d="M6 11h4m-2-2v4m7-1h.1m2.4-2h.1" />

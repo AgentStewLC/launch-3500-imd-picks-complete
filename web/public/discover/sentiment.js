@@ -1,4 +1,4 @@
-import {validateReport} from './reportShape.js?v=langs12'
+import {validateReport} from './reportShape.js?v=de13'
 // These fixtures are deliberately independent of the user's selected tickers.
 function fixture(key,code,t){
  const crypto=key==='crypto'
