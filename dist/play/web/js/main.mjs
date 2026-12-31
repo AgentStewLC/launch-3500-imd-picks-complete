@@ -1,10 +1,10 @@
-import {casualRun,powers} from './powers.mjs';
+import {casualRun,powers} from './powers.mjs?v=fx1';
 // PEPE RUN • Practice entry point, adapted from RobertKodes/pepe-run (bc8441f).
 import { ControlState, bindControls } from './controls.mjs';
 import { formatMeters, formatSpeed } from './hud.mjs';
 import { PracticeRecords } from './storage.mjs';
 import { PracticeSession } from './session.mjs?v=owned1';
-import { Renderer, loadSprites, worldIdAt } from './render.mjs?v=casual2';
+import { Renderer, loadSprites, worldIdAt } from './render.mjs?v=fx1';
 import { GameAudio } from './audio.mjs';
 import { FrameMeter } from './perf.mjs';
 export const ENGINE_URL = new URL('../../game/engine.mjs', import.meta.url).href;
@@ -51,6 +51,7 @@ export async function boot(env = {}) {
   const renderer = new (env.Renderer || Renderer)(el.canvas, sprites);
 
   let powerFlash=0,power
+  const bursts=[]
   const trigger=$('power-action')
   const activate=()=>{
     if(practice.phase==='running'&&power?.activate?.(practice.run))controls.releaseAll()
@@ -69,9 +70,13 @@ export async function boot(env = {}) {
     if(type==='start'){
       const id=shop?.current()||0
       practice.powerId=id
-      powerFlash=0
+      powerFlash=0;bursts.length=0
       practice.records=id?powerRecords:records
-      power=casualRun(engine,id,()=>{powerFlash=mono()+480})
+      power=casualRun(engine,id,event=>{
+        powerFlash=mono()+480
+        bursts.push(event)
+        if(bursts.length>6)bursts.shift()
+      })
       practice.engine={...engine,stepRun:power.stepRun}
       displayScores(practice.records);extras?.start()
     }
@@ -189,6 +194,7 @@ export async function boot(env = {}) {
     trigger.hidden=!s.powerId||s.phase==='dead'
     if(view&&s.powerId){
       const left=power.remaining(s.run)
+      view.bursts=bursts
       view.skinId=s.powerId;view.powerTicks=left;view.powerPulse=Math.max(0,powerFlash-t)
       const active=powers[s.powerId][4]
       trigger.disabled=!active||!power.charges||left>0||s.phase!=='running'

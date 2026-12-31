@@ -1,3 +1,4 @@
+import {drawPowers} from './power-fx.mjs'
 // Canvas renderer for PEPE RUN (practice and paid-runtime snapshots). Pixel art, no smoothing, DPR-aware.
 // Physics stays authoritative: this module only draws engine snapshots; it never feeds anything back.
 //
@@ -336,24 +337,8 @@ export class Renderer {
     if (!this.reduced) this.drawSpeedLines(v, phase);
     for (const o of v.obstacles || []) this.drawObstacle(o, v);
     if (v.royal && v.alive !== false && !this.reduced) this.drawRoyalTrail(v);
-    ctx.save()
-    if(v.powerTicks>0&&[1,17].includes(v.skinId))ctx.globalAlpha=0.2
     this.drawRunner(v, phase)
-    ctx.restore()
-    if(v.alive&&(v.powerPulse>0||v.powerTicks>0)){
-      ctx.save()
-      const y=GROUND_Y-v.heightPx-23
-      const fire=v.skinId===4||v.skinId===15
-      ctx.strokeStyle=fire?'#ff9a36':'#ae88ff'
-      ctx.lineWidth=3
-      ctx.beginPath();ctx.arc(96,y,32,0,Math.PI*2);ctx.stroke()
-      if(v.skinId===4&&!this.reduced){
-        const x=112+Math.min(760,(480-v.powerPulse)*2)
-        ctx.fillStyle='#ff6a18';ctx.beginPath();ctx.moveTo(x-65,y);ctx.lineTo(x,y-11);ctx.lineTo(x,y+11);ctx.fill()
-        ctx.fillStyle='#ffe65a';ctx.beginPath();ctx.arc(x,y,10,0,Math.PI*2);ctx.fill()
-      }
-      ctx.restore()
-    }
+    if(v.alive&&v.skinId&&v.bursts)drawPowers(ctx,v,this.reduced,RUNNER_FRONT_X,GROUND_Y)
     this.drawBanner(v);
     ctx.restore();
   }
@@ -484,6 +469,7 @@ export class Renderer {
     const age = v.terminalAgeMs ?? 0;
     const blink = dead && !this.reduced && age < 360 && Math.floor(age / 120) % 2 === 0;
     ctx.globalAlpha = blink ? 0.45 : dead && this.reduced ? 0.6 : 1;
+    if (v.powerTicks>0&&[1,17].includes(v.skinId)) ctx.globalAlpha=this.reduced?0.65:0.34
     if (img) {
       const row = v.royal ? royalRow(chars) : skinRow(chars, v.skinId | 0);
       ctx.drawImage(img, pose.col * CELL, row * CELL, CELL, CELL, place.x, place.y, CELL, CELL);

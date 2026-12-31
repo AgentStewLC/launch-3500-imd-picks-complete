@@ -99,3 +99,33 @@ test('practice trials never grant ownership and stay on the preview host',()=>{
  }
  for(const id of [0,21,-1,1.2,'2'])assert.equal(trialAllowed(preview,id),false)
 })
+import {drawPowers} from '../public/play/web/js/power-fx.mjs'
+test('20 distinct effects, finite drawing, reduced motion and timed cleanup',()=>{
+ const signatures=new Set()
+ for(let skinId=1;skinId<=20;skinId++){
+  const calls=[]
+  const ctx=new Proxy({},{get:(_,key)=>(...args)=>{
+   assert.ok(args.every(Number.isFinite));calls.push([key,...args])
+  }})
+  const v={skinId,tick:8,heightPx:0,distanceMm:800,powerTicks:0,bursts:[{tick:0,mm:0,height:4,x:240,y:18}]}
+  drawPowers(ctx,v,false,112,184)
+  signatures.add(JSON.stringify(calls))
+  calls.length=0
+  drawPowers(ctx,v,true,112,184)
+  assert.ok(calls.length<20)
+  calls.length=0
+  drawPowers(ctx,{...v,tick:41},false,112,184)
+  assert.deepEqual(calls,[['save'],['restore']])
+ }
+ assert.equal(signatures.size,20)
+})
+test('fireball effect captures the removed obstacle before the engine advances',()=>{
+ const events=[],power=casualRun(engine,4,e=>events.push(e))
+ let s=engine.createRun(7,false)
+ while(s.alive&&!power.activate(s))s=power.stepRun(s,0)
+ const o=s.obstacles.find(x=>x.xMm>=0&&x.xMm<16000)
+ power.stepRun(s,0)
+ assert.equal(events.length,1)
+ assert.equal(events[0].x,o.xMm/20+o.widthPx/2)
+ assert.equal(events[0].y,o.bottomPx+o.heightPx/2)
+})

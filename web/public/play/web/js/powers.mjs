@@ -26,7 +26,12 @@ export function casualRun(engine,id,flash=()=>{}){
  if(!Number.isInteger(id)||id<0||id>20)throw Error('Invalid casual skin')
  if(!id)return engine
  let charges=powers[id][3],zone=-1,jump=0,duck=0,flip=false,until=0,queued=false
- function use(s,span=0){charges--;until=s.tick+span;flash()}
+ function emit(s,target,impact=false){
+  flash({tick:s.tick,mm:s.distanceMm,height:s.heightPx,impact,
+   x:target?target.xMm/20+target.widthPx/2:null,
+   y:target?target.bottomPx+target.heightPx/2:null})
+ }
+ function use(s,span=0,target){charges--;until=s.tick+span;emit(s,target)}
  return {
   get charges(){return charges},
   remaining(s){return Math.max(0,until-s.tick)},
@@ -46,7 +51,7 @@ export function casualRun(engine,id,flash=()=>{}){
     if(id===15)use(s,240)
     if(id===4){
      const target=s.obstacles.find(o=>o.xMm>=0&&o.xMm<16000)
-     if(target){use(s);s={...s,obstacles:s.obstacles.filter(o=>o!==target)}}
+     if(target){use(s,0,target);s={...s,obstacles:s.obstacles.filter(o=>o!==target)}}
     }
     if(id===6){
      use(s)
@@ -74,7 +79,7 @@ export function casualRun(engine,id,flash=()=>{}){
      (id===19&&n>=5)||(id===20&&k==='ground_tall'&&s.airborne&&near)
     const shrink=(id===8&&k==='ground_tall')||(id===16&&k==='ground_wide')
     if(erase||shrink){
-     use(s)
+     use(s,0,next)
      const obstacles=erase?s.obstacles.filter(o=>o!==next):s.obstacles.map(o=>o!==next?o:
       {...o,kind:'ground_small',widthPx:24,heightPx:30})
      s={...s,obstacles}
@@ -88,6 +93,7 @@ export function casualRun(engine,id,flash=()=>{}){
    const rescue=charges>0&&(id===1||id===10||(id===12&&hit?.kind!=='overhead')||(id===18&&zone!==current))
    if(hit&&(active||rescue)){
     if(!active){use(s,id===1?60:0);zone=current}
+    else emit(after,hit,true)
     return engine.stepRun({...s,obstacles:s.obstacles.filter(o=>o.id!==hit.id)},b)
    }
    return after
