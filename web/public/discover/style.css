@@ -217,3 +217,7 @@ main:has(.cards){width:min(1320px,94%)}
 .cards .card{grid-template-columns:35% 1fr}
 .cards .art{min-height:160px}
 }
+#probe{width:100%;margin:8px 0;min-height:42px;border:1px solid currentColor;border-radius:12px}
+#probe:disabled{opacity:.5;cursor:default}
+#result{line-height:1.35}
+@media(max-width:760px){.slip{max-height:48dvh;overflow:auto}}

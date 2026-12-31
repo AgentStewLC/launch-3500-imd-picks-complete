@@ -57,10 +57,10 @@ const title=k=>k==='sports'?t('Sports Bets','Paris sportifs'):k==='crypto'?'Cryp
 const duration=d=>d===1?'24 h':d===365?t('1 year','1 an'):d+t(' days',' jours')
 function home(){
  const cards=[
-  ['sports','../#/sports',title('sports'),t('Explore matchups, betting markets and alternative picks.','Explore les matchs, les paris et les pronostics alternatifs.'),t('1–14 events','1–14 événements'),'1–2 IMD',t('Open sports','Voir les sports')],
+  ['sports','https://imdpicks.com/#/sports',title('sports'),t('Explore matchups, betting markets and alternative picks.','Explore les matchs, les paris et les pronostics alternatifs.'),t('1–14 events','1–14 événements'),'1–2 IMD',t('Open sports','Voir les sports')],
   ['crypto','#crypto',title('crypto'),t('Compare token trends, liquidity and network activity.','Compare les tendances, la liquidité et l’activité des réseaux.'),t('1–3 assets','1–3 cryptos'),'1 IMD',t('Choose crypto','Choisir mes cryptos')],
   ['stocks','#stocks',title('stocks'),t('Compare earnings, business outlooks and market risks.','Compare les résultats, les perspectives et les risques.'),t('1–3 stocks','1–3 actions'),'1 IMD',t('Choose stocks','Choisir mes actions')],
-  ['arcade','https://play.imdpicks.com/play/','PEPE RUN',t('Dodge obstacles, chase a high score and beat your best run.','Évite les obstacles, accumule les points et bats ton record.'),'Arcade',t('Game','Jeu'),t('Play now','Jouer')]
+  ['arcade',location.hostname.endsWith('.pages.dev')?'https://pepe-casual-powers.launch-3500-imd-picks-complete.pages.dev/play/':'https://play.imdpicks.com/play/','PEPE RUN',t('Dodge obstacles, chase a high score and beat your best run.','Évite les obstacles, accumule les points et bats ton record.'),'Arcade',t('Game','Jeu'),t('Play now','Jouer')]
  ]
  main.innerHTML=`<small>IMD PICKS &nbsp; / &nbsp; ${t('PREDICTIONS + ARCADE','PRÉVISIONS + ARCADE')}</small>
  <h1>Beyond the <em>Odds.</em></h1>
@@ -147,6 +147,7 @@ function builder(key){
  }
  function refreshSlip(){
   draftTools()
+  const eligible=ids.length&&ids.every(id=>Object.hasOwn(assets[key],id))
   aside.innerHTML=`<div class="slipTitle"><b>${t('Your selection','Ta sélection')}</b><span class="mobilePrice">${t('Planned','Prévu')} · 1 IMD</span><small role="status">${ids.length} / 3</small></div>
   <div class="tokens">${ids.map(x=>`<button data-id="${x}" aria-label="${t('Remove','Retirer')} ${display(key,x)}">${display(key,x)} ×</button>`).join('')||`<span class="hint">${t('Choose a name to start','Choisis un nom pour commencer')}</span>`}</div>
   ${ids.length===3?`<div class="hint">${t('Remove one to swap.','Retire un choix pour le remplacer.')}</div>`:''}
@@ -155,9 +156,24 @@ function builder(key){
   <select id="period" aria-label="${t('Forecast period','Horizon')}" >${periods.map(d=>`<option value="${d}" ${days[key]===d?'selected':''}>${duration(d)}</option>`).join('')}</select>
   <div class="row">${t('Planned price','Prix prévu')}<b>1 IMD</b></div>
   <button class="cta" disabled>${t('View sample report','Rapport fictif')}</button></div>
-  <div class="hint demoNote">${t('Free demo · No payment or Swarm request','Démo gratuite · Aucun paiement ni requête au Swarm')}</div>`
-  const ack=aside.querySelector('#ack'),cta=aside.querySelector('.cta')
-  if(ack)ack.onchange=()=>{cta.disabled=!ack.checked}
+  ${eligible?`<button id="probe" disabled>${t('Check Swarm availability','Vérifier le Swarm')}</button>
+  <div role="status" class="hint" id="result">${t('Checks your selections with IMD. No order or charge.','Vérifie tes choix auprès d’IMD. Aucun achat ni frais.')}</div>`:ids.length?`<div class="hint">${t('Only featured assets can be checked. Other entries stay local.','Vérification limitée aux actifs vedettes. Les autres restent locaux.')}</div>`:''}`
+  const ack=aside.querySelector('#ack'),cta=aside.querySelector('.cta'),probe=aside.querySelector('#probe')
+  if(ack)ack.onchange=()=>{cta.disabled=!ack.checked;if(probe)probe.disabled=!ack.checked}
+  if(probe)probe.onclick=async()=>{
+   if(!ack.checked||probe.disabled)return
+   const result=aside.querySelector('#result')
+   probe.disabled=ack.disabled=true
+   result.textContent=t('Checking the three research stages…','Vérification des trois étapes…')
+   try{
+    const response=await fetch('/api/swarm/markets/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({category:key,ids,days:days[key],language:fr?'fr':'en',ack:true}),signal:AbortSignal.timeout(16000)})
+    if(!response.ok)throw Error()
+    const data=await response.json()
+    const status=value=>value===true?t('Yes','Oui'):value===false?t('No','Non'):t('Unknown','Inconnu')
+    result.textContent=t('Plan accepted · ','Plan accepté · ')+status(data.admission)+t(' / Capacity · ',' / Capacité · ')+status(data.capacity)+t('. No order placed.','. Aucune commande.')
+   }catch{result.textContent=t('Check unavailable. No order placed.','Vérification indisponible. Aucune commande.')}
+   finally{ack.disabled=probe.disabled=false}
+  }
   aside.querySelector('select').onchange=e=>{days[key]=Number(e.target.value);save();refreshSlip()}
   cta.onclick=()=>{if(ack?.checked&&ids.length)location.hash=key+'/sample'}
  }
