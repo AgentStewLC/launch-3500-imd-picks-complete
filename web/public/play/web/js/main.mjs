@@ -228,7 +228,7 @@ export async function boot(env = {}) {
   }
 
   function syncLanguage() {
-    fr = win.location.hash === '#fr';
+    locale = IMDlocale.current();
     localize();
     extras?.render();shop?.render();
     el.sound.textContent = audio.enabled ? tr('Sound on', 'Son activé') : tr('Sound off', 'Son coupé');
@@ -237,28 +237,28 @@ export async function boot(env = {}) {
     updateHud();
   }
   function switchLanguage() {
-    win.history.replaceState(win.history.state, '', fr ? '#en' : '#fr');
+    IMDlocale.save(language.value);
     syncLanguage();
     language.blur();
   }
   language.disabled = false;
-  language.addEventListener('click', switchLanguage);
+  language.addEventListener('change', switchLanguage);
   win.addEventListener('hashchange', syncLanguage);
   syncLanguage();
   audio.onGameEvent('menu', {});
   raf(frame);
 
   globalThis.peperunPerf = { stats: () => meter.stats(), reset: () => meter.reset() };
-  return { practice, controls, audio, renderer, records, stop() { running = false; win.removeEventListener('keydown',powerKey); unbind(); language.removeEventListener("click", switchLanguage); win.removeEventListener("hashchange", syncLanguage); } };
+  return { practice, controls, audio, renderer, records, stop() { running = false; win.removeEventListener('keydown',powerKey); unbind(); language.removeEventListener("change", switchLanguage); win.removeEventListener("hashchange", syncLanguage); } };
 }
 
-let fr = location.hash === '#fr';
-const tr = (en, french) => fr ? french : en;
+let locale = IMDlocale.current();
+const tr = (en, french) => IMDlocale.t(en,french,locale);
 
 function displayScores(records) {
   const list = document.getElementById('ranks');
   const count = records.plays;
-  const date = new Intl.DateTimeFormat(fr ? 'fr-CA' : 'en-CA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const date = new Intl.DateTimeFormat(IMDlocale.region(locale), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   document.getElementById('plays').textContent = count + tr(count === 1 ? ' run' : ' runs', count === 1 ? ' course' : ' courses');
   document.getElementById('empty').hidden = count > 0;
   list.replaceChildren(...records.ranking.map((run, i) => {
@@ -282,11 +282,8 @@ function displayScores(records) {
 const language = document.getElementById('language');
 const captions = Array.from(document.querySelectorAll('[data-fr]'), node => [node, node.textContent]);
 function localize() {
-  document.documentElement.lang = tr('en', 'fr');
-  language.textContent = tr('FR', 'EN');
-  language.lang = tr('fr', 'en');
-  language.title = tr('Français', 'English');
-  language.setAttribute('aria-label', language.title);
+  document.documentElement.lang = locale;
+  IMDlocale.select(language,locale);
   for (const [node, english] of captions) node.textContent = tr(english, node.dataset.fr);
   document.getElementById('sound').title = tr('Sound (M)', 'Son (M)');
   document.getElementById('hud-best').previousElementSibling.textContent = tr('Best', 'Record');

@@ -228,3 +228,4 @@ h2 { font-size: clamp(16px, 2.8vw, 22px); line-height: 1.25; }
  body:has(#stage[data-phase="running"]) :is(.top,.imd-categories){display:none}
  #play:has(#power-action:not([hidden])) .stage{height:clamp(120px,100dvh - 145px,25vw);min-height:120px}
 }
+#language{max-width:105px;background:#102334;color:white}#language option{background:#102334;color:white}
