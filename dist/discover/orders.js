@@ -123,6 +123,10 @@ export async function reportPage(root,category,id,t){
    const {retrieve,track}=await import('./live5.js?v=langs12')
    const {order,report}=await retrieve(id,category,(o,tx)=>{
     if(!visible())return
+    try{
+     const items=saved()
+     if(!items.some(x=>x.id.toLowerCase()===id.toLowerCase()))localStorage.setItem(recent,JSON.stringify([{id,category,label:o.ids.join(' + ')+' · '+o.days+t(' days',' jours')},...items].slice(0,100)))
+    }catch{}
     progress(o,null,null)
     job=track(tx,id,(key,data)=>progress(o,key,data)).catch(()=>{if(!loaded&&!issue)update(t('Status unavailable','État indisponible'))})
    })

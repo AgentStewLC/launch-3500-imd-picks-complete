@@ -1,0 +1,21 @@
+.rs-sports{--rs:#56f7bc}.rs-crypto{--rs:#ffbe52}.rs-stocks{--rs:#83caff}
+.rs-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.rs-grid button{isolation:isolate;position:relative;text-align:left;overflow:hidden;cursor:pointer;border-radius:18px;border:1px solid color-mix(in srgb,var(--rs) 48%,transparent);padding:18px;background:#0a1421;min-height:clamp(135px,15vw,195px);display:flex;flex-direction:column;justify-content:space-between}
+.rs-grid button:after,.rs-grid img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.rs-grid button:after{content:"";z-index:-1;background:linear-gradient(180deg,#020b19a8,transparent 42%,#030915f7)}
+.rs-grid button[aria-pressed=true],.rs-grid button:hover{outline:2px solid var(--rs);outline-offset:2px}
+.rs-grid button span,.rs-report small,.rs-tag{font:800 12px/1.4 Inter,sans-serif;letter-spacing:1px;text-transform:uppercase;color:var(--rs)}
+.rs-grid strong{font:800 clamp(23px,2.5vw,34px)/1.15 Inter,sans-serif;color:white;overflow-wrap:anywhere}
+.rs-grid b{position:absolute;right:12px;top:12px;background:var(--rs);border-radius:24px;color:#061325;padding:4px 12px;font-size:16px}
+.rs-actions,.rs-report{display:flex;align-items:center;gap:14px;margin:16px 0}
+.rs-actions{flex-wrap:wrap}.rs-actions a{margin-left:auto;color:#65ebc0}
+.rs-actions button{cursor:pointer;border-radius:22px;padding:8px 17px;background:#122239;color:white;border:1px solid #405374}
+.rs-actions button[aria-pressed=true]{color:#081425;background:#61f4c5}
+.rs-report,.paid-list .rs-sports{background:linear-gradient(110deg,color-mix(in srgb,var(--rs) 10%,#081223),#091221);border:1px solid color-mix(in srgb,var(--rs) 30%,transparent);border-radius:16px;padding:14px;color:#f6faff}
+.rs-report img,.rs-cover{width:92px;height:74px;object-fit:cover;border-radius:11px}
+.rs-report>span,.rs-tag{display:grid;gap:4px;overflow-wrap:anywhere}
+.rs-report>span>span{font-size:13px;color:#a7bbd0}
+.rs-report b{margin-left:auto;color:var(--rs);white-space:nowrap}.rs-report:hover{border-color:var(--rs)}
+.paid-list .rs-sports{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.paid-list .hist-main{flex:1;min-width:150px}
+@media(prefers-reduced-motion:no-preference){.rs-grid img{transition:transform .36s}.rs-grid button:hover img{transform:scale(1.075)}}
+@media(max-width:650px){.rs-grid{gap:7px}.rs-grid button{padding:10px 6px;min-height:112px;border-radius:12px}.rs-grid button span{visibility:hidden}.rs-grid strong{font-size:clamp(13px,4vw,20px)}.rs-grid b{top:7px;right:7px;font-size:13px;padding:3px 8px}.rs-report img,.rs-cover{width:52px;height:54px}.rs-report,.paid-list .rs-sports{padding:10px;gap:9px}.rs-report b{font-size:0}.rs-report b:after{content:'↗';font-size:18px}}

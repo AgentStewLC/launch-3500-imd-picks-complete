@@ -1287,7 +1287,7 @@ function Economy() {
 
 /* ================= My Dashboard ================= */
 /** An order is readable even when an unrelated historical block range fails. */
-export function PaidReportRow({ order, analysis, receipt }: { order: co.CheckoutOrder; analysis?: Analysis; receipt?: bigint }) {
+export function PaidReportRow({ order, analysis, receipt, sportTitle }: { sportTitle?:string; order: co.CheckoutOrder; analysis?: Analysis; receipt?: bigint }) {
   const t = useT();
   const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
   const active = useRef(true);
@@ -1302,8 +1302,10 @@ export function PaidReportRow({ order, analysis, receipt }: { order: co.Checkout
   };
   const block = analysis?.block ?? receipt;
   const label = t(analysis?.outcome && analysis.outcome.status !== 0 ? "Open" : "Open the report");
-  return <article className="hist-row card paid-report">
+  return <article className={"hist-row card paid-report"+(sportTitle?" rs-sports":"")}>
+    {sportTitle&&<img className="rs-cover" src="./discover/sports.webp" alt=""/>}
     <div className="hist-main">
+      {sportTitle&&<><span className="rs-tag">{sportTitle}</span>{analysis&&<strong>{eventsOf(analysis.body).slice(0,2).map(e=>e.label).join(" · ")}</strong>}</>}
       <strong>{t(order.events === 1 ? "1 event" : "{n} events", { n: order.events })} · {imdText(order.price)} IMD</strong>
       <time className="fine" dateTime={new Date(order.paidAt * 1000).toISOString()}>{stampFmt(order.paidAt * 1000)}</time>
       <span className="fine">{short(order.requestId)} {analysis && <>· <Tx h={analysis.tx} /></>}</span>
@@ -1315,6 +1317,7 @@ export function PaidReportRow({ order, analysis, receipt }: { order: co.Checkout
   </article>;
 }
 
+import {useShelf} from "./researchShelf";
 export function Dashboard() {
   const t = useT();
   const { address, openSheet, ethBalance, balance } = useWallet();
@@ -1365,17 +1368,23 @@ export function Dashboard() {
     ...(esc.data ?? []).flatMap((c) => c.txs.map((x) => ({ l: x.name === "OrderPaid" ? t("Payment of {p} IMD", { p: imdText(x.amount) }) : t("Refund of {p} IMD", { p: imdText(x.amount) }), h: x.tx, at: undefined as number | undefined }))),
     ...localLegacy.flatMap((o) => paymentRows(o, true).filter(([, h]) => h).map(([l, h]) => ({ l, h: h!, at: o.createdAt as number | undefined }))),
   ];
+  const shelf=useShelf(atomicOrders,chain.data ?? undefined);
   return (
     <>
       <h1 className="page-h">{t("My Research")}</h1>
+      {shelf.header}
       {address && <section className="stack paid-list">
-        {receipts.filter(r => !atomicIds.has(r.requestId.toLowerCase())).map(r =>
+        {receipts.filter(r => shelf.matches(r.requestId) && !shelf.get(r.requestId) && !atomicIds.has(r.requestId.toLowerCase())).map(r =>
           <a key={r.requestId} className="btn ghost" href={shareHash(r)}>{t("Open the report")} · {short(r.requestId)}</a>)}
         {atomic.err && <ReadFailed inline what={t("Your analyses")} err={atomic.err} retry={atomic.retry} />}
         {atomic.loading && !atomicOrders.length && <p role="status">{t("Reading Ethereum…")}</p>}
-        {atomicOrders.map(o => <PaidReportRow key={address + o.requestId} order={o} receipt={receipts.find(r => r.requestId.toLowerCase() === o.requestId.toLowerCase())?.block}
-          analysis={chain.data?.find(r => r.requestId.toLowerCase() === o.requestId.toLowerCase())} />)}
+        {atomicOrders.filter(o=>shelf.matches(o.requestId)).map(o => {
+          const info=shelf.get(o.requestId),analysis=chain.data?.find(r=>r.requestId.toLowerCase()===o.requestId.toLowerCase())
+          if(info&&info.area!=="sports")return shelf.market(o.requestId,info,stampFmt(o.paidAt*1000),analysis?.outcome?t(STATUS[analysis.outcome.status]):undefined)
+          return <PaidReportRow key={address + o.requestId} order={o} sportTitle={info?shelf.name("sports"):undefined} receipt={receipts.find(r => r.requestId.toLowerCase() === o.requestId.toLowerCase())?.block} analysis={analysis} />
+        })}
       </section>}
+      {shelf.device}
       {!address ? <div className="card empty"><p>{t("Connect MetaMask or Rabby to see balances, research and transactions. Saved selections below work without a wallet.")}</p><button className="btn primary" onClick={() => openSheet(true)}>{t("Connect wallet")}</button></div> : (
         <div className="stats">
           <Stat k="ETH" v={fmt(ethBalance, 18, 4)} />
@@ -1386,7 +1395,7 @@ export function Dashboard() {
         </div>
       )}
       {address && <><EthTransferHistory customer={address} /><SolHistory customer={address} /></>}
-      <section className="stack">
+      {(shelf.filter==="all"||shelf.filter==="sports")&&<section className="stack">
         <h2>{t("Saved selections")}</h2>
         {saved.length === 0 && <p className="muted">{t("Nothing saved yet. Save a selection from the panel on Sports or My Picks.")} {slip.length ? t("You have {n} selected now.", { n: slip.length }) : ""}</p>}
         <ul className="history">{saved.map((s) => (
@@ -1395,8 +1404,8 @@ export function Dashboard() {
             <span className="row-actions"><button className="btn ghost small" onClick={() => { loadSaved(s); location.hash = "#/picks"; }}>{t("Load")}</button><button className="btn ghost small" onClick={() => deleteSaved(s.id)} aria-label={`${t("Delete")} ${s.name}`}>{t("Delete")}</button></span>
           </li>))}
         </ul>
-      </section>
-      {address && (
+      </section>}
+      {address && shelf.filter==="all" && (
         <>
           <details className="card"><summary>Legacy escrow orders</summary><EscrowOrders {...esc} /></details>
           <section className="stack"><h2>{t("Research")}</h2>{orders.length ? <OrderList list={orders} /> : <p className="muted">{t("No analyses paid from {a} in this browser.", { a: short(address) })}</p>}</section>
@@ -1405,7 +1414,7 @@ export function Dashboard() {
             {chain.loading && !chain.data && <p className="muted" role="status">{t("Reading the Intake's logs on Ethereum…")}</p>}
             {chain.err && <ReadFailed inline what={t("The analysis archive")} err={chain.err} retry={chain.retry} />}
             {chain.data && chain.data.length === 0 && <p className="muted">{t("No analyses from {a} on Ethereum yet.", { a: short(address) })}</p>}
-            <ul className="history">{chain.data?.map((a) => <AnalysisRow key={a.requestId} a={a} />)}</ul>
+            <ul className="history">{chain.data?.filter(a=>!atomicIds.has(a.requestId.toLowerCase())).map((a) => <AnalysisRow key={a.requestId} a={a} />)}</ul>
           </section>
           <section className="stack"><h2>{t("Transactions")}</h2>
             {txs.length === 0 ? <p className="muted">{t("No confirmed IMD PICKS transactions recovered yet.")}</p> :

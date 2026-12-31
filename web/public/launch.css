@@ -39,3 +39,10 @@
 #root .launch-tile video{position:absolute;pointer-events:none;inset:0;width:100%;height:79%;object-fit:cover;mix-blend-mode:screen;z-index:-1;opacity:.92}
 #root .launch-tile video:not([src]){display:none}
 @media(max-width:420px){#root .pick-launch h1{font-size:clamp(23px,6.9vw,29px)}}
+
+/* Keep the research gallery and results together above wallet settings. */
+#main:has(> .rs)>:is(.rs,.rs-report,.paid-list){grid-column:1/-1;min-width:0}
+#main:has(> .rs)>.empty ~ [aria-labelledby="nt-h"]{grid-row:auto}
+#main:has(> .rs) .rs-report{margin:0;text-decoration:none}
+#main:has(> .rs) .rs-report:hover strong{text-decoration:underline}
+#main:has(> .rs) .rs-report>span{min-width:0}
