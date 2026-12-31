@@ -148,14 +148,28 @@ export async function syncSchedules(db: D1Like, env: SchedEnv, fetcher: typeof f
   const days = Math.min(14, Math.max(7, Number(env.SCHEDULE_DAYS) || 14));
   const cur = (await db.prepare("SELECT v FROM sched_cursor WHERE k = 'tsdb'").bind().first<{ v: number }>())?.v ?? 0;
   // V16.3 revision: the priority feeds' requests are reserved first, so TheSportsDB can never starve them.
-  const { pairs, next } = plan(now, days, cur, Math.max(0, Math.min(budget - priorityReserve(env, now.getUTCMinutes()), Number(env.SCHEDULE_SLICE) || 6)));
+  // Stop the whole TSDB burst on 429. Persist cooldown across cron invocations.
+  const resume = (await db.prepare("SELECT v FROM sched_cursor WHERE k = 'tsdb_resume'").bind().first<{v:number}>())?.v ?? 0;
+  const limit = Math.max(0, Math.min(budget - priorityReserve(env, now.getUTCMinutes()), Number(env.SCHEDULE_SLICE) || 6));
+  const { pairs } = plan(now, days, cur, now.getTime() < resume ? 0 : resume && now.getTime() - resume < 300000 ? Math.min(1, limit) : limit);
+  let next = cur;
   const key = env.THESPORTSDB_KEY || "123";
   let used = 0, stored = 0; const errors: string[] = []; const at = now.toISOString(); const ms = now.getTime();
   const touched = new Set<string>();
   for (const [sport, d] of pairs) {
     used++; touched.add(sport);
+    next = (next+1) % (days*Object.keys(TSDB_SPORTS).length);
     try {
       const r = await fetcher(`https://www.thesportsdb.com/api/v1/json/${encodeURIComponent(key)}/eventsday.php?d=${d}&s=${encodeURIComponent(TSDB_SPORTS[sport])}`, { signal: AbortSignal.timeout(8000) });
+      if (r.status === 429) {
+        const retry=r.headers.get("Retry-After") || "";
+        const until=/^\d+$/.test(retry) ? ms + Number(retry)*1000 : Date.parse(retry);
+        const wake=Math.max(ms+60000, Number.isSafeInteger(until)?until:ms+90000);
+        await db.prepare("INSERT INTO sched_cursor (k, v) VALUES ('tsdb_resume', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(wake).run();
+        errors.push(`${sport} ${d} HTTP 429`);
+        await slice(db,sport,d,"failed","HTTP 429",null,ms);
+        break;
+      }
       if (!r.ok) { errors.push(`${sport} ${d} HTTP ${r.status}`); await slice(db, sport, d, "failed", `HTTP ${r.status}`, null, ms); continue; }
       const evs = dedup(parseTsdb(sport, await r.json(), at).filter((e) => Date.parse(e.startUtc) > ms));
       await put(db, evs, ms); stored += evs.length;

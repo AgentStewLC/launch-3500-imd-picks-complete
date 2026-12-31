@@ -87,14 +87,14 @@ test("syncSchedules stores, reports failures per sport and never invents events"
   const now = new Date("2026-11-30T22:00:00Z");
   const fetcher = async (url) => {
     if (url.includes("s=Snooker")) return new Response(JSON.stringify({ events: [{ idEvent: "77", strEvent: "UK Championship R1", strLeague: "World Snooker", strTimestamp: "2026-12-01T13:00:00" }] }));
-    if (url.includes("s=Darts")) return new Response("rate limited", { status: 429 });
+    if (url.includes("s=Darts")) return new Response("unavailable", { status: 503 });
     return new Response(JSON.stringify({ events: null }));
   };
   const r = await syncSchedules(api, { SCHEDULE_SLICE: "6" }, fetcher, now, 8);
   assert.equal(r.used, 7); // V16.3: 6 TheSportsDB day slices + the keyless OpenBoxing title-bout list (minute 0 slot)
   const st = new Map((await api.prepare("SELECT * FROM sched_status").bind().all()).results.map((x) => [x.sport, x]));
   assert.equal(st.get("darts").state, "failed");
-  assert.match(st.get("darts").detail, /429/);
+  assert.match(st.get("darts").detail, /503/);
   assert.equal(st.get("snooker").state, "ok");
   assert.equal(st.get("esports").state, "not-configured");
   const out = await readSchedule(api, "snooker", now);
@@ -122,4 +122,14 @@ test("the export is rebuilt from the current job builder (root cause of the refu
   // V18.1 replaced the single stage with two specialist stages and a reviewer stage; V18.2 keeps that chain.
   assert.ok(js.includes("Stage 3 of 3, risk reviewer") && js.includes("Research <=60% of your time"), "dist carries the current three-stage builder with admission limits");
   assert.ok(js.includes("A newer version of IMD PICKS is available"), "dist carries the stale-bundle guard");
+});
+
+test("TSDB respects Retry-After across cron ticks without skipping queued sports", async () => {
+ const db=d1(), calls=[];
+ const fetcher=async url=>{
+   calls.push(new URL(url).searchParams.get("s"));
+   return calls.length===1 ? new Response("",{status:429,headers:{"Retry-After":"180"}}) : Response.json({events:null});
+ };
+ for(const minute of [1,2,3,4])await syncSchedules(db,{},fetcher,new Date(Date.UTC(2026,11,31,12,minute)));
+ assert.deepEqual(calls,["Fighting","Darts"]);
 });
