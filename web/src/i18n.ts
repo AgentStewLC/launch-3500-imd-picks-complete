@@ -7,20 +7,21 @@ import { V16_DICTS } from "./i18n-v16";
 import { REPORT_READINESS_I18N } from "./i18n-report-readiness";
 
 /**
- * Twelve languages (V16 recovers Hindi, requested in V15). Strings are written in English in the source and looked up by that text, so a missing entry
+ * Thirteen languages (V16 recovers Hindi, requested in V15). Strings are written in English in the source and looked up by that text, so a missing entry
  * falls back (Nigerian Pidgin → English, others → English) instead of showing a key. Every language has an entry for every
  * interface string: i18n-langs.ts (core), i18n-pay.ts (checkout, wallet, tutorial) and i18n-ui/ (everything else);
  * scripts/i18n-check.mjs fails the moment a t()/tr() string lacks one. `{n}` placeholders are filled from the second argument.
  */
 export const LANGS = [
-  { id: "en", label: "English", short: "EN" }, { id: "fr", label: "Français", short: "FR" }, { id: "es", label: "Español", short: "ES" },
+  { id: "en", label: "English", short: "EN" }, { id: "de", label: "Deutsch", short: "DE" }, { id: "fr", label: "Français", short: "FR" }, { id: "es", label: "Español", short: "ES" },
   { id: "ru", label: "Русский", short: "RU" }, { id: "ja", label: "日本語", short: "JA" }, { id: "zh", label: "中文", short: "ZH" },
   { id: "pt", label: "Português", short: "PT" }, { id: "it", label: "Italiano", short: "IT" }, { id: "th", label: "ไทย", short: "TH" },
   { id: "en-NG", label: "English (Nigeria)", short: "EN-NG" }, { id: "pcm", label: "Naijá (Pidgin)", short: "PCM" }, { id: "hi", label: "हिन्दी", short: "HI" },
 ] as const;
 export type Lang = (typeof LANGS)[number]["id"];
 /** Intl locale per language, used for dates and numbers. */
-export const LOCALES: Record<Lang, string> = { en: "en-US", fr: "fr-FR", es: "es-ES", ru: "ru-RU", ja: "ja-JP", zh: "zh-CN", pt: "pt-BR", it: "it-IT", th: "th-TH", "en-NG": "en-NG", pcm: "en-NG", hi: "hi-IN" };
+export const LOCALES: Record<Lang, string> = { de: "de-DE", en: "en-US", fr: "fr-FR", es: "es-ES", ru: "ru-RU", ja: "ja-JP", zh: "zh-CN", pt: "pt-BR", it: "it-IT", th: "th-TH", "en-NG": "en-NG", pcm: "en-NG", hi: "hi-IN" };
+import { DE } from "./i18n-de";
 const KEY = "imd-picks:lang";
 const isLang = (v: unknown): v is Lang => LANGS.some((l) => l.id === v);
 /**
@@ -31,7 +32,7 @@ export const detect = (stored: string | null, _nav?: string): Lang => (isLang(st
 const initial = (): Lang => {
   let v: string | null = null;
   try { v = localStorage.getItem(KEY); } catch { /* storage blocked */ }
-  return detect(v, typeof navigator !== "undefined" ? navigator.language : "");
+  return detect((globalThis as typeof globalThis & {IMDlocale?: {current:()=>string}}).IMDlocale?.current?.()??v, typeof navigator !== "undefined" ? navigator.language : "");
 };
 let lang: Lang = initial();
 const subs = new Set<() => void>();
@@ -155,9 +156,14 @@ const scheduleRows: Partial<Record<Lang, string[]>> = {
 };
 const scheduleText = (l: Lang, s: string) => scheduleRows[l]?.[scheduleKeys.indexOf(s)];
 /** True when `l` has its own entry for the English source string `s` (English and en-NG use the source text). */
-export const hasEntry = (l: Lang, s: string) => l === "en" || l === "en-NG" || !!scheduleText(l, s) || (s === "Forecast only" && !!forecastLabels[l]) || (s === sampleKey && !!sampleLabels[l]) || !!REPORT_READINESS_I18N[l]?.[s] || dictsFor(l).some((d) => s in d);
+export const hasEntry = (l: Lang, s: string) => (l==="de") ? Object.hasOwn(DE,s) : l === "en" || l === "en-NG" || !!scheduleText(l, s) || (s === "Forecast only" && !!forecastLabels[l]) || (s === sampleKey && !!sampleLabels[l]) || !!REPORT_READINESS_I18N[l]?.[s] || dictsFor(l).some((d) => s in d);
 
 export function tr(s: string, v?: Record<string, string | number>) {
+  if(lang==="de"){
+    let text=DE[s]??s
+    if(v)for(const k in v)text=text.split('{'+k+'}').join(String(v[k]))
+    return text
+  }
   if (s === sampleKey) return sampleLabels[lang] ?? s;
   if (s === "Forecast only") return forecastLabels[lang] ?? s;
   let out = lang === "en" || lang === "en-NG" ? s : V16_DICTS[lang]?.[s] !== undefined ? V16_DICTS[lang][s] : lang === "fr" ? FR[s] ?? FR_FLOW[s] ?? FR_NEW[s] ?? FR_PAY[s] ?? FR_UI[s] ?? SAME[s] ?? s : (DICTS as Record<string, Record<string, string>>)[lang]?.[s] ?? (PAY_DICTS as Record<string, Record<string, string>>)[lang]?.[s] ?? (UI_DICTS as Record<string, Record<string, string>>)[lang]?.[s] ?? s;

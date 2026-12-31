@@ -2,7 +2,7 @@
 function check(ok){if(!ok)throw Error('Invalid financial report')}
 export function validateReport(order,report){
  check(order.format==='FIN/2'&&['stocks','crypto'].includes(order.category))
- check(["en", "fr", "es", "ru", "ja", "zh", "pt", "it", "th", "en-NG", "pcm", "hi"].includes(order.language)&&[1,7,30,90,365].includes(order.days))
+ check(["en", "de", "fr", "es", "ru", "ja", "zh", "pt", "it", "th", "en-NG", "pcm", "hi"].includes(order.language)&&[1,7,30,90,365].includes(order.days))
  check(Array.isArray(order.ids)&&order.ids.length>0&&order.ids.length<=3)
  check(order.ids.every(id=>typeof id==='string'&&id.trim())&&new Set(order.ids).size===order.ids.length)
  check(!report.unavailable)

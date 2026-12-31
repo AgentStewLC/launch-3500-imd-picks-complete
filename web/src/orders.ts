@@ -15,7 +15,7 @@ import { requestTimedOut, unreachableReason } from "./capacity";
 import { publicServiceUrl } from "./serviceUrl";
 
 /** English names of the report languages, for the brief. Nigerian English is written as English with Nigerian conventions. */
-export const REPORT_LANGS: Record<string, string> = { en: "English", fr: "French", es: "Spanish", ru: "Russian", ja: "Japanese", zh: "Simplified Chinese", pt: "Portuguese", it: "Italian", th: "Thai", "en-NG": "Nigerian English", pcm: "Nigerian Pidgin", hi: "Hindi" };
+export const REPORT_LANGS: Record<string, string> = { en: "English", de:"German", fr: "French", es: "Spanish", ru: "Russian", ja: "Japanese", zh: "Simplified Chinese", pt: "Portuguese", it: "Italian", th: "Thai", "en-NG": "Nigerian English", pcm: "Nigerian Pidgin", hi: "Hindi" };
 /** The brief line asking for the customer's language, with the English original alongside so nothing is lost in translation. */
 export const languageLine = (lang = "en") => (lang === "en" || !REPORT_LANGS[lang] ? "" :
   `Report language: ${REPORT_LANGS[lang]} (${lang}). Write report.md in ${REPORT_LANGS[lang]} and add report.en.md with the same content in English. Keep names, numbers, probabilities, prices, sportsbooks, dates and source links exactly as they are; translate only the prose. report.json stays in English.`);
