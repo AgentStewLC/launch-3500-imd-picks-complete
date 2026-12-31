@@ -293,3 +293,19 @@ main:has(.market-hero){padding-top:16px}
 
 .research-link{color:var(--mint);font-size:14px;font-weight:700;text-align:center}.research-link:hover{text-decoration:underline}
 @media(max-width:560px){header nav{gap:6px}header nav .logo{font-size:16px;white-space:nowrap}header nav .logo img{display:none}header nav #language{max-width:84px}header nav .research-link{font-size:12px;line-height:1.15}}
+.exportActions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.exportActions [hidden]{display:none!important}
+.exportActions button{padding:10px 16px;font-weight:700;border-radius:12px;min-height:44px}
+.exportActions #savePDF{background:var(--c);color:#05171b;border:0}
+.exportActions #paper{background:transparent;border:1px solid #7090a8;color:white}
+@media print{
+ body:has(.paidRows article){background:white;color:black;min-height:0}
+ body:has(.paidRows article)>:not(main),main:has(.paidRows article)>:not(.paidRows){display:none!important}
+ main:has(.paidRows article){width:100%;margin:0;padding:0}
+ .paidRows article.panel{background:white;color:#152734;break-inside:auto;border:0;margin:0;padding:0;font-size:11pt}
+ .paidRows article+article{break-before:page}
+ .paidRows .sentiment *{color:#152734!important;background:white!important;overflow-wrap:anywhere}
+ .paidRows .lead,.paidRows .figures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));break-inside:avoid}
+ .paidRows .evidence summary{display:block;font-weight:bold}
+ .paidRows .evidence::details-content{content-visibility:visible;display:block}
+}

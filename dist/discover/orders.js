@@ -66,7 +66,8 @@ export async function reportPage(root,category,id,t){
  <div><small>IMD SWARM · ${category==='crypto'?t('Crypto','Cryptos'):t('Stocks','Actions')}</small>
  <h1 role="status">${t('Checking Ethereum…','Lecture d’Ethereum…')}</h1>
  <strong class="assets"></strong><p class="hint jobNote"></p>
- <a class="explorerLink" target="_blank" rel="noopener noreferrer" hidden>${t('Follow on IMD Explorer','Suivre sur IMD Explorer')} ↗</a></div></div>
+ <div class="exportActions"><a class="explorerLink" target="_blank" rel="noopener noreferrer" hidden>${t('Follow on IMD Explorer','Suivre sur IMD Explorer')} ↗</a>
+ <button hidden type="button" id="savePDF"></button><button hidden type="button" id="paper"></button></div></div></div>
  <ol class="nodes"></ol>
  <div class="row"><time class="hint"></time><button id="refresh">${t('Refresh report','Actualiser')}</button></div>
  <details><summary>${t('Save this order link for later','Garde ce lien de commande')}</summary><a class="orderURL"></a></details></div>
@@ -75,6 +76,28 @@ export async function reportPage(root,category,id,t){
  const hero=get('.wizard'),status=get('[role=status]'),out=get('.paidRows'),refresh=get('#refresh'),note=get('.jobNote'),link=get('.explorerLink'),nodes=get('.nodes'),clock=get('time'),assets=get('.assets')
  get('.orderURL').href=location.href
  get('.orderURL').textContent=location.href
+ const save=get('#savePDF'),paper=get('#paper')
+ const labelsPDF={
+  en:['Save PDF','Print'],de:['PDF speichern','Drucken'],fr:['Enregistrer le PDF','Imprimer'],
+  es:['Guardar PDF','Imprimir'],ru:['Сохранить PDF','Печать'],ja:['PDFを保存','印刷'],
+  zh:['保存 PDF','打印'],pt:['Salvar PDF','Imprimir'],it:['Salva PDF','Stampa'],
+  th:['บันทึก PDF','พิมพ์'],hi:['PDF सहेजें','प्रिंट करें'],pcm:['Save PDF','Print']
+ }
+ const [downloadLabel,printLabel]=labelsPDF[document.documentElement.lang]||labelsPDF.en
+ save.textContent='↓ '+downloadLabel
+ paper.textContent=printLabel
+ paper.onclick=()=>window.print()
+ function enableExport(order){
+  save.hidden=paper.hidden=false
+  save.onclick=async()=>{
+   save.disabled=true
+   try{
+    const {downloadPDF}=await import('./marketPDF.js?v=pdf1')
+    if(visible())downloadPDF(out,get('.jobHero small').textContent,category,order.ids,id)
+   }catch{if(visible())window.print()}
+   finally{save.disabled=false}
+  }
+ }
  let timer,loaded=false,issue=false
  const visible=()=>status.isConnected&&location.hash===here
  const waiting=t('Waiting for Swarm','En attente du Swarm'),running=t('Research in progress','Recherche en cours'),failed=t('Report unavailable. Keep this link and retry. Do not pay again. ','Rapport indisponible. Garde ce lien et réessaie sans repayer. ')
@@ -137,6 +160,7 @@ export async function reportPage(root,category,id,t){
     plain.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65'
     plain.textContent=summary
     out.replaceChildren(plain)
+    enableExport(order)
     issue=true
     update('IMD Swarm · report.md','delivered')
     note.textContent=t('Verifying report','Vérification du rapport')+' · report.json · '+t('Auto-refresh every 30 seconds','Actualisation toutes les 30 secondes')
@@ -147,6 +171,8 @@ export async function reportPage(root,category,id,t){
     update(t('Report delivered','Rapport livré'),'delivered')
     nodes.replaceChildren()
     out.innerHTML=markup
+    if(out.querySelector("article"))enableExport(order)
+    else save.hidden=paper.hidden=true
     refresh.hidden=true
    }
   }catch(e){
@@ -222,4 +248,19 @@ export function bindPurchase(root,data,t){
   finally{busy=ack.disabled=false;cta.disabled=!ack.checked}
  }
  cta.onclick=()=>run()
+}
+
+// Expand evidence for native print, then restore the reader's choices.
+if(typeof window!=='undefined'){
+ const opened=new Set()
+ window.addEventListener('beforeprint',()=>{
+  for(const el of document.querySelectorAll('.paidRows details:not([open])')){
+   opened.add(el)
+   el.open=true
+  }
+ })
+ window.addEventListener('afterprint',()=>{
+  for(const el of opened)el.open=false
+  opened.clear()
+ })
 }
