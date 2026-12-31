@@ -1,4 +1,5 @@
-import {exampleCard} from './sentiment.js'
+import {saveBasket,removeBasket,hasBasket,readBasket} from './drafts.js'
+import {exampleCard,overview} from './sentiment.js'
 import {art} from './art.js'
 const main=document.querySelector('main')
 const language=document.querySelector('#language')
@@ -6,7 +7,7 @@ let saved={}
 try{saved=JSON.parse(sessionStorage.getItem('imd.discover.v1'))||{}}catch{}
 let fr=saved.fr??navigator.language.startsWith('fr')
 const t=(a,b)=>fr?b:a
-const colors={sports:'#58f1bc',crypto:'#ffb545',stocks:'#76c5ff'}
+const colors={sports:'#58f1bc',crypto:'#ffb545',stocks:'#76c5ff',arcade:'#c294ff'}
 import {assets,groups,findAssets,memes} from './catalog.js'
 import {buildIndex,lookup,candidate} from './directory.js'
 const escapeHTML=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
@@ -55,15 +56,20 @@ function save(){
 const title=k=>k==='sports'?t('Sports Bets','Paris sportifs'):k==='crypto'?'Crypto':t('Stocks','Actions')
 const duration=d=>d===1?'24 h':d===365?t('1 year','1 an'):d+t(' days',' jours')
 function home(){
- main.innerHTML=`<small>IMD SWARM &nbsp; / &nbsp; ${t('PREDICTIONS','PRÉVISIONS')}</small>
+ const cards=[
+  ['sports','../#/sports',title('sports'),t('Explore matchups, betting markets and alternative picks.','Explore les matchs, les paris et les pronostics alternatifs.'),t('1–14 events','1–14 événements'),'1–2 IMD',t('Open sports','Voir les sports')],
+  ['crypto','#crypto',title('crypto'),t('Compare token trends, liquidity and network activity.','Compare les tendances, la liquidité et l’activité des réseaux.'),t('1–3 assets','1–3 cryptos'),'1 IMD',t('Choose crypto','Choisir mes cryptos')],
+  ['stocks','#stocks',title('stocks'),t('Compare earnings, business outlooks and market risks.','Compare les résultats, les perspectives et les risques.'),t('1–3 stocks','1–3 actions'),'1 IMD',t('Choose stocks','Choisir mes actions')],
+  ['arcade','https://play.imdpicks.com/play/','PEPE RUN',t('Dodge obstacles, chase a high score and beat your best run.','Évite les obstacles, accumule les points et bats ton record.'),'Arcade',t('Game','Jeu'),t('Play now','Jouer')]
+ ]
+ main.innerHTML=`<small>IMD PICKS &nbsp; / &nbsp; ${t('PREDICTIONS + ARCADE','PRÉVISIONS + ARCADE')}</small>
  <h1>Beyond the <em>Odds.</em></h1>
- <p>${t('Choose a category. Pick what you want the Swarm to investigate.','Choisis une catégorie et indique au Swarm ce que tu veux analyser.')}</p>
- <div class="cards">${Object.keys(colors).map((k,i)=>`<a class="card" style="--c:${colors[k]}" href="${i?'#'+k:'../#/sports'}">
- <div class="art">${art(k)}</div><div class="copy"><h2>${title(k)}</h2>
- <p>${[t('Explore matchups, betting markets and alternative picks.','Explore les matchs, les paris et les pronostics alternatifs.'),t('Compare token trends, liquidity and network activity.','Compare les tendances, la liquidité et l’activité des réseaux.'),t('Compare earnings, business outlooks and market risks.','Compare les résultats, les perspectives et les risques.')][i]}</p>
- <div class="row"><b>${[t('1–14 events','1–14 événements'),t('1–3 assets','1–3 cryptos'),t('1–3 stocks','1–3 actions')][i]}</b><em>${i?'1':'1–2'} IMD</em></div>
- <span class="cta">${[t('Open sports','Voir les sports'),t('Choose crypto','Choisir mes cryptos'),t('Choose stocks','Choisir mes actions')][i]}</span></div></a>`).join('')}</div>
- <p class="hint" style="margin-top:24px">${t('Sports opens the existing site. Crypto and Stocks are free demos with sample reports. Each category has its own order.','Sports ouvre le site existant. Crypto et Actions sont des démos gratuites avec rapports fictifs. Chaque catégorie a sa propre commande.')}</p>`
+ <p>${t('Choose a category for Swarm research or jump into PEPE RUN.','Choisis une catégorie à analyser avec le Swarm ou lance PEPE RUN.')}</p>
+ <div class="cards">${cards.map(([key,link,name,copy,quantity,price,action])=>`<a class="card ${key}" style="--c:${colors[key]}" href="${link}">
+ <div class="art">${key==='arcade'?'<img src="./pepe-run.webp" alt="">':art(key)}</div><div class="copy"><h2>${name}</h2>
+ <p>${copy}</p><div class="row"><b>${quantity}</b><em>${price}</em></div>
+ <span class="cta">${action}</span></div></a>`).join('')}</div>
+ <p class="hint" style="margin-top:24px">${t('Crypto and Stocks are free previews with fictional reports. Sports and PEPE RUN open their existing sites.','Crypto et Actions sont des démos gratuites avec rapports fictifs. Sports et PEPE RUN ouvrent leurs sites existants.')}</p>`
 }
 function builder(key){
  const ids=baskets[key],catalog=assets[key],stars=favorites[key]
@@ -75,6 +81,7 @@ function builder(key){
  <h1 class="browse-title">${crypto?t('Choose crypto','Choisis tes cryptos'):t('Choose stocks','Choisis tes actions')}<em>.</em></h1>
  <p>${t('Tap up to 3 for one report. Tap again to remove.','Touche jusqu’à 3 choix pour un rapport. Touche à nouveau pour retirer.')}</p>
  <a class="seeReport" href="#${key}/example">${t('Explore a sample report','Explorer un rapport fictif')} →</a>
+ <div class="draftTools"></div>
  <div class="layout"><section class="browse">
  <div class="searchwrap"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
  <input id="search" autocomplete="off" type="search" aria-label="${t('Search by name or symbol','Rechercher par nom ou symbole')}" placeholder="${crypto?t('Search Bitcoin, ETH, Ripple…','Cherche Bitcoin, ETH, Ripple…'):t('Search Apple, TSLA, Google…','Cherche Apple, TSLA, Google…')}"></div>
@@ -110,7 +117,36 @@ function builder(key){
   }).join('')||`<div class="empty">${group==='stars'&&!stars.length?t('Tap ☆ beside a name to save it here in this tab.','Touche ☆ à côté du nom pour le garder ici dans cet onglet.'):t('No matches in this demo. Try another name or ticker.','Aucun résultat dans la démo. Essaie un autre nom ou symbole.')}<br><button data-reset>${t('Show all','Tout afficher')}</button></div>`
   if(matches.length>limit)list.insertAdjacentHTML('beforeend',`<button class="more" data-more>${t('Show more','Voir plus')} ↓</button>`)
  }
+ const tools=main.querySelector('.draftTools')
+ function draftTools(note=''){
+  let stored=false
+  try{stored=hasBasket(localStorage,key)}catch{}
+  tools.innerHTML=`<div class="row"><button data-save ${ids.length?'':'disabled'}>${stored?t('Update device draft','Actualiser le brouillon'):t('Save on this device','Garder sur cet appareil')}</button>
+  ${stored?`<button data-restore>${t('Restore','Restaurer')}</button><button data-forget>${t('Delete saved copy','Supprimer la copie')}</button>`:''}
+  </div><span class="hint" role="status">${note||t('Optional · One draft per category in this browser.','Facultatif · Un brouillon par catégorie dans ce navigateur.')}</span>`
+ }
+ tools.onclick=e=>{
+  const button=e.target.closest('button')
+  if(!button)return
+  try{
+   if(button.hasAttribute('data-save')){
+    saveBasket(localStorage,key,days[key],ids,requests[key])
+    draftTools(t('Saved here. Changes are not saved automatically.','Enregistré ici. Les modifications ne sont pas sauvegardées automatiquement.'))
+   }else if(button.hasAttribute('data-forget')){
+    removeBasket(localStorage,key)
+    draftTools(t('Saved copy deleted. Current selections stay in this tab.','Copie supprimée. Les choix actifs restent dans cet onglet.'))
+   }else if(button.hasAttribute('data-restore')){
+    const restored=readBasket(localStorage,key,x=>Object.hasOwn(catalog,x)||index.has(x),requests[key])
+    ids.splice(0,ids.length,...restored.ids)
+    days[key]=restored.days
+    requests[key]=restored.requests
+    hydrate(key);save();filter('all');refreshSlip()
+    draftTools(t('Restored. Review the selections and timeframe.','Brouillon restauré. Vérifie les choix et la durée.'))
+   }
+  }catch{draftTools(t('Draft unavailable. Check storage or recreate the draft.','Brouillon indisponible. Vérifie le stockage ou recrée le brouillon.'))}
+ }
  function refreshSlip(){
+  draftTools()
   aside.innerHTML=`<div class="slipTitle"><b>${t('Your selection','Ta sélection')}</b><span class="mobilePrice">${t('Planned','Prévu')} · 1 IMD</span><small role="status">${ids.length} / 3</small></div>
   <div class="tokens">${ids.map(x=>`<button data-id="${x}" aria-label="${t('Remove','Retirer')} ${display(key,x)}">${display(key,x)} ×</button>`).join('')||`<span class="hint">${t('Choose a name to start','Choisis un nom pour commencer')}</span>`}</div>
   ${ids.length===3?`<div class="hint">${t('Remove one to swap.','Retire un choix pour le remplacer.')}</div>`:''}
@@ -175,15 +211,22 @@ function report(key,code='buy',draft=false){
  const crypto=key==='crypto'
  const base='#'+key+(draft?'/sample':'/example')
  main.innerHTML=`<section class="reportSheet">
- <div class="row"><a class="chip" href="#${key}">← ${t('Selections','Sélections')}</a><button id="print">${t('Print / Save PDF','Imprimer / PDF')}</button></div>
+ <div class="row"><a class="chip" href="#${key}">← ${t('Selections','Sélections')}</a><button id="print">${t('Print all 3 examples','Imprimer les 3 exemples')}</button></div>
  <h1>${crypto?t('Crypto outlook','Perspectives crypto'):t('Stock outlook','Perspectives boursières')}<em>.</em></h1>
  ${draft?`<div class="pending"><small>${t('DRAFT ONLY','BROUILLON')} · ${duration(days[key])}</small>
  ${baskets[key].map(x=>`<div><b>${display(key,x)}</b> · ${description(key,x)}${crypto&&memes[x]?t(' · Very high risk',' · Risque très élevé'):''}</div>`).join('')}
  <p class="hint">${t('No order placed. These selections need verification. The examples below are unrelated.','Aucune commande. Ces choix restent à vérifier. Les exemples ci-dessous sont indépendants.')}</p></div>`:''}
- <div class="row"><b>${t('Explore fictional examples','Exemples fictifs')}</b>
- <div class="switches">${['buy','hold','sell'].map((x,i)=>`<a href="${base}/${x}" aria-current="${x===code?'page':'false'}">${[t('Buy','Acheter'),t('Hold','Conserver'),t('Sell','Vendre')][i]}</a>`).join('')}</div></div>
+ <div class="row"><b>${t('Compare three fictional examples','Comparer trois exemples fictifs')}</b><span class="hint">${t('Select a card for details','Choisis une fiche pour en savoir plus')}</span></div>
+ ${overview(key,base,code,t)}
  ${exampleCard(key,code,t)}
  <div class="row"><a href="#${crypto?'stocks':'crypto'}/example">${crypto?t('View stock example','Exemple boursier'):t('View crypto example','Exemple crypto')} →</a><a href="#">${t('All categories','Catégories')}</a></div></section>`
+ const expanded=new Set()
+ window.onbeforeprint=()=>{
+  for(const section of main.querySelectorAll('.evidence')){
+   if(!section.open){section.open=true;expanded.add(section)}
+  }
+ }
+ window.onafterprint=()=>{for(const section of expanded)section.open=false;expanded.clear()}
  main.querySelector('#print').onclick=()=>window.print()
 }
 function render(){

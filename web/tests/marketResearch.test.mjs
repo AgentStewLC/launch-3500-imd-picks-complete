@@ -111,3 +111,42 @@ test('all sample cards are fictional and category-specific in both languages',()
  assert.ok(!card.includes('undefined'))
  }
 })
+import {exampleBundle,renderBundle} from '../public/discover/sentiment.js'
+import {readBasket,saveBasket,removeBasket,hasBasket} from '../public/discover/drafts.js'
+const en=(a,b)=>a
+test('an incomplete or mismatched report never renders partial calls',()=>{
+ const {order,report}=exampleBundle('crypto',en)
+ for(const bad of [{unavailable:true},{rows:report.rows.slice(0,2)},{category:'stocks'},{days:7},{language:'fr'},{rows:report.rows.slice().reverse()}]){
+  const html=renderBundle(order,{...report,...bad},en)
+  assert.match(html,/role="alert"/)
+  assert.doesNotMatch(html,/<article/)
+ }
+ report.rows[1].targetUTC='2026-07-29T20:00:00Z'
+ assert.match(renderBundle(order,report,en),/role="alert"/)
+})
+test('financial rows display evidence as text and preserve each verdict for printing',()=>{
+ const {order,report}=exampleBundle('stocks',en)
+ report.rows[0].reason='<img src=x onerror=alert(1)>'
+ report.rows[1].news=null
+ const html=renderBundle(order,report,en,2)
+ assert.match(html,/&lt;img/)
+ assert.doesNotMatch(html,/<img/)
+ assert.match(html,/No material news found/)
+ assert.equal(html.match(/<article/g).length,3)
+ assert.equal(html.match(/printOnly/g).length,2)
+ assert.match(html,/sell current/)
+})
+test('drafts restore by category without payment state or automatic acknowledgment',()=>{
+ const db=new Map()
+ const storage={getItem:k=>db.get(k)??null,setItem:(k,v)=>db.set(k,v),removeItem:k=>db.delete(k)}
+ const manual=[candidate('crypto','Example','DEMO','native')]
+ saveBasket(storage,'crypto',7,['BTC','custom:0'],manual)
+ saveBasket(storage,'stocks',30,['AAPL'],[])
+ assert.deepEqual(readBasket(storage,'crypto',s=>s==='BTC',[]),{days:7,ids:['BTC','custom:0'],requests:manual})
+ assert.throws(()=>readBasket(storage,'stocks',()=>false,[]))
+ assert.throws(()=>saveBasket(storage,'stocks',30,['AAPL','AAPL'],[]))
+ removeBasket(storage,'crypto')
+ assert.equal(hasBasket(storage,'crypto'),false)
+ assert.equal(hasBasket(storage,'stocks'),true)
+ assert.deepEqual(readBasket(storage,'stocks',s=>s==='AAPL',[]).ids,['AAPL'])
+})

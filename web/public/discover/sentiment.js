@@ -1,10 +1,9 @@
+import {validateReport} from './reportShape.js'
 // These fixtures are deliberately independent of the user's selected tickers.
-export function exampleCard(key,code,t){
+function fixture(key,code,t){
  const crypto=key==='crypto'
  const calls=['buy','hold','sell']
  const i=calls.indexOf(code)
- const label=[t('Buy','Acheter'),t('Hold','Conserver'),t('Sell','Vendre')][i]
- const direction=[t('Higher','Hausse'),t('Sideways','Stable'),t('Lower','Baisse')][i]
  const risk=crypto?t('High','Élevé'):[t('Moderate','Modéré'),t('Moderate','Modéré'),t('High','Élevé')][i]
  const labels=crypto?[t('24h spot volume','Volume au comptant sur 24 h'),t('Active wallets · 7d','Portefeuilles actifs · 7 j'),t('Supply growth · next 30d','Hausse de l’offre · 30 j')]:
  [t('Q2 revenue','Revenus du T2'),t('Annual growth','Croissance annuelle'),t('Operating margin','Marge opérationnelle')]
@@ -31,14 +30,76 @@ export function exampleCard(key,code,t){
  t('Revenue fell 12% and operating margin halved from 12% to 6%. The delay leaves less room to cover fixed costs. We expect weaker earnings to weigh on the stock.','Les revenus reculent de 12 % et la marge passe de 12 % à 6 %. Le report complique la couverture des frais fixes. Le recul des bénéfices pourrait peser sur le cours.'),
  t('A confirmed replacement order could stabilize sales.','Une commande de remplacement confirmée pourrait stabiliser les ventes.')]
  ][i]
- return `<article class="panel sentiment ${code}">
- <div class="row"><small>${t('FICTIONAL EXAMPLE','EXEMPLE FICTIF')} · ${crypto?t('TOKEN','JETON'):t('COMPANY','SOCIÉTÉ')} ${'ABC'[i]}</small><b>${t('30 days','30 jours')} · USD</b></div>
- <div class="lead"><div><span>${t('Swarm sentiment','Avis du Swarm')}</span><h2>${label}</h2></div>
- <div><span>${t('Price outlook','Cours attendu')}</span><strong>${['↗','→','↘'][i]} ${direction}</strong></div>
- <div><span>${t('Risk','Risque')}</span><strong>${risk}</strong></div></div>
- <h3>${t('Why this call?','Pourquoi cet avis?')}</h3><p>${reason}</p>
- <div class="figures">${labels.map((x,j)=>`<div><strong>${values[j]}</strong><span>${x}</span></div>`).join('')}</div>
- <div class="brief"><b>${t('Key news','Actualité clé')}</b> ${news}</div>
- <div class="brief"><b>${t('What could change it','À surveiller')}</b> ${change}</div>
- <footer>${t('Illustration only. Fictional figures and news. No real research or investment advice.','Illustration seulement. Chiffres et actualités fictifs. Aucune recherche réelle ni conseil financier.')}</footer></article>`
+ const sources=['https://primary.example/fixture','https://market.example/fixture']
+ const [upside,downside,dissent]=crypto?[
+  t('More repeat users could sustain demand.','Des utilisateurs réguliers pourraient soutenir la demande.'),
+  t('Thin order books could magnify selling.','Une faible liquidité pourrait amplifier les ventes.'),
+  t('Wallet counts can rise without new buyers.','Plus de portefeuilles ne signifie pas plus d’acheteurs.')
+ ]:[
+  t('Higher sales could spread fixed costs across more orders.','Une hausse des ventes pourrait répartir les frais fixes sur plus de commandes.'),
+  t('Higher costs could erase the profit on new sales.','La hausse des coûts pourrait annuler les profits supplémentaires.'),
+  t('The share price may already reflect the announcement.','Le cours pourrait déjà refléter cette annonce.')
+ ]
+ return {
+  id:(crypto?'TOKEN':'COMPANY')+'-'+('ABC'[i]),sentiment:code.toUpperCase(),
+  view:['up','flat','down'][i],risk,reason,invalidation:change,upside,downside,dissent,
+  referenceUSD:(crypto?[2.75,0.62,1.04]:[84,64,49])[i],
+  observedUTC:'2026-07-20T20:00:00Z',targetUTC:'2026-08-19T20:00:00Z',
+  news:{headline:news,publishedUTC:'2026-07-20T12:00:00Z',source:sources[0]},
+  metrics:labels.map((label,j)=>({label,value:values[j],period:crypto?['24h','7d','30d'][j]:'Q2 2026',source:sources[crypto?1:0]})),
+  sources
+ }
+}
+const calls=['buy','hold','sell']
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+export function exampleBundle(key,t){
+ const order={format:'FIN/2',category:key,language:t('en','fr'),days:30,
+  ids:['A','B','C'].map(letter=>(key==='crypto'?'TOKEN-':'COMPANY-')+letter)}
+ const report={...order,rows:calls.map(code=>fixture(key,code,t))}
+ return {order,report}
+}
+function verdict(sentiment,t){
+ return [t('Buy','Acheter'),t('Hold','Conserver'),t('Sell','Vendre')][calls.indexOf(sentiment.toLowerCase())]
+}
+function direction(view,t){
+ return {up:t('↗ Higher','↗ Hausse'),flat:t('→ Sideways','→ Stable'),down:t('↘ Lower','↘ Baisse')}[view]
+}
+// This preview always labels reports as examples. No external links or prompt contents.
+export function renderBundle(order,report,t,active=0){
+ try{validateReport(order,report)}catch{
+  return `<p role="alert">${t('Incomplete report. No results released.','Rapport incomplet. Aucun résultat publié.')}</p>`
+ }
+ const stamp=s=>esc(s.slice(0,16).replace('T',' '))+' UTC'
+ return report.rows.map((row,i)=>{
+  const title=esc(row.id)
+  const label=verdict(row.sentiment,t)
+  return `<article class="panel sentiment ${row.sentiment.toLowerCase()} ${i===active?'current':'printOnly'}">
+  <div class="row"><small>${t('FICTIONAL EXAMPLE','EXEMPLE FICTIF')} · ${title}</small><b>${order.days} ${t('days','jours')} · USD</b></div>
+  <div class="lead"><div><span>${t('Swarm sentiment','Avis du Swarm')}</span><h2>${label}</h2></div>
+  <div><span>${t('Price outlook','Cours attendu')}</span><strong>${direction(row.view,t)}</strong></div>
+  <div><span>${t('Risk','Risque')}</span><strong>${esc(row.risk)}</strong></div></div>
+  <h3>${t('Why this call?','Pourquoi cet avis?')}</h3><p>${esc(row.reason)}</p>
+  <div class="figures">${row.metrics.map(m=>`<div><strong>${esc(m.value)}</strong><span>${esc(m.label)}</span></div>`).join('')}</div>
+  <div class="brief"><b>${t('Key news','Actualité clé')}</b> ${row.news?esc(row.news.headline):t('No material news found.','Aucune nouvelle importante relevée.')}</div>
+  <div class="brief"><b>${t('What could change it','À surveiller')}</b> ${esc(row.invalidation)}</div>
+  <details class="evidence"><summary>${t('Scenarios & evidence','Scénarios et sources')}</summary>
+  <p>${t('Reference','Référence')} · $${row.referenceUSD} · ${stamp(row.observedUTC)}<br>${t('Target','Échéance')} · ${stamp(row.targetUTC)}</p>
+  ${[[t('Upside','Hausse'),row.upside],[t('Downside','Baisse'),row.downside],[t('Counterpoint','Objection'),row.dissent]].map(([name,body])=>`<div class="brief"><b>${name}</b> ${esc(body)}</div>`).join('')}
+  <p>${t('Fictional source labels','Sources simulées')}<br>
+  ${row.metrics.map(m=>`${esc(m.label)} · ${esc(m.period)} · ${esc(new URL(m.source).hostname)}`).join('<br>')}
+  ${row.news?`<br>${stamp(row.news.publishedUTC)} · ${esc(new URL(row.news.source).hostname)}`:''}</p></details>
+  <footer>${t('Illustration only. Fictional figures and news. No real research or investment advice.','Illustration seulement. Chiffres et actualités fictifs. Aucune recherche réelle ni conseil financier.')}</footer></article>`
+ }).join('')
+}
+export function exampleCard(key,code,t){
+ const {order,report}=exampleBundle(key,t)
+ return renderBundle(order,report,t,calls.indexOf(code))
+}
+export function overview(key,base,code,t){
+ const {order,report}=exampleBundle(key,t)
+ validateReport(order,report)
+ return `<div class="overview">${report.rows.map(row=>{
+  const call=row.sentiment.toLowerCase()
+  return `<a class="${call}" href="${base}/${call}" aria-current="${code===call?'page':'false'}"><span>${esc(row.id)}</span><strong>${verdict(row.sentiment,t)}</strong><span>${direction(row.view,t)}</span></a>`
+ }).join('')}</div>`
 }
