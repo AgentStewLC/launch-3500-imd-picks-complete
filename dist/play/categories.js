@@ -1,7 +1,7 @@
 ;(()=>{
  const mode=document.currentScript.dataset.area
  const sport=mode==='sports',game=mode==='games'
- const market=mode==='markets'?'':'https://discover-markets-preview.launch-3500-imd-picks-complete.pages.dev/discover/'
+ const market=mode==='markets'?'':'https://imdpicks.com/discover/'
  const links=[sport?'#/sports':'https://imdpicks.com/#/sports',market+'#crypto',market+'#stocks',game?'#play':'https://pepe-casual-powers.launch-3500-imd-picks-complete.pages.dev/play/']
  const names={
  en:['Sports','Crypto','Stocks','Games','More','Preview'],
