@@ -5,7 +5,7 @@ import {SHOP,inventory,DEV} from './skin-wallet.mjs'
 
 export const hasSkin=(mask,id)=>id===0||(Number.isInteger(id)&&id>0&&id<=20&&Boolean(mask&(1n<<BigInt(id))))
 export const unlocked=mask=>powers.slice(1).reduce((n,_,i)=>n+Number(hasSkin(mask,i+1)),0)
-export const trialAllowed=(origin,id)=>!SHOP&&origin==='https://pepe-casual-powers.launch-3500-imd-picks-complete.pages.dev'&&Number.isInteger(id)&&id>=1&&id<=20
+export const trialAllowed=(origin,id)=>!SHOP&&['https://play.imdpicks.com','https://pepe-casual-powers.launch-3500-imd-picks-complete.pages.dev'].includes(origin)&&Number.isInteger(id)&&id>=1&&id<=20
 export function wardrobe({doc,win,sprites,tr}){
  const root=doc.getElementById('wardrobe')
  let selected=0,equipped=0,owned=0n,account='',wallet=null,busy=false,epoch=0,action='',notice='',pending=''
@@ -95,7 +95,7 @@ export function wardrobe({doc,win,sprites,tr}){
    const i=c.id==='skin-demo'?selected:Number(c.parentElement.dataset.skin)
    c.getContext('2d').drawImage(sprites.characters,0,64*i,64,64,0,0,64,64)
   }
-  find('skin-note').textContent=notice||(trial(selected)?tr('Free preview only. No wallet, purchase or permanent unlock. Reload to reset.','Essai gratuit sans portefeuille, achat ni déblocage permanent. Recharge pour réinitialiser.'):!SHOP?tr('Preview only. Purchases are not live.','Aperçu seulement. Achats désactivés.'):!active?tr('Open play.imdpicks.com directly to buy.','Ouvre play.imdpicks.com directement pour acheter.'):'')
+  find('skin-note').textContent=notice||(trial(selected)?tr('Free practice only. No wallet, purchase or permanent unlock. Reload to reset.','Essai gratuit sans portefeuille, achat ni déblocage permanent. Recharge pour réinitialiser.'):!SHOP?tr('Preview only. Purchases are not live.','Aperçu seulement. Achats désactivés.'):!active?tr('Open play.imdpicks.com directly to buy.','Ouvre play.imdpicks.com directement pour acheter.'):'')
  }
  async function interact(restore=false,poll=false){
   if(busy)return
