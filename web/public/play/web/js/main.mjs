@@ -1,4 +1,4 @@
-import {casualRun,powers} from './powers.mjs?v=fx1';
+import {casualRun,powers,command} from './powers.mjs?v=keys3';
 // PEPE RUN • Practice entry point, adapted from RobertKodes/pepe-run (bc8441f).
 import { ControlState, bindControls } from './controls.mjs';
 import { formatMeters, formatSpeed } from './hud.mjs';
@@ -54,12 +54,15 @@ export async function boot(env = {}) {
   const bursts=[]
   const trigger=$('power-action')
   const activate=()=>{
-    if(practice.phase==='running'&&power?.activate?.(practice.run))controls.releaseAll()
+    if(doc.querySelector('dialog[open]'))return
+    if(['ready','dead'].includes(practice.phase)&&shop?.current())practice.primary(mono())
+    if(practice.phase==='running')power?.activate?.(practice.run)
   }
   trigger.addEventListener('click',()=>{activate();trigger.blur()})
-  win.addEventListener('keydown',e=>{
-    if(e.code==='KeyF'&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))activate()
-  })
+  const powerKey=e=>{
+    if((e.code==='KeyF'||e.key?.toLowerCase()==='f')&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.target.isContentEditable&&!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))activate()
+  }
+  win.addEventListener('keydown',powerKey)
   const powerRecords = new PracticeRecords({
     powerStore:true,
     getItem:k=>win.localStorage.getItem('power.'+k),
@@ -88,7 +91,7 @@ export async function boot(env = {}) {
     hudKey = '';
   };
   const practice = new PracticeSession({ engine, controls, records, seedFn: env.seedFn, onEvent });
-  import('./wardrobe.mjs?v=wallet2').then(({wardrobe})=>{shop=wardrobe({doc,win,sprites,tr})}).catch(()=>{})
+  import('./wardrobe.mjs?v=keys3').then(({wardrobe})=>{shop=wardrobe({doc,win,sprites,tr})}).catch(()=>{})
   import('./practice-extras.mjs?v=casual1').then(({practiceExtras}) => {
     extras = practiceExtras({doc,win,engine,practice,sprites,tr});
   }).catch(()=>{ $('share-result').textContent = tr('Leaderboard unavailable.','Classement indisponible.'); });
@@ -191,15 +194,27 @@ export async function boot(env = {}) {
     const view = s.cur ? s.view() : null;
     const backgrounds = sprites.meta.backgrounds;
     if (view && audio.enabled && backgrounds) { const w = worldIdAt(backgrounds, view.distanceMm); if (w != null) try { audio.updateWorld(w); } catch { /* audio is optional */ } }
-    trigger.hidden=!s.powerId||s.phase==='dead'
+    const idle=s.phase==='ready'||s.phase==='dead'
+    const id=idle?shop?.current():s.powerId
+    trigger.hidden=!id
     if(view&&s.powerId){
-      const left=power.remaining(s.run)
       view.bursts=bursts
-      view.skinId=s.powerId;view.powerTicks=left;view.powerPulse=Math.max(0,powerFlash-t)
-      const active=powers[s.powerId][4]
-      trigger.disabled=!active||!power.charges||left>0||s.phase!=='running'
-      const text=powers[s.powerId][0]+' · '+(left?(left/60).toFixed(1)+'s':(active?tr('POWER [F]','POUVOIR [F]'):'AUTO')+' × '+power.charges)
-      if(trigger.textContent!==text)trigger.textContent=text
+      view.skinId=s.powerId;view.powerTicks=power.remaining(s.run);view.powerPulse=Math.max(0,powerFlash-t)
+    }
+    if(id){
+      const left=idle?0:power.remaining(s.run),charges=idle?powers[id][3]:power.charges
+      const wait=!idle&&power.queued,locked=!idle&&power.zoneLocked(s.run)
+      const paused=!idle&&s.phase!=='running'
+      trigger.disabled=paused||!charges||left>0||wait||locked
+      const title=idle?tr('Start + power','Départ + pouvoir'):tr('POWER','POUVOIR')
+      const status=paused?tr('Paused','Pause'):left?(left/60).toFixed(1)+'s':!charges?tr('Used up','Épuisé'):
+       locked?tr('Next 150 m zone','Prochaine zone de 150 m'):wait?(id===6?tr('Boost on descent','Boost en descente'):[13,14].includes(id)?tr('On landing','À la réception'):id===12?tr('Next ground barrier','Prochain obstacle au sol'):tr('Next obstacle','Prochain obstacle')):
+       title+' [F]'
+      const text='⚡ '+powers[id][0]+' · '+status+' × '+charges
+      if(trigger.textContent!==text){
+       trigger.textContent=text
+       trigger.title=command(id,tr)
+      }
     }
     if(el.mode)el.mode.textContent=s.powerId?powers[s.powerId][0]+(powerFlash>t?' ⚡':''):'Distance'
     renderer.draw(view, { phase: s.phase });
@@ -234,7 +249,7 @@ export async function boot(env = {}) {
   raf(frame);
 
   globalThis.peperunPerf = { stats: () => meter.stats(), reset: () => meter.reset() };
-  return { practice, controls, audio, renderer, records, stop() { running = false; unbind(); language.removeEventListener("click", switchLanguage); win.removeEventListener("hashchange", syncLanguage); } };
+  return { practice, controls, audio, renderer, records, stop() { running = false; win.removeEventListener('keydown',powerKey); unbind(); language.removeEventListener("click", switchLanguage); win.removeEventListener("hashchange", syncLanguage); } };
 }
 
 let fr = location.hash === '#fr';

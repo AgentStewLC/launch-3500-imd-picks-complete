@@ -122,7 +122,8 @@ test('20 distinct effects, finite drawing, reduced motion and timed cleanup',()=
 test('fireball effect captures the removed obstacle before the engine advances',()=>{
  const events=[],power=casualRun(engine,4,e=>events.push(e))
  let s=engine.createRun(7,false)
- while(s.alive&&!power.activate(s))s=power.stepRun(s,0)
+ while(s.alive&&(!s.tick||!s.obstacles.some(o=>o.xMm>=0&&o.xMm<16000)))s=power.stepRun(s,0)
+ assert.ok(power.activate(s))
  const o=s.obstacles.find(x=>x.xMm>=0&&x.xMm<16000)
  power.stepRun(s,0)
  assert.equal(events.length,1)
@@ -145,4 +146,17 @@ test('game chooser deduplicates MetaMask and Rabby and connects without spending
  assert.equal(await connectEthereum(meta),who)
  assert.deepEqual(calls,['eth_requestAccounts','eth_chainId','wallet_switchEthereumChain','eth_chainId','eth_accounts'])
  assert.deepEqual(walletChoices({},[]),[])
+})
+test('F or touch can trigger every skin from a fresh run, without double spending',()=>{
+ for(let id=1;id<=20;id++){
+  const events=[],power=casualRun(engine,id,e=>events.push(e))
+  let s=engine.createRun(1,false)
+  assert.equal(power.activate(s),true)
+  assert.equal(power.activate(s),false)
+  for(let i=0;i<280&&s.alive&&!events.length;i++)s=power.stepRun(s,0)
+  assert.equal(events.length,1,powers[id][0])
+  assert.equal(power.charges,powers[id][3]-1)
+  assert.equal(power.queued,false)
+  engine.validateState(s)
+ }
 })

@@ -1,5 +1,5 @@
 import {drawPowers} from './power-fx.mjs'
-import {powers} from './powers.mjs'
+import {powers,command} from './powers.mjs?v=keys3'
 import {walletPicker} from './game-wallet.mjs'
 import {SHOP,inventory,DEV} from './skin-wallet.mjs'
 
@@ -87,7 +87,7 @@ export function wardrobe({doc,win,sprites,tr}){
    <div class="locker-grid">${powers.map(([name],i)=>`<button type="button" data-skin="${i}" aria-pressed="${selected===i}" ${busy?'disabled':''}><canvas width="64" height="64" aria-hidden="true"></canvas><b>${name}</b><span>${i===equipped?tr('Equipped','Équipé'):hasSkin(owned,i)?tr('Owned','Acquis'):'2 IMD'}</span></button>`).join('')}</div>
    <div class="locker-detail"><canvas width="64" height="64" id="skin-demo"></canvas><div><strong>${powers[selected][0]}</strong>
    <p>${tr(...powers[selected].slice(1,3))}</p>
-   ${selected?`<small>${powers[selected][4]?tr('Power button or F','Bouton pouvoir ou F'):'Auto'} · ${powers[selected][3]} ${tr('per run','par course')}</small>`:''}</div>
+   ${selected?`<small>⚡ ${tr('Tap power or F','Bouton pouvoir ou F')} · ${command(selected,tr)}${powers[selected][4]?'':tr(' · Shares uses with auto',' · Utilisations partagées avec le mode auto')} · ${powers[selected][3]} ${tr('per run','par course')}</small>`:''}</div>
    <button type="button" class="btn small" id="skin-action" ${busy||(!use&&(permanent||!active))?'disabled':''}>${button}</button></div>
    ${selected?`<button type="button" id="show-fx" class="btn small">${tr('Preview effect','Voir l’effet')}</button><canvas id="preview-scene" width="352" height="128" hidden aria-label="${powers[selected][0]}"></canvas>`:''}
    <p id="skin-note" role="status"></p>`
@@ -100,7 +100,10 @@ export function wardrobe({doc,win,sprites,tr}){
  async function interact(restore=false,poll=false){
   if(busy)return
   if(!restore&&!poll&&(hasSkin(owned,selected)||trial(selected))){
-   equipped=selected;notice=trial(selected)?'':tr('Equipped for the next run.','Équipé pour la prochaine course.');render();return
+   equipped=selected;notice=trial(selected)?tr('Trial equipped for your next run.','Essai équipé pour la prochaine course.'):tr('Equipped for the next run.','Équipé pour la prochaine course.');render()
+   const stage=doc.getElementById('stage')
+   stage?.scrollIntoView?.({block:'start'})
+   return
   }
   if(!active)return
   if(!provider||!account){open('');return}
