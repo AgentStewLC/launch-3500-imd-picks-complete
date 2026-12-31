@@ -22,13 +22,21 @@ async function verified(uri,hash){
  throw Error('Verified files unavailable. Keep the order link and refresh later.')
 }
 export async function fetchReport(uri,hash){
- const result=JSON.parse(await verified(uri,hash))
- if(!Array.isArray(result.files))return result
- const one=name=>{
-  const matches=result.files.filter(f=>[name,'artifacts/'+name].includes(f.path??f.name))
-  if(matches.length!==1)throw Error('Report file missing or ambiguous.')
+ const raw=await verified(uri,hash).catch(()=>{throw Error('IPFS-1')})
+ let result
+ try{result=JSON.parse(raw)}catch{throw Error('FORMAT-1')}
+ if(!Array.isArray(result?.files))return {report:result}
+ const one=async name=>{
+  const matches=result.files.filter(f=>f&&typeof f==='object'&&(f.path??f.name??'').toString().split('/').pop()===name)
+  if(matches.length!==1)throw Error('MANIFEST')
   return verified(matches[0].url,matches[0].hash)
  }
- const [json]=await Promise.all([one('report.json'),one('report.md')])
- return JSON.parse(json)
+ const [json,md]=await Promise.allSettled([one('report.json'),one('report.md')])
+ const summary=md.status==='fulfilled'?md.value:null
+ if(json.status==='rejected'&&!summary)throw Error(json.reason.message==='MANIFEST'?'MANIFEST':'IPFS-2')
+ let report
+ if(json.status==='fulfilled'){
+  try{report=JSON.parse(json.value)}catch{if(!summary)throw Error('FORMAT-2')}
+ }
+ return {report,summary}
 }
