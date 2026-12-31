@@ -90,12 +90,13 @@ test('Phantom expires in 150 ticks and cannot stack or reactivate after two uses
  assert.equal(power.charges,0)
 })
 import {trialAllowed} from '../public/play/web/js/wardrobe.mjs'
-test('practice trials never grant ownership and stay on the preview host',()=>{
+test('practice trials never grant ownership only on game hosts before activation',()=>{
  const preview='https://pepe-casual-powers.launch-3500-imd-picks-complete.pages.dev'
  for(let id=1;id<=20;id++){
   assert.ok(trialAllowed(preview,id))
   assert.equal(hasSkin(0n,id),false)
-  assert.equal(trialAllowed('https://play.imdpicks.com',id),false)
+  assert.equal(trialAllowed('https://play.imdpicks.com',id),true)
+  assert.equal(trialAllowed('https://example.org',id),false)
  }
  for(const id of [0,21,-1,1.2,'2'])assert.equal(trialAllowed(preview,id),false)
 })
