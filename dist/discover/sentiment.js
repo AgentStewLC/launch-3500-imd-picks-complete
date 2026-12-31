@@ -116,7 +116,7 @@ export function renderBundle(order,report,t,active=0,local=false){
   <h3>${t('Why this call?','Pourquoi cet avis?')}</h3><p>${esc(row.reason)}</p>
   <div class="figures">${row.metrics.map(m=>`<div><strong>${esc(m.value)}</strong><span>${esc(m.label)}</span></div>`).join('')}</div>
   ${context?.supply?`<div class="brief"><b>IMD PICKS · ${title}</b> ${esc(context.supply)}</div>`:''}
-  <div class="brief"><b>${t('Key news','Actualité clé')}</b> ${context?esc(context.headline):row.news?esc(row.news.headline):t('No material news found.','Aucune nouvelle importante relevée.')}</div>
+  <div class="brief"><b>${t('Key news','Actualité clé')}</b> ${context?esc(context.headline):row.news?esc(row.news.headline):esc((cryptoNotes[order.language]||cryptoNotes.en)[0])}</div>
   <div class="brief"><b>${t('What could change it','À surveiller')}</b> ${esc(row.invalidation)}</div>
   ${context?.note?`<div class="brief"><b>IMD PICKS · Context added after publication</b> ${esc(context.note)}</div>`:''}
   <details class="evidence"><summary>${t('Scenarios & evidence','Scénarios et sources')}</summary>

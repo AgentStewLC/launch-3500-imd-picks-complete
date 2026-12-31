@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {envelope,legacyEnvelope} from '../server/marketBridge.mjs'
+import {envelope,legacyEnvelope,previousEnvelope} from '../server/marketBridge.mjs'
 import {recoverMarket} from '../server/recoverMarket.mjs'
 import {exampleBundle,renderBundle} from '../public/discover/sentiment.js'
 const request={category:'crypto',ids:['XRP','QNT','BTC'],language:'en',days:30}
-test('crypto reviewers reconcile float, institutional evidence and dates without changing equity jobs',()=>{
+test('crypto reviewers reconcile float, institutional evidence and dates and equity jobs audit corporate catalysts',()=>{
  const job=envelope(request)
  assert.match(job.steps[1].objective,/burned, locked, circulating/)
  assert.match(job.steps[1].objective,/ISO 20022/)
@@ -12,12 +12,14 @@ test('crypto reviewers reconcile float, institutional evidence and dates without
  assert.match(job.steps[2].objective,/never raw totalSupply/)
  assert.match(job.steps[2].objective,/before setting news null/)
  const stock={...request,category:'stocks',ids:['AAPL']}
- assert.deepEqual(envelope(stock),legacyEnvelope(stock))
+ assert.match(envelope(stock).steps[1].objective,/recognized revenue/)
+ assert.match(envelope(stock).steps[2].objective,/cash flow per share/)
+ assert.deepEqual(previousEnvelope(stock),legacyEnvelope(stock))
 })
 test('previous receipts remain exact and mismatched crypto orders fail',async()=>{
  const customer='0x'+'c'.repeat(40),requestId='0x'+'d'.repeat(64)
  const read=input=>recoverMarket(requestId,customer,request,{orderById:async()=>({customer,requestId,price:10n**18n,events:3}),orderBody:async()=>JSON.stringify(input),outcomeOf:async()=>null})
- for(const build of [legacyEnvelope,envelope]){
+ for(const build of [legacyEnvelope,previousEnvelope,envelope]){
   assert.equal((await read(build(request))).state,'pending')
   await assert.rejects(read(build({...request,days:90})),/Wrong research plan/)
  }

@@ -1,7 +1,7 @@
 import {supportedStock} from './coverage.js?v=listed2'
-import {bindPurchase,historyLinks,reportPage} from './orders.js?v=crypto4'
+import {bindPurchase,closeReport,reportPage} from './orders.js?v=payer1'
 import {saveBasket,removeBasket,hasBasket,readBasket} from './drafts.js'
-import {exampleCard,overview,renderBundle} from './sentiment.js?v=crypto4'
+import {exampleCard,overview,renderBundle} from './sentiment.js?v=payer1'
 import {art} from './art.js'
 const main=document.querySelector('main')
 const language=document.querySelector('#language')
@@ -113,7 +113,7 @@ function builder(key){
  <div class="hint directoryInfo">${t('Reference snapshot · Listings may be outdated.','Répertoire indicatif · Les inscriptions peuvent avoir changé.')} <a href="./sources.txt" target="_blank" rel="noopener">${t('Sources','Sources')} ↗</a></div>
  <div class="matches hint" role="status"></div>
  <div class="list"></div></section><aside class="panel slip"></aside></div>`
- historyLinks(main,key,t)
+
  const video=main.querySelector('video'),motion=main.querySelector('#motion')
  const preference=matchMedia('(prefers-reduced-motion: reduce)')
  let auto=!preference.matches&&!navigator.connection?.saveData
@@ -335,6 +335,7 @@ function report(key,code='buy',draft=false){
  main.querySelector('#print').onclick=()=>window.print()
 }
 function render(){
+ closeReport()
  main.querySelector('video')?.pause()
  const [,key,mode,code]=location.hash.match(/^#(crypto|stocks)(?:\/(sample|example)(?:\/(buy|hold|sell))?)?$/)||[]
  IMDlocale.select(language,locale)

@@ -132,7 +132,7 @@ test('financial rows display evidence as text and preserve each verdict for prin
  const html=renderBundle(order,report,en,2)
  assert.match(html,/&lt;img/)
  assert.doesNotMatch(html,/<img/)
- assert.match(html,/No material news found/)
+ assert.match(html,/No headline supplied by the Swarm/)
  assert.equal(html.match(/<article/g).length,3)
  assert.equal(html.match(/printOnly/g).length,2)
  assert.match(html,/sell current/)

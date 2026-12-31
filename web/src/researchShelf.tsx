@@ -9,7 +9,6 @@ import './researchShelf.css'
 const categories=['sports','crypto','stocks'] as const
 type Area=typeof categories[number]
 type Info={area:Area,title:string,days?:number}
-type Entry=Info & {id:string}
 const words:Record<string,string[]>={
  en:['All','Sports','Crypto','Stocks','This browser','No reports yet','New prediction','days'],
  de:['Alle','Sport','Krypto','Aktien','Dieser Browser','Noch keine Berichte','Neue Prognose','Tage'],
@@ -37,24 +36,11 @@ export function describeOrder(body:string):Info|undefined{
  if(body.includes('FIN/2'))return
  try{const games=eventsOfBody(body);if(games.length)return {area:'sports',title:games.slice(0,2).map(g=>g.label).join(' · ')+(games.length>2?' +'+(games.length-2):'')}}catch{}
 }
-function recent():Entry[]{
- try{
-  const seen=new Set<string>()
-  const rows:Entry[]=[]
-  for(const r of JSON.parse(localStorage.getItem('imd.fin.orders.v1')||'[]')){
-   if(!r||typeof r.id!=='string'||!/^0x[a-f0-9]{64}$/i.test(r.id)||!['crypto','stocks'].includes(r.category)||typeof r.label!=='string'||seen.has(r.id.toLowerCase()))continue
-   seen.add(r.id.toLowerCase())
-   rows.push({area:r.category,id:r.id.toLowerCase(),title:r.label.slice(0,160)})
-  }
-  return rows
- }catch{return []}
-}
 export function useShelf(orders:CheckoutOrder[],history?:Analysis[]){
- const [local]=useState(recent)
  const [known,setKnown]=useState<Record<string,Info>>({})
  const [filter,select]=useState<Area|'all'>('all')
  const lang=useLang(),t=useT(),w=words[lang]||words.en
- const details=new Map<string,Info>(local.map(r=>[r.id,r]))
+ const details=new Map<string,Info>()
  const wallet=new Set(orders.map(o=>o.requestId.toLowerCase()))
  for(const row of history||[]){
   const id=row.requestId.toLowerCase()
@@ -84,7 +70,6 @@ export function useShelf(orders:CheckoutOrder[],history?:Analysis[]){
  for(const o of orders)if(known[o.requestId])details.set(o.requestId.toLowerCase(),known[o.requestId])
  const get=(id:string)=>details.get(id.toLowerCase())
  const matches=(id:string)=>filter==='all'||get(id)?.area===filter
- const device=local.filter(o=>!wallet.has(o.id))
  const count=(a:Area)=>[...details.values()].filter(x=>x.area===a).length
  const name=(a:Area)=>w[1+categories.indexOf(a)]
  const href=(a:Area)=>a==='sports'?'#/sports':'./discover/#'+a
@@ -98,9 +83,9 @@ export function useShelf(orders:CheckoutOrder[],history?:Analysis[]){
   <div className="rs-grid">{categories.map((a,i)=><button type="button" className={'rs-'+a} key={a} aria-pressed={filter===a} onClick={()=>select(filter===a?'all':a)}>
    <img alt="" src={'./discover/'+a+'.webp'}/><span>{['01','02','03'][i]} / IMD</span><strong>{name(a)}</strong><b>{count(a)}</b>
   </button>)}</div>
-  <div className="rs-actions"><button type="button" aria-pressed={filter==='all'} onClick={()=>select('all')}>{w[0]} · {new Set([...wallet,...device.map(x=>x.id)]).size}</button>
+  <div className="rs-actions"><button type="button" aria-pressed={filter==='all'} onClick={()=>select('all')}>{w[0]} · {wallet.size}</button>
   {filter!=='all'&&<><strong>{name(filter)}</strong><a href={href(filter)}>＋ {w[6]}</a></>}</div>
   {filter!=='all'&&!count(filter)&&<p role="status">{missing.length?t('Reading Ethereum…'):w[5]}</p>}
  </section>
- return {header,get,matches,market,filter,name,device:device.filter(x=>matches(x.id)).map(r=>market(r.id,r,w[4]))}
+ return {header,get,matches,market,filter,name}
 }

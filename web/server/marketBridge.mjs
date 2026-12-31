@@ -20,12 +20,22 @@ export function legacyEnvelope(data,extra=new Map()){
  const input={objective,shape:'chain',steps,outputs}
  return bounded(input)
 }
-export function envelope(data,extra=new Map()){
+export function previousEnvelope(data,extra=new Map()){
  const input=legacyEnvelope(data,extra)
  if(data.category!=='crypto')return input
  input.objective+=' Separate tradable supply from contract counts. Check adoption, partnerships and scheduled events through the target date. Distinguish the near-term trend from the long-term case.'
  input.steps[1].objective+=` Reconcile raw totalSupply, issued, burned, locked, circulating and maximum supply at cutoff. Compare explorer, issuer disclosures and independent float estimates. Check burn accounting, reserves, bridges and double counting. Cite dates, definitions and conflicts. Never infer float from the contract or subtract a burn twice. Verify institutional deployments with named counterparties. Separate pilots, standards work and messaging compatibility from token certification, direct partnerships and proven token purchases or locks. For payment networks check ISO 20022, ISO/TC 307 and named payment rails where relevant. Check official calendars for regulatory, payment, macro and protocol changes through targetUTC. Separate announcement, effective and rollout dates. Explain the mechanism linking each to this token, what is priced in and what remains speculative.`
  input.steps[2].objective+=` Crypto audit per ID: use dated circulating supply with source as metric 3, never raw totalSupply. If float is unknown, choose a verified alternative supply measure with explicit scope and flag uncertainty in risk. Explain discrepancies. Weigh technical trend against adoption in reason and dissent. Challenge the verdict with the strongest missed bull and bear evidence. Recheck cited releases before setting news null. Include the most relevant verified development, even an older active partnership if material. Use actual publication UTC by cutoff, never invent a timestamp. Explain dated upcoming events and indirect links in scenarios with sources. No automatic bullish bias. Keep both outputs consistent.`
+ return bounded(input)
+}
+export function envelope(data,extra=new Map()){
+ const input=previousEnvelope(data,extra)
+ if(data.category==='stocks'){
+  input.objective+=' Audit material news, current business drivers and scheduled events for every issuer through targetUTC. Distinguish short-term price pressure from durable fundamentals.'
+  input.steps[1].objective+=` Cross-check dated filings, issuer releases, regulators, exchange calendars and named counterparties. Verify material deals and customer concentration. Separate pilot, signed terms, funded backlog and recognized revenue. Reconcile basic vs diluted shares, float, splits, convertibles, financing runway, debt maturities, insider sales and IPO lockup dates where applicable. Check guidance changes, earnings, litigation, sector or policy shocks, rates, approvals and product milestones inside the horizon. Distinguish confirmed dates from estimates and publication from effective dates. Quantify exposure and compare with expectations. Identify missing evidence, contradicting facts and shared sources.`
+  input.steps[2].objective+=` For each issuer reconcile the strongest bull and bear cases. Check if news is already priced in. Include the most material verified development in news, including an older ongoing deal if decisive. Reconcile all cited releases before using null. Never invent a publication time. Explain any dated catalyst, downside, measurable reversal condition and uncertainty in customer-facing fields. Distinguish headline impact from cash flow per share. Cross-check both outputs against dated filings.`
+ }
+ input.steps[2].objective+=' Per selection cite the decisive catalyst or state search gaps in risk. Explain impact on the forecast.'
  return bounded(input)
 }
 function bounded(input){

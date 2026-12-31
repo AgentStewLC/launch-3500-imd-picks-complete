@@ -30,7 +30,6 @@ import { Admin, Dashboard, HomePerformance, How, MyResearch, ReadFailed, Record,
 import { scanAnalyses, type Analysis } from "./swarm";
 import { sportFor } from "./sports";
 import { HeaderBell } from "./notify";
-import { RecoveredResearch } from "./recoveredpage";
 import { AccountControl, WalletProvider } from "./wallet";
 import "./redesign/index";
 
@@ -329,7 +328,7 @@ function App() {
         {page === "#/stake" && <StakePage key={hash} checkout={checkout} />}
         {page === "#/request" && <ResearchRequestPage key={hash} checkout={checkout} />}
         {page === "#/picks" && <Picks onCheckout={() => checkout()} />}
-        {page === "#/research" && (rec ? <RecoveredResearch jobId={rec} /> : mine ? <MyResearch slipId={mine} /> : pub ? <PrivateResearch key={hash} requestId={pub[1] as `0x${string}`} block={BigInt(pub[2])} /> : <Dashboard />)}
+        {page === "#/research" && (rec ? <Dashboard /> : mine ? <MyResearch slipId={mine} /> : pub ? <PrivateResearch key={hash} requestId={pub[1] as `0x${string}`} block={BigInt(pub[2])} /> : <Dashboard />)}
         {page === "#/mine" && <Dashboard />}
         {page === "#/record" && <Record />}
         {page === "#/swap" && (<><h1 className="page-h">{t("Swap")}</h1><p className="muted lede-s">{t("Choose the network where your funds are held and the network where you want to receive them.")}</p><div className="swap-wrap"><Swap /></div></>)}

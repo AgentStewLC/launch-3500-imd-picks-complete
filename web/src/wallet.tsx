@@ -94,11 +94,19 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     const p = wallet.provider as EIP1193Provider & { removeListener?: (e: string, f: (...a: never[]) => void) => void };
     const clear = () => { generation.current++; localStorage.removeItem(KEY); setAddress(null); setWallet(null); setChainId(null); };
     const onAcc = (acc: string[]) => acc[0] ? setAddress(getAddress(acc[0])) : clear();
+    const storage = (e: StorageEvent) => {
+      if (e.key === KEY || e.key === null) {
+        generation.current++; setWallet(null); setAddress(null); setChainId(null);
+      }
+    };
+    window.addEventListener("storage", storage);
+    const restored = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
+    window.addEventListener("pageshow", restored);
     p.on?.("disconnect", clear);
     const onChain = (c: string) => setChainId(Number(c));
     p.on?.("accountsChanged", onAcc as never);
     p.on?.("chainChanged", onChain as never);
-    return () => { p.removeListener?.("disconnect", clear); p.removeListener?.("accountsChanged", onAcc as never); p.removeListener?.("chainChanged", onChain as never); };
+    return () => { window.removeEventListener("pageshow", restored); window.removeEventListener("storage", storage); p.removeListener?.("disconnect", clear); p.removeListener?.("accountsChanged", onAcc as never); p.removeListener?.("chainChanged", onChain as never); };
   }, [wallet]);
 
   // Balances are read from Ethereum mainnet RPCs, not from the wallet, so they are right on any network.
@@ -136,12 +144,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
 
   const disconnect = useCallback(async () => {
     generation.current++;
+    setWallet(null); setAddress(null); setChainId(null);
+    localStorage.removeItem(KEY);
     try {
       if (wallet?.info.rdns === "walletconnect") await (await import("./walletPair")).disconnectPair();
       else await wallet?.provider.request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] } as never);
     } catch { /* not every wallet supports revoking */ }
-    localStorage.removeItem(KEY);
-    setWallet(null); setAddress(null); setChainId(null);
   }, [wallet]);
 
   // V16.7: also returns the error it recorded (null on success), so the checkout can show a declined switch beside its button.
