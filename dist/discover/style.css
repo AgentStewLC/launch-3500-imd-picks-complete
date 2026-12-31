@@ -309,3 +309,17 @@ main:has(.market-hero){padding-top:16px}
  .paidRows .evidence summary{display:block;font-weight:bold}
  .paidRows .evidence::details-content{content-visibility:visible;display:block}
 }
+
+.sentiment.panel .stock-identity {
+ display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 18px;
+ margin:16px 0 0;color:#f6fbff;font-size:clamp(32px,5vw,48px);line-height:1.1;
+ overflow-wrap:anywhere
+}
+.sentiment.panel .stock-identity span {
+ font:700 clamp(21px,3vw,32px)/1.2 Inter,Arial,sans-serif;
+ letter-spacing:-.02em;color:#90d3ff
+}
+@media(max-width:540px){.sentiment.panel .stock-identity span{flex-basis:100%}}
+@media print{
+ .sentiment.panel .stock-identity,.sentiment.panel .stock-identity span{color:#162e41;break-after:avoid}
+}
