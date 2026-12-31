@@ -1,5 +1,5 @@
 import {supportedStock} from './coverage.js'
-import {bindPurchase,historyLinks,reportPage} from './orders.js?v=langs12'
+import {bindPurchase,historyLinks,reportPage} from './orders.js?v=shelf1'
 import {saveBasket,removeBasket,hasBasket,readBasket} from './drafts.js'
 import {exampleCard,overview,renderBundle} from './sentiment.js?v=langs12'
 import {art} from './art.js'
@@ -291,6 +291,7 @@ function render(){
  const [,key,mode,code]=location.hash.match(/^#(crypto|stocks)(?:\/(sample|example)(?:\/(buy|hold|sell))?)?$/)||[]
  IMDlocale.select(language,locale)
  document.documentElement.lang=locale
+ document.querySelector('.research-link').textContent=({fr:'Mes recherches',es:'Mis análisis',it:'Le mie ricerche',ru:'Мои исследования',pt:'Minhas pesquisas',ja:'マイリサーチ',zh:'我的研究',hi:'मेरे शोध',th:'งานวิจัยของฉัน',pcm:'My research'})[locale]||'My Research'
  main.style.setProperty('--c',colors[key]||colors.sports)
  const paid=location.hash.match(/^#(crypto|stocks)\/order\/(0x[a-f0-9]{64})$/i)
  if(paid){reportPage(main,paid[1],paid[2],t);return}

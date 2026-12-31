@@ -290,3 +290,6 @@ main:has(.market-hero){padding-top:16px}
 .jobPanel .row{flex-wrap:wrap;margin:14px 0}.jobPanel summary,.orderURL{font-size:13px}
 .paidRows{overflow-wrap:anywhere}.paidRows article{margin:18px 0}
 @media(max-width:610px){.jobHero{display:block;text-align:center}.wizard svg{width:152px}.nodes li{padding:10px 14px}header nav small{display:none}}
+
+.research-link{color:var(--mint);font-size:14px;font-weight:700;text-align:center}.research-link:hover{text-decoration:underline}
+@media(max-width:560px){header nav{gap:6px}header nav .logo{font-size:16px;white-space:nowrap}header nav .logo img{display:none}header nav #language{max-width:84px}header nav .research-link{font-size:12px;line-height:1.15}}
