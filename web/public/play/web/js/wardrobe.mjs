@@ -105,6 +105,7 @@ export function wardrobe({doc,win,sprites,tr}){
   if(!active)return
   if(!provider||!account){open('');return}
   const attempt=epoch
+  let prepareNext=false
   busy=true;notice='…';render()
   try{
    if(restore){
@@ -113,7 +114,7 @@ export function wardrobe({doc,win,sprites,tr}){
     if(attempt!==epoch)return
     account=buyer;owned=mask;action='';if(!hasSkin(mask,equipped))equipped=0
     pending=win.localStorage.getItem('pr.tx.'+account.toLowerCase())||''
-    notice=tr('Inventory loaded.','Inventaire chargé.');schedule()
+    notice=tr('Inventory loaded.','Inventaire chargé.');schedule();prepareNext=!pending
    }else if(pending){
     const receipt=await provider.request({method:'eth_getTransactionReceipt',params:[pending]})
     if(attempt!==epoch)return
@@ -121,6 +122,7 @@ export function wardrobe({doc,win,sprites,tr}){
     const mask=await wallet.load(account)
     if(attempt!==epoch)return
     owned=mask;win.localStorage.removeItem('pr.tx.'+account.toLowerCase());pending='';action=''
+    prepareNext=receipt.status==='0x1'
     notice=receipt.status==='0x1'?tr('Confirmed. Inventory refreshed.','Confirmé. Inventaire actualisé.'):tr('Transaction failed.','Transaction échouée.')
    }else if(!action){
     const plan=await wallet.prepare(account,selected)
@@ -134,7 +136,7 @@ export function wardrobe({doc,win,sprites,tr}){
     if(attempt===epoch)schedule()
    }
   }catch(e){action='';notice=e.code===4001?tr('Cancelled.','Annulé.'):account.toLowerCase()===DEV.toLowerCase()?tr('Use a separate player wallet.','Utilise un portefeuille de joueur distinct.'):tr('Check Ethereum mainnet, balance and wallet activity before retrying.','Vérifie le réseau Ethereum, le solde et les transactions avant de réessayer.')}
-  finally{busy=false;render()}
+  finally{busy=false;render();if(attempt===epoch&&prepareNext&&account&&!pending&&!action&&!hasSkin(owned,selected))void interact()}
  }
  function schedule(){
   win.clearTimeout(timer)
@@ -150,6 +152,7 @@ export function wardrobe({doc,win,sprites,tr}){
   const id=Number(b.dataset.skin)
   if(!powers[id])return
   selected=id;action='';notice='';render()
+  if(active&&account&&!pending&&!hasSkin(owned,id))void interact()
   root.querySelector('[data-skin="'+id+'"]').focus({preventScroll:true})
  })
  render()
