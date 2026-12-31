@@ -103,8 +103,11 @@ export async function retrieve(id,category,opened){
  if(!completed)return {order}
  const {status,resultHash,uri}=completed.args
  check(Number(status)===0&&uri&&resultHash&&!/^0x0+$/.test(resultHash),'Swarm did not deliver a result. Keep your order link for support.')
- const report=await fetchReport(uri,resultHash)
- validateReport(order,report)
+ const {report,summary}=await fetchReport(uri,resultHash)
+ try{validateReport(order,report)}catch{
+  if(summary?.trim())return {order,summary}
+  throw Error('FORMAT-3')
+ }
  return {order,report}
 }
 

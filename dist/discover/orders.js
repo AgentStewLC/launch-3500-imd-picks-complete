@@ -120,8 +120,8 @@ export async function reportPage(root,category,id,t){
   issue=false
   let job
   try{
-   const {retrieve,track}=await import('./live5.js?v=langs12')
-   const {order,report}=await retrieve(id,category,(o,tx)=>{
+   const {retrieve,track}=await import('./live5.js?v=delivery2')
+   const {order,report,summary}=await retrieve(id,category,(o,tx)=>{
     if(!visible())return
     try{
      const items=saved()
@@ -130,14 +130,32 @@ export async function reportPage(root,category,id,t){
     progress(o,null,null)
     job=track(tx,id,(key,data)=>progress(o,key,data)).catch(()=>{if(!loaded&&!issue)update(t('Status unavailable','État indisponible'))})
    })
+   if(!visible())return
+   if(summary){
+    const plain=document.createElement('article')
+    plain.className='panel'
+    plain.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65'
+    plain.textContent=summary
+    out.replaceChildren(plain)
+    issue=true
+    update('IMD Swarm · report.md','delivered')
+    note.textContent=t('Verifying report','Vérification du rapport')+' · report.json · '+t('Auto-refresh every 30 seconds','Actualisation toutes les 30 secondes')
+   }
    if(report){
+    const markup=renderBundle(order,report,t,0,'live')
     loaded=true
     update(t('Report delivered','Rapport livré'),'delivered')
     nodes.replaceChildren()
-    out.innerHTML=renderBundle(order,report,t,0,'live')
+    out.innerHTML=markup
     refresh.hidden=true
    }
-  }catch(e){issue=true;update(t('Status unavailable','État indisponible'),'refused');note.textContent=failed}
+  }catch(e){
+   issue=true
+   const code=/^(?:IPFS-[12]|FORMAT-[123]|MANIFEST)$/.test(e.message)?e.message:
+    e.message?.startsWith('Swarm did not')?'SWARM':assets.textContent?'DELIVERY':'ORDER'
+   update(code.startsWith('IPFS')?t('Verifying report','Vérification du rapport'):t('Status unavailable','État indisponible'),'waiting')
+   note.textContent=failed+' · '+code+' · '+t('Auto-refresh every 30 seconds','Actualisation toutes les 30 secondes')
+  }
   finally{
    await job
    if(visible()){
@@ -170,7 +188,7 @@ export function bindPurchase(root,data,t){
   busy=cta.disabled=ack.disabled=true
   picker.replaceChildren()
   try{
-   const client=await import('./live5.js?v=langs12')
+   const client=await import('./live5.js?v=delivery2')
    if(!valid())return
    if(!wallet){
     const wallets=await client.wallets()
