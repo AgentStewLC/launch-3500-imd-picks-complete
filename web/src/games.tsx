@@ -245,7 +245,7 @@ export function workerVerifiedKeys(w: WorkerRead | null, now = Date.now()): Set<
 export function browseWorkerGames(w: WorkerRead | null, now = Date.now()) {
   if (!w?.failed) {
     const verified=workerVerifiedKeys(w,now);
-    return workerGames(w).map(g=>verified.has(g.key) || (g.odds && Date.parse(g.odds.readAt) <= now && now-Date.parse(g.odds.readAt)<RETAIN_SCHEDULE_MS)?g:{...g,odds:undefined});
+    return workerGames(w).map(g=>verified.has(g.key) || (g.odds && Date.parse(g.odds.readAt!) <= now && now-Date.parse(g.odds.readAt!)<RETAIN_SCHEDULE_MS)?g:{...g,odds:undefined});
   }
   const age = now - (w.snapAt ?? NaN);
   if (!Number.isFinite(age) || age < 0 || age > RETAIN_SCHEDULE_MS) return [];
