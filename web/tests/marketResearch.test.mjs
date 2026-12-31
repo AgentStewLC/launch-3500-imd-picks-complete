@@ -27,3 +27,28 @@ test('require complete, matching and sourced report before review',()=>{
   assert.throws(()=>screen(req,copy))
  }
 })
+import {assets,findAssets,groups,memes} from '../public/discover/catalog.js'
+test('every card is reachable by symbol and filter and accepted as a single offline order',()=>{
+ for(const category of Object.keys(assets)){
+  const available=groups[category].flatMap((_,i)=>findAssets(category,'',String(i)))
+  for(const id of Object.keys(assets[category])){
+   assert.ok(available.includes(id),id)
+   assert.equal(findAssets(category,'$'+id)[0],id)
+   assert.equal(plan({category,ids:[id],days:30}).priceIMD,1)
+  }
+ }
+})
+test('aliases, favorite lists and no imports',()=>{
+ assert.equal(findAssets('stocks','Google')[0],'GOOGL')
+ assert.equal(findAssets('crypto','Ripple')[0],'XRP')
+ assert.deepEqual(findAssets('stocks','','stars',['BTC','TSLA']),['TSLA'])
+ assert.deepEqual(findAssets('crypto','randompump'),[])
+})
+test('only three curated memes with chain-specific rules',()=>{
+ const ids=findAssets('crypto','','0')
+ assert.deepEqual(ids,['DOGE','SHIB','PEPE'])
+ const {objective}=plan({...req,ids})
+ for(const id of ids)assert.ok(objective.includes(memes[id]))
+ for(const id of ['PEPE2','pump','SHIB-SOL',memes.PEPE,'DOGE '])
+  assert.throws(()=>plan({...req,ids:[id]}))
+})
