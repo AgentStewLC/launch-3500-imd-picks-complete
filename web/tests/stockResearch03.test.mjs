@@ -19,7 +19,9 @@ test('stock workflow uses independent verification, horizon estimates and the FI
   assert.doesNotMatch(JSON.stringify(job),/undefined|\$&|\$\{/)
  }
  const crypto={...order,category:'crypto',ids:['BTC','QNT','XRP']}
- assert.deepEqual(envelope(crypto),trial08Envelope(crypto))
+ // Crypto now uses 40e10a56. Its prior receipt builder must still match the stock rollout.
+ assert.match(trial08Envelope(crypto).steps[2].objective,/Crypto audit per ID/)
+ assert.doesNotMatch(envelope(crypto).steps[2].objective,/assumed SPY hurdle/)
 })
 test('old and current stock receipts reopen only with matching order bytes',async()=>{
  const requestId='0x'+'a'.repeat(64),customer='0x'+'b'.repeat(40)

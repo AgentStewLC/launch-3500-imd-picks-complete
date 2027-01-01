@@ -1,5 +1,5 @@
 import {supportedStock} from './coverage.js?v=listed2'
-import {bindPurchase,closeReport,reportPage} from './orders.js?v=stocktitle1'
+import {bindPurchase,closeReport,reportPage} from './orders.js?v=crypto40'
 import {saveBasket,removeBasket,hasBasket,readBasket} from './drafts.js'
 import {exampleCard,overview,renderBundle} from './sentiment.js?v=stocktitle1'
 import {art} from './art.js'
