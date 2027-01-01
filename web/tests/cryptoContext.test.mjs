@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {envelope,legacyEnvelope,previousEnvelope} from '../server/marketBridge.mjs'
+import {envelope,trial08Envelope,legacyEnvelope,previousEnvelope} from '../server/marketBridge.mjs'
 import {recoverMarket} from '../server/recoverMarket.mjs'
 import {exampleBundle,renderBundle} from '../public/discover/sentiment.js'
 const request={category:'crypto',ids:['XRP','QNT','BTC'],language:'en',days:30}
@@ -19,7 +19,7 @@ test('crypto reviewers reconcile float, institutional evidence and dates and equ
 test('previous receipts remain exact and mismatched crypto orders fail',async()=>{
  const customer='0x'+'c'.repeat(40),requestId='0x'+'d'.repeat(64)
  const read=input=>recoverMarket(requestId,customer,request,{orderById:async()=>({customer,requestId,price:10n**18n,events:3}),orderBody:async()=>JSON.stringify(input),outcomeOf:async()=>null})
- for(const build of [legacyEnvelope,previousEnvelope,envelope]){
+ for(const build of [legacyEnvelope,previousEnvelope,trial08Envelope,envelope]){
   assert.equal((await read(build(request))).state,'pending')
   await assert.rejects(read(build({...request,days:90})),/Wrong research plan/)
  }

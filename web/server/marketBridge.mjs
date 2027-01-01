@@ -2,6 +2,7 @@ import {directory} from './marketDirectory.mjs'
 export {directory}
 import {plan} from './marketResearch.mjs'
 import {namesByMarket as assets} from './marketResearch.mjs'
+import {cryptoPrompt} from './cryptoPrompt.mjs'
 import {stockPrompt} from './stockPrompt.mjs'
 function outputs(){return [{name:'report',path:'artifacts/report.md',mediaType:'text/markdown'},{name:'bundle',path:'artifacts/report.json',mediaType:'application/json'}]}
 // Keep the previous exact order bytes available only for historical receipt matching.
@@ -31,12 +32,12 @@ export function previousEnvelope(data,extra=new Map()){
  return bounded(input)
 }
 export function envelope(data,extra=new Map()){
- if(data.category!=='stocks')return trial08Envelope(data,extra)
  const {order}=plan(data,extra)
- const names=order.ids.map(id=>id+' '+(extra.get(id)??assets.stocks[id])).join(', ')
- return bounded(stockPrompt(order,names,outputs()))
+ const names=order.ids.map(id=>id+' '+(extra.get(id)??assets[order.category][id])).join(', ')
+ const build=order.category==='crypto'?cryptoPrompt:stockPrompt
+ return bounded(build(order,names,outputs()))
 }
-// Preserve pre-c03f49b3 stock receipt bytes and the unchanged crypto prompt.
+// Preserve pre-c03f49b3 stock receipt bytes and pre-40e10a56 crypto receipts.
 export function trial08Envelope(data,extra=new Map()){
  const input=previousEnvelope(data,extra)
  if(data.category==='stocks'){

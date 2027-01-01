@@ -240,9 +240,16 @@ async function showReport(root,category,id,t,session,stockNames){
     const plain=document.createElement('article')
     plain.className='panel'
     plain.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65'
-    plain.textContent=summary
+    const partial=category==='crypto' && /^FIN\/2-PARTIAL\r?\n\s*\S/.test(summary)
+    plain.textContent=partial?summary.slice(summary.indexOf('\n')+1).trim():summary
     out.replaceChildren(plain)
     enableExport(order)
+    if(partial){
+     loaded=true
+     nodes.replaceChildren()
+     update('IMD Swarm · '+t('Partial report','Rapport partiel'))
+     return
+    }
     issue=true
     update('IMD Swarm · report.md','delivered')
     note.textContent=t('Verifying report','Vérification du rapport')+' · report.json · '+t('Auto-refresh every 30 seconds','Actualisation toutes les 30 secondes')
