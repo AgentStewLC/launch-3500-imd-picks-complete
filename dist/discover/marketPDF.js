@@ -68,8 +68,8 @@ export function downloadPDF(root,heading,category,ids,id){
  const cards=Array.from(root.querySelectorAll('article'))
  for(const [index,card] of cards.entries()){
   const structured=card.matches('.sentiment')
-  const signal=card.matches('.sell')?'#ff988d':card.matches('.hold')?'#ffd37a':'#63efb9'
-  const ticker=structured?ids[index]:ids.join(' • ')
+  const signal=!structured?accent:card.matches('.sell')?'#ff988d':card.matches('.hold')?'#ffd37a':'#63efb9'
+  const ticker=card.dataset.symbol||(structured?ids[index]:ids.join(' • '))
   const company=card.querySelector('.stock-identity span')?.textContent
   let y
   function start(){
@@ -157,3 +157,4 @@ export function downloadPDF(root,heading,category,ids,id){
  document.body.append(a);a.click();a.remove()
  setTimeout(()=>URL.revokeObjectURL(a.href),60000)
 }
+

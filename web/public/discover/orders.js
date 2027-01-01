@@ -1,4 +1,4 @@
-import {renderBundle} from './sentiment.js?v=stocktitle1'
+import {renderBundle} from './sentiment.js?v=delivery6'
 const hashID=/^0x[0-9a-f]{64}$/i
 const walletKey='imd-picks:wallet'
 let checkoutWallet,stop=()=>{}
@@ -55,7 +55,7 @@ export function reportPage(root,category,id,t,stockNames){
   button(t('Connect wallet','Connecter le portefeuille'),async()=>{
    const attempt=++version
    try{
-    const choices=await (await import('./live5.js?v=payer1')).wallets()
+    const choices=await (await import('./live5.js?v=delivery6')).wallets()
     if(!active()||version!==attempt)return
     if(choices.length===1)return begin(choices[0],true)
     if(!choices.length){
@@ -178,7 +178,7 @@ async function showReport(root,category,id,t,session,stockNames){
   save.onclick=async()=>{
    save.disabled=true
    try{
-    const {downloadPDF}=await import('./marketPDF.js?v=stocktitle1')
+    const {downloadPDF}=await import('./marketPDF.js?v=delivery6')
     if(await session.current()&&visible())downloadPDF(out,get('.jobHero small').textContent,category,order.ids,id)
    }catch{if(visible())window.print()}
    finally{save.disabled=false}
@@ -222,37 +222,70 @@ async function showReport(root,category,id,t,session,stockNames){
   }))
  }
  async function poll(){
-  if(!visible()||loaded)return
+  if(!visible()||loaded||refresh.disabled)return
   clearTimeout(timer)
   if(document.hidden){timer=setTimeout(poll,15000);return}
   refresh.disabled=true
   issue=false
   let job
   try{
-   const {retrieve,track}=await import('./live5.js?v=payer1')
-   const {order,report,summary}=await retrieve(id,category,(o,tx)=>{
+   const {retrieve,track}=await import('./live5.js?v=delivery6')
+   const {order,report,summary,partialRows}=await retrieve(id,category,(o,tx)=>{
     if(!visible())return
     progress(o,null,null)
     job=track(tx,id,(key,data)=>progress(o,key,data)).catch(()=>{if(!loaded&&!issue)update(t('Status unavailable','État indisponible'))})
    },session)
    if(!visible())return
-   if(summary){
-    const plain=document.createElement('article')
-    plain.className='panel'
-    plain.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65'
-    const partial=category==='crypto' && /^FIN\/2-PARTIAL\r?\n\s*\S/.test(summary)
-    plain.textContent=partial?summary.slice(summary.indexOf('\n')+1).trim():summary
-    out.replaceChildren(plain)
-    enableExport(order)
-    if(partial){
-     loaded=true
-     nodes.replaceChildren()
-     update('IMD Swarm · '+t('Partial report','Rapport partiel'))
-     return
+   if(partialRows||summary){
+    const partial=!!partialRows||/^FIN\/2-PARTIAL\r?\n\s*\S/.test(summary)
+    const title=t('Partial report','Rapport partiel')
+    const fragment=document.createDocumentFragment()
+    if(partialRows){
+     order.ids.forEach((symbol,i)=>{
+      const row=partialRows[i]
+      if(row){
+       const host=document.createElement('div')
+       host.innerHTML=renderBundle({...order,ids:[symbol]},{...order,rows:[row]},t,0,'live')
+       const card=host.querySelector('article')
+       if(card){card.dataset.symbol=symbol;fragment.append(card);return}
+      }
+      const gap=document.createElement('article')
+      gap.className='panel'
+      gap.dataset.symbol=symbol
+      const label=document.createElement('h2')
+      label.textContent=symbol
+      const message=document.createElement('p')
+      message.textContent=t('No verified forecast for this selection. Keep this order link. Do not pay again.','Aucune prévision vérifiée pour cette sélection. Garde le lien de commande. Ne repaie pas.')
+      gap.append(label,message)
+      fragment.append(gap)
+     })
     }
+    if(summary?.trim()){
+     const plain=document.createElement('article')
+     plain.className='panel'
+     plain.style.cssText='overflow-wrap:anywhere;line-height:1.65'
+     const heading=document.createElement('h2')
+     heading.textContent=partial?title:t('Original research','Recherche originale')
+     plain.append(heading)
+     const body=summary.replace(/^FIN\/2-PARTIAL\r?\n/,'').trim()
+     for(const part of body.split(/\n\s*\n|\n(?=#{1,4} )/).slice(0,1001)){
+      const label=/^#{1,4} [^\n]+$/.test(part)
+      const el=document.createElement(label?'h3':'p')
+      el.style.whiteSpace='pre-wrap'
+      if(label)el.style.color=category==='stocks'?'#82caff':'#ffbf58'
+      el.textContent=part.replace(/^#{1,4} /,'')+'\n'
+      plain.append(el)
+     }
+     if(plain.childElementCount>1001)plain.textContent=body
+     fragment.append(plain)
+    }
+    out.replaceChildren(fragment)
+    enableExport(order)
     issue=true
-    update('IMD Swarm · report.md','delivered')
-    note.textContent=t('Verifying report','Vérification du rapport')+' · report.json · '+t('Auto-refresh every 30 seconds','Actualisation toutes les 30 secondes')
+    update('IMD Swarm · '+(partial?title:'report.md'),'waiting')
+    note.textContent=t('Keep your order link. Do not pay again.','Garde ton lien de commande. Ne repaie pas.')
+    if(partial){loaded=true;nodes.replaceChildren();return}
+    note.textContent+=' · '+t('Auto-refresh every 30 seconds','Actualisation toutes les 30 secondes')
    }
    if(report){
     const markup=renderBundle(order,report,t,0,'live')
@@ -298,7 +331,7 @@ async function showReport(root,category,id,t,session,stockNames){
    }
   }
  }
- refresh.onclick=poll
+ refresh.onclick=()=>{loaded=false;return poll()}
  await poll()
 }
 export function bindPurchase(root,data,t){
@@ -321,7 +354,7 @@ export function bindPurchase(root,data,t){
   busy=cta.disabled=ack.disabled=true
   picker.replaceChildren()
   try{
-   const client=await import('./live5.js?v=payer1')
+   const client=await import('./live5.js?v=delivery6')
    if(!valid())return
    if(!wallet){
     const wallets=await client.wallets()

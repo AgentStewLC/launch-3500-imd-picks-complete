@@ -3,7 +3,7 @@ import {publicClient as pc,checkoutReader,historyClient,CHAIN,loadRuntime} from 
 import * as co from './engine/checkout'
 import {completionOf,fetchReport} from './marketDelivery.mjs'
 import {installedWallets} from './walletDiscovery'
-import {validateReport} from '../public/discover/reportShape.js'
+import {paidRows} from './marketReportRows.mjs'
 const price=10n**18n
 const runtime=()=>loadRuntime((_,init)=>fetch('/imd-runtime.json',init))
 const hash=s=>keccak256(stringToHex(s))
@@ -109,11 +109,7 @@ export async function retrieve(id,category,opened,session){
  check(await session.current(),'LOCKED')
  const {report,summary}=await fetchReport(uri,resultHash)
  check(await session.current(),'LOCKED')
- try{validateReport(order,report)}catch{
-  if(summary?.trim())return {order,summary}
-  throw Error('FORMAT-3')
- }
- return {order,report}
+ return paidRows(order,report,summary)
 }
 
 import {intakeStatus,jobInfo} from './marketProgress'
