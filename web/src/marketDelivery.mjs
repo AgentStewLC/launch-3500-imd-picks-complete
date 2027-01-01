@@ -45,7 +45,11 @@ export async function fetchReport(uri,hash){
  if(json.status==='rejected'&&!summary)throw Error(json.reason.message==='MANIFEST'?'MANIFEST':'IPFS-2')
  let report
  if(json.status==='fulfilled'){
-  try{report=JSON.parse(json.value)}catch{if(!summary)throw Error('FORMAT-2')}
+  try{
+   const text=json.value.trim()
+   const fenced=/^```(?:json)?[ \t]*\r?\n([\s\S]+?)\r?\n```$/i.exec(text)
+   report=JSON.parse(fenced?.[1]??text)
+  }catch{if(!summary)throw Error('FORMAT-2')}
  }
  return {report,summary}
 }

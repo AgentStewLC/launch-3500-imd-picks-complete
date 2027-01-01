@@ -611,6 +611,30 @@ function matchesForecast(decl: NamedForecast, row: Price) {
  * and the stated confidence and overall risk. Nothing is scored or substituted: a declared primary that cannot be matched
  * to exactly one row is a recovery gap. Undefined when the section declares no primary in this form (legacy reports).
  */
+// Forecast-only prose can arrive before the JSON. Require agreement with one
+// same-event table row. Never infer a price, recommendation or missing side.
+function tableForecast(e: Pick<DocEvent,"md">): Canon | undefined {
+  if (!/^\S[^\n]*\| verdict \*\*forecast-only\*\* \| overall risk /im.test(e.md)) return;
+  const rows = researchTables(e).filter(t => t.head.slice(0,4).join("|").toLowerCase()==="market|outcome|p|interval").flatMap(t=>t.rows);
+  const picks: CanonPick[] = [];
+  for (const [index, tag] of ["**BEST PICK #1:** ", "**Alternative:** "].entries()) {
+    const lines = e.md.split("\n").filter(line => line.startsWith(tag));
+    if (lines.length !== 1) break;
+    const match = /^(.+), p (\d+(?:\.\d+)?)%, tier forecast-only\. (.+)$/.exec(lines[0].slice(tag.length));
+    if (!match) break;
+    const found = rows.filter(([market, selection]) => market && selection && selection+" ("+market+")" === match[1]);
+    if (found.length !== 1) break;
+    const [market, selection, percentage, bounds] = found[0];
+    const p = Number(match[2])/100;
+    const range = /^(\d+(?:\.\d+)?)% to (\d+(?:\.\d+)?)%$/.exec(bounds);
+    if (percentage !== match[2]+"%" || !range || !(0 < p && p < 1 && +range[1]/100 <= p && p <= +range[2]/100 && +range[2]<=100)) break;
+    const key = "md:"+market+"/"+selection;
+    if (picks.some(x=>x.key===key)) break;
+    picks.push({rank:index+1,key,market,selection,p,range:[+range[1]/100,+range[2]/100],evStated:false,tier:"forecast-only",why:match[3]});
+  }
+  if (picks.length) return {source:"markdown",picks,eventVerdict:"forecast-only",overallRisk:/overall risk \*\*(high|medium|low)\*\*/i.exec(e.md)?.[1]};
+}
+
 export function mdCanon(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
   const md = e.md;
   const prose = proseForecasts(e);
@@ -618,7 +642,7 @@ export function mdCanon(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {
   const pl = /\*\*(?:primary (?:prediction|forecast))\*\*\s*[—–:-]\s*\*\*(?:BEST PICK\s*#?1\s*:\s*)?([^*]+?)\*\*/i.exec(md);
   const listed = /^\*\*Primary (?:prediction|forecast)\*\*\s*[:\u2013\u2014-]\s*\*\*BEST PICK\s*#?1:\*\*\s*([^;\r\n]+);\s*([^;\r\n]+);\s*line\s+([^;\r\n]+);/im.exec(md);
   const roles = e.prices.filter((p) => p.vrank !== undefined);
-  if (!pl && !listed && !roles.length) return undefined;
+  if (!pl && !listed && !roles.length) return tableForecast(e);
   const verdictM = /\*\*Verdict\*\*\s*[—–:-]\s*(?:event\s*\d+\s*:\s*)?\*\*([^*]+?)\*\*\s*,?\s*([^;.]*)/i.exec(md);
   const eventVerdict = verdictM?.[1].trim();
   const tierAfter = verdictM?.[2]?.trim() || undefined;

@@ -110,7 +110,7 @@ export function renderBundle(order,report,t,active=0,local=false,index){
   const title=esc(row.id)
   const stock=order.category==='stocks'
   const company=stock && (Object.hasOwn(assets.stocks,row.id)?assets.stocks[row.id]:index?.get(row.id)?.name)
-  const identity=stock?`<h2 class="stock-identity">${title}${company?` <span>${esc(company)}</span>`:''}</h2>`:''
+  const identity=!stock&&local==='live'?`<h2 class="asset-identity" style="font-size:clamp(1.55rem,5vw,2.1rem);margin:0 0 .6rem;overflow-wrap:anywhere">${title}</h2>`:stock?`<h2 class="stock-identity">${title}${company?` <span>${esc(company)}</span>`:''}</h2>`:''
   const label=verdict(row.sentiment,t)
   return `<article class="panel sentiment ${row.sentiment.toLowerCase()} ${local||i===active?'current':'printOnly'}">
   <div class="row"><small>${local==='live'?'IMD SWARM':local?t('LOCAL FILE · UNVERIFIED','FICHIER LOCAL · NON VÉRIFIÉ'):t('FICTIONAL EXAMPLE','EXEMPLE FICTIF')}${stock?'':' · '+title}</small><b>${order.days} ${t('days','jours')} · USD</b></div>

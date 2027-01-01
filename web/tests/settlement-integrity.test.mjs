@@ -169,3 +169,18 @@ test("prior-contributor files are notes, never web citations; a bad derived comp
   r.sources.at(-1).url = "../specialist-markets.md";
   assert.equal(m.buildDoc(undefined, [], {v3}).events[0].primary,undefined);
 });
+
+test("forecast-only Markdown requires an unambiguous matching table percentage",()=>{
+ const md = [
+  '## 1. Alpha at Beta',
+  'NHL | start 2027-01-01T19:00:00.000Z | ID `hockey:espn:401893042` | verdict **forecast-only** | overall risk **medium**',
+  '**BEST PICK #1:** Beta +1.5 (Puck line 1.5), p 72.6%, tier forecast-only. Close game expected.',
+  '**Alternative:** Over 6 (Total goals 6), p 47.5%, tier forecast-only. Scoring upside.',
+  '| Market | Outcome | p | Interval |\n|---|---|---|---|\n| Puck line 1.5 | Beta +1.5 | 72.6% | 67.9% to 84.3% |\n| Total goals 6 | Over 6 | 47.5% | 35% to 55% |'
+ ].join('\n\n')
+ const picks=m.buildDoc(md).events[0].canon.picks
+ assert.deepEqual(picks.map(x=>x.selection),['Beta +1.5','Over 6'])
+ assert.equal(picks[0].decimal,undefined)
+ assert.equal(picks[0].p,0.726)
+ assert.ok(!m.buildDoc(md.replace('| 72.6%','| 70.2%')).events[0].canon?.picks.length)
+})
