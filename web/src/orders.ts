@@ -7,6 +7,7 @@ import { isResearchGame, RESEARCH_QUESTION, researchEventIdentity, researchTempl
 import { cleanQuestion } from "./prefs";
 import { relevantRecord, sportChecks, sportKey } from "./forecastReview";
 import { BRIEF_VERSION } from "./predict";
+import { CUES, p3Parts } from "./sportsP3.mjs";
 import { MASTER_RULES, protocolLines, sportFor } from "./sports";
 import { REPORT_SCHEMA, isResearchPath, leagueKeys, purchasedEvents, type PurchasedEvent } from "./engine/report";
 import { MAX_BODY_BYTES } from "./engine/checkout";
@@ -170,6 +171,44 @@ export const LEGACY_JOB_OUTPUTS = [...JOB_OUTPUTS, { name: "research", path: "ar
  * Compact wording gives event identifiers, the follow-up and report requirements room on longer slips.
  */
 export function jobBody(games: Game[], question = "", feedback = "", lang = "en", attempt = 1, coupon = false) {
+  const n = games.length;
+  if (n >= 1 && n <= 14 && Object.hasOwn(REPORT_LANGS,lang)) {
+    const sorted = [...games].sort((a,b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+    const custom = sorted.filter(isResearchGame);
+    const q = coupon ? question.replace(/\s+/g," ").trim() : cleanQuestion(question) || (custom.length === n ? RESEARCH_QUESTION : "");
+    const tier = tierFor(n);
+    const extra = [...questionKey(q), ...(attempt > 1 ? [`attempt:${attempt}`] : [])];
+    const slipId = selectionId([...sorted.map(g => eventKey(g.league.path,g.espnId)),...extra]);
+    const legacySlipIds = [selectionId([...sorted.map(g => timedEventKey(g.league.path,g.espnId,g.start)),...extra])];
+    const events = sorted.map(g => {
+      const path=g.league.path, competition=g.league.name;
+      const sport = sportKey(path,g.league.sport) ?? "";
+      const tag = g.research?.categoryId ?? (path==="hockey/nhl" ? "nhl" : sport==="hockey" ? "ice-hockey" : sport);
+      const cat = Object.hasOwn(CUES,tag) ? tag : "other-sports";
+      return {path, key:g.espnId, competition, label:g.label, start:new Date(g.start).toISOString(), cat,
+        variant:competition, ...(g.research?{research:g.research}:{}), ...(g.cardSource?{card:true}:{})};
+    });
+    const history = relevantRecord(feedback,[...new Set(sorted.map(g=>sportKey(g.league.path,g.league.sport)??""))],100);
+    const metadata = [
+      `IMD PICKS research request: ${n} events. Tier ${tier.tier} (${Number(tier.price)/1e18} IMD plus gas).`,
+      `Report language: ${REPORT_LANGS[lang]} (${lang}); report.json English.`,
+      attempt>1 ? `Fresh research request #${attempt}: recheck latest odds, injuries and lineups.` : "",
+      q ? Q_PREFIX_MIN+q+"\nAnswer report.md and report.json followUp." : "",
+      history ? "History (bias only): "+history : ""
+    ];
+    // Deadline and schedule checks remain in the live checkout, also for repeat purchases.
+    if (!(coupon && custom.length && custom.length<n) && custom.every(isCanonicalResearchGame)) {
+      let candidates: ReturnType<typeof p3Parts> = [];
+      try { candidates=p3Parts(events,metadata); } catch { /* noncanonical legacy provider format */ }
+      for (const parts of candidates) {
+        const {body,limits,bytes,total}=measureResearch(parts);
+        if(total>TOTAL_MAX || validatePayload(body,n)!==null || selectionIdOfBody(body)!==slipId) continue;
+        return {body,bytes,level:0,limits,fits:true,attempt,slipId,legacySlipIds,question:q,legacyId:keccak256(toHex(body)),
+          games:sorted.map(g=>({key:g.key,label:g.label,league:g.league.name,start:g.start}))};
+      }
+    }
+  }
+  // Retain the legacy builder for unsupported provider formats or longer slates.
   if (games.some(isResearchGame)) return researchJobBody(games, question, lang, attempt, coupon);
   const all = ([0, 1, 2, 3, 4] as const).map((l) => jobBodyAt(games, question, feedback, lang, l, attempt, coupon));
   // Prefer a shorter template with sport checks to a longer one that omits them.
