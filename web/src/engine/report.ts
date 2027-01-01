@@ -98,7 +98,18 @@ export function outcomeEv(m: Parameters<typeof canPush>[0], o: Pick<Outcome, "p"
 }
 const settleSum = (s: Settle) => s.win + (s.halfWin ?? 0) + (s.push ?? 0) + (s.halfLoss ?? 0) + s.loss;
 /** Σ p for binary/overlapping markets; settled exclusive outcomes also include half wins and the shared push. */
-export const marketTotal = (m: Market) => (!overlappingDoubleChance(m) && m.outcomes.some((o) => o.settle) ? m.outcomes.reduce((a, o) => a + o.p + (o.settle?.halfWin ?? 0), 0) + (m.outcomes.find((o) => o.settle)?.settle?.push ?? 0) : m.outcomes.reduce((a, o) => a + o.p, 0));
+export const marketTotal = (m: Market) => {
+  const sum = m.outcomes.reduce((a, o) => a + o.p, 0);
+  if (overlappingDoubleChance(m)) return sum;
+  // A separately listed refund is the same mass as the two sides' common push.
+  const refund = m.outcomes.find(o => o.id === m.id + ":push" && /^push \(stake refunded\)$/i.test(o.label)
+    && !o.settle && !o.price && !o.prices?.length);
+  const sides = m.outcomes.filter(o => o !== refund);
+  if (refund && sides.length === 2 && sides.every(o => o.settle && o.settle.push === refund.p
+      && o.settle.halfWin === 0 && o.settle.halfLoss === 0)) return sum;
+  return sum + m.outcomes.reduce((a,o) => a + (o.settle?.halfWin ?? 0), 0)
+    + (m.outcomes.find(o => o.settle)?.settle?.push ?? 0);
+};
 /**
  * V18.2: the market family a coverage entry or market belongs to, so "Total goals 1.5" and "Total goals 2.5" (or three
  * copies of one entry) count once. Unrecognised names fall back to their words without numbers.
@@ -121,7 +132,7 @@ const isDoubleChance = (m: Pick<Market, "kind" | "label">) => familyOf(`${m.kind
 function overlappingDoubleChance(m: Market): boolean {
   if (!isDoubleChance(m) || m.outcomes.length !== 3) return false;
   const pair = (o: Outcome) => {
-    for (const text of [o.id, o.label]) {
+    for (const text of [typeof o.id === "string" && o.id.startsWith(m.id + ":") ? o.id.slice(m.id.length + 1) : o.id, o.label]) {
       const key = String(text ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "").replace(/^(?:doublechance|dc)/, "").replace(/or/g, "");
       if (["1x", "x1", "homedraw", "drawhome"].includes(key)) return "1x";
       if (["x2", "2x", "drawaway", "awaydraw"].includes(key)) return "x2";

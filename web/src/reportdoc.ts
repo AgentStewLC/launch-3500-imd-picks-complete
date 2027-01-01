@@ -1151,8 +1151,10 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     // Internal specialist documents are provenance, not web citations. Keep them
     // as disclosed notes in the display copy; the original artifact and delivery
     // validation stay unchanged. Arbitrary malformed or non-web URLs still fail.
-    const internalSources = (Array.isArray(r.sources) ? r.sources : []).filter(s => s && typeof s === "object" && /^stage-[12]-file$/.test(s.kind)
-      && /^reports\/[a-z0-9][a-z0-9._-]*\.md$/i.test(s.url) && isStamp(s.fetchedAt));
+    const internalSources = (Array.isArray(r.sources) ? r.sources : []).filter(s => s && typeof s === "object" && ((s.kind === "model:prior-contributor" && s.url === "specialist-stats.md")
+      || (s.kind === "market-notes:prior-contributor" && s.url === "specialist-markets.md")
+      || (/^stage-[12]-file$/.test(s.kind)
+      && /^reports\/[a-z0-9][a-z0-9._-]*\.md$/i.test(s.url))) && isStamp(s.fetchedAt));
     if (internalSources.length && errs.includes("every source needs an http(s) URL")) {
       r = { ...r, sources: r.sources.filter(s => !internalSources.includes(s)) };
       errs = v3Checks({ ...b, reports: [r] }, opts)[0];
@@ -1160,6 +1162,14 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
     const recovery = withoutUnusableOdds(r, errs);
     if (recovery) {
       r = recovery.report;
+      errs = v3Checks({ ...b, reports: [r] }, opts)[0];
+    }
+    // No-vig is derived. Suppress only inconsistent comparisons on the display copy.
+    const badComparison = new Set(errs.filter(e => e.endsWith(": no-vig must come from the same market, book and time")));
+    if (badComparison.size) {
+      r = { ...r, markets: r.markets.map(m => ({ ...m, outcomes: m.outcomes.map(o =>
+        badComparison.has(m.id + "/" + o.id + ": no-vig must come from the same market, book and time")
+          ? { ...o, noVig: undefined, edge: undefined } : o) })) };
       errs = v3Checks({ ...b, reports: [r] }, opts)[0];
     }
     const calculatedEv = new Set<string>();
@@ -1318,6 +1328,7 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
       const reasons = [...new Set(recovery.excluded.flatMap(q => q.reasons))].map(reason => ({ decimal: "missing or invalid decimal odds", bookmaker: "missing or invalid bookmaker", time: "unverified observation time", source: "invalid source URL" })[reason]);
       extraNotes.push({ label: "Unavailable price observations", text: `${recovery.excluded.length} price observation(s) excluded${reasons.length ? `: ${reasons.join(", ")}` : ""}.${recovery.removedSources ? ` ${recovery.removedSources} undated odds-source reference(s) excluded.` : ""} Declared forecasts and valid independent observations are preserved; unavailable canonical prices are not replaced. The original artifact is unchanged.` });
     }
+    if (badComparison.size) extraNotes.push({label: "Market comparison", text: "Unverified no-vig estimates and related edges omitted."});
     if (repairMath) extraNotes.push({ label: "Price calculations", text: "IMD PICKS recalculated derived price figures from the recorded odds, probabilities and settlement rules where available." });
     if (internalSources.length) extraNotes.push({ label: "Internal research references", text: `${internalSources.map(s => s.url).join(", ")} — listed by the Swarm as specialist documents; not external web citations.` });
     for (const pick of canonPicks) if (pick.confidenceConflict) extraNotes.push({ label: "Confidence in source report", text: `${pick.selection}: the forecast states ${pick.confidenceConflict.forecast} confidence; its market table states ${pick.confidenceConflict.market}. The forecast-specific confidence is shown.` });

@@ -151,3 +151,21 @@ test("a refund rule without a split is not binary, and another outcome's split i
   const malformed = { ...pure.event.e, canon: { ...pure.event.e.canon, picks: pure.event.e.canon.picks.map((p, i) => i === 0 ? { ...p, settle: { win: .9, loss: .1 } } : p) } };
   assert.equal(m.isBinaryPick(malformed, pure.pick), false, "inconsistent original settlement is not a binary observation");
 });
+
+test("prior-contributor files are notes, never web citations; a bad derived comparison cannot hide a forecast", () => {
+  const v3 = JSON.parse(fixture);
+  const r = v3.reports[0];
+  v3.reports = [r];
+  const original = m.buildDoc(undefined, [], {v3}).events[0].primary;
+  assert.ok(original);
+  const fetchedAt = r.sources[0].fetchedAt;
+  r.sources.push({url:"specialist-stats.md",kind:"model:prior-contributor",fetchedAt},
+    {url:"specialist-markets.md",kind:"market-notes:prior-contributor",fetchedAt});
+  const priced = r.markets.flatMap(x=>x.outcomes).find(o=>o.price);
+  priced.noVig = 0.00001;
+  const snapshot = JSON.stringify(v3);
+  assert.deepEqual(m.buildDoc(undefined, [], {v3}).events[0].primary,original);
+  assert.equal(JSON.stringify(v3),snapshot);
+  r.sources.at(-1).url = "../specialist-markets.md";
+  assert.equal(m.buildDoc(undefined, [], {v3}).events[0].primary,undefined);
+});
