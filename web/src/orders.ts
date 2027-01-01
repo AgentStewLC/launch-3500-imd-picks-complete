@@ -246,11 +246,11 @@ function mixedBrief(sorted: Game[], q: string, lang: string, attempt: number, ti
   ].join("\n");
   const selectedSports = [...new Set(sorted.map(g => sportKey(g.league.path, g.league.sport)).filter((s): s is NonNullable<typeof s> => !!s))];
   const stats = tight
-    ? "Stats: form, injuries, news, gaps; official URL+UTC. Write artifacts/specialist-stats.md."
-    : "Stage 1/3 stats. Before odds: dated opponent-adjusted form, roster/injuries/rest, league-specific context, base/adverse scenarios, counter-evidence. Official status/lineups; independent corroboration; URL+UTC per fact. Blocked: official fallback, then gaps. Write artifacts/specialist-stats.md. " + sportChecks(selectedSports, true);
+    ? "Stats: form, injuries, news, gaps; official URL+UTC. Write ./specialist-stats.md."
+    : "Stage 1/3 stats. Before odds: dated opponent-adjusted form, roster/injuries/rest, league-specific context, base/adverse scenarios, counter-evidence. Official status/lineups; independent corroboration; URL+UTC per fact. Blocked: official fallback, then gaps. Write ./specialist-stats.md. " + sportChecks(selectedSports, true);
   const markets = tight
-    ? "Markets: compare if Swarm chooses; rules, book/quote/URL/UTC, gaps. Write artifacts/specialist-markets.md."
-    : "Stage 2/3 markets specialist. Read specialist-stats.md; compare 3 markets incl. non-winner, try 2 books. Verify lines, units, periods, settlement and OT. No-vig only complete exclusive win/loss boards at same book/time/rules. Log gaps. Write artifacts/specialist-markets.md.";
+    ? "Markets: compare if Swarm chooses; rules, book/quote/URL/UTC, gaps. Write ./specialist-markets.md."
+    : "Stage 2/3 markets specialist. Read specialist-stats.md; compare 3 markets incl. non-winner, try 2 books. Verify lines, units, periods, settlement and OT. No-vig only complete exclusive win/loss boards at same book/time/rules. Log gaps. Write ./specialist-markets.md.";
   const reviewer = [
     tight ? "Review both; distinct alternative or gap. Write artifacts/report.md then artifacts/report.json. FORECAST ONLY unless verified rules/price and conservative EV>0. No guarantees."
       : "Stage 3/3 final reviewer. Challenge both. Recheck facts and prices before cutoff; retry missing quotes via another public book. Rank by lower-bound full-win probability; distinct alternative or explicit gap. Keep forecasts without odds. Markdown only: BET requires verified price/rules and conservative EV>0; else FORECAST ONLY. No guarantees. Write artifacts/report.md and artifacts/report.json in order. Show primary, alternative, probability interval, confidence, risks, sources, verification and gaps. Explain correlation; cross-book odds not executable.",
@@ -285,8 +285,8 @@ function researchBrief(sorted: Game[], q: string, lang: string, attempt: number)
     "Events:", ...lines,
   ].join("\n");
   const ids = [...new Set(sorted.map(g => sportKey(g.league.path, g.league.sport)).filter((s): s is NonNullable<typeof s> => !!s))];
-  const stats = "Stage 1/3: statistics specialist. Verify event/source; URL+UTC per fact, confirmed/expected/unknown/gaps. Before odds, use dated opponent-adjusted form, roster/injuries, rest and sport evidence for this league/game title only: absent metrics remain gaps, never borrow NHL evidence for KHL. Shrink small samples; base/adverse scenarios, counter-evidence; no confidence inflation or customer-price anchoring. Write artifacts/specialist-stats.md; actual role/model.\n" + sportChecks(ids, true);
-  const markets = "Stage 2/3: markets specialist. Read specialist-stats.md. Verify exact requested selection/line/period/unit/rules, official schedule/status and two books if available. If Swarm chooses, compare 3 plausible markets incl. non-winner. No-vig needs complete exclusive win/loss boards at same book/time/rules. Record unavailable/excluded + reason, no substitution; customer price is not a quote. Write artifacts/specialist-markets.md; actual role/model.";
+  const stats = "Stage 1/3: statistics specialist. Verify event/source; URL+UTC per fact, confirmed/expected/unknown/gaps. Before odds, use dated opponent-adjusted form, roster/injuries, rest and sport evidence for this league/game title only: absent metrics remain gaps, never borrow NHL evidence for KHL. Shrink small samples; base/adverse scenarios, counter-evidence; no confidence inflation or customer-price anchoring. Write ./specialist-stats.md; actual role/model.\n" + sportChecks(ids, true);
+  const markets = "Stage 2/3: markets specialist. Read specialist-stats.md. Verify exact requested selection/line/period/unit/rules, official schedule/status and two books if available. If Swarm chooses, compare 3 plausible markets incl. non-winner. No-vig needs complete exclusive win/loss boards at same book/time/rules. Record unavailable/excluded + reason, no substitution; customer price is not a quote. Write ./specialist-markets.md; actual role/model.";
   const reviewer = [
     "Stage 3/3: final reviewer. Read both files; challenge leaders, resolve disagreements with evidence. Recheck decisive facts/quotes before verified start; retry missing primary quotes via another permitted book or named-book feed, log result; rank by conservative full-win probability, separate value; one distinct alternative or explicit gap. Only you write artifacts/report.md and artifacts/report.json, one report/event in body order. Markdown: identity, customer request/source, verification/coverage, primary/alternative, p interval, confidence, risks/counter-evidence/sources/gaps. No guarantees; FORECAST ONLY without verified price and positive conservative EV.",
     `JSON: {schema:"${REPORT_SCHEMA}",reports:[{schema:"${REPORT_SCHEMA}",reportId,modelVersion,createdAt,event:{id,sport,name,start,participants:[{id,name}]},markets:[{id,kind,label,line,unit,period,settlement,outcomes:[{id,label,p,interval,why,settle?:{win,push,halfWin,halfLoss,loss},price?:{decimal,book,observedAt,url},breakEven,ev}],mostLikely,bestValue,confidence,evidenceQuality,verdict:"pick"|"no-pick"|"probability-only",supporting[],opposing[],risks[]}],primary:{marketId,outcomeId,why}|{decision:"insufficient-evidence",why},alternatives:[{rank,marketId,outcomeId,tier,why}],coverage:[{market,status:"analysed"|"unavailable"|"excluded",reason,url}],sources:[{url,fetchedAt,kind}],agents:[{role,model,participated}],timing:"pre-event"|"late",disclaimer}]}.`,
@@ -455,11 +455,11 @@ function jobBodyAt(games: Game[], question: string, feedback: string, lang: stri
   const baseStats = [
     level >= 4 ? "Stage 1 of 3, statistics specialist: 12 min; no verdict. Before odds: opponent-adjusted form, injuries/rest; shrink samples. Base/adverse scenarios for key unknown; both p; confirmed/expected/unknown URL+UTC. Blocked source: one official club/league fallback, then gaps."
       : "Stage 1 of 3, statistics specialist: 12 min. No verdict. Before odds: dated opponent-adjusted season form, home/away, injuries, rest; shrink small samples toward baseline. Test base/favorable/adverse scenarios for key unknown; show full-win p per scenario and assumptions. No invented weights. Account for OT, retirements, voids and splits per rules. Facts confirmed/expected/unknown, URL+UTC; official first, corroborate key changes. Blocked source: one official club/league fallback, then log gaps. League averages alone are not team evidence.",
-    "artifacts/specialist-stats.md: '## N. <Away> vs <Home>' per event; '## Agent': role, model, gaps."
+    "./specialist-stats.md: '## N. <Away> vs <Home>' per event; '## Agent': role, model, gaps."
   ].join("\n");
   const markets = [
     "Stage 2 of 3, markets specialist: 15 min. Audit late news. Use specialist-stats.md; try 3 markets incl. non-winner; try 2 books; all sides at one book/time/line/period, rules, URL+UTC. Log gaps.",
-    "artifacts/specialist-markets.md: same sections and Agent."
+    "./specialist-markets.md: same sections and Agent."
   ].join("\n");
   const stageLines = [
     level >= 4
