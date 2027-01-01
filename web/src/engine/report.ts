@@ -1,3 +1,4 @@
+import { expandP3 } from "../sportsP3.mjs";
 /**
  * Structured report schema v3 (multi-market) and its validator. Pure; used by the site, the backend and the tests.
  * Rules enforced: mutually exclusive outcomes sum to 1 (±0.005), the full overlapping double-chance set to 2;
@@ -427,7 +428,7 @@ export const isReportCandidate = (name: string) => /(^|[\\/])report\.(json|md)$/
  * objective; a legacy plain-text body is read as it is. Call it only on a body whose hash has already been verified.
  */
 export function objectiveText(body: string): string {
-  try { const j = JSON.parse(body) as { objective?: unknown }; if (j && typeof j === "object" && typeof j.objective === "string") return j.objective; } catch { /* plain text */ }
+  try { const j = JSON.parse(body) as { objective?: unknown }; if (j && typeof j === "object" && typeof j.objective === "string") return expandP3(j.objective); } catch { /* plain text */ }
   return body;
 }
 /**

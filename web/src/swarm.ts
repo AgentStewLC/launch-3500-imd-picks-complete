@@ -1,3 +1,4 @@
+import { expandP3 } from "./sportsP3.mjs";
 import { firstLog, readRange } from "./engine/logRange";
 import { historyClient } from "./config";
 import { isResearchEventId, leagueKeys, parseBundle, researchDataOf, type Bundle } from "./engine/report";
@@ -615,7 +616,7 @@ export async function analysisById(requestId: Hash, block: bigint): Promise<Anal
 
 /** The objective text inside a job body: the JSON envelope's objective, or the body itself for the older plain-text format. */
 export function objectiveOf(body: string) {
-  try { const j = JSON.parse(body) as { objective?: unknown }; if (j && typeof j.objective === "string") return j.objective; } catch { /* plain text */ }
+  try { const j = JSON.parse(body) as { objective?: unknown }; if (j && typeof j.objective === "string") return expandP3(j.objective); } catch { /* plain text */ }
   return body;
 }
 /**
