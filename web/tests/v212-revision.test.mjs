@@ -198,3 +198,11 @@ test("historical feedback ignores small, impossible or conflicting group summari
   assert.equal(m.relevantRecord("hockey 40 65/60;hockey 41 70/60;hockey/totals 35 60/55; basketball 50 60/60", ["hockey"], 200),
     "Primary n predicted/actual %: hockey/totals 35 60/55");
 });
+
+
+test("P3 orders are recognized in history without accepting another job's follow-up text", () => {
+  const actual = m.jobBody(slip(1, false)).body;
+  assert.ok(JSON.parse(actual).objective.startsWith("Research only."));
+  assert.equal(m.isPicksBody(actual), true);
+  assert.equal(m.isPicksBody(JSON.stringify({objective:"Unrelated work\\nIMD PICKS research request: 1 events."})), false);
+});
