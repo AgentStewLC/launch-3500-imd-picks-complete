@@ -1,4 +1,4 @@
-import {validateReport} from '../public/discover/reportShape.js'
+import {validateReportHeader,validateForecast,readableForecast} from '../public/discover/reportShape.js'
 
 // Called only after payer, completion receipt and content hash verification.
 // Match by exact unique ID; never assign a row by position or infer a missing call.
@@ -19,12 +19,13 @@ export function paidRows(order,report,summary){
   // Only normalize representation, never forecasts, prices, dates or evidence.
   if(typeof copy.view==='string')copy.view=copy.view.trim().toLowerCase()
   if(typeof copy.sentiment==='string')copy.sentiment=copy.sentiment.trim().toUpperCase()
-  try{validateReport({...order,ids:[id]},{...report,rows:[copy]});return copy}catch{return null}
+  try{validateReportHeader({...order,ids:[id]},{...report,rows:[copy]});validateForecast(order,copy,id);return copy}catch{return null}
  })
  if(rows.every(Boolean)){
   const full={...report,rows}
-  validateReport(order,full)
-  return {order,report:full}
+  validateReportHeader(order,full)
+  const needsReview=rows.some(row=>readableForecast(order,row,row.id).evidenceIncomplete)
+  return {order,report:full,...(needsReview&&summary?.trim()?{originalResearch:summary}:{})}
  }
  if(!rows.some(Boolean))return fallback()
  return {order,partialRows:rows,summary}

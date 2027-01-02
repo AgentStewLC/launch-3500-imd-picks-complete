@@ -109,6 +109,7 @@ export function downloadPDF(root,heading,category,ids,id){
    }
   }
   function tiles(els,lead){
+   if(!els.length)return
    const width=(515-8*(els.length-1))/els.length
    const items=els.map(el=>{
     const title=el.querySelector('span').textContent,value=el.querySelector('h2,strong').textContent
@@ -135,7 +136,8 @@ export function downloadPDF(root,heading,category,ids,id){
    const lead=[...card.querySelectorAll('.lead>div')]
    tiles(lead.slice(0,2),true)
    panel(card.querySelector('h3').textContent,card.querySelector('h3+p').textContent,signal)
-   tiles([...card.querySelectorAll('.figures>div')],false)
+   const figures=[...card.querySelectorAll('.figures>div')]
+   for(let i=0;i<figures.length;i+=3)tiles(figures.slice(i,i+3),false)
    panel(lead[2].querySelector('span').textContent,lead[2].querySelector('strong').textContent,'#ffd37a',10)
    for(const brief of card.querySelectorAll(':scope>.brief')){
     panel(brief.querySelector('b').textContent,brief.lastChild.textContent.trim(),accent,10)

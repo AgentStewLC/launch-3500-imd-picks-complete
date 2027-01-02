@@ -1,5 +1,5 @@
 import {assets} from './catalog.js?v=langs12'
-import {validateReport} from './reportShape.js?v=de13'
+import {validateReport,validateReportHeader,readableForecast} from './reportShape.js?v=delivery7'
 // These fixtures are deliberately independent of the user's selected tickers.
 function fixture(key,code,t){
  const crypto=key==='crypto'
@@ -101,11 +101,17 @@ function cryptoContext(row,language){
  return {headline,supply,sources,note}
 }
 export function renderBundle(order,report,t,active=0,local=false,index){
- try{validateReport(order,report)}catch{
+ let rows
+ try{
+  if(local==='live'){validateReportHeader(order,report);rows=report.rows.map((row,i)=>readableForecast(order,row,order.ids[i]))}
+  else{validateReport(order,report);rows=report.rows.map(row=>({row,evidenceIncomplete:false}))}
+ }catch{
   return `<p role="alert">${t('Incomplete report. No results released.','Rapport incomplet. Aucun résultat publié.')}</p>`
  }
  const stamp=s=>esc(s.slice(0,16).replace('T',' '))+' UTC'
- return report.rows.map((row,i)=>{
+ const missing=t('Not supplied or invalid in original research','Absent ou invalide dans la recherche originale')
+ const value=s=>esc(s??missing)
+ return rows.map(({row,evidenceIncomplete},i)=>{
   const context=order.category==='crypto'?cryptoContext(row,order.language):null
   const title=esc(row.id)
   const stock=order.category==='stocks'
@@ -117,16 +123,17 @@ export function renderBundle(order,report,t,active=0,local=false,index){
   ${identity}
   <div class="lead"><div><span>${local===true?t('Sentiment','Avis'):t('Swarm sentiment','Avis du Swarm')}</span><h2>${label}</h2></div>
   <div><span>${t('Price outlook','Cours attendu')}</span><strong>${direction(row.view,t)}</strong></div>
-  <div><span>${t('Risk','Risque')}</span><strong>${esc(row.risk)}</strong></div></div>
-  <h3>${t('Why this call?','Pourquoi cet avis?')}</h3><p>${esc(row.reason)}</p>
+  <div><span>${t('Risk','Risque')}</span><strong>${value(row.risk)}</strong></div></div>
+  <h3>${t('Why this call?','Pourquoi cet avis?')}</h3><p>${value(row.reason)}</p>
   <div class="figures">${row.metrics.map(m=>`<div><strong>${esc(m.value)}</strong><span>${esc(m.label)}</span></div>`).join('')}</div>
   ${context?.supply?`<div class="brief"><b>IMD PICKS · ${title}</b> ${esc(context.supply)}</div>`:''}
   <div class="brief"><b>${t('Key news','Actualité clé')}</b> ${context?esc(context.headline):row.news?esc(row.news.headline):esc((cryptoNotes[order.language]||cryptoNotes.en)[0])}</div>
-  <div class="brief"><b>${t('What could change it','À surveiller')}</b> ${esc(row.invalidation)}</div>
+  <div class="brief"><b>${t('What could change it','À surveiller')}</b> ${value(row.invalidation)}</div>
   ${context?.note?`<div class="brief"><b>IMD PICKS · Context added after publication</b> ${esc(context.note)}</div>`:''}
+  ${evidenceIncomplete?`<div class="brief" role="note"><b>${t('Evidence needs review','Données complémentaires à vérifier')}</b> ${t('The original forecast is retained. Some supporting fields are missing or do not meet the report format.','La prévision originale est conservée. Certaines données complémentaires sont absentes ou ne respectent pas le format du rapport.')}</div>`:''}
   <details class="evidence"><summary>${t('Scenarios & evidence','Scénarios et sources')}</summary>
   <p>${t('Reference','Référence')} · $${row.referenceUSD} · ${stamp(row.observedUTC)}<br>${t('Target','Échéance')} · ${stamp(row.targetUTC)}</p>
-  ${[[t('Upside','Hausse'),row.upside],[t('Downside','Baisse'),row.downside],[t('Counterpoint','Objection'),row.dissent]].map(([name,body])=>`<div class="brief"><b>${name}</b> ${esc(body)}</div>`).join('')}
+  ${[[t('Upside','Hausse'),row.upside],[t('Downside','Baisse'),row.downside],[t('Counterpoint','Objection'),row.dissent]].map(([name,body])=>`<div class="brief"><b>${name}</b> ${value(body)}</div>`).join('')}
   <p>${context?.sources.map(url=>'IMD PICKS · '+esc(url)+'<br>').join('')||''}${local?row.sources.map(esc).join('<br>'):t('Fictional source labels','Sources simulées')}<br>
   ${row.metrics.map(m=>`${esc(m.label)} · ${esc(m.period)} · ${esc(new URL(m.source).hostname)}`).join('<br>')}
   ${row.news?`<br>${stamp(row.news.publishedUTC)} · ${esc(new URL(row.news.source).hostname)}`:''}</p></details>
