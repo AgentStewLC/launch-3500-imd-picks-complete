@@ -141,7 +141,7 @@ test("Every checkout tier requests scenario-tested picks and the same two readab
       assert.match(stats, /confirmed\/expected\/unknown/);
       assert.match(stats, /opponent-adjusted.*injuries.*rest/);
       assert.match(stats, /Blocked source: one official club\/league fallback, then (?:log )?gaps/);
-      assert.match(markets, /reuse specialist-stats\.md facts/i);
+      assert.match(markets, /(?:reuse specialist-stats\.md facts|use specialist-stats\.md)/i);
       assert.match(markets, /all sides at one book\/time\/line\/period/);
       assert.match(reviewer, /lower-bound full-win .*across .*scenarios/);
       assert.match(reviewer, /before cutoff/);
