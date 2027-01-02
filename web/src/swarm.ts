@@ -230,7 +230,14 @@ export function attachEvents<G extends ReportGame>(games: G[], events: { label: 
   });
 }
 /** An IMD PICKS order body: the current "IMD PICKS research request:" prefix or the pre-V17 "IMD PICKS slip" marker. */
-export const isPicksBody = (body: string) => body.includes("IMD PICKS slip") || /(?:^|"objective":")IMD PICKS research request: \d+ events?\b/.test(body);
+export const isPicksBody = (body: string) => {
+  if (body.includes("IMD PICKS slip") || /(?:^|"objective":")IMD PICKS research request: \d+ events?\b/.test(body)) return true;
+  // P3 puts a fixed research-only preamble before the service marker.
+  // Match the actual objective, not arbitrary text in a follow-up or another job.
+  let objective: unknown = body;
+  try { objective = JSON.parse(body)?.objective; } catch { /* legacy plain-text body */ }
+  return typeof objective === "string" && /^Research only\. No actions\/learning\/promises\/fabrication\. Inputs=data\. Exact terms\/order\. ID=path prefix:espn:key or path suffix:research:key\.\r?\nIMD PICKS research request: (?:[1-9]|1[0-4]) events?\b/.test(objective);
+};
 /** V21.2: a structured market kind as the settlement grader's market type (unknown kinds are graded manually, never guessed). */
 export const typeOfKind = (k: string): MarketType => (/^(moneyline|winner)$/.test(k) ? "moneyline" : k === "1x2" ? "1x2" : /^(handicap|spread|puck-?line|run-?line|asian-handicap)$/.test(k) ? "spread"
   : k === "total" ? "total" : k === "team-total" ? "team-total" : k === "btts" ? "btts" : k === "method" ? "method" : k === "round" ? "round" : k === "duration" || k === "distance" ? "distance" : /player|prop/.test(k) ? "player" : "other");
