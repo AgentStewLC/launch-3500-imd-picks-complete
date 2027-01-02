@@ -186,3 +186,12 @@ test("preview payloads do not inherit feed odds and retain the research-only evi
   }
   assert.equal(networkAttempts, 0);
 });
+
+
+test("UTC formatting equivalence does not hide an altered kickoff", () => {
+  const games = syntheticSlip(1, { longNames: false });
+  const changed = { ...orders, eventsOfBody(body) { return orders.eventsOfBody(body).map(e => ({ ...e, start: new Date(Date.parse(e.start) + 60000).toISOString() })); } };
+  const result = compareP3cCase(changed, { id: "shifted-kickoff", games });
+  assert.ok(result.problems.includes("Current parsed event identities differ."));
+  assert.ok(result.problems.includes("P3c parsed event identities differ."));
+});
