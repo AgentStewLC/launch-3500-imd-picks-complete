@@ -73,10 +73,12 @@ function measure(body) {
   };
 }
 
-const tuplesOf = (events) => events.map((event) => [event.league, event.path, event.label, event.start, event.espnId]);
+// P3 retains fractional seconds while the legacy preview omits :00.000. Compare the actual UTC instant, never merely the calendar date.
+const exactUTC = (value) => Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : value;
+const tuplesOf = (events) => events.map((event) => [event.league, event.path, event.label, exactUTC(event.start), event.espnId]);
 const expectedTuples = (games) => [...games].sort((a, b) => a.key < b.key ? -1 : 1).map((game) => [
   game.league.name, game.league.path, game.label,
-  new Date(game.start).toISOString().replace(":00.000Z", "Z"), game.espnId,
+  exactUTC(game.start), game.espnId,
 ]);
 
 /** Compares actual parser and duplicate-order identity behavior, not model output. */
