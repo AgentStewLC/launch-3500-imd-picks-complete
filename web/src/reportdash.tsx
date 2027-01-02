@@ -371,7 +371,7 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
         {/* V19.5: the delivery count stays in the header on one line; the missing fixtures sit in a collapsed list, so a
             partial paid report also opens on BEST PICK #1. Each missing event keeps its own Analysis unavailable row. */}
         {partial && !readiness.hasIssues && <details className="note warn rproblems rmissing" role="status"><summary className="strong">{t("Analysis delivered for {d} of {p} purchased events.", { d: doc.delivered!, p: doc.purchased! })}</summary><p className="fine">{t("Still missing:")}</p><ul>{ev.filter((e) => e.missing).map((e) => <li key={e.n}>{e.label}</li>)}</ul></details>}
-        {!!problems.length && !readiness.hasIssues && <details className="note err rproblems" role="note"><summary className="strong">{t("The report could not be read completely:")} <span className="num">{problems.length}</span></summary><ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul></details>}
+        {!!problems.length && !readiness.hasIssues && <p className="fine">{t("Research is readable for {n} of {m} events.", { n: readiness.readable, m: readiness.total })}</p>}
       </header>
       {readiness.hasIssues && <section className="report-readiness" data-report-state={readiness.state} role="status">
         <h2>{t(readiness.state === "unavailable" ? "Report needs attention" : "Partial report")}</h2>
@@ -385,6 +385,9 @@ export function ReportDashboard({ doc, sent = [], reportLang = "en", title, repo
         </details> : <p className="fine">{t("Original research is unavailable in this view. Use the original file downloads.")}</p>}
       </section>}
       <ForecastCards picks={pk} cutoff={doc.cutoff} sent={sent} preliminary={preliminary} />
+      {/* Complete forecast cards are not a partial delivery. Keep genuine source differences
+          accessible on the page and in the PDF, after the result the customer purchased. */}
+      {!!problems.length && !readiness.hasIssues && <details className="note warn rproblems report-consistency" role="note"><summary className="strong">{t("Report reading details")} · <span className="num">{problems.length}</span></summary><ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul></details>}
       {share && <div className="row-actions wrap-row no-print rutil">{share}</div>}
       {readiness.readable > 0 && <details className="forecast-details"><summary>{t("Complete Swarm analysis")}</summary>
       <PicksBoard s={pk} onGo={go} swarm={doc.swarm} onFilter={setVisible} />

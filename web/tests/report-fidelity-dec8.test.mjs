@@ -351,3 +351,40 @@ test("a 14-event paid bundle with an explicit draw refund retains every declared
   });
   assert.equal(JSON.stringify(bundle),original);
 });
+
+test("explicit OT/SO scope is reconciled only with one exact matching Markdown winner row", () => {
+  // Existing public fixture, not the customer's private report.
+  const bundle = JSON.parse(readFileSync(join(web, "tests/fixtures/job-0189caff/report.json"), "utf8"));
+  const r = structuredClone(bundle.reports[1]), m = r.markets.find(x => x.id === r.primary.marketId);
+  const o = m.outcomes.find(x => x.id === r.primary.outcomeId);
+  m.label = "Winner including overtime and shootout";
+  m.period = "full game incl. OT/SO";
+  const order = [{path:"hockey/nhl",espnId:r.event.id.split(":").at(-1),label:r.event.name,start:r.event.start}];
+  const pct = (o.p * 100).toFixed(1) + "%";
+  const row = `| ${m.label} | ${m.period} | ${o.label} | ${pct} | 50%-80% |`;
+  const mdHead = `### 1. ${r.event.name}\n\n**Primary prediction** — ${o.label} (incl. OT/SO), ${pct}. Matching companion explanation.\n\n`;
+  const table = "|Market|Settles on|Outcome|p|Range|\n|---|---|---|---|---|\n" + row;
+  const supplied = {...bundle,reports:[r]};
+  const before = JSON.stringify(supplied);
+  const run = text => buildDoc(text, [], {v3:supplied,known:order});
+  const ok = run(mdHead + table);
+  assert.ok(!ok.problems?.some(p => p.includes("different market, line or period")), ok.problems?.join("; "));
+  assert.equal(ok.events[0].canon.picks[0].p,o.p);
+  assert.equal(ok.events[0].canon.picks[0].key,r.primary.marketId+"/"+r.primary.outcomeId);
+  assert.match(ok.events[0].explanation,/Matching companion explanation/);
+  for (const bad of [
+    mdHead,
+    mdHead + table.replace(m.period,"regulation 60 minutes"),
+    mdHead + table.replace(pct,"99.9%"),
+    mdHead + table + "\n" + row,
+    mdHead.replace("incl. OT/SO","regulation") + table,
+    mdHead.replace(pct,"99.9%") + table,
+    mdHead + table.replace(m.label,"Total including overtime and shootout"),
+  ]) {
+    const doc = run(bad);
+    assert.ok(doc.problems?.some(p=>p.includes("different market, line or period")), "inconsistent companion must retain a warning");
+    assert.equal(doc.events[0].canon.picks[0].p,o.p);
+    assert.doesNotMatch(doc.events[0].explanation,/Matching companion explanation/);
+  }
+  assert.equal(JSON.stringify(supplied),before);
+});
