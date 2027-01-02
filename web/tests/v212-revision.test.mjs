@@ -150,9 +150,11 @@ test("Every checkout tier requests scenario-tested picks and the same two readab
       assert.match(reviewer, /DC 1X\/X2\/12: sum p=2/);
       assert.match(reviewer, /imd-picks-brief\/8\.4\.0/);
       assert.match(reviewer, /imd-picks\.report\/5/);
-      assert.match(reviewer, /numbered events\/BEST PICK #1\/Alternative/);
-      assert.match(reviewer, /primary:\{marketId,outcomeId,tier,why\}/);
-      assert.match(reviewer, /alternatives:\[\{rank:1,marketId,outcomeId,tier,why\}\]/);
+      if (stats.startsWith("Sports Intelligence")) {
+        assert.match(reviewer, /numbered events\/BEST PICK #1\/Alternative/);
+        assert.match(reviewer, /primary:\{marketId,outcomeId,tier,why\}/);
+        assert.match(reviewer, /alternatives:\[\{rank:1,marketId,outcomeId,tier,why\}\]/);
+      } else assert.match(reviewer, /\*\*Primary prediction\*\*.*\*\*Alternative\*\*.*\*\*Why\*\*/);
       assert.match(objective, /one distinct supported alternative/);
     }
   }
