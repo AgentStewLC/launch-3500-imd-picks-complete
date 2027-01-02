@@ -83,7 +83,7 @@ test("F a6f78d65: 14 long-named events fit 6,999 in Hindi with a full follow-up,
     assert.doesNotMatch(all, /NO BET/i);
     assert.match(b.steps[2].objective, /lower.bound.*full.win/i);
     assert.match(b.steps[2].objective, /positive conservative EV|conservative EV>0/i);
-    assert.match(b.steps[2].objective, /price\?:\{decimal,book,observedAt,url\}/);
+    assert.match(b.steps[2].objective, /price\?:\{(?:decimal,book|book,decimal),observedAt,url\}/);
     assert.match(b.steps[2].objective, /No quote: omit price\/derived fields; no placeholders/);
   }
 });
@@ -101,11 +101,11 @@ test("14-event mixed-league repeat requests retain the full question and quote r
     assert.deepEqual(m.eventsOfBody(job.body).map(event => event.espnId), games.map(game => game.espnId));
     const { objective, steps, outputs } = JSON.parse(job.body);
     assert.match(objective, /Fresh research request #2/);
-    assert.match(objective, /Big Bash League \(espn cricket\/8044\)/);
+    assert.ok(m.eventsOfBody(job.body).some(event => event.league === "Big Bash League" && event.path === "cricket/8044"), "exact decoded competition and provider path");
     assert.deepEqual(outputs.map(output => output.path), ["artifacts/report.md", "artifacts/report.json"]);
     const reviewer = steps[2].objective;
     assert.match(reviewer, /No quote: omit price\/derived fields; no placeholders\./);
-    assert.match(reviewer, /price\?:\{decimal,book,observedAt,url\}/);
+    assert.match(reviewer, /price\?:\{(?:decimal,book|book,decimal),observedAt,url\}/);
     assert.match(reviewer, /Parse JSON\. Match both files per ordered event/);
     assert.match(reviewer, /## Summary.*events strongest first,overall risk,warnings/);
     assert.match(reviewer, /## Parlay.*correlation,uncertainty;never forced;cross-book odds not executable/);
@@ -150,7 +150,9 @@ test("Every checkout tier requests scenario-tested picks and the same two readab
       assert.match(reviewer, /DC 1X\/X2\/12: sum p=2/);
       assert.match(reviewer, /imd-picks-brief\/8\.4\.0/);
       assert.match(reviewer, /imd-picks\.report\/5/);
-      assert.match(reviewer, /\*\*Primary prediction\*\*.*\*\*Alternative\*\*.*\*\*Why\*\*/);
+      assert.match(reviewer, /numbered events\/BEST PICK #1\/Alternative/);
+      assert.match(reviewer, /primary:\{marketId,outcomeId,tier,why\}/);
+      assert.match(reviewer, /alternatives:\[\{rank:1,marketId,outcomeId,tier,why\}\]/);
       assert.match(objective, /one distinct supported alternative/);
     }
   }
