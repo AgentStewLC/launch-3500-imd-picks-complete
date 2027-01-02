@@ -1,4 +1,4 @@
-import {renderBundle} from './sentiment.js?v=delivery6'
+import {renderBundle} from './sentiment.js?v=delivery7'
 const hashID=/^0x[0-9a-f]{64}$/i
 const walletKey='imd-picks:wallet'
 let checkoutWallet,stop=()=>{}
@@ -55,7 +55,7 @@ export function reportPage(root,category,id,t,stockNames){
   button(t('Connect wallet','Connecter le portefeuille'),async()=>{
    const attempt=++version
    try{
-    const choices=await (await import('./live5.js?v=delivery6')).wallets()
+    const choices=await (await import('./live5.js?v=delivery7')).wallets()
     if(!active()||version!==attempt)return
     if(choices.length===1)return begin(choices[0],true)
     if(!choices.length){
@@ -178,7 +178,7 @@ async function showReport(root,category,id,t,session,stockNames){
   save.onclick=async()=>{
    save.disabled=true
    try{
-    const {downloadPDF}=await import('./marketPDF.js?v=delivery6')
+    const {downloadPDF}=await import('./marketPDF.js?v=delivery7')
     if(await session.current()&&visible())downloadPDF(out,get('.jobHero small').textContent,category,order.ids,id)
    }catch{if(visible())window.print()}
    finally{save.disabled=false}
@@ -229,8 +229,8 @@ async function showReport(root,category,id,t,session,stockNames){
   issue=false
   let job
   try{
-   const {retrieve,track}=await import('./live5.js?v=delivery6')
-   const {order,report,summary,partialRows}=await retrieve(id,category,(o,tx)=>{
+   const {retrieve,track}=await import('./live5.js?v=delivery7')
+   const {order,report,summary,partialRows,originalResearch}=await retrieve(id,category,(o,tx)=>{
     if(!visible())return
     progress(o,null,null)
     job=track(tx,id,(key,data)=>progress(o,key,data)).catch(()=>{if(!loaded&&!issue)update(t('Status unavailable','État indisponible'))})
@@ -293,6 +293,15 @@ async function showReport(root,category,id,t,session,stockNames){
     update(t('Report delivered','Rapport livré'),'delivered')
     nodes.replaceChildren()
     out.innerHTML=markup
+    if(originalResearch?.trim()){
+     const details=document.createElement('details'),heading=document.createElement('summary'),body=document.createElement('p')
+     details.className='panel'
+     heading.textContent=t('Original research','Recherche originale')
+     body.style.whiteSpace='pre-wrap'
+     body.textContent=originalResearch
+     details.append(heading,body)
+     out.append(details)
+    }
     if(category==='stocks' && stockNames){
      const titles=[...out.querySelectorAll('.stock-identity')]
      if(titles.some(h=>!h.querySelector('span')))stockNames(order.ids).then(index=>{
@@ -354,7 +363,7 @@ export function bindPurchase(root,data,t){
   busy=cta.disabled=ack.disabled=true
   picker.replaceChildren()
   try{
-   const client=await import('./live5.js?v=delivery6')
+   const client=await import('./live5.js?v=delivery7')
    if(!valid())return
    if(!wallet){
     const wallets=await client.wallets()
