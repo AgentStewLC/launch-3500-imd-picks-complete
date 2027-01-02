@@ -184,3 +184,41 @@ test("forecast-only Markdown requires an unambiguous matching table percentage",
  assert.equal(picks[0].p,0.726)
  assert.ok(!m.buildDoc(md.replace('| 72.6%','| 70.2%')).events[0].canon?.picks.length)
 })
+
+
+test("fourteen forecast-only events survive harmless Markdown formatting without inferred prices",()=>{
+ const input=Array.from({length:14},(_,i)=>{
+  const n=i+1, a="Alpha "+n, b="Beta "+n, id=401893042+i
+  return [
+   "## "+n+". "+a+" at "+b,
+   "NHL | start 2027-01-01T19:00:00.000Z | ID \x60hockey:espn:"+id+"\x60 | verdict **forecast-only** | overall risk **medium**",
+   "- **BEST PICK #1**: "+b+" +1.5 (Puck line 1.5), p = 72.60%, tier forecast-only. Close game expected.",
+   "- **Alternative:** Over 6 (Total goals 6), p 47.50 %, tier forecast-only. Scoring upside.",
+   "| Market | Outcome | p | Interval |\n|---|---|---|---|\n| Puck line 1.5 | "+b+" +1.5 | 72.6% | 67.9% – 84.3% |\n| Total goals 6 | Over 6 | 47.5% | 35% to 55% |"
+  ].join("\n\n")
+ }).join("\n\n").replace(/\n/g,"\r\n")
+ const events=m.buildDoc(input).events
+ assert.equal(events.length,14)
+ for(const [i,event] of events.entries()){
+  assert.equal(event.canon.picks[0].selection,"Beta "+(i+1)+" +1.5")
+  assert.equal(event.canon.picks[0].p,0.726)
+  assert.equal(event.canon.picks[1].selection,"Over 6")
+  assert.ok(event.canon.picks.every(p=>p.decimal===undefined&&!p.evStated))
+ }
+})
+
+test("forecast-only recovery rejects inconsistent, duplicated and fenced primary declarations",()=>{
+ const prefix="## 1. Alpha at Beta\nNHL | start 2027-01-01T19:00:00.000Z | ID \x60hockey:espn:401893042\x60 | verdict **forecast-only** | overall risk **medium**\n"
+ const primary="**BEST PICK #1:** Beta +1.5 (Puck line 1.5), p 72.60%, tier forecast-only. Close game expected."
+ const row="| Puck line 1.5 | Beta +1.5 | 72.6% | 67.9% to 84.3% |"
+ const table="\n| Market | Outcome | p | Interval |\n|---|---|---|---|\n"
+ const md=(decl,rows)=>prefix+"\n"+decl+"\n"+table+rows
+ const hasPrimary=input=>!!m.buildDoc(input).events[0].canon?.picks?.length
+ assert.ok(hasPrimary(md(primary,row)))
+ assert.ok(!hasPrimary(md(primary.replace("72.60%","72.61%"),row)))
+ assert.ok(!hasPrimary(md(primary,row+"\n"+row)))
+ assert.ok(!hasPrimary(md(primary+"\n"+primary,row)))
+ assert.ok(!hasPrimary(md("\x60\x60\x60text\n"+primary+"\n\x60\x60\x60",row)))
+ assert.ok(!hasPrimary(md(primary,row.replace("84.3%","70%"))))
+ assert.ok(!hasPrimary(md(primary,row.replace("Beta +1.5","Alpha -1.5"))))
+})

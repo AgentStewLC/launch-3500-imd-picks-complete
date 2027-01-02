@@ -614,25 +614,42 @@ function matchesForecast(decl: NamedForecast, row: Price) {
 // Forecast-only prose can arrive before the JSON. Require agreement with one
 // same-event table row. Never infer a price, recommendation or missing side.
 function tableForecast(e: Pick<DocEvent,"md">): Canon | undefined {
-  if (!/^\S[^\n]*\| verdict \*\*forecast-only\*\* \| overall risk /im.test(e.md)) return;
-  const rows = researchTables(e).filter(t => t.head.slice(0,4).join("|").toLowerCase()==="market|outcome|p|interval").flatMap(t=>t.rows);
+  // Ignore declarations in fenced examples; accept harmless Markdown formatting
+  // and numerically identical percentages without weakening outcome matching.
+  const lines: string[] = [];
+  let fence: string | undefined;
+  for (const line of e.md.split(/\r?\n/)) {
+    const marker = /^\s*(\x60{3,}|~{3,})/.exec(line)?.[1];
+    if (marker) {
+      if (!fence) fence = marker;
+      else if (marker[0] === fence[0] && marker.length >= fence.length && /^\s*(?:\x60{3,}|~{3,})\s*$/.test(line)) fence = undefined;
+      continue;
+    }
+    if (!fence) lines.push(line);
+  }
+  const headers = lines.filter(line => /^\s*\S[^\n]*\|\s*verdict\s+\*\*forecast-only\*\*\s*\|\s*overall risk\b/i.test(line));
+  if (headers.length !== 1) return;
+  const rows = researchTables({md:lines.join("\n")}).filter(t => t.head.slice(0,4).join("|").toLowerCase()==="market|outcome|p|interval").flatMap(t=>t.rows);
   const picks: CanonPick[] = [];
-  for (const [index, tag] of ["**BEST PICK #1:** ", "**Alternative:** "].entries()) {
-    const lines = e.md.split("\n").filter(line => line.startsWith(tag));
-    if (lines.length !== 1) break;
-    const match = /^(.+), p (\d+(?:\.\d+)?)%, tier forecast-only\. (.+)$/.exec(lines[0].slice(tag.length));
+  const percent = (value: string) => /^\d+(?:\.\d+)?\s*%$/.test(value.trim()) ? Number(value.trim().replace(/\s*%$/, ""))/100 : NaN;
+  for (const [index, tag] of ["BEST PICK #1", "Alternative"].entries()) {
+    const prefix = new RegExp("^\\s*(?:[-*]\\s+)?\\*\\*" + tag + ":?\\*\\*\\s*:?\\s*", "i");
+    const declared = lines.filter(line => prefix.test(line));
+    if (declared.length !== 1) break;
+    const match = /^(.+),\s*p\s*=?\s*(\d+(?:\.\d+)?\s*%),\s*tier\s+forecast-only\.\s+(.+)$/i.exec(declared[0].replace(prefix,""));
     if (!match) break;
-    const found = rows.filter(([market, selection]) => market && selection && selection+" ("+market+")" === match[1]);
+    const found = rows.filter(([market, selection]) => market && selection && selection+" ("+market+")" === plain(match[1]));
     if (found.length !== 1) break;
     const [market, selection, percentage, bounds] = found[0];
-    const p = Number(match[2])/100;
-    const range = /^(\d+(?:\.\d+)?)% to (\d+(?:\.\d+)?)%$/.exec(bounds);
-    if (percentage !== match[2]+"%" || !range || !(0 < p && p < 1 && +range[1]/100 <= p && p <= +range[2]/100 && +range[2]<=100)) break;
+    const p = percent(match[2]);
+    const range = /^(\d+(?:\.\d+)?\s*%)\s*(?:to|–|—|-)\s*(\d+(?:\.\d+)?\s*%)$/i.exec(bounds ?? "");
+    const low = range ? percent(range[1]) : NaN, high = range ? percent(range[2]) : NaN;
+    if (percent(percentage ?? "") !== p || !(0 < p && p < 1 && 0 <= low && low <= p && p <= high && high <= 1)) break;
     const key = "md:"+market+"/"+selection;
     if (picks.some(x=>x.key===key)) break;
-    picks.push({rank:index+1,key,market,selection,p,range:[+range[1]/100,+range[2]/100],evStated:false,tier:"forecast-only",why:match[3]});
+    picks.push({rank:index+1,key,market,selection,p,range:[low,high],evStated:false,tier:"forecast-only",why:match[3]});
   }
-  if (picks.length) return {source:"markdown",picks,eventVerdict:"forecast-only",overallRisk:/overall risk \*\*(high|medium|low)\*\*/i.exec(e.md)?.[1]};
+  if (picks.length) return {source:"markdown",picks,eventVerdict:"forecast-only",overallRisk:/overall risk \*\*(high|medium|low)\*\*/i.exec(headers[0])?.[1]};
 }
 
 export function mdCanon(e: Pick<DocEvent, "md" | "prices">): Canon | undefined {

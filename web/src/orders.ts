@@ -197,7 +197,8 @@ export function jobBody(games: Game[], question = "", feedback = "", lang = "en"
       history ? "History (bias only): "+history : ""
     ];
     // Deadline and schedule checks remain in the live checkout, also for repeat purchases.
-    if (!(coupon && custom.length && custom.length<n) && custom.every(isCanonicalResearchGame)) {
+    // The existing promoter-specific brief preserves the main-card deadline and exact boxing rules.
+    if (!(coupon && custom.length && custom.length<n) && custom.every(isCanonicalResearchGame) && !custom.some(isCanonicalFight)) {
       let candidates: ReturnType<typeof p3Parts> = [];
       try { candidates=p3Parts(events,metadata); } catch { /* noncanonical legacy provider format */ }
       for (const parts of candidates) {
