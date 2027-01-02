@@ -2,7 +2,7 @@ name: Report format preview build
 on:
   push:
     branches: [fix/report-forecast-format-regression]
-    paths: ['web/src/reportdoc.ts', 'web/tests/settlement-integrity.test.mjs', '.github/workflows/report-format-preview-build.yml']
+    paths: ['web/src/**', 'web/tests/**', '.github/workflows/report-format-preview-build.yml']
 permissions:
   contents: write
 concurrency:
