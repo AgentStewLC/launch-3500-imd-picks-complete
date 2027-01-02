@@ -165,3 +165,28 @@ test("readiness and file-integrity messages are translated in every supported no
   }
   m.setLang("en");
 });
+
+test("readable forecasts with source differences retain neutral details after the cards and in both PDFs", async () => {
+  const doc = source();
+  doc.problems = ["Source discrepancy must remain visible."];
+  const ready = m.reportReadiness(m.reportPicks(doc));
+  assert.equal(ready.state,"ready");
+  const rendered = m.html(doc, original);
+  assert.doesNotMatch(rendered,/The report could not be read completely|Partial report|Report needs attention/);
+  assert.match(rendered,/Research is readable for 6 of 6 events/);
+  assert.match(rendered,/Report reading details/);
+  assert.ok(rendered.indexOf('class="forecast-cards"') < rendered.indexOf("Source discrepancy must remain visible."));
+  const header = {}, cards = {querySelector: () => ({})}, notes = {};
+  const root = {querySelector: selector => ({".rhead":header,".forecast-cards":cards,".report-consistency":notes}[selector] ?? null)};
+  assert.deepEqual(m.reportExportSections(root),[header,cards,notes]);
+  for (const compact of [true,false]) {
+    draws.length=0;
+    const file = await m.downloadReportPdf(doc,{...pdfOptions(doc),compact});
+    const output=draws.join(" ");
+    assert.match(output,/Report reading details/);
+    assert.match(output,/Source discrepancy must remain visible/);
+    assert.doesNotMatch(output,/The report could not be read completely|Partial report|Report needs attention/);
+    assert.ok(output.indexOf("Picks by win probability") < output.indexOf("Source discrepancy must remain visible"));
+    URL.revokeObjectURL(file.url);
+  }
+});

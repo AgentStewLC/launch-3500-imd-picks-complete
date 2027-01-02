@@ -446,7 +446,7 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
     if (o.langNote) pg.text(o.langNote, { size: 17, color: MUTED });
     if (doc.purchased !== undefined && doc.delivered !== undefined && doc.delivered < doc.purchased)
       pg.text(tr("Analysis delivered for {d} of {p} purchased events.", { d: doc.delivered, p: doc.purchased }), { size: 18, color: AMBER });
-    if (!readiness.hasIssues) for (const issue of doc.problems ?? []) pg.text(issue, { size: 16, color: AMBER });
+
     const cards = forecastCards(tr, pk, doc.cutoff);
     if (!o.preliminary) winTable(pg, pk);
     for (const leg of cards.legs) {
@@ -484,6 +484,7 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
       pg.text([cards.total, cards.breakEven && tr("Break-even") + " " + cards.breakEven, cards.note, cards.partial].filter(Boolean).join(" · "), { size: 19 });
       if (cards.missingEvents.length) pg.text(tr("Selections without verified odds") + ": " + cards.missingEvents.join("; "), { size: 16, color: MUTED });
     }
+    if (!readiness.hasIssues) drawReadingDetails(pg, readiness, doc.problems);
     if (readiness.hasIssues) {
       const source = originalResearchText(doc, o.originalText);
       if (source) { pg.heading(tr("Original report (verified text)"), CYAN); markdownBlocks(pg, source); }
@@ -518,6 +519,7 @@ export async function downloadReportPdf(doc: ReportDoc, o: { fileName: string; r
   // V18: best bets ranked strongest first, HIGH PROBABILITY / BEST VALUE / NO BET, with the warnings (same rules as the page).
   warnings(pg, pk);
   doc.events.forEach((e, i) => { if (!readiness.available.some(event => event.e.n === e.n)) return; if (i === 0) pg.y += 10; eventBlock(pg, e, e.league ?? o.leagues[i], e.start ?? o.starts[i], doc.uncalibrated, doc.gaps, doc.sources, picksOf(e), doc.cutoff, o.preliminary); });
+  if (!readiness.hasIssues) drawReadingDetails(pg, readiness, doc.problems);
   if (readiness.hasIssues) {
     const source = originalResearchText(doc, o.originalText);
     if (source) { pg.heading(tr("Original report (verified text)"), CYAN); markdownBlocks(pg, source); }
@@ -609,6 +611,15 @@ function drawReadiness(pg: Pager, summary: PicksSummary, problems: string[] = []
     for (const problem of problems) pg.text(problem, { size: 15, color: MUTED });
   }
   return readiness;
+}
+
+/** A complete set of cards can still have source notes; disclose them without implying missing forecasts. */
+function drawReadingDetails(pg: Pager, readiness: ReturnType<typeof reportReadiness>, problems: string[] = []) {
+  if (!problems.length) return;
+  pg.need(120);
+  pg.heading(tr("Report reading details"), AMBER);
+  pg.text(tr("Research is readable for {n} of {m} events.", { n: readiness.readable, m: readiness.total }), { size: 17, weight: 700 });
+  for (const problem of problems) pg.text(problem, { size: 15, color: MUTED });
 }
 
 /** The canonical forecast summary retains the original rows and words. */

@@ -889,6 +889,34 @@ function samePick(a: Primary, b: Primary) {
     && sameOpt(a.unit, b.unit, (s) => s.toLowerCase()) && sameOpt(a.period, b.period, specifiedPeriodKey) && sameOpt(a.settlement, b.settlement, (s) => s.toLowerCase().trim());
 }
 /**
+ * A verified NHL companion can abbreviate the winner market to just "(incl. OT/SO)".
+ * Treat that as the structured winner ONLY when the same-event Markdown outcome table
+ * independently identifies one exact market, period, team and rounded probability.
+ * Never infer this from the team name alone, accept a different period, or change JSON.
+ */
+function sameStructuredPrimary(md: DocEvent, primary: Primary): boolean {
+  const a = md.primary;
+  if (!a) return false;
+  if (samePick(a, primary)) return true;
+  if (!a.market || !/^(?:incl|including) (?:ot|overtime) (?:and )?(?:so|shootout)$/.test(norm(a.market))
+      || !primary.market || norm(primary.market) !== "winner including overtime and shootout"
+      || !["moneyline", "winner"].includes(primary.kind ?? "")
+      || !primary.period || forecastPeriod(primary.period) !== "full game including overtime and shootout"
+      || (a.period && forecastPeriod(a.period) !== forecastPeriod(primary.period))
+      || a.line !== undefined || primary.line !== undefined || (a.unit && a.unit !== primary.unit)
+      || (a.settlement && a.settlement !== primary.settlement)
+      || !a.selection || forecastName(a.selection) !== forecastName(primary.selection)
+      || a.probability === undefined || primary.probability === undefined
+      || Math.abs(a.probability - primary.probability) > 0.0005 + Number.EPSILON) return false;
+  const rows = researchTables(md).filter(t => t.head.slice(0, 4).map(norm).join("|") === "market|settles on|outcome|p")
+    .flatMap(t => t.rows).filter(([market, period, outcome]) => market && period && outcome
+      && norm(market) === norm(primary.market!) && forecastPeriod(period) === forecastPeriod(primary.period!)
+      && forecastName(outcome) === forecastName(primary.selection));
+  if (rows.length !== 1) return false;
+  const stated = /^(\d+(?:\.\d+)?)%$/.exec(rows[0][3] ?? "");
+  return !!stated && Math.abs(Number(stated[1]) / 100 - a.probability) <= 1e-9;
+}
+/**
  * V19.2: every table in an event's delivered section (research tables such as "Master factors"), with the heading or bold
  * label above it, cells as plain text. The online "Full section as delivered" renders the same tables from the same
  * section; the PDF draws this projection, so both formats carry the same evidence rows.
@@ -1388,18 +1416,19 @@ function fromV3(b: Bundle, mdDoc: ReportDoc, opts: { deliveredAtMs?: number; kno
         problems.push(`Event ${i + 1} (${label}): the original research text could not be reconciled with the verified primary forecast. The card shows the verified selection “${canon.picks[0].selection}”.`);
       }
     }
-    // Markdown prose that names a different primary selection is not merged silently: the verified JSON is shown and the conflict noted.
-    if (md?.primary && primary && sameName(md.primary.selection, primary.selection) && !samePick(md.primary, primary)) problems.push(`Event ${i + 1} (${label}): the Markdown states “${md.primary.selection}” for a different market, line or period than the verified structured report; the structured value is shown without the Markdown explanation. Check the original research.`);
+    // Markdown prose is joined only on a matching event and matching selection/market.
+    const compatiblePrimary = !!(md && primary && sameStructuredPrimary(md, primary));
+    if (md?.primary && primary && sameName(md.primary.selection, primary.selection) && !compatiblePrimary) problems.push(`Event ${i + 1} (${label}): the Markdown states “${md.primary.selection}” for a different market, line or period than the verified structured report; the structured value is shown without the Markdown explanation. Check the original research.`);
     if (md?.primary && primary && !sameName(md.primary.selection, primary.selection)) problems.push(`Event ${i + 1} (${label}): the Markdown states “${md.primary.selection}” as the primary forecast but the verified structured report states “${primary.selection}”. The structured value is shown; check the original research.`);
     if (!md && mdDoc.events.length) problems.push(`Event ${i + 1} (${label}): no Markdown section matches event ${r.event.id}, so only the structured fields are shown.`);
     const why = (declared && o) || insufficient || markets.length === 1 ? decl?.why : undefined;
     // V16.4 revision: when the verified Markdown section states the same primary pick, its (localized) reasoning and
     // risk text are used; the numbers, pick and odds stay the validated JSON's. A field that has to come from report.json
     // (always English) is listed in enFields so the report labels it as English.
-    const localized = !!(md && primary && md.primary && samePick(md.primary, primary));
+    const localized = compatiblePrimary;
     const mdWhy = localized ? base.explanation?.trim() : undefined;
     const jsonWhy = typeof why === "string" && why.trim() ? why.trim() : undefined;
-    const fallbackWhy = declared ? undefined : md && primary && md.primary && samePick(md.primary, primary) ? base.explanation : md && !md.primary ? base.explanation : undefined;
+    const fallbackWhy = declared ? undefined : compatiblePrimary ? base.explanation : md && !md.primary ? base.explanation : undefined;
     const explanation = mdWhy || jsonWhy || fallbackWhy;
     const pickText = (mdList: string[], jsonList: string[] | undefined) => (localized && mdList.length ? mdList : jsonList?.length ? jsonList : mdList);
     const support = pickText(base.topics.support, designated?.supporting), against = pickText(base.topics.against, designated?.opposing);
