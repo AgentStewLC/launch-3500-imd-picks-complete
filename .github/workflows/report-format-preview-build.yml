@@ -1,0 +1,54 @@
+name: Report format preview build
+on:
+  push:
+    branches: [fix/report-forecast-format-regression]
+    paths: ['web/src/reportdoc.ts', 'web/tests/settlement-integrity.test.mjs', '.github/workflows/report-format-preview-build.yml']
+permissions:
+  contents: write
+concurrency:
+  group: report-format-preview-build
+  cancel-in-progress: true
+jobs:
+  validate-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Preserve production styling and cached assets; replace only entry JS and add new hashed dependencies
+        working-directory: .
+        run: |
+          mv dist "$RUNNER_TEMP/imd-compiled"
+          git restore --source=HEAD --worktree -- dist
+          cp -an "$RUNNER_TEMP/imd-compiled/assets/." dist/assets/
+          python3 - <<'PY'
+          import os, pathlib, re
+          p = pathlib.Path('dist/index.html')
+          old = p.read_text()
+          built = (pathlib.Path(os.environ['RUNNER_TEMP'])/'imd-compiled/index.html').read_text()
+          pat = r'(<script type="module" crossorigin src=")(\./assets/index-[^"]+\.js)("></script>)'
+          a, b = re.findall(pat, old), re.findall(pat, built)
+          assert len(a) == len(b) == 1, (a, b)
+          assert a[0][1] != b[0][1], "Report update failed to change JS entry"
+          assert pathlib.Path('dist', b[0][1]).is_file()
+          p.write_text(old.replace(a[0][1], b[0][1], 1))
+          assert p.read_text().replace(b[0][1], a[0][1], 1) == old
+          print("Verified new entry:", b[0][1])
+          PY
+          git add -- dist/index.html dist/assets
+          git diff --cached --stat
+          test -z "$(git diff --cached --name-only --diff-filter=D)"
+          git diff --exit-code -- dist/_worker.js dist/imd-runtime.json dist/launch.css dist/categories.css dist/report-cards.css
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Build validated report recovery preview assets'
+          git push origin HEAD:refs/heads/fix/report-forecast-format-regression
