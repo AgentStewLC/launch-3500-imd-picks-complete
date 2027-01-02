@@ -102,11 +102,14 @@ export const marketTotal = (m: Market) => {
   const sum = m.outcomes.reduce((a, o) => a + o.p, 0);
   if (overlappingDoubleChance(m)) return sum;
   // A separately listed refund is the same mass as the two sides' common push.
-  const refund = m.outcomes.find(o => o.id === m.id + ":push" && /^push \(stake refunded\)$/i.test(o.label)
+  const refund = m.outcomes.find(o => ((o.id === m.id + ":push" && /^push \(stake refunded\)$/i.test(o.label))
+    || (canPush(m) && /draw.?no.?bet|\bdnb\b/i.test(m.kind + " " + m.label) && o.id === "push"
+      && /^draw, stake refunded$/i.test(o.label)))
     && !o.settle && !o.price && !o.prices?.length);
   const sides = m.outcomes.filter(o => o !== refund);
-  if (refund && sides.length === 2 && sides.every(o => o.settle && o.settle.push === refund.p
-      && o.settle.halfWin === 0 && o.settle.halfLoss === 0)) return sum;
+  if (refund && sides.length === 2 && sides.every((o, i) => o.settle && validSettlement(o.settle, o.p)
+      && o.settle.push === refund.p && (o.settle.halfWin ?? 0) === 0 && (o.settle.halfLoss ?? 0) === 0
+      && Math.abs(o.settle.loss - sides[1 - i].p) <= 0.0005)) return sum;
   return sum + m.outcomes.reduce((a,o) => a + (o.settle?.halfWin ?? 0), 0)
     + (m.outcomes.find(o => o.settle)?.settle?.push ?? 0);
 };

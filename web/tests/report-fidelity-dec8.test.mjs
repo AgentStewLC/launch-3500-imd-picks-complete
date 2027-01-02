@@ -316,3 +316,38 @@ test("14 selections: partial odds count only the ten original verified primary q
   assert.equal(zero.partial, undefined);
   assert.equal(zero.combined.priced, 0);
 });
+
+test("a 14-event paid bundle with an explicit draw refund retains every declared primary and alternative", () => {
+  const generated = Array.from({length:14}, (_, i) => {
+    const r = structuredClone(source.reports[i % source.reports.length]);
+    const path = paths[i % paths.length];
+    r.event.id = path + ":espn:" + (999000+i);
+    r.event.sport = path;
+    r.markets.push({
+      id:"regulation-dnb", kind:"draw-no-bet", label:"Regulation winner, draw refunded",
+      period:"regulation", settlement:"Regulation tie returns the stake", unit:"team",
+      outcomes:[
+        {id:"away",label:"Away",p:.43,interval:[.35,.50],settle:{win:.43,push:.24,loss:.33}},
+        {id:"push",label:"Draw, stake refunded",p:.24,interval:[.20,.30]},
+        {id:"home",label:"Home",p:.33,interval:[.25,.40],settle:{win:.33,push:.24,loss:.43}},
+      ],
+      mostLikely:"away",bestValue:null,confidence:"low",evidenceQuality:"moderate",
+      verdict:"probability-only",supporting:[],opposing:["Synthetic settlement fixture"],risks:[],
+    });
+    return r;
+  });
+  const bundle = {...source,reports:generated};
+  const order = generated.map(r => ({path:r.event.sport,espnId:r.event.id.split(":").at(-1),label:r.event.name,start:r.event.start}));
+  const original = JSON.stringify(bundle);
+  const doc = buildDoc(undefined, [], {v3:bundle,known:order,deliveredAtMs});
+  const cards = forecastCards(translate, reportPicks(doc), doc.cutoff);
+  assert.equal(cards.legs.length,14);
+  assert.equal(doc.events.filter(e => e.canon?.picks.length === 2).length,14);
+  cards.legs.forEach((card,i)=>{
+    const r=generated[i], p=r.primary, a=r.alternatives[0];
+    const find=d=>r.markets.find(m=>m.id===d.marketId).outcomes.find(o=>o.id===d.outcomeId);
+    assert.equal(card.primary.probability,find(p).p);
+    assert.equal(card.alternative.probability,find(a).p);
+  });
+  assert.equal(JSON.stringify(bundle),original);
+});

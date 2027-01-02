@@ -148,3 +148,32 @@ test("malformed probabilities, intervals and duplicate IDs return validation err
   m.outcomes[0] = null;
   assert.ok(validate(report(m)).some(e => /every outcome must be an object/.test(e)));
 });
+
+test("draw-no-bet refund row is counted exactly once, even with unscoped push id", () => {
+  const dnb = market({
+    id: "regulation-dnb", kind: "draw-no-bet", label: "Regulation winner, draw refunded",
+    settlement: "Regulation tie returns the stake",
+    mostLikely: "away",
+    outcomes: [
+      { id: "away", label: "Away", p: .43, interval: [.35, .5], settle: {win:.43, push:.24, loss:.33} },
+      { id: "push", label: "Draw, stake refunded", p: .24, interval: [.2,.3] },
+      { id: "home", label: "Home", p: .33, interval: [.25,.4], settle: {win:.33, push:.24, loss:.43} },
+    ],
+  });
+  close(marketTotal(dnb), 1);
+  assert.deepEqual(validate(report(dnb)), []);
+  const legacy = structuredClone(dnb);
+  Object.assign(legacy.outcomes[1], {id:"regulation-dnb:push", label:"Push (stake refunded)"});
+  assert.deepEqual(validate(report(legacy)), []);
+  for (const mutate of [
+    m => { m.outcomes[1].label = "Draw wins"; },
+    m => { m.outcomes[1].price = price(3); },
+    m => { m.outcomes[1].p = .25; },
+    m => { m.outcomes[2].settle = {win:.33,push:.23,loss:.44}; },
+    m => { m.kind = "moneyline"; m.label = "Winner"; },
+    m => { m.outcomes[0].settle = {win:.43,push:.24,halfWin:.02,loss:.31}; },
+  ]) {
+    const bad = structuredClone(dnb); mutate(bad);
+    assert.ok(validate(report(bad)).some(e => /probabilities sum to/.test(e)), "ambiguous refund must not bypass validation");
+  }
+});
